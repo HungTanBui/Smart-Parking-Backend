@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="SmartParking.Application/SmartParking.Application.csproj" />
+  <Project Path="SmartParking.Domain/SmartParking.Domain.csproj" />
+  <Project Path="SmartParking.Infrastructure/SmartParking.Infrastructure.csproj" />
+  <Project Path="SmartParking.Persistence/SmartParking.Persistence.csproj" />
+  <Project Path="SmartParking.WebAPI/SmartParking.WebAPI.csproj" />
+</Solution>

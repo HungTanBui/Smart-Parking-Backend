@@ -1,0 +1,44 @@
+SmartParking.sln
+│
+├── SmartParking.Domain/              <-- Chứa Core Business (Không phụ thuộc thư viện ngoài)
+│   ├── Base/                         (Các class/interface nền tảng: BaseEntity, IAuditable, ISoftDelete)
+│   ├── Entities/                     (Nơi sẽ chứa các class đại diện cho các bảng DB sau khi thiết kế xong)
+│   └── Enum/                         (Các Enum dùng chung toàn hệ thống)
+│
+├── SmartParking.Application/         <-- Chứa Logic Nghiệp vụ & Điều phối (Chỉ phụ thuộc Domain)
+│   ├── Common/                       (Các thành phần dùng chung cho tầng Application)
+│   │   ├── Behaviors/                (MediatR Pipeline: Xử lý Validation, Logging tự động)
+│   │   ├── Enums/                    (Mã lỗi ErrorCode, ErrorMessage...)
+│   │   ├── Interfaces/               (Định nghĩa Interface để tầng Infra/Persistence implement)
+│   │   │   ├── Grpc/                 (Interface gọi sang các service gRPC)
+│   │   │   ├── MessageBroker/        (Interface để đẩy event/message)
+│   │   │   ├── Persistence/          (IRepository, IUnitOfWork)
+│   │   │   └── Services/             (Interface cho các dịch vụ ngoài: SMS, Payment, Lock...)
+│   │   ├── MapperProfile/            (Cấu hình AutoMapper map từ Entity <-> DTO)
+│   │   └── Models/                   (Các model chuẩn: PagedResult, Custom Exceptions, JWT Options)
+│   ├── DTOs/                         (Các object để truyền nhận dữ liệu với Client)
+│   ├── Services/                     (Các logic xử lý dùng chung giữa các Usecase)
+│   └── Usecase/                      (Tổ chức code theo tính năng - CQRS: Commands, Queries, Validators)
+│
+├── SmartParking.Infrastructure/      <-- Chứa code tích hợp công nghệ bên ngoài (Phụ thuộc Application)
+│   ├── Consumers/                    (Code lắng nghe event/message từ RabbitMQ, MQTT, Kafka...)
+│   ├── GRPC/                         (Cấu hình gRPC Client/Server để gọi sang AI hoặc dịch vụ khác)
+│   ├── MessageBroker/                (Code thực thi việc Publish event/message)
+│   └── Services/                     (Code thực thi các External Interface: VNPay, MoMo, SMS, Redis Lock...)
+│
+├── SmartParking.Persistence/         <-- Chứa code thao tác trực tiếp với Database (Phụ thuộc Application)
+│   ├── EntityTypeConfigurations/     (Nơi dùng Fluent API để cấu hình quan hệ, khóa ngoại, max length... cho Entities)
+│   ├── Migrations/                   (Thư mục chứa các file lịch sử thay đổi DB do EF Core tự sinh ra)
+│   ├── Repositories/                 (Nơi triển khai cụ thể các lệnh CRUD truy vấn DB)
+│   │   └── BaseRepository/           (Chứa GenericRepository<T> tái sử dụng)
+│   ├── ApplicationDbContext.cs       (Lớp DbContext chính của Entity Framework)
+│   └── PersistenceDependencyInjection.cs
+│
+└── SmartParking.WebAPI/              <-- Tầng giao tiếp với người dùng / Client (Tầng trên cùng)
+    ├── Controllers/                  (Nơi định nghĩa các API Endpoints)
+    ├── Hubs/                         (Nơi chứa các class SignalR cho tính năng Realtime)
+    ├── Middleware/                   (Xử lý tập trung các request: Bắt Exception chung, phân tích JWT...)
+    ├── Properties/
+    │   └── launchSettings.json
+    ├── Program.cs                    (Entry point, nơi đăng ký Dependency Injection cho toàn bộ các tầng)
+    └── appsettings.json              (Cấu hình chuỗi kết nối DB, API Keys...)
