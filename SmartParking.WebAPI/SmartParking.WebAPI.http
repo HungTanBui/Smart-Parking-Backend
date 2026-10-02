@@ -1,6 +1,19 @@
-@SmartParking.WebAPI_HostAddress = http://localhost:5006
+@SmartParking.WebAPI_HostAddress = http://localhost:5041
 
-GET {{SmartParking.WebAPI_HostAddress}}/weatherforecast/
-Accept: application/json
+### Check-in Vehicle (Clean Architecture Demo)
+POST {{SmartParking.WebAPI_HostAddress}}/api/parking/check-in
+Content-Type: application/json
 
-###
+{
+  "licensePlate": "51A-999.99",
+  "slotNumber": "A-01"
+}
+
+### Check-in Vehicle (Validation Error Test)
+POST {{SmartParking.WebAPI_HostAddress}}/api/parking/check-in
+Content-Type: application/json
+
+{
+  "licensePlate": "",
+  "slotNumber": "A-01"
+}
