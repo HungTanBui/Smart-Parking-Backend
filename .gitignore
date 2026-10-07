@@ -46,3 +46,8 @@ _ReSharper*/
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+
+## Secrets – KHÔNG commit
+.env
+.env.*
+!.env.example

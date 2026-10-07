@@ -1,0 +1,18 @@
+## Build artifacts – Docker KHÔNG được copy vào (gây lỗi NuGet fallback path Windows)
+**/bin/
+**/obj/
+
+## Visual Studio
+.vs/
+**/*.user
+**/*.userosscache
+**/*.sln.docstates
+
+## Secrets
+.env
+.env.*
+!.env.example
+
+## Git
+.git/
+.gitignore

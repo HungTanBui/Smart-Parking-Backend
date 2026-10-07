@@ -1,0 +1,82 @@
+# GitLab CI/CD – smart-parking-backend
+# Stack  : .NET 10 / Clean Architecture / EF Core InMemory
+# Stages : build → test
+# Trigger: push lên main/develop + Merge Request
+
+default:
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  # Cache thư mục NuGet giữa các pipeline run
+  cache:
+    key:
+      files:
+        - "**/*.csproj"
+    paths:
+      - .nuget/
+
+variables:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+  DOTNET_NOLOGO: "true"
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget"
+
+stages:
+  - build
+  - test
+
+# ── Build ────────────────────────────────────────────────────────
+build:
+  stage: build
+  script:
+    - echo "==> Restore NuGet packages"
+    - dotnet restore SmartParking.WebAPI/SmartParking.WebAPI.csproj
+    - echo "==> Build Release"
+    - dotnet build SmartParking.WebAPI/SmartParking.WebAPI.csproj
+        -c Release --no-restore
+  artifacts:
+    paths:
+      - SmartParking.WebAPI/bin/Release/
+      - SmartParking.WebAPI/obj/Release/
+      - SmartParking.Application/bin/Release/
+      - SmartParking.Application/obj/Release/
+      - SmartParking.Domain/bin/Release/
+      - SmartParking.Domain/obj/Release/
+      - SmartParking.Infrastructure/bin/Release/
+      - SmartParking.Infrastructure/obj/Release/
+      - SmartParking.Persistence/bin/Release/
+      - SmartParking.Persistence/obj/Release/
+    expire_in: 1 hour
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH =~ /^develop$/'
+
+# ── Test ─────────────────────────────────────────────────────────
+# Hiện tại project chưa có test project (Migrations/ chỉ có .gitkeep).
+# Khi thêm test project (ví dụ SmartParking.Tests/), CI sẽ tự phát hiện.
+test:
+  stage: test
+  script:
+    - echo "==> Tìm test project"
+    - |
+      TEST_PROJECTS=$(find . -name "*Tests*.csproj" 2>/dev/null)
+      if [ -z "$TEST_PROJECTS" ]; then
+        echo "Chưa có test project – bỏ qua."
+        exit 0
+      fi
+      mkdir -p test-results
+      for proj in $TEST_PROJECTS; do
+        echo "==> Testing: $proj"
+        dotnet test "$proj" \
+          -c Release \
+          --logger "junit;LogFilePath=$CI_PROJECT_DIR/test-results/junit-$(basename $proj .csproj).xml"
+      done
+  artifacts:
+    when: always
+    reports:
+      junit: "test-results/junit-*.xml"
+    expire_in: 7 days
+  needs:
+    - build
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH =~ /^develop$/'
