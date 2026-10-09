@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Identity.API.DTOs;
+using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Auth.Commands.Login;
@@ -89,7 +90,9 @@ public class AuthController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
-        var command = new LoginCommand(request.Email, request.Password);
+        var clientIp = HttpContext.GetClientIpAddress();
+        var deviceInfo = HttpContext.GetUserAgent();
+        var command = new LoginCommand(request.Email, request.Password, clientIp, deviceInfo);
         var result = await _sender.Send(command, cancellationToken);
 
         var response = new LoginResponse(
@@ -106,5 +109,59 @@ public class AuthController : ControllerBase
         );
 
         return Ok(ApiResponse<LoginResponse>.Ok(response, AuthMessages.LoginSuccess));
+    }
+
+    /// <summary>
+    /// Refresh an expired access token using a valid refresh token.
+    /// </summary>
+    [HttpPost("refresh-token")]
+    [ProducesResponseType(typeof(ApiResponse<LoginResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> RefreshToken([FromBody] RefreshTokenRequest request, CancellationToken cancellationToken)
+    {
+        var clientIp = HttpContext.GetClientIpAddress();
+        var deviceInfo = HttpContext.GetUserAgent();
+        var command = new SmartParking.Identity.Application.Features.Auth.Commands.RefreshToken.RefreshTokenCommand(
+            request.RefreshToken,
+            clientIp,
+            deviceInfo
+        );
+        var result = await _sender.Send(command, cancellationToken);
+
+        var response = new LoginResponse(
+            result.AccessToken,
+            result.RefreshToken,
+            result.TokenType,
+            result.ExpiresIn,
+            new UserResponse(
+                result.User.UserId,
+                result.User.Email,
+                result.User.FullName,
+                result.User.Role
+            )
+        );
+
+        return Ok(ApiResponse<LoginResponse>.Ok(response, "Token refreshed successfully."));
+    }
+
+    /// <summary>
+    /// Logout current session and revoke tokens.
+    /// </summary>
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [HttpPost("logout")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Logout(CancellationToken cancellationToken)
+    {
+        var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                       ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value;
+
+        if (Guid.TryParse(userIdClaim, out var userId))
+        {
+            await _sender.Send(new SmartParking.Identity.Application.Features.Auth.Commands.Logout.LogoutCommand(userId), cancellationToken);
+        }
+
+        return Ok(ApiResponse.SuccessResult("Logout successful."));
     }
 }

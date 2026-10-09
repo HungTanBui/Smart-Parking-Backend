@@ -54,6 +54,14 @@ builder.Services.AddCors(options =>
         policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
 });
 
+builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
+                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // =============================================
 // 5. Authentication & Authorization (JWT)
 // =============================================
@@ -76,6 +84,56 @@ if (jwtSettings != null && !string.IsNullOrEmpty(jwtSettings.Secret))
                 IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(
                     System.Text.Encoding.UTF8.GetBytes(jwtSettings.Secret)),
                 ClockSkew = TimeSpan.Zero
+            };
+
+            options.Events = new Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerEvents
+            {
+                OnTokenValidated = async context =>
+                {
+                    var userSessionService = context.HttpContext.RequestServices.GetRequiredService<SmartParking.Identity.Application.Interfaces.Auth.IUserSessionService>();
+                    var userIdClaim = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                                   ?? context.Principal?.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value;
+                    var sessionIdClaim = context.Principal?.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sid)?.Value
+                                      ?? context.Principal?.FindFirst("sessionId")?.Value;
+
+                    if (string.IsNullOrEmpty(userIdClaim) || string.IsNullOrEmpty(sessionIdClaim))
+                    {
+                        context.Fail("INVALID_TOKEN_CLAIMS");
+                        return;
+                    }
+
+                    if (!Guid.TryParse(userIdClaim, out var userId) || !Guid.TryParse(sessionIdClaim, out var sessionId))
+                    {
+                        context.Fail("INVALID_TOKEN_CLAIMS_FORMAT");
+                        return;
+                    }
+
+                    var isValid = await userSessionService.ValidateSessionAsync(userId, sessionId, context.HttpContext.RequestAborted);
+                    if (!isValid)
+                    {
+                        context.Fail("SESSION_TERMINATED");
+                    }
+                },
+                OnChallenge = async context =>
+                {
+                    if (context.AuthenticateFailure?.Message == "SESSION_TERMINATED")
+                    {
+                        context.HandleResponse();
+                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                        context.Response.ContentType = "application/json";
+                        var responsePayload = new
+                        {
+                            success = false,
+                            errorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.SessionTerminated,
+                            message = "Tài khoản của bạn đã được đăng nhập từ một thiết bị hoặc vị trí khác. Phiên làm việc này đã kết thúc."
+                        };
+                        await context.Response.WriteAsync(
+                            System.Text.Json.JsonSerializer.Serialize(responsePayload, new System.Text.Json.JsonSerializerOptions
+                            {
+                                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                            }));
+                    }
+                }
             };
         });
 }
@@ -105,6 +163,9 @@ using (var scope = app.Services.CreateScope())
         logger.LogError(ex, "An error occurred while migrating or seeding the database.");
     }
 }
+
+// Forwarded headers from reverse proxies (YARP / Gateway / Nginx)
+app.UseForwardedHeaders();
 
 // Global exception handling
 app.UseMiddleware<SmartParking.Identity.API.Middlewares.ExceptionHandlingMiddleware>();

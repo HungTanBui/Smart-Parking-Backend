@@ -17,7 +17,7 @@ public class JwtProvider : IJwtProvider
         _jwtSettings = jwtOptions.Value;
     }
 
-    public string Generate(User user, string roleName)
+    public string Generate(User user, string roleName, Guid? sessionId = null)
     {
         var claims = new List<Claim>
         {
@@ -28,6 +28,12 @@ public class JwtProvider : IJwtProvider
             new Claim("fullName", user.FullName ?? string.Empty),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+
+        if (sessionId.HasValue)
+        {
+            claims.Add(new Claim(JwtRegisteredClaimNames.Sid, sessionId.Value.ToString()));
+            claims.Add(new Claim("sessionId", sessionId.Value.ToString()));
+        }
 
         if (!string.IsNullOrWhiteSpace(roleName))
         {

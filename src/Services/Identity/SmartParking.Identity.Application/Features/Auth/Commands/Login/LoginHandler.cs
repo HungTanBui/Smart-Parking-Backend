@@ -11,15 +11,18 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IJwtProvider _jwtProvider;
+    private readonly IUserSessionService _userSessionService;
 
     public LoginHandler(
         IUserRepository userRepository,
         IPasswordHasher passwordHasher,
-        IJwtProvider jwtProvider)
+        IJwtProvider jwtProvider,
+        IUserSessionService userSessionService)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
         _jwtProvider = jwtProvider;
+        _userSessionService = userSessionService;
     }
 
     public async Task<LoginResult> Handle(LoginCommand request, CancellationToken cancellationToken)
@@ -49,12 +52,19 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
         }
 
         var roleName = user.Role?.RoleName ?? Roles.User;
-        var accessToken = _jwtProvider.Generate(user, roleName);
         var refreshToken = _jwtProvider.GenerateRefreshToken();
 
-        user.UpdateRefreshToken(refreshToken, DateTime.UtcNow.AddDays(7));
-        _userRepository.Update(user);
-        await _userRepository.SaveChangesAsync(cancellationToken);
+        // Create new single active session in Redis (storing session + refresh token in Redis, pure domain User in DB)
+        var sessionId = await _userSessionService.CreateSessionAsync(
+            user.UserId,
+            request.IpAddress,
+            request.DeviceInfo,
+            refreshToken,
+            TimeSpan.FromMinutes(1440),
+            TimeSpan.FromDays(7),
+            cancellationToken);
+
+        var accessToken = _jwtProvider.Generate(user, roleName, sessionId);
 
         return new LoginResult(
             AccessToken: accessToken,

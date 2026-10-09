@@ -33,6 +33,17 @@ public static class DependencyInjection
         services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IJwtProvider, SmartParking.Identity.Infrastructure.Authentication.JwtProvider>();
         services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IPasswordHasher, SmartParking.Identity.Infrastructure.Authentication.PasswordHasher>();
 
+        // Redis & Session Management
+        var redisConnectionString = configuration.GetConnectionString("Redis") ?? "localhost:6379";
+        var redisOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisConnectionString);
+        redisOptions.AbortOnConnectFail = false;
+        redisOptions.ConnectRetry = 5;
+        redisOptions.ConnectTimeout = 5000;
+        services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
+            StackExchange.Redis.ConnectionMultiplexer.Connect(redisOptions));
+        services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IUserSessionService, SmartParking.Identity.Infrastructure.Authentication.UserSessionService>();
+        services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IVerificationCodeService, SmartParking.Identity.Infrastructure.Authentication.VerificationCodeService>();
+
         // Mail
         services.Configure<SmartParking.Identity.Infrastructure.Mail.MailSettings>(
             configuration.GetSection(SmartParking.Identity.Infrastructure.Mail.MailSettings.SectionName));
