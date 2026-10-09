@@ -7,7 +7,7 @@ public class User
     public string Password { get; private set; } = string.Empty;
     public string FullName { get; private set; } = string.Empty;
     public string? PhoneNumber { get; private set; }
-    public Guid RoleId { get; private set; }
+    public int RoleId { get; private set; }
     public bool Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public string? AvatarUrl { get; private set; }
@@ -22,7 +22,7 @@ public class User
 
     private User() { } // EF Core
 
-    public static User Create(string email, string password, string fullName, string? phoneNumber, Guid roleId, string? avatarUrl = null)
+    public static User Create(string email, string password, string fullName, string? phoneNumber, int roleId, string? avatarUrl = null)
     {
         return new User
         {
@@ -51,7 +51,7 @@ public class User
         Password = newPassword;
     }
 
-    public void AssignRole(Guid roleId)
+    public void AssignRole(int roleId)
     {
         RoleId = roleId;
     }

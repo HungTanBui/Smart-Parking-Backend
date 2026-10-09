@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
 
 namespace SmartParking.Identity.Infrastructure.Persistence.Configurations;
@@ -11,7 +12,7 @@ public class RoleConfiguration : IEntityTypeConfiguration<Role>
         builder.HasKey(x => x.RoleId);
 
         builder.Property(x => x.RoleId)
-            .HasDefaultValueSql("NEWID()");
+            .ValueGeneratedNever();
 
         builder.Property(x => x.RoleName)
             .HasMaxLength(100)
@@ -24,10 +25,10 @@ public class RoleConfiguration : IEntityTypeConfiguration<Role>
             .HasMaxLength(500);
 
         builder.HasData(
-            new { RoleId = SmartParking.Identity.Domain.Constants.Roles.AdminId, RoleName = SmartParking.Identity.Domain.Constants.Roles.Admin, Description = "System Administrator" },
-            new { RoleId = SmartParking.Identity.Domain.Constants.Roles.ManagerId, RoleName = SmartParking.Identity.Domain.Constants.Roles.Manager, Description = "Parking Lot Manager" },
-            new { RoleId = SmartParking.Identity.Domain.Constants.Roles.StaffId, RoleName = SmartParking.Identity.Domain.Constants.Roles.Staff, Description = "Parking Lot Staff" },
-            new { RoleId = SmartParking.Identity.Domain.Constants.Roles.UserId, RoleName = SmartParking.Identity.Domain.Constants.Roles.User, Description = "Standard Customer / User" }
+            new { RoleId = Roles.AdminId, RoleName = Roles.Admin, Description = "System Administrator" },
+            new { RoleId = Roles.ManagerId, RoleName = Roles.Manager, Description = "Parking Lot Manager" },
+            new { RoleId = Roles.StaffId, RoleName = Roles.Staff, Description = "Parking Lot Staff" },
+            new { RoleId = Roles.UserId, RoleName = Roles.User, Description = "Standard Customer / User" }
         );
     }
 }

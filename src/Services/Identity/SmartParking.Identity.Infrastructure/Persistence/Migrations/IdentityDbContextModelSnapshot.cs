@@ -24,10 +24,8 @@ namespace SmartParking.Identity.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("SmartParking.Identity.Domain.Entities.Role", b =>
                 {
-                    b.Property<Guid>("RoleId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier")
-                        .HasDefaultValueSql("NEWID()");
+                    b.Property<int>("RoleId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Description")
                         .HasMaxLength(500)
@@ -48,25 +46,25 @@ namespace SmartParking.Identity.Infrastructure.Persistence.Migrations
                     b.HasData(
                         new
                         {
-                            RoleId = new Guid("2c8a1496-59b9-4f32-84b2-2437648f5701"),
+                            RoleId = 1,
                             Description = "System Administrator",
                             RoleName = "Admin"
                         },
                         new
                         {
-                            RoleId = new Guid("5b9d3632-6804-4df1-8079-0d2919d67502"),
+                            RoleId = 2,
                             Description = "Parking Lot Manager",
                             RoleName = "Manager"
                         },
                         new
                         {
-                            RoleId = new Guid("8e9f2441-3d75-40b3-96b4-6a892b45e703"),
+                            RoleId = 3,
                             Description = "Parking Lot Staff",
                             RoleName = "Staff"
                         },
                         new
                         {
-                            RoleId = new Guid("a1e0b512-8c19-4be2-b7e1-8742b789a704"),
+                            RoleId = 4,
                             Description = "Standard Customer / User",
                             RoleName = "User"
                         });
@@ -117,8 +115,8 @@ namespace SmartParking.Identity.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("RefreshTokenExpiryTime")
                         .HasColumnType("datetime2");
 
-                    b.Property<Guid>("RoleId")
-                        .HasColumnType("uniqueidentifier");
+                    b.Property<int>("RoleId")
+                        .HasColumnType("int");
 
                     b.Property<bool>("Status")
                         .HasColumnType("bit");

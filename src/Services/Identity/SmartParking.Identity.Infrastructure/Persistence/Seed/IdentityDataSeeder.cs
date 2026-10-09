@@ -10,7 +10,7 @@ public static class IdentityDataSeeder
     public static async Task SeedAsync(IdentityDbContext context, IConfiguration configuration)
     {
         // 1. Seed Roles
-        var rolesToSeed = new List<(Guid Id, string Name, string Description)>
+        var rolesToSeed = new List<(int Id, string Name, string Description)>
         {
             (Roles.AdminId, Roles.Admin, "System Administrator"),
             (Roles.ManagerId, Roles.Manager, "Parking Lot Manager"),
@@ -22,11 +22,10 @@ public static class IdentityDataSeeder
 
         foreach (var (id, name, desc) in rolesToSeed)
         {
-            if (!existingRoles.Any(r => r.RoleName.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            var existingRole = existingRoles.FirstOrDefault(r => r.RoleId == id || r.RoleName.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (existingRole == null)
             {
-                var role = Role.Create(name, desc);
-                // Assign fixed ID to match constant
-                context.Entry(role).Property(r => r.RoleId).CurrentValue = id;
+                var role = Role.Create(name, desc, id);
                 await context.Roles.AddAsync(role);
             }
         }

@@ -2,7 +2,7 @@ namespace SmartParking.Identity.Domain.Entities;
 
 public class Role
 {
-    public Guid RoleId { get; private set; }
+    public int RoleId { get; private set; }
     public string RoleName { get; private set; } = string.Empty;
     public string? Description { get; private set; }
 
@@ -11,11 +11,11 @@ public class Role
 
     private Role() { } // EF Core
 
-    public static Role Create(string roleName, string? description = null)
+    public static Role Create(string roleName, string? description = null, int roleId = 0)
     {
         return new Role
         {
-            RoleId = Guid.NewGuid(),
+            RoleId = roleId,
             RoleName = roleName,
             Description = description
         };
