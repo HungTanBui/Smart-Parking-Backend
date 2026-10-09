@@ -1,0 +1,52 @@
+version: '3.8'
+
+services:
+  # ============ API GATEWAY ============
+  api-gateway:
+    build:
+      context: .
+      dockerfile: src/ApiGateway/SmartParking.ApiGateway/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+    depends_on:
+      - identity-service
+    networks:
+      - smartparking-net
+
+  # ============ MICROSERVICES ============
+  identity-service:
+    build:
+      context: .
+      dockerfile: src/Services/Identity/SmartParking.Identity.API/Dockerfile
+    ports:
+      - "5001:5001"   # REST
+      - "5101:5101"   # gRPC
+    environment:
+      - ConnectionStrings__IdentityDb=Server=sqlserver;Database=SmartParking_Identity;User Id=sa;Password=YourStrong@Password;TrustServerCertificate=true;
+    depends_on:
+      - sqlserver
+    networks:
+      - smartparking-net
+
+  # ============ SQL SERVER ============
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    ports:
+      - "1433:1433"
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=YourStrong@Password
+      - MSSQL_PID=Express
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    networks:
+      - smartparking-net
+
+networks:
+  smartparking-net:
+    driver: bridge
+
+volumes:
+  sqlserver_data:

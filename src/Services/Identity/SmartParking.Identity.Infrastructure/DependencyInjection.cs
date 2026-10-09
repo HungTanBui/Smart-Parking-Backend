@@ -1,0 +1,46 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using SmartParking.Identity.Domain.Interfaces;
+using SmartParking.Identity.Infrastructure.Persistence;
+using SmartParking.Identity.Infrastructure.Persistence.Repositories;
+
+namespace SmartParking.Identity.Infrastructure;
+
+/// <summary>
+/// Registers all Infrastructure services.
+/// Called from Program.cs to keep startup clean.
+/// </summary>
+public static class DependencyInjection
+{
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        // EF Core
+        services.AddDbContext<IdentityDbContext>(options =>
+            options.UseSqlServer(
+                configuration.GetConnectionString("IdentityDb"),
+                b => b.MigrationsAssembly(typeof(IdentityDbContext).Assembly.FullName)));
+
+        // Repositories
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IRoleRepository, RoleRepository>();
+
+        // Authentication
+        services.Configure<SmartParking.Identity.Infrastructure.Authentication.JwtSettings>(
+            configuration.GetSection(SmartParking.Identity.Infrastructure.Authentication.JwtSettings.SectionName));
+        services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IJwtProvider, SmartParking.Identity.Infrastructure.Authentication.JwtProvider>();
+        services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IPasswordHasher, SmartParking.Identity.Infrastructure.Authentication.PasswordHasher>();
+
+        // Mail
+        services.Configure<SmartParking.Identity.Infrastructure.Mail.MailSettings>(
+            configuration.GetSection(SmartParking.Identity.Infrastructure.Mail.MailSettings.SectionName));
+        services.AddTransient<SmartParking.Identity.Application.Interfaces.Mail.IEmailService, SmartParking.Identity.Infrastructure.Mail.EmailService>();
+
+        // Background Services
+        services.AddHostedService<SmartParking.Identity.Infrastructure.BackgroundServices.UnverifiedUserCleanupBackgroundService>();
+
+        return services;
+    }
+}
