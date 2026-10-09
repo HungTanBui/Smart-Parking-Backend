@@ -37,8 +37,10 @@ public static class DependencyInjection
         var redisConnectionString = configuration.GetConnectionString("Redis") ?? "localhost:6379";
         var redisOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisConnectionString);
         redisOptions.AbortOnConnectFail = false;
-        redisOptions.ConnectRetry = 5;
-        redisOptions.ConnectTimeout = 5000;
+        redisOptions.ConnectRetry = 1;
+        redisOptions.ConnectTimeout = 1000;
+        redisOptions.SyncTimeout = 1000;
+        redisOptions.AsyncTimeout = 1000;
         services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
             StackExchange.Redis.ConnectionMultiplexer.Connect(redisOptions));
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IUserSessionService, SmartParking.Identity.Infrastructure.Authentication.UserSessionService>();

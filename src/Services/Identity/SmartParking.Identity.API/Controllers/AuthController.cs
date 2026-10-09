@@ -82,6 +82,53 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
+    /// Request a 6-digit password reset OTP code sent to email.
+    /// </summary>
+    [HttpPost("forgot-password")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var command = new SmartParking.Identity.Application.Features.Auth.Commands.ForgotPassword.ForgotPasswordCommand(request.Email);
+        await _sender.Send(command, cancellationToken);
+
+        return Ok(ApiResponse.SuccessResult("Mã xác thực đặt lại mật khẩu đã được gửi đến email của bạn."));
+    }
+
+    /// <summary>
+    /// Verify 6-digit password reset OTP code.
+    /// </summary>
+    [HttpPost("verify-reset-code")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> VerifyResetCode([FromBody] VerifyResetCodeRequest request, CancellationToken cancellationToken)
+    {
+        var command = new SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode.VerifyResetCodeCommand(request.Email, request.Code);
+        await _sender.Send(command, cancellationToken);
+
+        return Ok(ApiResponse.SuccessResult("Mã xác thực hợp lệ."));
+    }
+
+    /// <summary>
+    /// Reset password using 6-digit OTP code.
+    /// </summary>
+    [HttpPost("reset-password")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var command = new SmartParking.Identity.Application.Features.Auth.Commands.ResetPassword.ResetPasswordCommand(
+            request.Email,
+            request.Code,
+            request.NewPassword,
+            request.ConfirmPassword
+        );
+        await _sender.Send(command, cancellationToken);
+
+        return Ok(ApiResponse.SuccessResult("Mật khẩu đã được đặt lại thành công. Bạn có thể đăng nhập bằng mật khẩu mới."));
+    }
+
+    /// <summary>
     /// Authenticate a user and receive JWT access token.
     /// </summary>
     [HttpPost("login")]

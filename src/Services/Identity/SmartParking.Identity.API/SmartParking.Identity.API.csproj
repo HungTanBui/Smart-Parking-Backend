@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\SmartParking.Identity.Application\SmartParking.Identity.Application.csproj" />
     <ProjectReference Include="..\SmartParking.Identity.Infrastructure\SmartParking.Identity.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>

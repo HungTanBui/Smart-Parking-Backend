@@ -21,6 +21,32 @@ public class EmailService : IEmailService
 
     public async Task SendVerificationEmailAsync(string toEmail, string fullName, string verificationCode, CancellationToken cancellationToken = default)
     {
+        var subject = $"{verificationCode} is your Smart Parking verification code";
+        var textBody = BuildVerificationPlainTextBody(fullName, verificationCode);
+        var htmlBody = BuildVerificationHtmlBody(fullName, verificationCode);
+
+        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Verification", verificationCode, cancellationToken);
+    }
+
+    public async Task SendPasswordResetEmailAsync(string toEmail, string fullName, string resetCode, CancellationToken cancellationToken = default)
+    {
+        var subject = $"{resetCode} là mã xác thực đặt lại mật khẩu Smart Parking";
+        var textBody = BuildPasswordResetPlainTextBody(fullName, resetCode);
+        var htmlBody = BuildPasswordResetHtmlBody(fullName, resetCode);
+
+        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Password Reset", resetCode, cancellationToken);
+    }
+
+    private async Task SendEmailCoreAsync(
+        string toEmail,
+        string fullName,
+        string subject,
+        string textBody,
+        string htmlBody,
+        string actionName,
+        string code,
+        CancellationToken cancellationToken)
+    {
         // 1. Check if developer has not yet configured actual Gmail credentials in appsettings.json
         if (IsPlaceholderCredentials(_mailSettings.SenderEmail, _mailSettings.Password))
         {
@@ -28,14 +54,11 @@ public class EmailService : IEmailService
                 "========================================================================================\n" +
                 "[SMTP NOTICE - DEV MODE] Email credentials in appsettings.json are still placeholders!\n" +
                 "  SenderEmail: {Sender}\n" +
+                "  Action: {Action}\n" +
                 "  Target: {Email} ({FullName})\n" +
-                "  >>> VERIFICATION OTP CODE IS: [{Code}] <<<\n" +
-                "To send real emails to your Gmail inbox:\n" +
-                "  1. Go to Google Account -> Security -> 2-Step Verification -> App Passwords.\n" +
-                "  2. Create a 16-character App Password (e.g. 'abcd efgh ijkl mnop').\n" +
-                "  3. Put your Gmail & 16-character password into 'MailSettings' in appsettings.json.\n" +
+                "  >>> {Action} OTP CODE IS: [{Code}] <<<\n" +
                 "========================================================================================",
-                _mailSettings.SenderEmail, toEmail, fullName, verificationCode);
+                _mailSettings.SenderEmail, actionName, toEmail, fullName, actionName, code);
             return;
         }
 
@@ -43,8 +66,6 @@ public class EmailService : IEmailService
         try
         {
             var message = new MimeMessage();
-
-            // Set standard anti-spam headers
             message.Date = DateTimeOffset.UtcNow;
 
             var domain = "gmail.com";
@@ -63,50 +84,49 @@ public class EmailService : IEmailService
             message.ReplyTo.Add(new MailboxAddress(senderDisplayName, _mailSettings.SenderEmail));
             message.To.Add(new MailboxAddress(fullName, toEmail));
 
-            // Clean, non-spammy subject line with OTP code and brand name
-            message.Subject = $"{verificationCode} is your Smart Parking verification code";
+            message.Subject = subject;
             message.Priority = MessagePriority.Normal;
             message.Headers.Add("X-Mailer", "SmartParking Security System");
             message.Headers.Add("X-Auto-Response-Suppress", "All");
 
-            // Multi-part alternative: Provide both plain text and HTML to satisfy spam filters
             var bodyBuilder = new BodyBuilder
             {
-                TextBody = BuildVerificationPlainTextBody(fullName, verificationCode),
-                HtmlBody = BuildVerificationHtmlBody(fullName, verificationCode)
+                TextBody = textBody,
+                HtmlBody = htmlBody
             };
             message.Body = bodyBuilder.ToMessageBody();
 
             using var smtp = new SmtpClient();
-            smtp.Timeout = 15000; // 15 seconds
+            smtp.Timeout = 15000;
+            smtp.CheckCertificateRevocation = false;
 
-            // Auto-detect SSL mode: Port 465 uses SSL On Connect, Port 587 uses StartTLS
             var socketOptions = _mailSettings.Port == 465
                 ? SecureSocketOptions.SslOnConnect
                 : SecureSocketOptions.StartTls;
 
             await smtp.ConnectAsync(_mailSettings.SmtpServer, _mailSettings.Port, socketOptions, cancellationToken);
-            await smtp.AuthenticateAsync(_mailSettings.SenderEmail, _mailSettings.Password, cancellationToken);
+            var cleanEmail = _mailSettings.SenderEmail?.Trim() ?? string.Empty;
+            var cleanPassword = _mailSettings.Password?.Replace(" ", "").Trim() ?? string.Empty;
+            await smtp.AuthenticateAsync(cleanEmail, cleanPassword, cancellationToken);
             await smtp.SendAsync(message, cancellationToken);
             await smtp.DisconnectAsync(true, cancellationToken);
 
-            _logger.LogInformation("Verification email successfully sent to {Email}. Code: {Code}", toEmail, verificationCode);
+            _logger.LogInformation("{Action} email successfully sent to {Email}. Code: {Code}", actionName, toEmail, code);
         }
         catch (AuthenticationException authEx)
         {
             _logger.LogError(
                 authEx,
                 "[GMAIL SMTP AUTHENTICATION FAILED] Could not log in with {SenderEmail}. Reason: {Msg}.\n" +
-                "IMPORTANT: Google SMTP requires a 16-character 'App Password' (Mật khẩu ứng dụng) - not your personal login password!\n" +
                 "DEV FALLBACK OTP for {Email}: [{Code}]",
-                _mailSettings.SenderEmail, authEx.Message, toEmail, verificationCode);
+                _mailSettings.SenderEmail, authEx.Message, toEmail, code);
         }
         catch (Exception ex)
         {
             _logger.LogError(
                 ex,
-                "[SMTP SEND ERROR] Failed to send email to {Email}. Reason: {Msg}.\nDEV FALLBACK OTP: [{Code}]",
-                toEmail, ex.Message, verificationCode);
+                "[SMTP SEND ERROR] Failed to send {Action} email to {Email}. Reason: {Msg}.\nDEV FALLBACK OTP: [{Code}]",
+                actionName, toEmail, ex.Message, code);
         }
     }
 
@@ -215,6 +235,105 @@ public class EmailService : IEmailService
                                     </p>
                                     <p style="margin: 0; font-size: 11px; color: #94a3b8;">
                                         Automated transactional security email. Please do not reply directly.
+                                    </p>
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+            </table>
+        </body>
+        </html>
+        """;
+    }
+
+    private static string BuildPasswordResetPlainTextBody(string fullName, string code)
+    {
+        return $"""
+        Smart Parking System - Đặt lại mật khẩu
+
+        Xin chào {fullName},
+
+        Hệ thống nhận được yêu cầu đặt lại mật khẩu cho tài khoản Smart Parking của bạn.
+        Vui lòng sử dụng mã xác nhận OTP 6 số dưới đây:
+
+        Mã OTP xác nhận: {code}
+        (Mã có hiệu lực trong 15 phút)
+
+        Lưu ý bảo mật:
+        Tuyệt đối không cung cấp mã OTP này cho bất kỳ ai để đảm bảo an toàn cho tài khoản của bạn.
+        Nếu bạn không yêu cầu đặt lại mật khẩu, vui lòng bỏ qua email này.
+
+        ---
+        © 2026 Smart Parking System. All rights reserved.
+        """;
+    }
+
+    private static string BuildPasswordResetHtmlBody(string fullName, string code)
+    {
+        return $$"""
+        <!DOCTYPE html>
+        <html lang="vi">
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>Smart Parking - Đặt lại mật khẩu</title>
+        </head>
+        <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
+            <div style="display: none; max-height: 0px; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: #ffffff;">
+                Mã OTP đặt lại mật khẩu của bạn là {{code}}. Mã có hiệu lực trong 15 phút.
+            </div>
+
+            <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; padding: 30px 15px;">
+                <tr>
+                    <td align="center">
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 540px; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+                            <!-- Header -->
+                            <tr>
+                                <td style="background-color: #0b3b2c; padding: 32px 30px; text-align: center;">
+                                    <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 700; letter-spacing: 0.5px;">SPACEIN SMART PARKING</h1>
+                                    <p style="margin: 6px 0 0 0; color: #a7f3d0; font-size: 13px;">Yêu cầu đặt lại mật khẩu tài khoản</p>
+                                </td>
+                            </tr>
+                            
+                            <!-- Content -->
+                            <tr>
+                                <td style="padding: 36px 30px 30px 30px;">
+                                    <h2 style="margin: 0 0 16px 0; font-size: 18px; font-weight: 600; color: #0f172a;">
+                                        Xin chào {{fullName}},
+                                    </h2>
+                                    <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 22px; color: #475569;">
+                                        Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn. Vui lòng nhập mã OTP 6 chữ số dưới đây để tiếp tục tạo mật khẩu mới:
+                                    </p>
+
+                                    <!-- OTP Box -->
+                                    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 28px 0;">
+                                        <tr>
+                                            <td align="center" style="background-color: #f0fdf4; border: 2px dashed #10b981; border-radius: 10px; padding: 20px;">
+                                                <div style="font-size: 36px; font-weight: 800; letter-spacing: 8px; color: #0b3b2c; font-family: 'Courier New', monospace;">
+                                                    {{code}}
+                                                </div>
+                                                <div style="margin-top: 8px; font-size: 12px; color: #059669; font-weight: 600;">
+                                                    Hiệu lực trong 15 phút
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    </table>
+
+                                    <p style="margin: 0 0 8px 0; font-size: 14px; line-height: 20px; color: #64748b;">
+                                        <strong>Lưu ý bảo mật:</strong> Tuyệt đối không cung cấp mã xác thực này cho người khác.
+                                    </p>
+                                    <p style="margin: 0; font-size: 13px; line-height: 20px; color: #94a3b8;">
+                                        Nếu bạn không yêu cầu đặt lại mật khẩu, bạn có thể an tâm bỏ qua email này.
+                                    </p>
+                                </td>
+                            </tr>
+
+                            <!-- Footer -->
+                            <tr>
+                                <td style="background-color: #f8fafc; padding: 20px 30px; text-align: center; border-top: 1px solid #e2e8f0;">
+                                    <p style="margin: 0 0 4px 0; font-size: 12px; color: #64748b;">
+                                        &copy; 2026 SPACEIN Smart Parking System. All rights reserved.
                                     </p>
                                 </td>
                             </tr>

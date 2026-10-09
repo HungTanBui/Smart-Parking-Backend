@@ -2,6 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Identity.Application;
 using SmartParking.Identity.Infrastructure;
 using SmartParking.Identity.Infrastructure.Persistence;
+using SmartParking.Shared.Infrastructure.Configuration;
+
+// Load local environment variables from .env if present
+DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 

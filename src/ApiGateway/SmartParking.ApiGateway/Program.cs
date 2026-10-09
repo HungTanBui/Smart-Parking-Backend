@@ -1,4 +1,8 @@
+using SmartParking.Shared.Infrastructure.Configuration;
 using Yarp.ReverseProxy.Configuration;
+
+// Load local environment variables from .env if present
+DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 

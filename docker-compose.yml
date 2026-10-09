@@ -24,8 +24,12 @@ services:
       - "5001:5001"   # REST
       - "5101:5101"   # gRPC
     environment:
-      - ConnectionStrings__IdentityDb=Server=sqlserver;Database=SmartParking_Identity;User Id=sa;Password=YourStrong@Password;TrustServerCertificate=true;
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - ConnectionStrings__IdentityDb=Server=sqlserver;Database=SmartParking_Identity;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
+      - JwtSettings__Secret=${JWT_SECRET:-SuperSecretKeyForSmartParkingSystem_MakeItAtLeast32BytesLong!}
+      - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL:-your-gmail@gmail.com}
+      - MailSettings__Password=${MAIL_PASSWORD:-your-gmail-app-password}
     depends_on:
       - sqlserver
       - redis
@@ -39,7 +43,7 @@ services:
       - "1433:1433"
     environment:
       - ACCEPT_EULA=Y
-      - SA_PASSWORD=YourStrong@Password
+      - SA_PASSWORD=${SA_PASSWORD:-YourStrong@Password}
       - MSSQL_PID=Express
     volumes:
       - sqlserver_data:/var/opt/mssql
