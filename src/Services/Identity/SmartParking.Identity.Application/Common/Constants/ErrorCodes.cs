@@ -18,6 +18,10 @@ public static class ErrorCodes
     // Verification Code Errors
     public const string VerificationCodeInvalidOrExpired = "AUTH_CODE_INVALID_OR_EXPIRED";
     public const string VerificationCodeFailedToSend = "AUTH_CODE_SEND_FAILED";
+
+    // Session Errors
+    public const string SessionTerminated = "SESSION_TERMINATED";
+    public const string SessionExpiredOrInvalid = "SESSION_EXPIRED_OR_INVALID";
 }
 
 public static class AuthMessages

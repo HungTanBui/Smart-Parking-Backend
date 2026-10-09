@@ -20,3 +20,7 @@ public record LoginRequest(
     string Email,
     string Password
 );
+
+public record RefreshTokenRequest(
+    string RefreshToken
+);

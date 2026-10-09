@@ -34,16 +34,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.AvatarUrl)
             .HasMaxLength(500);
 
-        builder.Property(x => x.RefreshToken)
-            .HasMaxLength(200);
-
         builder.Property(x => x.IsEmailVerified)
             .HasDefaultValue(false);
-
-        builder.Property(x => x.VerificationCode)
-            .HasMaxLength(10);
-
-        builder.Property(x => x.VerificationCodeExpiryTime);
 
         builder.HasOne(x => x.Role)
             .WithMany(x => x.Users)

@@ -15,17 +15,20 @@ public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, Register
     private readonly IRoleRepository _roleRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IEmailService _emailService;
+    private readonly IVerificationCodeService _verificationCodeService;
 
     public RegisterUserHandler(
         IUserRepository userRepository,
         IRoleRepository roleRepository,
         IPasswordHasher passwordHasher,
-        IEmailService emailService)
+        IEmailService emailService,
+        IVerificationCodeService verificationCodeService)
     {
         _userRepository = userRepository;
         _roleRepository = roleRepository;
         _passwordHasher = passwordHasher;
         _emailService = emailService;
+        _verificationCodeService = verificationCodeService;
     }
 
     public async Task<RegisterUserResult> Handle(RegisterUserCommand request, CancellationToken cancellationToken)
@@ -44,10 +47,16 @@ public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, Register
 
                 existingUser.Update(request.FullName.Trim(), existingUser.PhoneNumber, existingUser.AvatarUrl);
                 existingUser.ChangePassword(newHashedPassword);
-                existingUser.SetVerificationCode(newVerificationCode, DateTime.UtcNow.AddMinutes(15));
 
                 _userRepository.Update(existingUser);
                 await _userRepository.SaveChangesAsync(cancellationToken);
+
+                // Save OTP code to Redis (15 mins TTL)
+                await _verificationCodeService.SaveVerificationCodeAsync(
+                    existingUser.Email,
+                    newVerificationCode,
+                    TimeSpan.FromMinutes(15),
+                    cancellationToken);
 
                 // Fire-and-forget email sending in background task without awaiting SMTP
                 var userEmail = existingUser.Email;
@@ -95,11 +104,15 @@ public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, Register
             roleId: userRole.RoleId
         );
 
-        // Set 6-digit verification code with 15 minutes expiration
-        user.SetVerificationCode(verificationCode, DateTime.UtcNow.AddMinutes(15));
-
         await _userRepository.AddAsync(user, cancellationToken);
         await _userRepository.SaveChangesAsync(cancellationToken);
+
+        // Save OTP code to Redis (15 mins TTL)
+        await _verificationCodeService.SaveVerificationCodeAsync(
+            user.Email,
+            verificationCode,
+            TimeSpan.FromMinutes(15),
+            cancellationToken);
 
         // Fire-and-forget email sending in background task without awaiting SMTP
         var targetEmail = user.Email;

@@ -11,11 +11,7 @@ public class User
     public bool Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public string? AvatarUrl { get; private set; }
-    public string? RefreshToken { get; private set; }
-    public DateTime? RefreshTokenExpiryTime { get; private set; }
     public bool IsEmailVerified { get; private set; }
-    public string? VerificationCode { get; private set; }
-    public DateTime? VerificationCodeExpiryTime { get; private set; }
 
     // Navigation
     public Role Role { get; private set; } = null!;
@@ -56,42 +52,9 @@ public class User
         RoleId = roleId;
     }
 
-    public void SetVerificationCode(string code, DateTime expiryTime)
+    public void MarkEmailAsVerified()
     {
-        VerificationCode = code;
-        VerificationCodeExpiryTime = expiryTime;
-    }
-
-    public bool VerifyEmail(string code)
-    {
-        if (string.IsNullOrWhiteSpace(VerificationCode) ||
-            VerificationCodeExpiryTime == null ||
-            VerificationCodeExpiryTime < DateTime.UtcNow)
-        {
-            return false;
-        }
-
-        if (VerificationCode != code)
-        {
-            return false;
-        }
-
         IsEmailVerified = true;
-        VerificationCode = null;
-        VerificationCodeExpiryTime = null;
-        return true;
-    }
-
-    public void UpdateRefreshToken(string refreshToken, DateTime expiryTime)
-    {
-        RefreshToken = refreshToken;
-        RefreshTokenExpiryTime = expiryTime;
-    }
-
-    public void RevokeRefreshToken()
-    {
-        RefreshToken = null;
-        RefreshTokenExpiryTime = null;
     }
 
     public void Deactivate() => Status = false;

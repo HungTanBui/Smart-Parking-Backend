@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Application.Interfaces.Mail;
 using SmartParking.Identity.Domain.Interfaces;
 
@@ -10,11 +11,16 @@ public class ResendCodeHandler : IRequestHandler<ResendCodeCommand, bool>
 {
     private readonly IUserRepository _userRepository;
     private readonly IEmailService _emailService;
+    private readonly IVerificationCodeService _verificationCodeService;
 
-    public ResendCodeHandler(IUserRepository userRepository, IEmailService emailService)
+    public ResendCodeHandler(
+        IUserRepository userRepository,
+        IEmailService emailService,
+        IVerificationCodeService verificationCodeService)
     {
         _userRepository = userRepository;
         _emailService = emailService;
+        _verificationCodeService = verificationCodeService;
     }
 
     public async Task<bool> Handle(ResendCodeCommand request, CancellationToken cancellationToken)
@@ -33,10 +39,13 @@ public class ResendCodeHandler : IRequestHandler<ResendCodeCommand, bool>
         }
 
         var newCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
-        user.SetVerificationCode(newCode, DateTime.UtcNow.AddMinutes(15));
 
-        _userRepository.Update(user);
-        await _userRepository.SaveChangesAsync(cancellationToken);
+        // Save OTP to Redis with 15 mins expiry (no DB write needed)
+        await _verificationCodeService.SaveVerificationCodeAsync(
+            user.Email,
+            newCode,
+            TimeSpan.FromMinutes(15),
+            cancellationToken);
 
         // Fire-and-forget email sending in background task without awaiting SMTP
         var targetEmail = user.Email;
