@@ -50,6 +50,14 @@ public class ExceptionHandlingMiddleware
                 break;
             }
 
+            case KeyNotFoundException keyNotFoundException:
+            {
+                context.Response.StatusCode = (int)HttpStatusCode.NotFound;
+                var response = ApiResponse.FailureResult(keyNotFoundException.Message);
+                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions));
+                break;
+            }
+
             case InvalidOperationException invalidOperationException:
             {
                 int statusCode;

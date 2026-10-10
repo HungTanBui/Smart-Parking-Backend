@@ -42,6 +42,24 @@ public class User
         AvatarUrl = avatarUrl;
     }
 
+    public void UpdateProfile(string? fullName, string? phoneNumber, string? avatarUrl = null)
+    {
+        if (!string.IsNullOrWhiteSpace(fullName))
+        {
+            FullName = fullName.Trim();
+        }
+
+        if (phoneNumber != null)
+        {
+            PhoneNumber = string.IsNullOrWhiteSpace(phoneNumber) ? null : phoneNumber.Trim();
+        }
+
+        if (avatarUrl != null)
+        {
+            AvatarUrl = string.IsNullOrWhiteSpace(avatarUrl) ? null : avatarUrl.Trim();
+        }
+    }
+
     public void ChangePassword(string newPassword)
     {
         Password = newPassword;

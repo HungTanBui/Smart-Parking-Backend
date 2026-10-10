@@ -22,4 +22,13 @@ public static class HttpContextExtensions
         var userAgent = httpContext.Request.Headers["User-Agent"].FirstOrDefault();
         return string.IsNullOrWhiteSpace(userAgent) ? "Unknown" : userAgent;
     }
+
+    public static Guid? GetUserId(this System.Security.Claims.ClaimsPrincipal principal)
+    {
+        var id = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+              ?? principal.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value
+              ?? principal.FindFirst("sub")?.Value;
+
+        return Guid.TryParse(id, out var guid) ? guid : null;
+    }
 }
