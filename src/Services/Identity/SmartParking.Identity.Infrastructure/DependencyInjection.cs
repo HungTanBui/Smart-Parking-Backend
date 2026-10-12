@@ -33,6 +33,11 @@ public static class DependencyInjection
         services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IJwtProvider, SmartParking.Identity.Infrastructure.Authentication.JwtProvider>();
         services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IPasswordHasher, SmartParking.Identity.Infrastructure.Authentication.PasswordHasher>();
 
+        // Google Sign-In (ID token validation)
+        services.Configure<SmartParking.Identity.Infrastructure.Authentication.GoogleSettings>(
+            configuration.GetSection(SmartParking.Identity.Infrastructure.Authentication.GoogleSettings.SectionName));
+        services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IGoogleTokenValidator, SmartParking.Identity.Infrastructure.Authentication.GoogleTokenValidator>();
+
         // Redis & Session Management
         var redisConnectionString = configuration.GetConnectionString("Redis") ?? "localhost:6379";
         var redisOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisConnectionString);

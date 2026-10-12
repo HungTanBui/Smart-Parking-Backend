@@ -88,6 +88,10 @@ public static class DotEnv
                     Environment.SetEnvironmentVariable("JwtSettings__RefreshTokenExpiryDays", val);
                     break;
 
+                case "GOOGLE_CLIENT_ID":
+                    Environment.SetEnvironmentVariable("GoogleSettings__ClientId", val);
+                    break;
+
                 case "MAIL_SMTP_SERVER":
                     Environment.SetEnvironmentVariable("MailSettings__SmtpServer", val);
                     break;

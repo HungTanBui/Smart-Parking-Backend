@@ -4,6 +4,7 @@ using SmartParking.Identity.API.DTOs;
 using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Features.Auth.Commands.GoogleLogin;
 using SmartParking.Identity.Application.Features.Auth.Commands.Login;
 using SmartParking.Identity.Application.Features.Auth.Commands.Register;
 using SmartParking.Identity.Application.Features.Auth.Commands.ResendCode;
@@ -140,6 +141,36 @@ public class AuthController : ControllerBase
         var clientIp = HttpContext.GetClientIpAddress();
         var deviceInfo = HttpContext.GetUserAgent();
         var command = new LoginCommand(request.Email, request.Password, clientIp, deviceInfo);
+        var result = await _sender.Send(command, cancellationToken);
+
+        var response = new LoginResponse(
+            result.AccessToken,
+            result.RefreshToken,
+            result.TokenType,
+            result.ExpiresIn,
+            new UserResponse(
+                result.User.UserId,
+                result.User.Email,
+                result.User.FullName,
+                result.User.Role
+            )
+        );
+
+        return Ok(ApiResponse<LoginResponse>.Ok(response, AuthMessages.LoginSuccess));
+    }
+
+    /// <summary>
+    /// Sign in with a Google ID token (Google Identity Services) and receive the system's JWT access token.
+    /// </summary>
+    [HttpPost("google")]
+    [ProducesResponseType(typeof(ApiResponse<LoginResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GoogleLogin([FromBody] GoogleLoginRequest request, CancellationToken cancellationToken)
+    {
+        var clientIp = HttpContext.GetClientIpAddress();
+        var deviceInfo = HttpContext.GetUserAgent();
+        var command = new GoogleLoginCommand(request.IdToken, clientIp, deviceInfo);
         var result = await _sender.Send(command, cancellationToken);
 
         var response = new LoginResponse(

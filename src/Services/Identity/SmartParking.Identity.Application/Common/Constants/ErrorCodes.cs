@@ -59,6 +59,14 @@ public static class AuthMessages
     public const string AccountDeactivated = "Your account has been deactivated. Please contact support.";
     public const string UserNotFound = "User not found.";
     public const string DefaultRoleNotFound = "Default role 'User' not found. Please ensure database is seeded.";
+    public const string PasswordNotSet = "Tài khoản này được tạo bằng Google. Vui lòng đăng nhập bằng Google hoặc dùng chức năng Quên mật khẩu để tạo mật khẩu.";
+    public const string ChangePasswordNotSet = "Tài khoản của bạn chưa có mật khẩu. Vui lòng dùng chức năng Quên mật khẩu để tạo mật khẩu.";
+
+    // Google Sign-In
+    public const string GoogleIdTokenRequired = "Thiếu thông tin đăng nhập Google. Vui lòng thử lại.";
+    public const string GoogleTokenInvalid = "Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.";
+    public const string GoogleEmailNotVerified = "Email Google của bạn chưa được xác minh. Vui lòng xác minh email với Google rồi thử lại.";
+    public const string GoogleLoginNotConfigured = "Đăng nhập Google chưa được cấu hình trên máy chủ. Vui lòng dùng email và mật khẩu hoặc liên hệ quản trị viên.";
 
     // Success Messages
     public const string RegistrationSuccess = "User registered successfully. Please check your email for the 6-digit verification code.";

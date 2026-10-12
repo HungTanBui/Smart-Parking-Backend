@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Interfaces;
 
@@ -28,8 +29,14 @@ public class ChangePasswordHandler : IRequestHandler<ChangePasswordCommand, bool
             throw new KeyNotFoundException("Không tìm thấy người dùng trong hệ thống (User not found).");
         }
 
+        // Account created via Google has no password to verify against
+        if (!user.HasPassword)
+        {
+            throw new InvalidOperationException(AuthMessages.ChangePasswordNotSet);
+        }
+
         // Verify current password
-        var isOldPasswordValid = _passwordHasher.Verify(request.OldPassword, user.Password);
+        var isOldPasswordValid = _passwordHasher.Verify(request.OldPassword, user.Password!);
         if (!isOldPasswordValid)
         {
             throw new InvalidOperationException("Mật khẩu hiện tại không chính xác (Current password is incorrect).");

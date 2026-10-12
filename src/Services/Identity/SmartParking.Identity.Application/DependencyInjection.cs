@@ -3,6 +3,8 @@ using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Identity.Application.Common.Behaviors;
+using SmartParking.Identity.Application.Common.Services;
+using SmartParking.Identity.Application.Interfaces.Auth;
 
 namespace SmartParking.Identity.Application;
 
@@ -19,6 +21,8 @@ public static class DependencyInjection
         });
 
         services.AddValidatorsFromAssembly(assembly);
+
+        services.AddScoped<IAuthTokenIssuer, AuthTokenIssuer>();
 
         return services;
     }

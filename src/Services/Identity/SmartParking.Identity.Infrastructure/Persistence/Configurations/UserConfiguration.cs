@@ -21,8 +21,14 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .IsUnique();
 
         builder.Property(x => x.Password)
-            .HasMaxLength(512)
-            .IsRequired();
+            .HasMaxLength(512);
+
+        builder.Property(x => x.GoogleSubject)
+            .HasMaxLength(255);
+
+        builder.HasIndex(x => x.GoogleSubject)
+            .IsUnique()
+            .HasFilter("[GoogleSubject] IS NOT NULL");
 
         builder.Property(x => x.FullName)
             .HasMaxLength(200)
