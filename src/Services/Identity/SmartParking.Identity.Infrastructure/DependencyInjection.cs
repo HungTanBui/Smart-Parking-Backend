@@ -51,6 +51,11 @@ public static class DependencyInjection
             configuration.GetSection(SmartParking.Identity.Infrastructure.Mail.MailSettings.SectionName));
         services.AddTransient<SmartParking.Identity.Application.Interfaces.Mail.IEmailService, SmartParking.Identity.Infrastructure.Mail.EmailService>();
 
+        // Cloudinary Storage
+        services.Configure<SmartParking.Identity.Infrastructure.Storage.CloudinarySettings>(
+            configuration.GetSection(SmartParking.Identity.Infrastructure.Storage.CloudinarySettings.SectionName));
+        services.AddScoped<SmartParking.Identity.Application.Interfaces.Storage.ICloudinaryService, SmartParking.Identity.Infrastructure.Storage.CloudinaryService>();
+
         // Background Services
         services.AddHostedService<SmartParking.Identity.Infrastructure.BackgroundServices.UnverifiedUserCleanupBackgroundService>();
 

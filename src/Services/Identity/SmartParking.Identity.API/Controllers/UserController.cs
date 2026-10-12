@@ -52,7 +52,7 @@ public class UserController : ControllerBase
     }
 
     /// <summary>
-    /// Update current user account information (full name, phone number, avatar URL).
+    /// Update current user account information (full name, phone number, avatar blob data).
     /// User ID is automatically extracted from JWT token.
     /// </summary>
     [HttpPatch("profile")]
@@ -60,7 +60,7 @@ public class UserController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> UpdateProfile(UpdateProfileRequest request, CancellationToken cancellationToken)
     {
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
@@ -68,7 +68,12 @@ public class UserController : ControllerBase
             return Unauthorized(ApiResponse.FailureResult("User is not authenticated."));
         }
 
-        var command = new UpdateProfileCommand(currentUserId.Value, request.FullName, request.PhoneNumber, request.AvatarUrl);
+        var command = new UpdateProfileCommand(
+            currentUserId.Value,
+            request.FullName,
+            request.PhoneNumber,
+            request.AvatarData,
+            request.RemoveAvatar);
         var result = await _sender.Send(command, cancellationToken);
 
         var response = new UserProfileResponse(

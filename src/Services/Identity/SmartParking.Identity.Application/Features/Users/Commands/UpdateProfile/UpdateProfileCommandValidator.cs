@@ -5,6 +5,8 @@ namespace SmartParking.Identity.Application.Features.Users.Commands.UpdateProfil
 
 public class UpdateProfileCommandValidator : AbstractValidator<UpdateProfileCommand>
 {
+    private const int MaxAvatarSizeInBytes = 5 * 1024 * 1024; // 5 MB
+
     public UpdateProfileCommandValidator()
     {
         RuleFor(x => x.UserId)
@@ -25,10 +27,11 @@ public class UpdateProfileCommandValidator : AbstractValidator<UpdateProfileComm
                 .WithMessage("Phone number must contain between 8 and 15 digits.");
         });
 
-        When(x => !string.IsNullOrEmpty(x.AvatarUrl), () =>
+        When(x => x.AvatarData != null && x.AvatarData.Length > 0, () =>
         {
-            RuleFor(x => x.AvatarUrl)
-                .MaximumLength(500).WithMessage("Avatar URL must not exceed 500 characters.");
+            RuleFor(x => x.AvatarData!.Length)
+                .LessThanOrEqualTo(MaxAvatarSizeInBytes)
+                .WithMessage("Avatar image size must not exceed 5 MB.");
         });
     }
 }

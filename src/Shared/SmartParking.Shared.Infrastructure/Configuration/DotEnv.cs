@@ -126,6 +126,16 @@ public static class DotEnv
                 case "ADMIN_PHONE":
                     Environment.SetEnvironmentVariable("DefaultAdmin__PhoneNumber", val);
                     break;
+
+                case "CLOUDINARY_CLOUD_NAME":
+                    Environment.SetEnvironmentVariable("CloudinarySettings__CloudName", val);
+                    break;
+                case "CLOUDINARY_API_KEY":
+                    Environment.SetEnvironmentVariable("CloudinarySettings__ApiKey", val);
+                    break;
+                case "CLOUDINARY_API_SECRET":
+                    Environment.SetEnvironmentVariable("CloudinarySettings__ApiSecret", val);
+                    break;
             }
         }
     }

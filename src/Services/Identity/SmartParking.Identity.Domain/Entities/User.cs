@@ -42,7 +42,7 @@ public class User
         AvatarUrl = avatarUrl;
     }
 
-    public void UpdateProfile(string? fullName, string? phoneNumber, string? avatarUrl = null)
+    public void UpdateProfile(string? fullName, string? phoneNumber, string? avatarUrl = null, bool removeAvatar = false)
     {
         if (!string.IsNullOrWhiteSpace(fullName))
         {
@@ -54,7 +54,11 @@ public class User
             PhoneNumber = string.IsNullOrWhiteSpace(phoneNumber) ? null : phoneNumber.Trim();
         }
 
-        if (avatarUrl != null)
+        if (removeAvatar)
+        {
+            AvatarUrl = null;
+        }
+        else if (avatarUrl != null)
         {
             AvatarUrl = string.IsNullOrWhiteSpace(avatarUrl) ? null : avatarUrl.Trim();
         }
