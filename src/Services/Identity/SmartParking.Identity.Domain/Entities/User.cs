@@ -4,7 +4,7 @@ public class User
 {
     public Guid UserId { get; private set; }
     public string Email { get; private set; } = string.Empty;
-    public string Password { get; private set; } = string.Empty;
+    public string? Password { get; private set; }
     public string FullName { get; private set; } = string.Empty;
     public string? PhoneNumber { get; private set; }
     public int RoleId { get; private set; }
@@ -12,6 +12,9 @@ public class User
     public DateTime CreatedAt { get; private set; }
     public string? AvatarUrl { get; private set; }
     public bool IsEmailVerified { get; private set; }
+    public string? GoogleSubject { get; private set; }
+
+    public bool HasPassword => !string.IsNullOrEmpty(Password);
 
     // Navigation
     public Role Role { get; private set; } = null!;
@@ -32,6 +35,24 @@ public class User
             CreatedAt = DateTime.UtcNow,
             AvatarUrl = avatarUrl,
             IsEmailVerified = false
+        };
+    }
+
+    public static User CreateFromGoogle(string email, string fullName, string? avatarUrl, string googleSubject, int roleId)
+    {
+        return new User
+        {
+            UserId = Guid.NewGuid(),
+            Email = email,
+            Password = null,
+            FullName = fullName,
+            PhoneNumber = null,
+            RoleId = roleId,
+            Status = true,
+            CreatedAt = DateTime.UtcNow,
+            AvatarUrl = avatarUrl,
+            IsEmailVerified = true,
+            GoogleSubject = googleSubject
         };
     }
 
@@ -72,6 +93,11 @@ public class User
     public void AssignRole(int roleId)
     {
         RoleId = roleId;
+    }
+
+    public void LinkGoogle(string googleSubject)
+    {
+        GoogleSubject = googleSubject;
     }
 
     public void MarkEmailAsVerified()

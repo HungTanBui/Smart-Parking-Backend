@@ -91,3 +91,19 @@ Content-Type: application/json
   "email": "testuser@yahoo.com",
   "password": "Password123!"
 }
+
+### 11. Login with Google (idToken = "credential" returned by Google Identity Services on the frontend)
+POST {{HostAddress}}/api/auth/google
+Content-Type: application/json
+
+{
+  "idToken": "<paste-google-id-token-here>"
+}
+
+### 12. Login with Google - Failed (Invalid / garbage token -> 400)
+POST {{HostAddress}}/api/auth/google
+Content-Type: application/json
+
+{
+  "idToken": "not-a-real-token"
+}
