@@ -10,6 +10,12 @@
     <Project Path="src/Services/Identity/SmartParking.Identity.Domain/SmartParking.Identity.Domain.csproj" />
     <Project Path="src/Services/Identity/SmartParking.Identity.Infrastructure/SmartParking.Identity.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Services/Parking/">
+    <Project Path="src/Services/Parking/SmartParking.Parking.API/SmartParking.Parking.API.csproj" />
+    <Project Path="src/Services/Parking/SmartParking.Parking.Application/SmartParking.Parking.Application.csproj" />
+    <Project Path="src/Services/Parking/SmartParking.Parking.Domain/SmartParking.Parking.Domain.csproj" />
+    <Project Path="src/Services/Parking/SmartParking.Parking.Infrastructure/SmartParking.Parking.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/SmartParking.Shared.Contracts/SmartParking.Shared.Contracts.csproj" />
     <Project Path="src/Shared/SmartParking.Shared.Grpc/SmartParking.Shared.Grpc.csproj" />
