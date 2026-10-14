@@ -73,7 +73,8 @@ public class UserController : ControllerBase
             request.FullName,
             request.PhoneNumber,
             request.AvatarData,
-            request.RemoveAvatar);
+            request.RemoveAvatar,
+            request.AvatarUrl);
         var result = await _sender.Send(command, cancellationToken);
 
         var response = new UserProfileResponse(

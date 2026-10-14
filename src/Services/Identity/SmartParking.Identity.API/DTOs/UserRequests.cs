@@ -11,7 +11,8 @@ public record UpdateProfileRequest(
     string? PhoneNumber,
     [property: JsonConverter(typeof(FlexibleBlobJsonConverter))]
     byte[]? AvatarData,
-    bool RemoveAvatar = false
+    bool RemoveAvatar = false,
+    string? AvatarUrl = null
 );
 
 public record ChangePasswordRequest(
@@ -45,6 +46,7 @@ public class FlexibleUpdateProfileBinder : IModelBinder
             var phoneNumber = form["phoneNumber"].FirstOrDefault();
             var removeAvatarStr = form["removeAvatar"].FirstOrDefault();
             var removeAvatar = bool.TryParse(removeAvatarStr, out var parsedRemove) && parsedRemove;
+            var avatarUrl = form["avatarUrl"].FirstOrDefault();
             byte[]? avatarBytes = null;
 
             // Check if avatarData was uploaded as a binary File / Blob in FormData
@@ -63,7 +65,7 @@ public class FlexibleUpdateProfileBinder : IModelBinder
             }
 
             bindingContext.Result = ModelBindingResult.Success(
-                new UpdateProfileRequest(fullName, phoneNumber, avatarBytes, removeAvatar));
+                new UpdateProfileRequest(fullName, phoneNumber, avatarBytes, removeAvatar, avatarUrl));
             return;
         }
 

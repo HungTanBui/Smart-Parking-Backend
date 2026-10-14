@@ -131,14 +131,14 @@ public static class DotEnv
                     Environment.SetEnvironmentVariable("DefaultAdmin__PhoneNumber", val);
                     break;
 
-                case "CLOUDINARY_CLOUD_NAME":
-                    Environment.SetEnvironmentVariable("CloudinarySettings__CloudName", val);
+                case "SUPABASE_URL":
+                    Environment.SetEnvironmentVariable("SupabaseSettings__Url", val);
                     break;
-                case "CLOUDINARY_API_KEY":
-                    Environment.SetEnvironmentVariable("CloudinarySettings__ApiKey", val);
+                case "SUPABASE_SERVICE_ROLE_KEY":
+                    Environment.SetEnvironmentVariable("SupabaseSettings__ServiceRoleKey", val);
                     break;
-                case "CLOUDINARY_API_SECRET":
-                    Environment.SetEnvironmentVariable("CloudinarySettings__ApiSecret", val);
+                case "SUPABASE_STORAGE_BUCKET":
+                    Environment.SetEnvironmentVariable("SupabaseSettings__StorageBucket", val);
                     break;
             }
         }

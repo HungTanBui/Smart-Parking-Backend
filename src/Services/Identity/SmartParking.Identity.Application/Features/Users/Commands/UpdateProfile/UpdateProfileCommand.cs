@@ -8,5 +8,6 @@ public record UpdateProfileCommand(
     string? FullName,
     string? PhoneNumber,
     byte[]? AvatarData = null,
-    bool RemoveAvatar = false
+    bool RemoveAvatar = false,
+    string? AvatarUrl = null
 ) : IRequest<UserProfileResult>;

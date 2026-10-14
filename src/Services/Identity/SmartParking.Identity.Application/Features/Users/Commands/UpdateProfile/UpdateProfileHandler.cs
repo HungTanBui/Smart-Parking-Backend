@@ -9,14 +9,14 @@ namespace SmartParking.Identity.Application.Features.Users.Commands.UpdateProfil
 public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserProfileResult>
 {
     private readonly IUserRepository _userRepository;
-    private readonly ICloudinaryService _cloudinaryService;
+    private readonly IStorageService _storageService;
 
     public UpdateProfileHandler(
         IUserRepository userRepository,
-        ICloudinaryService cloudinaryService)
+        IStorageService storageService)
     {
         _userRepository = userRepository;
-        _cloudinaryService = cloudinaryService;
+        _storageService = storageService;
     }
 
     public async Task<UserProfileResult> Handle(UpdateProfileCommand request, CancellationToken cancellationToken)
@@ -32,34 +32,50 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserPr
 
         if (request.AvatarData != null && request.AvatarData.Length > 0)
         {
-            // 1. Nếu có ảnh cũ trên Cloudinary -> gọi Cloudinary Destroy
+            // 1. Nếu người dùng đã có ảnh đại diện ban đầu -> Xóa ảnh cũ trên Storage để tránh chiếm dung lượng
             if (!string.IsNullOrWhiteSpace(user.AvatarUrl))
             {
-                await _cloudinaryService.DeleteImageByUrlAsync(user.AvatarUrl, cancellationToken);
+                await _storageService.DeleteFileByUrlAsync(user.AvatarUrl, cancellationToken);
             }
 
-            // 2. Upload AvatarData (blob) lên Cloudinary -> lấy avatarUrl mới
-            var fileName = $"avatar_{user.UserId}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
-            newAvatarUrl = await _cloudinaryService.UploadImageAsync(
+            // 2. Nhận diện định dạng ảnh và tải file mới lên Storage
+            var extension = DetectImageExtension(request.AvatarData);
+            var contentType = GetContentType(extension);
+            var fileName = $"avatars/{user.UserId}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.{extension}";
+
+            newAvatarUrl = await _storageService.UploadFileAsync(
                 request.AvatarData,
                 fileName,
-                "smartparking/avatars",
+                contentType,
                 cancellationToken);
+
+            shouldRemoveAvatar = false;
+        }
+        else if (!string.IsNullOrWhiteSpace(request.AvatarUrl))
+        {
+            // Trường hợp cập nhật link ảnh trực tiếp (VD: link ảnh từ OAuth/Google)
+            if (!string.IsNullOrWhiteSpace(user.AvatarUrl) &&
+                !string.Equals(user.AvatarUrl, request.AvatarUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                await _storageService.DeleteFileByUrlAsync(user.AvatarUrl, cancellationToken);
+            }
+
+            newAvatarUrl = request.AvatarUrl;
             shouldRemoveAvatar = false;
         }
         else if (shouldRemoveAvatar && !string.IsNullOrWhiteSpace(user.AvatarUrl))
         {
-            // Người dùng muốn xóa avatar hiện tại -> gọi Cloudinary Destroy
-            await _cloudinaryService.DeleteImageByUrlAsync(user.AvatarUrl, cancellationToken);
+            // Người dùng yêu cầu gỡ bỏ ảnh đại diện -> Xóa ảnh trên Storage
+            await _storageService.DeleteFileByUrlAsync(user.AvatarUrl, cancellationToken);
         }
 
-        // 3. Lưu thông tin và cập nhật/xóa avatarUrl trong DB
+        // 3. Cập nhật thông tin và URL ảnh mới vào Database
         user.UpdateProfile(request.FullName, request.PhoneNumber, newAvatarUrl, shouldRemoveAvatar);
 
         _userRepository.Update(user);
         await _userRepository.SaveChangesAsync(cancellationToken);
 
-        // 4. Trả về thông tin UserProfileData kèm avatarUrl mới
+        // 4. Trả về kết quả Profile đã cập nhật
         var maskedEmail = EmailMasker.Mask(user.Email);
         var roleName = user.Role?.RoleName ?? "User";
 
@@ -72,4 +88,27 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserPr
             user.AvatarUrl
         );
     }
+
+    private static string DetectImageExtension(byte[] bytes)
+    {
+        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+            return "jpg";
+        if (bytes.Length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
+            return "png";
+        if (bytes.Length >= 6 && bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46)
+            return "gif";
+        if (bytes.Length >= 12 && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
+            bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
+            return "webp";
+
+        return "jpg";
+    }
+
+    private static string GetContentType(string extension) => extension.ToLowerInvariant() switch
+    {
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => "image/jpeg"
+    };
 }
