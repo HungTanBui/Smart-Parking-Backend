@@ -11,14 +11,26 @@ set SONAR_HOST=http://localhost:9000
 set PROJECT_KEY=SmartParkingSystem
 set PROJECT_NAME=SmartParkingSystem
 
-if "%SONAR_TOKEN%"=="" (
-    echo [LUU Y] Bien moi truong SONAR_TOKEN chua duoc dat.
-    set /p SONAR_TOKEN="Nhap SonarQube Analysis Token (hoac nhan Enter de dung admin token mac dinh): "
+set CLI_TOKEN=%~1
+if not "%CLI_TOKEN%"=="" (
+    set USER_TOKEN=%CLI_TOKEN%
+) else (
+    echo [THONG BAO] Nhap Analysis Token duoc tao tu http://localhost:9000 (My Account -^> Security)
+    set /p USER_TOKEN="Nhap SonarQube Analysis Token: "
 )
 
-if "%SONAR_TOKEN%"=="" (
-    set SONAR_TOKEN=sqp_admin_token_default
+if not "%USER_TOKEN%"=="" (
+    set USER_TOKEN=%USER_TOKEN:"=%
 )
+
+if "%USER_TOKEN%"=="" (
+    echo [LOI] Token khong duoc de trong!
+    echo Vui long truy cap http://localhost:9000 de tao Token va chay lai.
+    pause
+    exit /b 1
+)
+
+set SONAR_TOKEN=%USER_TOKEN%
 
 echo.
 echo [1/4] Kiem tra cong cu dotnet-sonarscanner...
