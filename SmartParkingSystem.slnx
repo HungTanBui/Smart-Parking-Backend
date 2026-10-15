@@ -16,6 +16,12 @@
     <Project Path="src/Services/Parking/SmartParking.Parking.Domain/SmartParking.Parking.Domain.csproj" />
     <Project Path="src/Services/Parking/SmartParking.Parking.Infrastructure/SmartParking.Parking.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Services/Vehicle/">
+    <Project Path="src/Services/Vehicle/SmartParking.Vehicle.API/SmartParking.Vehicle.API.csproj" />
+    <Project Path="src/Services/Vehicle/SmartParking.Vehicle.Application/SmartParking.Vehicle.Application.csproj" />
+    <Project Path="src/Services/Vehicle/SmartParking.Vehicle.Domain/SmartParking.Vehicle.Domain.csproj" />
+    <Project Path="src/Services/Vehicle/SmartParking.Vehicle.Infrastructure/SmartParking.Vehicle.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/SmartParking.Shared.Contracts/SmartParking.Shared.Contracts.csproj" />
     <Project Path="src/Shared/SmartParking.Shared.Grpc/SmartParking.Shared.Grpc.csproj" />
@@ -24,5 +30,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/SmartParking.Identity.Tests/SmartParking.Identity.Tests.csproj" />
     <Project Path="tests/SmartParking.Parking.Tests/SmartParking.Parking.Tests.csproj" />
+    <Project Path="tests/SmartParking.Vehicle.Tests/SmartParking.Vehicle.Tests.csproj" />
   </Folder>
 </Solution>
