@@ -33,7 +33,7 @@ public class UpdateProfileHandlerTests
         var newImageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }; // JPG header
         _storageServiceMock.Setup(s => s.UploadFileAsync(
                 newImageBytes,
-                It.Is<string>(fn => fn.StartsWith("avatars/") && fn.EndsWith(".jpg")),
+                It.Is<string>(fn => fn.EndsWith(".jpg") && !fn.Contains("/")),
                 "image/jpeg",
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(newAvatarUrl);
@@ -51,10 +51,10 @@ public class UpdateProfileHandlerTests
         // 1. Verify old avatar was deleted
         _storageServiceMock.Verify(s => s.DeleteFileByUrlAsync(oldAvatarUrl, It.IsAny<CancellationToken>()), Times.Once);
 
-        // 2. Verify new avatar was uploaded
+        // 2. Verify new avatar was uploaded directly without subfolder
         _storageServiceMock.Verify(s => s.UploadFileAsync(
             newImageBytes,
-            It.Is<string>(fn => fn.StartsWith("avatars/") && fn.EndsWith(".jpg")),
+            It.Is<string>(fn => fn.EndsWith(".jpg") && !fn.Contains("/")),
             "image/jpeg",
             It.IsAny<CancellationToken>()), Times.Once);
 

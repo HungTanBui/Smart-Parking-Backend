@@ -48,7 +48,8 @@ public class AuthTokenIssuer : IAuthTokenIssuer
                 UserId: user.UserId,
                 Email: user.Email,
                 FullName: user.FullName,
-                Role: roleName
+                Role: roleName,
+                AvatarUrl: user.AvatarUrl
             )
         );
     }

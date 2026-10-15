@@ -7,6 +7,8 @@ msbuild.err
 msbuild.wrn
 TestResults/
 [Tt]est[Rr]esult*/
+CoverageReport/
+coverage/
 
 ## Visual Studio
 .vs/

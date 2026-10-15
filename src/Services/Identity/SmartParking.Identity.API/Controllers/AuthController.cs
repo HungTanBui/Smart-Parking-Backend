@@ -152,7 +152,8 @@ public class AuthController : ControllerBase
                 result.User.UserId,
                 result.User.Email,
                 result.User.FullName,
-                result.User.Role
+                result.User.Role,
+                result.User.AvatarUrl
             )
         );
 
@@ -182,7 +183,8 @@ public class AuthController : ControllerBase
                 result.User.UserId,
                 result.User.Email,
                 result.User.FullName,
-                result.User.Role
+                result.User.Role,
+                result.User.AvatarUrl
             )
         );
 
@@ -216,7 +218,8 @@ public class AuthController : ControllerBase
                 result.User.UserId,
                 result.User.Email,
                 result.User.FullName,
-                result.User.Role
+                result.User.Role,
+                result.User.AvatarUrl
             )
         );
 

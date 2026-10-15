@@ -4,7 +4,8 @@ public record UserDto(
     Guid UserId,
     string Email,
     string FullName,
-    string Role
+    string Role,
+    string? AvatarUrl = null
 );
 
 public record LoginResult(
