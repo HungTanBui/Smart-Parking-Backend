@@ -56,13 +56,6 @@ public class User
         };
     }
 
-    public void Update(string fullName, string? phoneNumber, string? avatarUrl)
-    {
-        FullName = fullName;
-        PhoneNumber = phoneNumber;
-        AvatarUrl = avatarUrl;
-    }
-
     public void UpdateProfile(string? fullName, string? phoneNumber, string? avatarUrl = null, bool removeAvatar = false)
     {
         if (!string.IsNullOrWhiteSpace(fullName))

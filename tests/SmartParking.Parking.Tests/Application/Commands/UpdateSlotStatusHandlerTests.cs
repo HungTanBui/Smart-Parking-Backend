@@ -134,4 +134,36 @@ public class UpdateSlotStatusHandlerTests
         history.PlateNumber.Should().Be("30A-11111");
         history.ChangedReason.Should().Be("Cảm biến phát hiện xe vào");
     }
+
+    [Fact]
+    public async Task Handle_WhenSlotHasZone_ShouldIncludeZoneCodeAndNameInDto()
+    {
+        var slotCode = "Z-99";
+        var lotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+        var existingSlot = ParkingSlot.Create(lotId, floorId, zoneId, slotCode, 99, 0, 0, 0, 0);
+        var zone = ParkingZone.Create(lotId, floorId, "ZONE-VIP", "Khu VIP");
+
+        typeof(ParkingSlot).GetProperty(nameof(ParkingSlot.Zone))?.SetValue(existingSlot, zone);
+
+        _slotRepositoryMock
+            .Setup(r => r.GetByCodeAsync(slotCode, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existingSlot);
+
+        var command = new UpdateSlotStatusCommand(
+            SlotCode: slotCode,
+            NewStatus: SlotStatus.Available,
+            PlateNumber: null,
+            ReservedByUserId: null,
+            ReservedUntil: null,
+            Reason: null
+        );
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.Should().NotBeNull();
+        result.ZoneCode.Should().Be("ZONE-VIP");
+        result.ZoneName.Should().Be("Khu VIP");
+    }
 }

@@ -12,6 +12,7 @@ coverage/
 
 ## Visual Studio
 .vs/
+.sonarqube/
 **/.vs/
 *.user
 *.suo

@@ -60,13 +60,13 @@ public class UserTests
     }
 
     [Fact]
-    public void Update_ShouldModifyNamePhoneAndAvatar()
+    public void UpdateProfile_WithValidDetails_ShouldUpdateAllFields()
     {
         // Arrange
-        var user = User.Create("a@b.com", "pass", "Old Name", "0123", Roles.UserId);
+        var user = User.Create("a@b.com", "pass", "Old Name", "0123", Roles.UserId, "https://old.png");
 
         // Act
-        user.Update("New Name", "0999", "https://new.png");
+        user.UpdateProfile("New Name", "0999", "https://new.png", false);
 
         // Assert
         user.FullName.Should().Be("New Name");
@@ -100,6 +100,19 @@ public class UserTests
 
         // Assert
         user.AvatarUrl.Should().Be("https://new.png/avatar");
+    }
+
+    [Fact]
+    public void UpdateProfile_WithWhitespaceAvatar_ShouldSetAvatarToNull()
+    {
+        // Arrange
+        var user = User.Create("a@b.com", "pass", "Name", "0123", Roles.UserId, "https://old.com/avatar.jpg");
+
+        // Act
+        user.UpdateProfile(null, null, "   ", removeAvatar: false);
+
+        // Assert
+        user.AvatarUrl.Should().BeNull();
     }
 
     [Fact]

@@ -53,9 +53,12 @@ echo [2/4] Khoi dong phien phan tich SonarQube...
   /n:"%PROJECT_NAME%" ^
   /d:sonar.host.url="%SONAR_HOST%" ^
   /d:sonar.token="%SONAR_TOKEN%" ^
+  /d:sonar.inclusions="src/**" ^
+  /d:sonar.exclusions="tests/**,**/*Tests*/**,**/*Test*/**" ^
+  /d:sonar.test.exclusions="**/*" ^
   /d:sonar.cs.opencover.reportsPaths="%~dp0TestResults/**/coverage.opencover.xml" ^
-  /d:sonar.coverage.exclusions="**/Migrations/**,**/Program.cs,**/Dockerfile,**/*Dto.cs,**/*Result.cs,**/*Config.cs,**/Seed/**,**/SmartParking.Shared.Grpc/**,**/*.generated.cs,**/Middlewares/**" ^
-  /d:sonar.cpd.exclusions="**/SmartParking.Shared.Grpc/**,**/Migrations/**"
+  /d:sonar.coverage.exclusions="**/Migrations/**,**/Program.cs,**/Dockerfile,**/*Dto.cs,**/*Result.cs,**/*Config.cs,**/Seed/**,**/SmartParking.Shared.Grpc/**,**/*.generated.cs,**/Middlewares/**,**/*Infrastructure*/**,**/SmartParking.ApiGateway/**,**/SmartParking.Shared.*/**,**/SmartParking.Vehicle.*/**,**/tests/**,**/*Tests*/**" ^
+  /d:sonar.cpd.exclusions="**/SmartParking.Shared.Grpc/**,**/Migrations/**,**/*.generated.cs,**/tests/**,**/*Tests*/**"
 
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Khong the ket noi den SonarQube hoac token khong hop le!

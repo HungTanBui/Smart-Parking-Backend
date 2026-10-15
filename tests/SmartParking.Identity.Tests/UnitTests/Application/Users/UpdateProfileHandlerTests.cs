@@ -70,6 +70,26 @@ public class UpdateProfileHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenOnlyProfileDetailsUpdated_ShouldNotCallStorageService()
+    {
+        var currentAvatar = "https://supabase.co/avatar.png";
+        var user = User.Create("test@gmail.com", "pass", "Old Name", "0123", Roles.UserId, currentAvatar);
+        _userRepoMock.Setup(r => r.GetByIdAsync(user.UserId, It.IsAny<CancellationToken>()))
+                     .ReturnsAsync(user);
+
+        var command = new UpdateProfileCommand(user.UserId, "New Name", "0988888888", null, false);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.AvatarUrl.Should().Be(currentAvatar);
+        result.FullName.Should().Be("New Name");
+        result.PhoneNumber.Should().Be("0988888888");
+
+        _storageServiceMock.Verify(s => s.DeleteFileByUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _storageServiceMock.Verify(s => s.UploadFileAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Handle_WhenUserNotFound_ShouldThrowKeyNotFoundException()
     {
         var userId = Guid.NewGuid();
@@ -82,5 +102,51 @@ public class UpdateProfileHandlerTests
 
         await act.Should().ThrowAsync<KeyNotFoundException>()
                  .WithMessage("*Không tìm thấy người dùng*");
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, "png", "image/png")]
+    [InlineData(new byte[] { 0x47, 0x49, 0x46, 0x38, 0x39, 0x61 }, "gif", "image/gif")]
+    [InlineData(new byte[] { 0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50 }, "webp", "image/webp")]
+    [InlineData(new byte[] { 0x01, 0x02, 0x03, 0x04 }, "jpg", "image/jpeg")]
+    public async Task Handle_WhenVariousImageFormatsProvided_ShouldDetectExtensionAndContentType(byte[] imageBytes, string expectedExt, string expectedContentType)
+    {
+        var user = User.Create("test@gmail.com", "pass", "Name", null, Roles.UserId, null);
+        _userRepoMock.Setup(r => r.GetByIdAsync(user.UserId, It.IsAny<CancellationToken>()))
+                     .ReturnsAsync(user);
+
+        string? capturedFileName = null;
+        string? capturedContentType = null;
+        _storageServiceMock.Setup(c => c.UploadFileAsync(imageBytes, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                           .Callback<byte[], string, string, CancellationToken>((bytes, name, type, ct) =>
+                           {
+                               capturedFileName = name;
+                               capturedContentType = type;
+                           })
+                           .ReturnsAsync("https://supabase.co/uploaded.img");
+
+        var command = new UpdateProfileCommand(user.UserId, "Name", null, imageBytes, false);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.AvatarUrl.Should().Be("https://supabase.co/uploaded.img");
+        capturedFileName.Should().EndWith($".{expectedExt}");
+        capturedContentType.Should().Be(expectedContentType);
+        _storageServiceMock.Verify(c => c.DeleteFileByUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenAvatarDataIsEmptyArray_ShouldNotCallStorageService()
+    {
+        var user = User.Create("test@gmail.com", "pass", "Old Name", "0123", Roles.UserId, "https://old.png");
+        _userRepoMock.Setup(r => r.GetByIdAsync(user.UserId, It.IsAny<CancellationToken>()))
+                     .ReturnsAsync(user);
+
+        var command = new UpdateProfileCommand(user.UserId, "New Name", null, Array.Empty<byte>(), false);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.AvatarUrl.Should().Be("https://old.png");
+        _storageServiceMock.Verify(s => s.UploadFileAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

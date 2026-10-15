@@ -13,6 +13,27 @@ public class RoleTests
         role.RoleId.Should().Be(Roles.AdminId);
         role.RoleName.Should().Be("Admin");
         role.Description.Should().Be("Administrator role");
+        role.Users.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Role_Create_WithDefaults_ShouldSetExpectedValues()
+    {
+        var role = Role.Create("User");
+
+        role.RoleId.Should().Be(0);
+        role.RoleName.Should().Be("User");
+        role.Description.Should().BeNull();
+    }
+
+    [Fact]
+    public void Role_Update_ShouldUpdateProperties()
+    {
+        var role = Role.Create("Initial", "Initial Desc", 10);
+        role.Update("UpdatedName", "Updated Desc");
+
+        role.RoleName.Should().Be("UpdatedName");
+        role.Description.Should().Be("Updated Desc");
     }
 
     [Fact]

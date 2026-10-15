@@ -135,7 +135,7 @@ if (jwtSettings != null && !string.IsNullOrEmpty(jwtSettings.Secret))
                             System.Text.Json.JsonSerializer.Serialize(responsePayload, new System.Text.Json.JsonSerializerOptions
                             {
                                 PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
-                            }));
+                            }), context.HttpContext.RequestAborted);
                     }
                 }
             };

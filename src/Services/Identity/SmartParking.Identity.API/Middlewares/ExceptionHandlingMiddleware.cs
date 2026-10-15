@@ -46,7 +46,7 @@ public class ExceptionHandlingMiddleware
                     );
 
                 var response = ApiResponse.FailureResult("Validation failed.", errors);
-                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions));
+                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions), context.RequestAborted);
                 break;
             }
 
@@ -54,7 +54,7 @@ public class ExceptionHandlingMiddleware
             {
                 context.Response.StatusCode = (int)HttpStatusCode.NotFound;
                 var response = ApiResponse.FailureResult(keyNotFoundException.Message);
-                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions));
+                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions), context.RequestAborted);
                 break;
             }
 
@@ -84,7 +84,7 @@ public class ExceptionHandlingMiddleware
 
                 context.Response.StatusCode = statusCode;
                 var response = ApiResponse.FailureResult(msg);
-                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions));
+                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions), context.RequestAborted);
                 break;
             }
 
@@ -94,7 +94,7 @@ public class ExceptionHandlingMiddleware
                 context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
 
                 var response = ApiResponse.FailureResult("An unexpected error occurred. Please try again later.");
-                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions));
+                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions), context.RequestAborted);
                 break;
             }
         }
