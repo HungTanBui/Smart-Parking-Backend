@@ -20,7 +20,7 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b %ERRORLEVEL%
 )
 
-dotnet test tests/SmartParking.Identity.Tests --filter "FullyQualifiedName~UnitTests" --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+dotnet test tests/SmartParking.Identity.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Identity.Tests that bai!
     pause

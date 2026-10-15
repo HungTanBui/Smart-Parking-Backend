@@ -9,12 +9,12 @@ namespace SmartParking.Identity.Tests.UnitTests.Application.Users;
 public class UpdateProfileHandlerTests
 {
     private readonly Mock<IUserRepository> _userRepoMock = new();
-    private readonly Mock<ICloudinaryService> _cloudinaryMock = new();
+    private readonly Mock<IStorageService> _storageServiceMock = new();
     private readonly UpdateProfileHandler _handler;
 
     public UpdateProfileHandlerTests()
     {
-        _handler = new UpdateProfileHandler(_userRepoMock.Object, _cloudinaryMock.Object);
+        _handler = new UpdateProfileHandler(_userRepoMock.Object, _storageServiceMock.Object);
     }
 
     [Fact]
@@ -38,26 +38,26 @@ public class UpdateProfileHandlerTests
     [Fact]
     public async Task Handle_WhenAvatarDataProvided_ShouldUploadNewAndRemoveOld()
     {
-        var user = User.Create("test@gmail.com", "pass", "Name", null, Roles.UserId, "https://cloudinary.com/old_avatar.png");
+        var user = User.Create("test@gmail.com", "pass", "Name", null, Roles.UserId, "https://supabase.co/old_avatar.png");
         _userRepoMock.Setup(r => r.GetByIdAsync(user.UserId, It.IsAny<CancellationToken>()))
                      .ReturnsAsync(user);
 
-        var avatarBytes = new byte[] { 1, 2, 3, 4, 5 };
-        _cloudinaryMock.Setup(c => c.UploadImageAsync(avatarBytes, It.IsAny<string>(), "smartparking/avatars", It.IsAny<CancellationToken>()))
-                       .ReturnsAsync("https://cloudinary.com/new_avatar.png");
+        var avatarBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 };
+        _storageServiceMock.Setup(c => c.UploadFileAsync(avatarBytes, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                           .ReturnsAsync("https://supabase.co/new_avatar.png");
 
         var command = new UpdateProfileCommand(user.UserId, "Name", null, avatarBytes, false);
 
         var result = await _handler.Handle(command, CancellationToken.None);
 
-        result.AvatarUrl.Should().Be("https://cloudinary.com/new_avatar.png");
-        _cloudinaryMock.Verify(c => c.DeleteImageByUrlAsync("https://cloudinary.com/old_avatar.png", It.IsAny<CancellationToken>()), Times.Once);
+        result.AvatarUrl.Should().Be("https://supabase.co/new_avatar.png");
+        _storageServiceMock.Verify(c => c.DeleteFileByUrlAsync("https://supabase.co/old_avatar.png", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Handle_WhenRemoveAvatarRequested_ShouldDeleteFromCloudinary()
+    public async Task Handle_WhenRemoveAvatarRequested_ShouldDeleteFromStorage()
     {
-        var user = User.Create("test@gmail.com", "pass", "Name", null, Roles.UserId, "https://cloudinary.com/avatar_to_delete.png");
+        var user = User.Create("test@gmail.com", "pass", "Name", null, Roles.UserId, "https://supabase.co/avatar_to_delete.png");
         _userRepoMock.Setup(r => r.GetByIdAsync(user.UserId, It.IsAny<CancellationToken>()))
                      .ReturnsAsync(user);
 
@@ -66,7 +66,7 @@ public class UpdateProfileHandlerTests
         var result = await _handler.Handle(command, CancellationToken.None);
 
         result.AvatarUrl.Should().BeNull();
-        _cloudinaryMock.Verify(c => c.DeleteImageByUrlAsync("https://cloudinary.com/avatar_to_delete.png", It.IsAny<CancellationToken>()), Times.Once);
+        _storageServiceMock.Verify(c => c.DeleteFileByUrlAsync("https://supabase.co/avatar_to_delete.png", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

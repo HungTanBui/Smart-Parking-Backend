@@ -42,9 +42,9 @@ public class DotEnvTests
                 "ADMIN_PASSWORD=AdminPass123!",
                 "ADMIN_FULL_NAME=Super Admin",
                 "ADMIN_PHONE=0909090909",
-                "CLOUDINARY_CLOUD_NAME=mycloud",
-                "CLOUDINARY_API_KEY=myapikey",
-                "CLOUDINARY_API_SECRET=myapisecret"
+                "SUPABASE_URL=https://test.supabase.co",
+                "SUPABASE_SERVICE_ROLE_KEY=testservicekey",
+                "SUPABASE_STORAGE_BUCKET=avatars"
             };
 
             File.WriteAllLines(tempFile, lines);
@@ -70,9 +70,9 @@ public class DotEnvTests
             Environment.GetEnvironmentVariable("DefaultAdmin__Password").Should().Be("AdminPass123!");
             Environment.GetEnvironmentVariable("DefaultAdmin__FullName").Should().Be("Super Admin");
             Environment.GetEnvironmentVariable("DefaultAdmin__PhoneNumber").Should().Be("0909090909");
-            Environment.GetEnvironmentVariable("CloudinarySettings__CloudName").Should().Be("mycloud");
-            Environment.GetEnvironmentVariable("CloudinarySettings__ApiKey").Should().Be("myapikey");
-            Environment.GetEnvironmentVariable("CloudinarySettings__ApiSecret").Should().Be("myapisecret");
+            Environment.GetEnvironmentVariable("SupabaseSettings__Url").Should().Be("https://test.supabase.co");
+            Environment.GetEnvironmentVariable("SupabaseSettings__ServiceRoleKey").Should().Be("testservicekey");
+            Environment.GetEnvironmentVariable("SupabaseSettings__StorageBucket").Should().Be("avatars");
         }
         finally
         {

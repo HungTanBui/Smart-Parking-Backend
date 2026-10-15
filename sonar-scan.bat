@@ -58,7 +58,7 @@ rmdir /s /q TestResults 2>nul
 dotnet build SmartParkingSystem.slnx --no-incremental
 
 dotnet test tests/SmartParking.Parking.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Parking -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
-dotnet test tests/SmartParking.Identity.Tests --filter "FullyQualifiedName~UnitTests" --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+dotnet test tests/SmartParking.Identity.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
 
 echo.
 echo [4/4] Ket thuc phien phan tich va gui ket qua len SonarQube...
