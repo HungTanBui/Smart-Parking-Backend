@@ -117,6 +117,9 @@ public static class DotEnv
                 case "REDIS_CONNECTION_STRING":
                     Environment.SetEnvironmentVariable("ConnectionStrings__Redis", val);
                     break;
+                case "SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE":
+                    Environment.SetEnvironmentVariable("SessionValidation__AllowWhenRedisUnavailable", val);
+                    break;
 
                 case "ADMIN_EMAIL":
                     Environment.SetEnvironmentVariable("DefaultAdmin__Email", val);
