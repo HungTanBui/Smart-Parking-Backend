@@ -1,0 +1,118 @@
+Summary
+  Generated on: 10/15/2026 - 1:50:17 PM
+  Coverage date: 10/15/2026 - 1:44:23 PM - 10/15/2026 - 1:49:58 PM
+  Parser: MultiReport (3x Cobertura)
+  Assemblies: 6
+  Classes: 86
+  Files: 67
+  Line coverage: 91.5%
+  Covered lines: 1432
+  Uncovered lines: 132
+  Coverable lines: 1564
+  Total lines: 2910
+  Branch coverage: 79.3% (181 of 228)
+  Covered branches: 181
+  Total branches: 228
+  Method coverage: 86.1% (343 of 398)
+  Full method coverage: 81.6% (325 of 398)
+  Covered methods: 343
+  Fully covered methods: 325
+  Total methods: 398
+
+SmartParking.Identity.API                                                                                   89.5%
+  SmartParking.Identity.API.Controllers.AuthController                                                       100%
+  SmartParking.Identity.API.Controllers.UserController                                                       100%
+  SmartParking.Identity.API.DTOs.ChangePasswordRequest                                                       100%
+  SmartParking.Identity.API.DTOs.ForgotPasswordRequest                                                       100%
+  SmartParking.Identity.API.DTOs.GoogleLoginRequest                                                          100%
+  SmartParking.Identity.API.DTOs.LoginRequest                                                                100%
+  SmartParking.Identity.API.DTOs.LoginResponse                                                              28.5%
+  SmartParking.Identity.API.DTOs.RefreshTokenRequest                                                         100%
+  SmartParking.Identity.API.DTOs.RegisterRequest                                                             100%
+  SmartParking.Identity.API.DTOs.RegisterResponse                                                           28.5%
+  SmartParking.Identity.API.DTOs.ResendCodeRequest                                                           100%
+  SmartParking.Identity.API.DTOs.ResetPasswordRequest                                                        100%
+  SmartParking.Identity.API.DTOs.UpdateProfileRequest                                                        100%
+  SmartParking.Identity.API.DTOs.UserProfileResponse                                                        28.5%
+  SmartParking.Identity.API.DTOs.UserResponse                                                               33.3%
+  SmartParking.Identity.API.DTOs.VerifyEmailRequest                                                          100%
+  SmartParking.Identity.API.DTOs.VerifyResetCodeRequest                                                      100%
+  SmartParking.Identity.API.Extensions.HttpContextExtensions                                                71.4%
+  SmartParking.Identity.API.Models.ApiResponse                                                               100%
+  SmartParking.Identity.API.Models.ApiResponse<T>                                                           83.3%
+  System.Runtime.CompilerServices                                                                              0%
+
+SmartParking.Identity.Application                                                                             90%
+  SmartParking.Identity.Application.Common.Behaviors.ValidationBehavior<T1, T2>                                0%
+  SmartParking.Identity.Application.Common.Helpers.EmailMasker                                               100%
+  SmartParking.Identity.Application.Common.Services.AuthTokenIssuer                                            0%
+  SmartParking.Identity.Application.Features.Auth.Commands.ForgotPassword.ForgotPasswordCommand              100%
+  SmartParking.Identity.Application.Features.Auth.Commands.ForgotPassword.ForgotPasswordHandler             91.6%
+  SmartParking.Identity.Application.Features.Auth.Commands.GoogleLogin.GoogleLoginCommand                    100%
+  SmartParking.Identity.Application.Features.Auth.Commands.GoogleLogin.GoogleLoginCommandValidator           100%
+  SmartParking.Identity.Application.Features.Auth.Commands.GoogleLogin.GoogleLoginHandler                   96.4%
+  SmartParking.Identity.Application.Features.Auth.Commands.Login.LoginCommand                                100%
+  SmartParking.Identity.Application.Features.Auth.Commands.Login.LoginCommandValidator                        95%
+  SmartParking.Identity.Application.Features.Auth.Commands.Login.LoginHandler                                100%
+  SmartParking.Identity.Application.Features.Auth.Commands.Login.LoginResult                                 100%
+  SmartParking.Identity.Application.Features.Auth.Commands.Login.UserDto                                     100%
+  SmartParking.Identity.Application.Features.Auth.Commands.Logout.LogoutCommand                              100%
+  SmartParking.Identity.Application.Features.Auth.Commands.Logout.LogoutHandler                              100%
+  SmartParking.Identity.Application.Features.Auth.Commands.RefreshToken.RefreshTokenCommand                  100%
+  SmartParking.Identity.Application.Features.Auth.Commands.RefreshToken.RefreshTokenHandler                  100%
+  SmartParking.Identity.Application.Features.Auth.Commands.Register.RegisterUserCommand                      100%
+  SmartParking.Identity.Application.Features.Auth.Commands.Register.RegisterUserCommandValidator            96.9%
+  SmartParking.Identity.Application.Features.Auth.Commands.Register.RegisterUserHandler                     93.5%
+  SmartParking.Identity.Application.Features.Auth.Commands.Register.RegisterUserResult                       100%
+  SmartParking.Identity.Application.Features.Auth.Commands.ResendCode.ResendCodeCommand                      100%
+  SmartParking.Identity.Application.Features.Auth.Commands.ResendCode.ResendCodeCommandValidator             100%
+  SmartParking.Identity.Application.Features.Auth.Commands.ResendCode.ResendCodeHandler                     92.3%
+  SmartParking.Identity.Application.Features.Auth.Commands.ResetPassword.ResetPasswordCommand                100%
+  SmartParking.Identity.Application.Features.Auth.Commands.ResetPassword.ResetPasswordHandler                100%
+  SmartParking.Identity.Application.Features.Auth.Commands.VerifyEmail.VerifyEmailCommand                    100%
+  SmartParking.Identity.Application.Features.Auth.Commands.VerifyEmail.VerifyEmailCommandValidator           100%
+  SmartParking.Identity.Application.Features.Auth.Commands.VerifyEmail.VerifyEmailHandler                    100%
+  SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode.VerifyResetCodeCommand            100%
+  SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode.VerifyResetCodeHandler            100%
+  SmartParking.Identity.Application.Features.Users.Commands.ChangePassword.ChangePasswordCommand             100%
+  SmartParking.Identity.Application.Features.Users.Commands.ChangePassword.ChangePasswordCommandValidator    100%
+  SmartParking.Identity.Application.Features.Users.Commands.ChangePassword.ChangePasswordHandler             100%
+  SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile.UpdateProfileCommand               100%
+  SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile.UpdateProfileCommandValidator      100%
+  SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile.UpdateProfileHandler               100%
+  SmartParking.Identity.Application.Features.Users.Queries.GetProfile.GetProfileHandler                      100%
+  SmartParking.Identity.Application.Features.Users.Queries.GetProfile.GetProfileQuery                        100%
+  SmartParking.Identity.Application.Features.Users.Queries.GetProfile.UserProfileResult                      100%
+  SmartParking.Identity.Application.Interfaces.Auth.GoogleUserInfo                                           100%
+  SmartParking.Identity.Application.Interfaces.Auth.UserSessionModel                                           0%
+
+SmartParking.Identity.Domain                                                                                  95%
+  SmartParking.Identity.Domain.Entities.Role                                                                72.2%
+  SmartParking.Identity.Domain.Entities.User                                                                 100%
+
+SmartParking.Parking.API                                                                                    88.3%
+  SmartParking.Parking.API.Controllers.SlotsController                                                       100%
+  SmartParking.Parking.API.Hubs.ParkingHub                                                                   100%
+  SmartParking.Parking.API.Models.ApiResponse                                                                  0%
+  SmartParking.Parking.API.Models.ApiResponse<T>                                                            66.6%
+  System.Runtime.CompilerServices                                                                              0%
+
+SmartParking.Parking.Application                                                                            92.3%
+  SmartParking.Parking.Application.DTOs.ParkingFacilityInfoDto                                                75%
+  SmartParking.Parking.Application.DTOs.ParkingFloorSummaryDto                                               100%
+  SmartParking.Parking.Application.DTOs.ParkingSlotDto                                                        40%
+  SmartParking.Parking.Application.DTOs.UpdateSlotStatusRequest                                              100%
+  SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus.UpdateSlotStatusCommand          100%
+  SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus.UpdateSlotStatusHandler          100%
+  SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots.GetAllSlotsHandler                     100%
+  SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots.GetAllSlotsQuery                       100%
+  SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo.GetFacilityInfoHandler             100%
+  SmartParking.Parking.Application.Features.Slots.Queries.GetSlotsByFloor.GetSlotsByFloorHandler             100%
+  SmartParking.Parking.Application.Features.Slots.Queries.GetSlotsByFloor.GetSlotsByFloorQuery               100%
+
+SmartParking.Parking.Domain                                                                                 99.4%
+  SmartParking.Parking.Domain.Entities.ParkingFloor                                                          100%
+  SmartParking.Parking.Domain.Entities.ParkingLot                                                            100%
+  SmartParking.Parking.Domain.Entities.ParkingSlot                                                           100%
+  SmartParking.Parking.Domain.Entities.ParkingZone                                                           100%
+  SmartParking.Parking.Domain.Entities.SlotStatusHistory                                                    95.4%

@@ -1,0 +1,60 @@
+@echo off
+title Smart Parking - Test & Code Coverage Runner
+echo =====================================================================
+echo    SMART PARKING SYSTEM - UNIT TEST & CODE COVERAGE (TARGET: 90%+)
+echo =====================================================================
+echo.
+
+cd /d "%~dp0"
+
+echo [1/3] Don dep ket qua test va bao cao cu...
+rmdir /s /q TestResults 2>nul
+rmdir /s /q CoverageReport 2>nul
+
+echo.
+echo [2/3] Dang chay tat ca Unit Tests va thu thap Code Coverage (Coverlet)...
+dotnet test tests/SmartParking.Parking.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Parking -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Co test case trong SmartParking.Parking.Tests that bai!
+    pause
+    exit /b %ERRORLEVEL%
+)
+
+dotnet test tests/SmartParking.Identity.Tests --filter "FullyQualifiedName~UnitTests" --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Co test case trong SmartParking.Identity.Tests that bai!
+    pause
+    exit /b %ERRORLEVEL%
+)
+
+echo.
+echo [3/3] Dang tao bao cao HTML truc quan (ReportGenerator)...
+set REPORTGEN_EXE=reportgenerator
+where reportgenerator >nul 2>nul
+if %ERRORLEVEL% NEQ 0 (
+    if exist "%USERPROFILE%\.dotnet\tools\reportgenerator.exe" (
+        set REPORTGEN_EXE="%USERPROFILE%\.dotnet\tools\reportgenerator.exe"
+    ) else (
+        echo [THONG BAO] Chua cai dat tool 'reportgenerator'. Dang tien hanh cai dat global...
+        dotnet tool install --global dotnet-reportgenerator-globaltool
+        set REPORTGEN_EXE="%USERPROFILE%\.dotnet\tools\reportgenerator.exe"
+    )
+)
+
+%REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*Flexible*;-*Generated*"
+
+echo.
+echo =====================================================================
+echo               KET QUA TONG QUAN CODE COVERAGE
+echo =====================================================================
+if exist ".\CoverageReport\Summary.txt" (
+    type .\CoverageReport\Summary.txt
+)
+echo =====================================================================
+echo [HOAN TAT] Chi tiet bao cao HTML duoc luu tai:
+echo           %~dp0CoverageReport\index.html
+echo =====================================================================
+echo.
+echo [DEMO] Dang tu dong mo bao cao tren trinh duyet...
+start "" "%~dp0CoverageReport\index.html"
+pause
