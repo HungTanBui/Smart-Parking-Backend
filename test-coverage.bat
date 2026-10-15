@@ -1,7 +1,7 @@
 @echo off
-title Smart Parking - Test & Code Coverage Runner
+title Smart Parking - Test and Code Coverage Runner
 echo =====================================================================
-echo    SMART PARKING SYSTEM - UNIT TEST & CODE COVERAGE (TARGET: 90%+)
+echo    SMART PARKING SYSTEM - UNIT TEST AND CODE COVERAGE (TARGET: 90%+)
 echo =====================================================================
 echo.
 
@@ -41,7 +41,7 @@ if %ERRORLEVEL% NEQ 0 (
     )
 )
 
-%REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*Flexible*;-*Generated*"
+%REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*Flexible*;-*Generated*" -filefilters:"-*.generated.cs"
 
 echo.
 echo =====================================================================
