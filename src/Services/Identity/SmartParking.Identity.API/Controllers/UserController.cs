@@ -45,7 +45,8 @@ public class UserController : ControllerBase
             result.FullName,
             result.PhoneNumber,
             result.RoleName,
-            result.AvatarUrl
+            result.AvatarUrl,
+            result.PasswordLastChanged
         );
 
         return Ok(ApiResponse<UserProfileResponse>.Ok(response, "User profile retrieved successfully."));
@@ -82,7 +83,8 @@ public class UserController : ControllerBase
             result.FullName,
             result.PhoneNumber,
             result.RoleName,
-            result.AvatarUrl
+            result.AvatarUrl,
+            result.PasswordLastChanged
         );
 
         return Ok(ApiResponse<UserProfileResponse>.Ok(response, "User profile updated successfully."));

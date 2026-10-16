@@ -85,7 +85,8 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserPr
             user.FullName,
             user.PhoneNumber,
             roleName,
-            user.AvatarUrl
+            user.AvatarUrl,
+            user.PasswordLastChanged
         );
     }
 

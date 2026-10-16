@@ -5,5 +5,6 @@ public record UserProfileResponse(
     string FullName,
     string? PhoneNumber,
     string RoleName,
-    string? AvatarUrl
+    string? AvatarUrl,
+    DateTime? PasswordLastChanged = null
 );

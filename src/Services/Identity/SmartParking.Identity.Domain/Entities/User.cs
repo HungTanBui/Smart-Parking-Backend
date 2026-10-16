@@ -13,6 +13,7 @@ public class User
     public string? AvatarUrl { get; private set; }
     public bool IsEmailVerified { get; private set; }
     public string? GoogleSubject { get; private set; }
+    public DateTime? PasswordLastChanged { get; private set; }
 
     public bool HasPassword => !string.IsNullOrEmpty(Password);
 
@@ -23,6 +24,7 @@ public class User
 
     public static User Create(string email, string password, string fullName, string? phoneNumber, int roleId, string? avatarUrl = null)
     {
+        var now = DateTime.UtcNow;
         return new User
         {
             UserId = Guid.NewGuid(),
@@ -32,9 +34,10 @@ public class User
             PhoneNumber = phoneNumber,
             RoleId = roleId,
             Status = true,
-            CreatedAt = DateTime.UtcNow,
+            CreatedAt = now,
             AvatarUrl = avatarUrl,
-            IsEmailVerified = false
+            IsEmailVerified = false,
+            PasswordLastChanged = now
         };
     }
 
@@ -52,7 +55,8 @@ public class User
             CreatedAt = DateTime.UtcNow,
             AvatarUrl = avatarUrl,
             IsEmailVerified = true,
-            GoogleSubject = googleSubject
+            GoogleSubject = googleSubject,
+            PasswordLastChanged = null
         };
     }
 
@@ -81,6 +85,7 @@ public class User
     public void ChangePassword(string newPassword)
     {
         Password = newPassword;
+        PasswordLastChanged = DateTime.UtcNow;
     }
 
     public void AssignRole(int roleId)

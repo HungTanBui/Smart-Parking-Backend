@@ -141,6 +141,7 @@ public class UserTests
         // Assert
         user.Password.Should().Be("new_hashed_password");
         user.HasPassword.Should().BeTrue();
+        user.PasswordLastChanged.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(2));
     }
 
     [Fact]
