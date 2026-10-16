@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using SmartParking.Identity.Infrastructure.Persistence;
+using SmartParking.Identity.Persistence;
 
 namespace SmartParking.Identity.Infrastructure.BackgroundServices;
 

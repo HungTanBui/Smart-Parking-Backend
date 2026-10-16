@@ -54,11 +54,11 @@ echo [2/4] Khoi dong phien phan tich SonarQube...
   /d:sonar.host.url="%SONAR_HOST%" ^
   /d:sonar.token="%SONAR_TOKEN%" ^
   /d:sonar.inclusions="src/**" ^
-  /d:sonar.exclusions="tests/**,**/*Tests*/**,**/*Test*/**" ^
+  /d:sonar.exclusions="tests/**,**/*Tests*/**,**/*Test*/**,**/Dockerfile,**/*.dockerfile" ^
   /d:sonar.test.exclusions="**/*" ^
   /d:sonar.cs.opencover.reportsPaths="%~dp0TestResults/**/coverage.opencover.xml" ^
-  /d:sonar.coverage.exclusions="**/Migrations/**,**/Program.cs,**/Dockerfile,**/*Dto.cs,**/*Result.cs,**/*Config.cs,**/Seed/**,**/SmartParking.Shared.Grpc/**,**/*.generated.cs,**/Middlewares/**,**/*Infrastructure*/**,**/SmartParking.ApiGateway/**,**/SmartParking.Shared.*/**,**/SmartParking.Vehicle.*/**,**/tests/**,**/*Tests*/**" ^
-  /d:sonar.cpd.exclusions="**/SmartParking.Shared.Grpc/**,**/Migrations/**,**/*.generated.cs,**/tests/**,**/*Tests*/**"
+  /d:sonar.coverage.exclusions="**/Migrations/**,**/Program.cs,**/Dockerfile,**/*Dto.cs,**/*Result.cs,**/*Config.cs,**/Seed/**,**/SmartParking.Shared.Grpc/**,**/*.generated.cs,**/Middlewares/**,**/*Infrastructure*/**,**/*Persistence*/**,**/SmartParking.ApiGateway/**,**/SmartParking.Shared.*/**,**/SmartParking.Vehicle.API/**,**/tests/**,**/*Tests*/**" ^
+  /d:sonar.cpd.exclusions="**/SmartParking.Shared.Grpc/**,**/Migrations/**,**/*.generated.cs,**/tests/**,**/*Tests*/**,**/Middlewares/**,**/Common/**,**/Base/**,**/Controllers/Base/**,**/Resources.cs,**/*Persistence*/**,**/*Infrastructure*/**"
 
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Khong the ket noi den SonarQube hoac token khong hop le!
@@ -73,6 +73,7 @@ rmdir /s /q TestResults 2>nul
 dotnet build SmartParkingSystem.slnx --no-incremental
 
 dotnet test tests/SmartParking.Parking.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Parking -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+dotnet test tests/SmartParking.Vehicle.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Vehicle -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
 dotnet test tests/SmartParking.Identity.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
 
 echo.

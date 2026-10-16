@@ -10,15 +10,17 @@ using SmartParking.Identity.Application.Features.Auth.Commands.Register;
 using SmartParking.Identity.Application.Features.Auth.Commands.ResendCode;
 using SmartParking.Identity.Application.Features.Auth.Commands.VerifyEmail;
 
+using SmartParking.Identity.API.Controllers.Base;
+
 namespace SmartParking.Identity.API.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public class AuthController : ControllerBase
+public class AuthController : ApiControllerBase
 {
     private readonly ISender _sender;
 
-    public AuthController(ISender sender)
+    public AuthController(ISender sender) : base(sender)
     {
         _sender = sender;
     }

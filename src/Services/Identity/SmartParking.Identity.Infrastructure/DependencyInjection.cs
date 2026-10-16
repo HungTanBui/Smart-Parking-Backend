@@ -1,31 +1,20 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using SmartParking.Identity.Domain.Interfaces;
-using SmartParking.Identity.Infrastructure.Persistence;
-using SmartParking.Identity.Infrastructure.Persistence.Repositories;
+using SmartParking.Identity.Persistence;
 
 namespace SmartParking.Identity.Infrastructure;
 
 /// <summary>
-/// Registers all Infrastructure services.
-/// Called from Program.cs to keep startup clean.
+/// Registers all Infrastructure & External services.
 /// </summary>
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(
+    public static IServiceCollection AddInfrastructureServices(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // EF Core
-        services.AddDbContext<IdentityDbContext>(options =>
-            options.UseSqlServer(
-                configuration.GetConnectionString("IdentityDb"),
-                b => b.MigrationsAssembly(typeof(IdentityDbContext).Assembly.FullName)));
-
-        // Repositories
-        services.AddScoped<IUserRepository, UserRepository>();
-        services.AddScoped<IRoleRepository, RoleRepository>();
+        // Persistence services
+        services.AddPersistenceServices(configuration);
 
         // Authentication
         services.Configure<SmartParking.Identity.Infrastructure.Authentication.JwtSettings>(
@@ -66,4 +55,8 @@ public static class DependencyInjection
 
         return services;
     }
+
+    // Backward compatibility alias
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+        => services.AddInfrastructureServices(configuration);
 }

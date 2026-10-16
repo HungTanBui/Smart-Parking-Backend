@@ -10,9 +10,11 @@ services:
       - ASPNETCORE_ENVIRONMENT=Development
       - ReverseProxy__Clusters__identity-cluster__Destinations__identity__Address=http://identity-service:5001
       - ReverseProxy__Clusters__parking-cluster__Destinations__parking__Address=http://parking-service:5002
+      - ReverseProxy__Clusters__vehicle-cluster__Destinations__vehicle__Address=http://vehicle-service:5003
     depends_on:
       - identity-service
       - parking-service
+      - vehicle-service
     networks:
       - smartparking-net
 
@@ -46,6 +48,23 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
       - ConnectionStrings__ParkingDb=Server=sqlserver;Database=SmartParking_Parking;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379
+    depends_on:
+      - sqlserver
+      - redis
+    networks:
+      - smartparking-net
+
+  vehicle-service:
+    build:
+      context: .
+      dockerfile: src/Services/Vehicle/SmartParking.Vehicle.API/Dockerfile
+    ports:
+      - "5003:5003"   # REST
+      - "5103:5103"   # gRPC
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - ConnectionStrings__VehicleDb=Server=sqlserver;Database=SmartParking_Vehicle;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
     depends_on:
       - sqlserver

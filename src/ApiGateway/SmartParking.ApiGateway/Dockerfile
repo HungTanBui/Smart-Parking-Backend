@@ -6,6 +6,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # Copy project file for caching restore layer
+COPY ["Directory.Packages.props", "./"]
 COPY ["src/ApiGateway/SmartParking.ApiGateway/SmartParking.ApiGateway.csproj", "src/ApiGateway/SmartParking.ApiGateway/"]
 RUN dotnet restore "src/ApiGateway/SmartParking.ApiGateway/SmartParking.ApiGateway.csproj"
 
@@ -20,4 +21,5 @@ RUN dotnet publish "SmartParking.ApiGateway.csproj" -c Release -o /app/publish /
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
+USER app
 ENTRYPOINT ["dotnet", "SmartParking.ApiGateway.dll"]

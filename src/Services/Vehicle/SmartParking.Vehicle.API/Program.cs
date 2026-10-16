@@ -32,6 +32,7 @@ builder.Services.AddGrpc(options =>
 // 3. REST API Controllers & Swagger UI
 // =============================================
 builder.Services.AddControllers();
+builder.Services.AddTransient<ExceptionHandlingMiddleware>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -122,6 +123,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Global Exception Handling Middleware
+app.UseExceptionHandler("/Error");
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())

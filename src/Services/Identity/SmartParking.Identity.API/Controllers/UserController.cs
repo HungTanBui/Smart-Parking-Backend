@@ -8,16 +8,18 @@ using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 
+using SmartParking.Identity.API.Controllers.Base;
+
 namespace SmartParking.Identity.API.Controllers;
 
 [ApiController]
 [Route("api/user")]
 [Authorize]
-public class UserController : ControllerBase
+public class UserController : ApiControllerBase
 {
     private readonly ISender _sender;
 
-    public UserController(ISender sender)
+    public UserController(ISender sender) : base(sender)
     {
         _sender = sender;
     }

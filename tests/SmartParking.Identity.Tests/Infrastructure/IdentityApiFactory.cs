@@ -12,8 +12,8 @@ using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Application.Interfaces.Mail;
 using SmartParking.Identity.Infrastructure.Authentication;
 using SmartParking.Identity.Infrastructure.BackgroundServices;
-using SmartParking.Identity.Infrastructure.Persistence;
-using SmartParking.Identity.Infrastructure.Persistence.Seed;
+using SmartParking.Identity.Persistence;
+using SmartParking.Identity.Persistence.Seed;
 using StackExchange.Redis;
 
 namespace SmartParking.Identity.Tests.Infrastructure;
