@@ -11,6 +11,7 @@ services:
       - ReverseProxy__Clusters__identity-cluster__Destinations__identity__Address=http://identity-service:5001
       - ReverseProxy__Clusters__parking-cluster__Destinations__parking__Address=http://parking-service:5002
       - ReverseProxy__Clusters__vehicle-cluster__Destinations__vehicle__Address=http://vehicle-service:5003
+      - ReverseProxy__Clusters__assistant-cluster__Destinations__assistant__Address=${ASSISTANT_URL:-http://host.docker.internal:5006}
     depends_on:
       - identity-service
       - parking-service
