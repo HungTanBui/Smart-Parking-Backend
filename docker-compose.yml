@@ -29,6 +29,9 @@ services:
       - "5101:5101"   # gRPC
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      # appsettings binds to localhost, which is unreachable through the port mapping
+      - Kestrel__Endpoints__Http__Url=http://+:5001
+      - Kestrel__Endpoints__gRpc__Url=http://+:5101
       - ConnectionStrings__IdentityDb=Server=sqlserver;Database=SmartParking_Identity;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
       - JwtSettings__Secret=${JWT_SECRET:-SuperSecretKeyForSmartParkingSystem_MakeItAtLeast32BytesLong!}
