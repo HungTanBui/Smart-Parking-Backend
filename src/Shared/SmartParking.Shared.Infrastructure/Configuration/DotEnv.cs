@@ -143,6 +143,19 @@ public static class DotEnv
                 case "SUPABASE_STORAGE_BUCKET":
                     Environment.SetEnvironmentVariable("SupabaseSettings__StorageBucket", val);
                     break;
+                case "SUPABASE_VEHICLE_BUCKET":
+                    Environment.SetEnvironmentVariable("SupabaseSettings__VehicleBucket", val);
+                    break;
+
+                case "VEHICLE_DB_CONNECTION_STRING":
+                    Environment.SetEnvironmentVariable("ConnectionStrings__VehicleDb", val);
+                    break;
+                case "VEHICLE_MAX_PER_USER":
+                    Environment.SetEnvironmentVariable("VehicleSettings__MaxVehiclesPerUser", val);
+                    break;
+                case "VEHICLE_SEED_OWNER_USER_ID":
+                    Environment.SetEnvironmentVariable("VehicleSettings__SeedOwnerUserId", val);
+                    break;
             }
         }
     }

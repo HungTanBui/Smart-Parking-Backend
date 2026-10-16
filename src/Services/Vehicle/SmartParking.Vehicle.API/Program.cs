@@ -1,10 +1,13 @@
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
+using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
+using SmartParking.Vehicle.API.DTOs;
 using SmartParking.Vehicle.API.Grpc;
 using SmartParking.Vehicle.API.Middlewares;
 using SmartParking.Vehicle.Application;
+using SmartParking.Vehicle.Application.Common.Constants;
+using SmartParking.Vehicle.Application.Common.Settings;
 using SmartParking.Vehicle.Infrastructure;
 using SmartParking.Vehicle.Infrastructure.Persistence.Context;
 using SmartParking.Vehicle.Infrastructure.Persistence.Seed;
@@ -31,7 +34,21 @@ builder.Services.AddGrpc(options =>
 // =============================================
 // 3. REST API Controllers & Swagger UI
 // =============================================
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        // Model binding errors use the same ApiResponse shape and a Vietnamese message
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var errors = context.ModelState
+                .Where(e => e.Value?.Errors.Count > 0)
+                .ToDictionary(
+                    e => string.IsNullOrEmpty(e.Key) ? "request" : char.ToLowerInvariant(e.Key[0]) + e.Key[1..],
+                    e => e.Value!.Errors.Select(x => x.ErrorMessage).ToArray());
+
+            return new BadRequestObjectResult(ApiResponse.FailureResult(VehicleMessages.ValidationFailed, errors));
+        };
+    });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -61,7 +78,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 // =============================================
-// 4. CORS
+// 4. CORS & Forwarded headers (behind the ApiGateway)
 // =============================================
 builder.Services.AddCors(options =>
 {
@@ -73,36 +90,27 @@ builder.Services.AddCors(options =>
     });
 });
 
-// =============================================
-// 5. Authentication & Authorization (JWT)
-// =============================================
-var jwtSecret = builder.Configuration["JwtSettings:Secret"]
-    ?? "SuperSecretKeyForSmartParkingSystem_MakeItAtLeast32BytesLong!";
-var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? "SmartParking.Identity";
-var jwtAudience = builder.Configuration["JwtSettings:Audience"] ?? "SmartParking.Clients";
+builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+{
+    // XForwardedHost: links built by the API (e.g. Location on 201) point to the gateway, not to :5003
+    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
+                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
+                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            ValidIssuer = jwtIssuer,
-            ValidAudience = jwtAudience,
-            IssuerSigningKey = new SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes(jwtSecret)),
-            ClockSkew = TimeSpan.Zero
-        };
-    });
-
+// =============================================
+// 5. Authentication & Authorization
+// JWT issued by Identity + single-session check in Redis (shared with Identity)
+// =============================================
+builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
 // =============================================
-// 6. Auto-create / Migrate Database & Seed Initial Data
+// 6. Migrate Database & Seed sample data (Development only)
 // =============================================
 using (var scope = app.Services.CreateScope())
 {
@@ -112,14 +120,25 @@ using (var scope = app.Services.CreateScope())
     {
         var context = services.GetRequiredService<VehicleDbContext>();
         await context.Database.MigrateAsync();
-        await VehicleDataSeeder.SeedAsync(context);
-        logger.LogInformation("Vehicle database verified and seeded successfully.");
+
+        if (app.Environment.IsDevelopment())
+        {
+            var seedOwner = services.GetRequiredService<VehicleSettings>().SeedOwnerUserId;
+            if (Guid.TryParse(seedOwner, out var seedOwnerUserId))
+            {
+                await VehicleDataSeeder.SeedAsync(context, seedOwnerUserId);
+            }
+        }
+
+        logger.LogInformation("Vehicle database migrated successfully.");
     }
     catch (Exception ex)
     {
-        logger.LogError(ex, "An error occurred while creating or seeding the Vehicle database.");
+        logger.LogError(ex, "An error occurred while migrating or seeding the Vehicle database.");
     }
 }
+
+app.UseForwardedHeaders();
 
 // Global Exception Handling Middleware
 app.UseMiddleware<ExceptionHandlingMiddleware>();
