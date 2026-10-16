@@ -10,7 +10,7 @@ public class UserSessionService : IUserSessionService
 {
     private readonly IConnectionMultiplexer _redis;
     private readonly ILogger<UserSessionService> _logger;
-    private const string SessionPrefix = "session:user:";
+    private const string SessionPrefix = SmartParking.Shared.Infrastructure.Authentication.SessionKeys.UserSessionPrefix;
     private const string RefreshTokenPrefix = "refresh_token:";
 
     // Thread-safe in-memory fallbacks when Redis is offline

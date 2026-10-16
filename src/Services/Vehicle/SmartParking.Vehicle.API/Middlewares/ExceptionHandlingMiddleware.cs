@@ -1,12 +1,23 @@
-using System.Net;
 using System.Text.Json;
 using FluentValidation;
 using SmartParking.Vehicle.API.DTOs;
+using SmartParking.Vehicle.Application.Common.Constants;
+using SmartParking.Vehicle.Application.Common.Exceptions;
 
 namespace SmartParking.Vehicle.API.Middlewares;
 
+/// <summary>
+/// Maps exceptions to HTTP status by exception TYPE (no message matching):
+/// ValidationException -> 400 (+ errors), BusinessRuleException -> 400, NotFoundException -> 404,
+/// ConflictException -> 409, UnprocessableException -> 422, ServiceUnavailableException -> 503, anything else -> 500.
+/// </summary>
 public class ExceptionHandlingMiddleware
 {
+    private static readonly JsonSerializerOptions SerializerOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
     private readonly RequestDelegate _next;
     private readonly ILogger<ExceptionHandlingMiddleware> _logger;
 
@@ -30,73 +41,66 @@ public class ExceptionHandlingMiddleware
 
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
-        context.Response.ContentType = "application/json";
-
         int statusCode;
-        string message;
+        ApiResponse response;
 
         switch (exception)
         {
             case ValidationException validationException:
             {
-                statusCode = (int)HttpStatusCode.BadRequest;
-                message = validationException.Errors.FirstOrDefault()?.ErrorMessage
-                    ?? "Dữ liệu không hợp lệ.";
+                var errors = validationException.Errors
+                    .GroupBy(e => ToCamelCase(e.PropertyName))
+                    .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).Distinct().ToArray());
+
+                // Top-level message = first error, so clients can show it directly
+                var message = validationException.Errors.FirstOrDefault()?.ErrorMessage ?? VehicleMessages.ValidationFailed;
+                statusCode = StatusCodes.Status400BadRequest;
+                response = ApiResponse.FailureResult(message, errors);
                 break;
             }
 
-            case KeyNotFoundException keyNotFoundException:
-            {
-                statusCode = (int)HttpStatusCode.NotFound;
-                message = keyNotFoundException.Message;
+            case BusinessRuleException:
+                statusCode = StatusCodes.Status400BadRequest;
+                response = ApiResponse.FailureResult(exception.Message);
                 break;
-            }
 
-            case UnauthorizedAccessException unauthorizedAccessException:
-            {
-                statusCode = (int)HttpStatusCode.Forbidden;
-                message = unauthorizedAccessException.Message;
+            case NotFoundException:
+                statusCode = StatusCodes.Status404NotFound;
+                response = ApiResponse.FailureResult(exception.Message);
                 break;
-            }
 
-            case InvalidOperationException invalidOperationException:
-            {
-                statusCode = (int)HttpStatusCode.BadRequest;
-                message = invalidOperationException.Message;
+            case ConflictException:
+                statusCode = StatusCodes.Status409Conflict;
+                response = ApiResponse.FailureResult(exception.Message);
                 break;
-            }
 
-            case ArgumentException argumentException:
-            {
-                statusCode = (int)HttpStatusCode.BadRequest;
-                message = argumentException.Message;
+            case UnprocessableException:
+                statusCode = StatusCodes.Status422UnprocessableEntity;
+                response = ApiResponse.FailureResult(exception.Message);
                 break;
-            }
+
+            case ServiceUnavailableException:
+                statusCode = StatusCodes.Status503ServiceUnavailable;
+                response = ApiResponse.FailureResult(exception.Message);
+                break;
 
             default:
-            {
-                _logger.LogError(exception, "Unhandled exception occurred in Vehicle Service: {Message}", exception.Message);
-                statusCode = (int)HttpStatusCode.InternalServerError;
-                message = "Đã xảy ra lỗi trong quá trình xử lý yêu cầu.";
+                _logger.LogError(exception, "Unhandled exception occurred in Vehicle Service.");
+                statusCode = StatusCodes.Status500InternalServerError;
+                response = ApiResponse.FailureResult(VehicleMessages.UnexpectedError);
                 break;
-            }
         }
 
         context.Response.StatusCode = statusCode;
-
-        var response = new ApiResponse
-        {
-            Status = statusCode,
-            Success = false,
-            Message = message
-        };
-
-        var json = JsonSerializer.Serialize(response, SerializerOptions);
-        await context.Response.WriteAsync(json);
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions));
     }
 
-    private static readonly JsonSerializerOptions SerializerOptions = new()
+    private static string ToCamelCase(string str)
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
+        if (string.IsNullOrEmpty(str) || char.IsLower(str[0]))
+            return str;
+
+        return char.ToLowerInvariant(str[0]) + str[1..];
+    }
 }

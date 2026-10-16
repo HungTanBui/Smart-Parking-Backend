@@ -1,76 +1,78 @@
-using System.Text.Json.Serialization;
+using SmartParking.Vehicle.Application.DTOs;
 
 namespace SmartParking.Vehicle.API.DTOs;
 
-public record ApiResponse
+/// <summary>Same response envelope as Identity: { success, message, data, errors }.</summary>
+public class ApiResponse<T>
 {
-    [JsonPropertyName("status")]
-    public int Status { get; init; }
+    public bool Success { get; set; }
+    public string Message { get; set; } = string.Empty;
+    public T? Data { get; set; }
+    public IDictionary<string, string[]>? Errors { get; set; }
 
-    [JsonPropertyName("success")]
-    public bool Success { get; init; }
+    public static ApiResponse<T> Ok(T data, string message = "Success") =>
+        new() { Success = true, Message = message, Data = data };
 
-    [JsonPropertyName("message")]
-    public string Message { get; init; } = string.Empty;
-
-    public static ApiResponse Ok(string message = "Success", int status = 200) =>
-        new() { Status = status, Success = true, Message = message };
-
-    public static ApiResponse Fail(string message, int status = 400) =>
-        new() { Status = status, Success = false, Message = message };
+    public static ApiResponse<T> Fail(string message, IDictionary<string, string[]>? errors = null) =>
+        new() { Success = false, Message = message, Errors = errors };
 }
 
-public record ApiResponse<T> : ApiResponse
+public class ApiResponse : ApiResponse<object>
 {
-    [JsonPropertyName("data")]
-    public T? Data { get; init; }
+    public static ApiResponse SuccessResult(string message = "Success") =>
+        new() { Success = true, Message = message };
 
-    public static ApiResponse<T> Ok(T data, string message = "Success", int status = 200) =>
-        new() { Status = status, Success = true, Message = message, Data = data };
+    public static ApiResponse FailureResult(string message, IDictionary<string, string[]>? errors = null) =>
+        new() { Success = false, Message = message, Errors = errors };
 }
 
-public record EditVehicleResponse(
-    [property: JsonPropertyName("status")]
-    int Status,
-
-    [property: JsonPropertyName("success")]
-    bool Success,
-
-    [property: JsonPropertyName("vehicleId")]
-    string VehicleId,
-
-    [property: JsonPropertyName("licensePlate")]
+/// <summary>
+/// id (Guid) identifies the vehicle in the API; vehicleCode ("veh-51h-12345") is for display only.
+/// accessRole is always "Owner" for now ("Shared" will come with vehicle sharing).
+/// imageUrl points to the protected API endpoint (needs the Bearer token), never to storage.
+/// </summary>
+public record VehicleResponse(
+    Guid Id,
+    string VehicleCode,
     string LicensePlate,
-
-    [property: JsonPropertyName("engineType")]
+    string? NormalizedLicensePlate,
+    string VehicleType,
     string EngineType,
-
-    [property: JsonPropertyName("vehicleBrand")]
     string? VehicleBrand,
-
-    [property: JsonPropertyName("vehicleModel")]
     string? VehicleModel,
-
-    [property: JsonPropertyName("customName")]
     string? CustomName,
+    string? VehicleColor,
+    bool AutoPayment,
+    bool HasImage,
+    string? ImageUrl,
+    string AccessRole,
+    DateTime? CreatedAt,
+    DateTime? UpdatedAt)
+{
+    public const string RoutePrefix = "/api/vehicles";
 
-    [property: JsonPropertyName("vehicleColor")]
-    string? VehicleColor
-);
+    public static VehicleResponse From(VehicleDto dto) => new(
+        dto.Id ?? Guid.Empty,
+        dto.VehicleId,
+        dto.LicensePlate,
+        dto.NormalizedLicensePlate,
+        dto.VehicleType,
+        dto.EngineType,
+        dto.VehicleBrand,
+        dto.VehicleModel,
+        dto.CustomName,
+        dto.VehicleColor,
+        dto.AutoPayment,
+        dto.HasImage,
+        dto.HasImage ? $"{RoutePrefix}/{dto.Id}/image" : null,
+        dto.AccessRole,
+        dto.CreatedAt,
+        dto.UpdatedAt);
+}
 
 public record CertificateOcrResponse(
-    [property: JsonPropertyName("status")]
-    int Status,
-
-    [property: JsonPropertyName("licensePlate")]
     string LicensePlate,
-
-    [property: JsonPropertyName("vehicleBrand")]
     string? VehicleBrand,
-
-    [property: JsonPropertyName("vehicleModel")]
     string? VehicleModel,
-
-    [property: JsonPropertyName("vehicleColor")]
     string? VehicleColor
 );
