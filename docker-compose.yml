@@ -1,0 +1,85 @@
+services:
+  # ============ API GATEWAY ============
+  api-gateway:
+    build:
+      context: .
+      dockerfile: src/ApiGateway/SmartParking.ApiGateway/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ReverseProxy__Clusters__identity-cluster__Destinations__identity__Address=http://identity-service:5001
+      - ReverseProxy__Clusters__parking-cluster__Destinations__parking__Address=http://parking-service:5002
+    depends_on:
+      - identity-service
+      - parking-service
+    networks:
+      - smartparking-net
+
+  # ============ MICROSERVICES ============
+  identity-service:
+    build:
+      context: .
+      dockerfile: src/Services/Identity/SmartParking.Identity.API/Dockerfile
+    ports:
+      - "5001:5001"   # REST
+      - "5101:5101"   # gRPC
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - ConnectionStrings__IdentityDb=Server=sqlserver;Database=SmartParking_Identity;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379
+      - JwtSettings__Secret=${JWT_SECRET:-SuperSecretKeyForSmartParkingSystem_MakeItAtLeast32BytesLong!}
+      - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL:-your-gmail@gmail.com}
+      - MailSettings__Password=${MAIL_PASSWORD:-your-gmail-app-password}
+    depends_on:
+      - sqlserver
+      - redis
+    networks:
+      - smartparking-net
+
+  parking-service:
+    build:
+      context: .
+      dockerfile: src/Services/Parking/SmartParking.Parking.API/Dockerfile
+    ports:
+      - "5002:5002"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - ConnectionStrings__ParkingDb=Server=sqlserver;Database=SmartParking_Parking;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379
+    depends_on:
+      - sqlserver
+      - redis
+    networks:
+      - smartparking-net
+
+  # ============ SQL SERVER ============
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    ports:
+      - "14333:1433"
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=${SA_PASSWORD:-YourStrong@Password}
+      - MSSQL_PID=Express
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    networks:
+      - smartparking-net
+
+  # ============ REDIS ============
+  redis:
+    image: redis:7-alpine
+    container_name: smartparking-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    networks:
+      - smartparking-net
+
+networks:
+  smartparking-net:
+    driver: bridge
+
+volumes:
+  sqlserver_data:

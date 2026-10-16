@@ -1,0 +1,146 @@
+namespace SmartParking.Shared.Infrastructure.Configuration;
+
+/// <summary>
+/// Lightweight .env file loader for .NET microservices.
+/// Traverses up directories to find .env, parses key=value pairs,
+/// sets them into Environment variables, and maps aliases to ASP.NET Core config format.
+/// </summary>
+public static class DotEnv
+{
+    public static void Load(string? customPath = null)
+    {
+        var filePath = customPath;
+
+        if (string.IsNullOrEmpty(filePath))
+        {
+            var searchRoots = new[]
+            {
+                Directory.GetCurrentDirectory(),
+                AppDomain.CurrentDomain.BaseDirectory
+            };
+
+            foreach (var startDir in searchRoots)
+            {
+                var dir = new DirectoryInfo(startDir);
+                for (int i = 0; i < 6 && dir != null; i++)
+                {
+                    var candidate = Path.Combine(dir.FullName, ".env");
+                    if (File.Exists(candidate))
+                    {
+                        filePath = candidate;
+                        break;
+                    }
+                    dir = dir.Parent;
+                }
+
+                if (!string.IsNullOrEmpty(filePath))
+                    break;
+            }
+        }
+
+        if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+        {
+            return;
+        }
+
+        foreach (var rawLine in File.ReadAllLines(filePath))
+        {
+            var line = rawLine.Trim();
+
+            // Ignore empty lines and comments
+            if (string.IsNullOrWhiteSpace(line) || line.StartsWith("#"))
+                continue;
+
+            var equalsIndex = line.IndexOf('=');
+            if (equalsIndex <= 0)
+                continue;
+
+            var key = line[..equalsIndex].Trim();
+            var val = line[(equalsIndex + 1)..].Trim();
+
+            // Strip surrounding quotes
+            if ((val.StartsWith("\"") && val.EndsWith("\"")) ||
+                (val.StartsWith("'") && val.EndsWith("'")))
+            {
+                if (val.Length >= 2)
+                    val = val[1..^1];
+            }
+
+            // Always set raw key/value
+            Environment.SetEnvironmentVariable(key, val);
+
+            // Map friendly aliases to ASP.NET Core hierarchical naming (Key__SubKey)
+            switch (key.ToUpperInvariant())
+            {
+                case "JWT_SECRET":
+                    Environment.SetEnvironmentVariable("JwtSettings__Secret", val);
+                    break;
+                case "JWT_ISSUER":
+                    Environment.SetEnvironmentVariable("JwtSettings__Issuer", val);
+                    break;
+                case "JWT_AUDIENCE":
+                    Environment.SetEnvironmentVariable("JwtSettings__Audience", val);
+                    break;
+                case "JWT_EXPIRY_MINUTES":
+                    Environment.SetEnvironmentVariable("JwtSettings__ExpiryMinutes", val);
+                    break;
+                case "JWT_REFRESH_TOKEN_EXPIRY_DAYS":
+                    Environment.SetEnvironmentVariable("JwtSettings__RefreshTokenExpiryDays", val);
+                    break;
+
+                case "GOOGLE_CLIENT_ID":
+                    Environment.SetEnvironmentVariable("GoogleSettings__ClientId", val);
+                    break;
+
+                case "MAIL_SMTP_SERVER":
+                    Environment.SetEnvironmentVariable("MailSettings__SmtpServer", val);
+                    break;
+                case "MAIL_PORT":
+                    Environment.SetEnvironmentVariable("MailSettings__Port", val);
+                    break;
+                case "MAIL_ENABLE_SSL":
+                    Environment.SetEnvironmentVariable("MailSettings__EnableSsl", val);
+                    break;
+                case "MAIL_SENDER_NAME":
+                    Environment.SetEnvironmentVariable("MailSettings__SenderName", val);
+                    break;
+                case "MAIL_SENDER_EMAIL":
+                    Environment.SetEnvironmentVariable("MailSettings__SenderEmail", val);
+                    break;
+                case "MAIL_PASSWORD":
+                    Environment.SetEnvironmentVariable("MailSettings__Password", val.Replace(" ", "").Trim());
+                    break;
+
+                case "DB_CONNECTION_STRING":
+                    Environment.SetEnvironmentVariable("ConnectionStrings__IdentityDb", val);
+                    break;
+                case "REDIS_CONNECTION_STRING":
+                    Environment.SetEnvironmentVariable("ConnectionStrings__Redis", val);
+                    break;
+
+                case "ADMIN_EMAIL":
+                    Environment.SetEnvironmentVariable("DefaultAdmin__Email", val);
+                    break;
+                case "ADMIN_PASSWORD":
+                    Environment.SetEnvironmentVariable("DefaultAdmin__Password", val);
+                    break;
+                case "ADMIN_FULL_NAME":
+                    Environment.SetEnvironmentVariable("DefaultAdmin__FullName", val);
+                    break;
+                case "ADMIN_PHONE":
+                    Environment.SetEnvironmentVariable("DefaultAdmin__PhoneNumber", val);
+                    break;
+
+                case "SUPABASE_URL":
+                    Environment.SetEnvironmentVariable("SupabaseSettings__Url", val);
+                    break;
+                case "SUPABASE_SERVICE_ROLE_KEY":
+                    Environment.SetEnvironmentVariable("SupabaseSettings__ServiceRoleKey", val);
+                    break;
+                case "SUPABASE_STORAGE_BUCKET":
+                    Environment.SetEnvironmentVariable("SupabaseSettings__StorageBucket", val);
+                    break;
+            }
+        }
+    }
+}
