@@ -30,6 +30,7 @@ public class GetProfileHandlerTests
         result.PhoneNumber.Should().Be("0901234567");
         result.AvatarUrl.Should().Be("https://avatar.png");
         result.Email.Should().Contain("***"); // Masked email
+        result.PasswordLastChanged.Should().Be(user.PasswordLastChanged);
     }
 
     [Fact]
