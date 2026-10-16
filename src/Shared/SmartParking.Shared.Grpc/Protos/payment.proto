@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+option csharp_namespace = "SmartParking.Shared.Grpc.Payment";
+
+package payment;
+
+service PaymentGrpc {
+  rpc GetPaymentByBookingId (GetPaymentByBookingIdRequest) returns (GetPaymentByBookingIdResponse);
+  rpc GetPaymentStatus (GetPaymentStatusRequest) returns (GetPaymentStatusResponse);
+}
+
+message GetPaymentByBookingIdRequest {
+  string booking_id = 1;
+}
+
+message GetPaymentByBookingIdResponse {
+  string payment_id = 1;
+  string booking_id = 2;
+  string status = 3;
+  double amount = 4;
+  string payment_method = 5;
+  string paid_at = 6;
+}
+
+message GetPaymentStatusRequest {
+  string payment_id = 1;
+}
+
+message GetPaymentStatusResponse {
+  string payment_id = 1;
+  string status = 2;
+  string message = 3;
+}
