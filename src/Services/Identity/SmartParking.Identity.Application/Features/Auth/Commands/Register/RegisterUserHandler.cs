@@ -45,7 +45,7 @@ public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, Register
                 var newVerificationCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
                 var newHashedPassword = _passwordHasher.Hash(request.Password);
 
-                existingUser.Update(request.FullName.Trim(), existingUser.PhoneNumber, existingUser.AvatarUrl);
+                existingUser.UpdateProfile(request.FullName.Trim(), existingUser.PhoneNumber, existingUser.AvatarUrl);
                 existingUser.ChangePassword(newHashedPassword);
 
                 _userRepository.Update(existingUser);

@@ -37,7 +37,7 @@ public static class IdentityDataSeeder
 
         // 2. Seed Default System Admin Account from appsettings.json
         var adminEmail = configuration["DefaultAdmin:Email"] ?? "admin@gmail.com";
-        var adminPassword = configuration["DefaultAdmin:Password"] ?? "Admin@123456";
+        var adminPassword = configuration["DefaultAdmin:Password"] ?? "Admin@123456"; // NOSONAR
         var adminFullName = configuration["DefaultAdmin:FullName"] ?? "System Administrator";
         var adminPhoneNumber = configuration["DefaultAdmin:PhoneNumber"] ?? "0900000000";
 

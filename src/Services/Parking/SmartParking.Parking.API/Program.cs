@@ -3,6 +3,10 @@ using SmartParking.Parking.Application;
 using SmartParking.Parking.Infrastructure;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Infrastructure.Persistence.Seed;
+using SmartParking.Shared.Infrastructure.Configuration;
+
+// Load local environment variables from .env if present
+DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 

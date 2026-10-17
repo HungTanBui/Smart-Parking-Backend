@@ -35,4 +35,26 @@ public class SlotStatusHistoryTests
         history.PlateNumber.Should().Be("51F-999.88");
         history.ChangedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(2));
     }
+
+    [Fact]
+    public void Create_WithNullOptionalParameters_ShouldSetNullProperties()
+    {
+        var slotId = Guid.NewGuid();
+
+        var history = SlotStatusHistory.Create(
+            slotId,
+            SlotStatus.Available,
+            SlotStatus.Maintenance,
+            null,
+            null,
+            null
+        );
+
+        history.SlotId.Should().Be(slotId);
+        history.OldStatus.Should().Be(SlotStatus.Available);
+        history.NewStatus.Should().Be(SlotStatus.Maintenance);
+        history.ChangedReason.Should().BeNull();
+        history.TriggeredBy.Should().BeNull();
+        history.PlateNumber.Should().BeNull();
+    }
 }

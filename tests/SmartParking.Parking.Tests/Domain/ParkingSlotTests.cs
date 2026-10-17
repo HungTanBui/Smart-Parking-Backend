@@ -74,6 +74,20 @@ public class ParkingSlotTests
     }
 
     [Fact]
+    public void UpdateStatus_WithNullPlateNumber_ShouldSetCurrentPlateNumberToNull()
+    {
+        // Arrange
+        var slot = ParkingSlot.Create(_parkingLotId, _floorId, _zoneId, "A-01", 1, 0, 0, 0, 0);
+
+        // Act
+        slot.UpdateStatus(SlotStatus.Available, plateNumber: null);
+
+        // Assert
+        slot.Status.Should().Be(SlotStatus.Available);
+        slot.CurrentPlateNumber.Should().BeNull();
+    }
+
+    [Fact]
     public void MarkAsOccupied_ShouldSetStatusToOccupiedAndPlateNumber()
     {
         // Arrange
@@ -105,6 +119,24 @@ public class ParkingSlotTests
         slot.CurrentPlateNumber.Should().Be("30H-888.88");
         slot.ReservedUntil.Should().Be(until);
         slot.LastStatusChangedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public void MarkAsReserved_WithNullPlateNumber_ShouldSetCurrentPlateNumberToNull()
+    {
+        // Arrange
+        var slot = ParkingSlot.Create(_parkingLotId, _floorId, _zoneId, "C-03", 3, 0, 0, 0, 0);
+        var userId = Guid.NewGuid();
+        var until = DateTime.UtcNow.AddMinutes(30);
+
+        // Act
+        slot.MarkAsReserved(userId, null, until);
+
+        // Assert
+        slot.Status.Should().Be(SlotStatus.Reserved);
+        slot.ReservedByUserId.Should().Be(userId);
+        slot.CurrentPlateNumber.Should().BeNull();
+        slot.ReservedUntil.Should().Be(until);
     }
 
     [Fact]

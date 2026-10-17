@@ -41,7 +41,7 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserPr
             // 2. Nhận diện định dạng ảnh và tải file mới lên Storage
             var extension = DetectImageExtension(request.AvatarData);
             var contentType = GetContentType(extension);
-            var fileName = $"avatars/{user.UserId}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.{extension}";
+            var fileName = $"{user.UserId}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.{extension}";
 
             newAvatarUrl = await _storageService.UploadFileAsync(
                 request.AvatarData,
@@ -85,7 +85,8 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserPr
             user.FullName,
             user.PhoneNumber,
             roleName,
-            user.AvatarUrl
+            user.AvatarUrl,
+            user.PasswordLastChanged
         );
     }
 

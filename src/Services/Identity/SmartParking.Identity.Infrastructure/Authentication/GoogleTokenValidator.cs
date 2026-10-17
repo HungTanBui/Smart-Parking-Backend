@@ -33,7 +33,11 @@ public class GoogleTokenValidator : IGoogleTokenValidator
                 idToken,
                 new GoogleJsonWebSignature.ValidationSettings
                 {
-                    Audience = new[] { _googleSettings.ClientId }
+                    Audience = new[] { _googleSettings.ClientId },
+                    // Tolerate small clock drift between this server and Google
+                    // (otherwise fresh tokens fail with "JWT is not yet valid")
+                    IssuedAtClockTolerance = TimeSpan.FromMinutes(5),
+                    ExpirationTimeClockTolerance = TimeSpan.FromMinutes(5)
                 });
         }
         catch (Exception ex) when (ex is InvalidJwtException or ArgumentException or FormatException)

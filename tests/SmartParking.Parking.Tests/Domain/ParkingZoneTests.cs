@@ -32,4 +32,15 @@ public class ParkingZoneTests
         zone.Description.Should().Be("Dành cho xe 4-5 chỗ");
         zone.Slots.Should().BeEmpty();
     }
+
+    [Fact]
+    public void Create_WithNullDescription_ShouldHaveNullDescription()
+    {
+        var lotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+
+        var zone = ParkingZone.Create(lotId, floorId, "ZONE-B", "Khu B", null);
+
+        zone.Description.Should().BeNull();
+    }
 }

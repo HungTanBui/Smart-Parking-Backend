@@ -105,4 +105,30 @@ public class GetFacilityInfoHandlerTests
         f2Summary.TotalSlots.Should().Be(3);
         f2Summary.AvailableSlots.Should().Be(1);
     }
+
+    [Fact]
+    public async Task Handle_WhenFullFacilityDetailsIsNullAndSlotsEmpty_ShouldFallbackToLotAndCapacity()
+    {
+        var lot = ParkingLot.Create("LOT-EMPTY", "Empty Parking", "District 1", totalFloors: 1);
+        lot.UpdateCapacity(100);
+
+        _lotRepositoryMock
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ParkingLot> { lot });
+
+        _lotRepositoryMock
+            .Setup(r => r.GetFullFacilityDetailsAsync(lot.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ParkingLot?)null);
+
+        _slotRepositoryMock
+            .Setup(r => r.GetAllSlotsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ParkingSlot>());
+
+        var result = await _handler.Handle(new GetFacilityInfoQuery(), CancellationToken.None);
+
+        result.Should().NotBeNull();
+        result.TotalCapacity.Should().Be(100);
+        result.AvailableSlots.Should().Be(0);
+        result.Floors.Should().BeEmpty();
+    }
 }
