@@ -26,9 +26,9 @@ namespace SmartParking.Vehicle.API.Controllers;
 [Authorize]
 public class VehiclesController : ControllerBase
 {
-    // Multipart body limits: above the 5MB image / 10MB certificate rules so those return their own messages
+    // Multipart body limits: above the 5MB image / certificate rules so those return their own messages
     private const long MaxImageRequestBytes = 10 * 1024 * 1024;
-    private const long MaxCertificateRequestBytes = 15 * 1024 * 1024;
+    private const long MaxCertificateRequestBytes = 10 * 1024 * 1024;
 
     private readonly ISender _sender;
 
@@ -149,7 +149,7 @@ public class VehiclesController : ControllerBase
 
     /// <summary>
     /// Read a registration certificate (cà-vẹt) image to pre-fill vehicle details.
-    /// Multipart field "file", JPG/PNG up to 10MB. 422 when nothing can be read.
+    /// Multipart field "file", JPG/PNG up to 5MB. 422 when nothing can be read.
     /// </summary>
     [HttpPost("certificate/ocr")]
     [Consumes("multipart/form-data")]

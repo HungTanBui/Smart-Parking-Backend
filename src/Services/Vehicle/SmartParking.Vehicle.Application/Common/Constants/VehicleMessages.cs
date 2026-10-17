@@ -27,7 +27,7 @@ public static class VehicleMessages
 
     // Certificate (OCR)
     public const string CertificateRequired = "Tệp ảnh giấy đăng ký xe (cà-vẹt) không được để trống.";
-    public const string CertificateInvalid = "Ảnh cà-vẹt phải là JPG hoặc PNG và không quá 10MB.";
+    public const string CertificateInvalid = "Ảnh cà-vẹt phải là JPG hoặc PNG và không quá 5MB.";
     public const string CertificateUnreadable = "Không đọc được thông tin từ ảnh cà-vẹt, vui lòng nhập tay.";
 
     // General

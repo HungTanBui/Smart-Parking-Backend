@@ -6,7 +6,7 @@ namespace SmartParking.Vehicle.Application.Features.Vehicles.Commands.OcrCertifi
 
 public class OcrCertificateCommandValidator : AbstractValidator<OcrCertificateCommand>
 {
-    public const int MaxFileSizeInBytes = 10 * 1024 * 1024; // 10 MB
+    public const int MaxFileSizeInBytes = 5 * 1024 * 1024; // 5 MB
 
     public OcrCertificateCommandValidator()
     {
