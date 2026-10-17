@@ -67,11 +67,11 @@ public class CertificateOcrApiTests : VehicleApiTestBase
     }
 
     [Fact]
-    public async Task Over10MB_Returns400_PngAccepted()
+    public async Task Over5MB_Returns400_PngAccepted()
     {
         var user = NewUser();
 
-        var tooBig = await PostFileAsync<OcrData>(OcrUrl, JpegBytes(10 * 1024 * 1024 + 1), "big.jpg", "image/jpeg", user);
+        var tooBig = await PostFileAsync<OcrData>(OcrUrl, JpegBytes(5 * 1024 * 1024 + 1), "big.jpg", "image/jpeg", user);
         Assert.Equal(HttpStatusCode.BadRequest, tooBig.Status);
         Assert.Equal(VehicleMessages.CertificateInvalid, tooBig.Message);
 
