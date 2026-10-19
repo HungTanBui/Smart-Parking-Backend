@@ -117,6 +117,9 @@ public static class DotEnv
                 case "REDIS_CONNECTION_STRING":
                     Environment.SetEnvironmentVariable("ConnectionStrings__Redis", val);
                     break;
+                case "SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE":
+                    Environment.SetEnvironmentVariable("SessionValidation__AllowWhenRedisUnavailable", val);
+                    break;
 
                 case "ADMIN_EMAIL":
                     Environment.SetEnvironmentVariable("DefaultAdmin__Email", val);
@@ -139,6 +142,19 @@ public static class DotEnv
                     break;
                 case "SUPABASE_STORAGE_BUCKET":
                     Environment.SetEnvironmentVariable("SupabaseSettings__StorageBucket", val);
+                    break;
+                case "SUPABASE_VEHICLE_BUCKET":
+                    Environment.SetEnvironmentVariable("SupabaseSettings__VehicleBucket", val);
+                    break;
+
+                case "VEHICLE_DB_CONNECTION_STRING":
+                    Environment.SetEnvironmentVariable("ConnectionStrings__VehicleDb", val);
+                    break;
+                case "VEHICLE_MAX_PER_USER":
+                    Environment.SetEnvironmentVariable("VehicleSettings__MaxVehiclesPerUser", val);
+                    break;
+                case "VEHICLE_SEED_OWNER_USER_ID":
+                    Environment.SetEnvironmentVariable("VehicleSettings__SeedOwnerUserId", val);
                     break;
             }
         }

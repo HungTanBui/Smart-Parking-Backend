@@ -1,65 +1,73 @@
 using MediatR;
+using SmartParking.Vehicle.Application.Common.Constants;
+using SmartParking.Vehicle.Application.Common.Exceptions;
+using SmartParking.Vehicle.Application.Common.Settings;
+using SmartParking.Vehicle.Application.Common.Validation;
 using SmartParking.Vehicle.Application.DTOs;
 using SmartParking.Vehicle.Application.Helpers;
 using SmartParking.Vehicle.Domain.Interfaces;
+using SmartParking.Vehicle.Domain.ValueObjects;
 
 namespace SmartParking.Vehicle.Application.Features.Vehicles.Commands.AddVehicle;
 
 public class AddVehicleHandler : IRequestHandler<AddVehicleCommand, VehicleDto>
 {
     private readonly IVehicleRepository _vehicleRepository;
+    private readonly VehicleSettings _settings;
 
-    public AddVehicleHandler(IVehicleRepository vehicleRepository)
+    public AddVehicleHandler(IVehicleRepository vehicleRepository, VehicleSettings settings)
     {
         _vehicleRepository = vehicleRepository;
+        _settings = settings;
     }
 
     public async Task<VehicleDto> Handle(AddVehicleCommand request, CancellationToken cancellationToken)
     {
-        if (!LicensePlateHelper.IsValid(request.LicensePlate))
+        // The validator already checked the format; re-check so the handler is safe on its own
+        if (!LicensePlate.TryCreate(request.LicensePlate, out var plate))
         {
-            throw new InvalidOperationException("Biển số xe không đúng định dạng quy định hoặc đã tồn tại.");
+            throw new BusinessRuleException(VehicleMessages.PlateInvalid);
         }
 
-        var normalizedPlate = LicensePlateHelper.Normalize(request.LicensePlate);
-        var formattedPlate = LicensePlateHelper.Format(request.LicensePlate);
-
-        // Check if an active vehicle with this license plate already exists in the system
-        var plateExists = await _vehicleRepository.ExistsActiveLicensePlateAsync(normalizedPlate, null, cancellationToken);
-        if (plateExists)
+        if (!VehicleTypeParser.TryParseSupported(request.VehicleType, out var vehicleType))
         {
-            throw new InvalidOperationException("Biển số xe không đúng định dạng quy định hoặc đã tồn tại.");
+            throw new BusinessRuleException(VehicleMessages.VehicleTypeUnsupported);
         }
 
-        var vehicleCode = LicensePlateHelper.GenerateVehicleCode(request.LicensePlate);
+        await PlateUniqueness.EnsureAvailableAsync(_vehicleRepository, plate!.Value, request.UserId, null, cancellationToken);
+
+        // BR-VEH-01: limited number of active vehicles per personal account
+        var activeCount = await _vehicleRepository.CountActiveVehiclesByUserIdAsync(request.UserId, cancellationToken);
+        if (activeCount >= _settings.MaxVehiclesPerUser)
+        {
+            throw new BusinessRuleException(string.Format(VehicleMessages.MaxVehiclesReached, _settings.MaxVehiclesPerUser));
+        }
 
         var vehicle = Domain.Entities.Vehicle.Create(
             userId: request.UserId,
-            licensePlate: formattedPlate,
-            normalizedLicensePlate: normalizedPlate,
-            vehicleCode: vehicleCode,
+            licensePlate: plate.Display,
+            normalizedLicensePlate: plate.Value,
+            vehicleCode: LicensePlateHelper.GenerateVehicleCode(plate.Value),
             engineType: request.EngineType,
             vehicleBrand: request.VehicleBrand,
             vehicleModel: request.VehicleModel,
             customName: request.CustomName,
             vehicleColor: request.VehicleColor,
+            vehicleType: vehicleType,
             autoPayment: request.AutoPayment
         );
 
         await _vehicleRepository.AddAsync(vehicle, cancellationToken);
-        await _vehicleRepository.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _vehicleRepository.SaveChangesAsync(cancellationToken);
+        }
+        catch (DuplicatePlateNumberException)
+        {
+            // Lost a race with a concurrent registration of the same plate
+            throw await PlateUniqueness.ConflictAfterRaceAsync(_vehicleRepository, plate.Value, request.UserId, cancellationToken);
+        }
 
-        return new VehicleDto(
-            VehicleId: vehicle.VehicleCode,
-            LicensePlate: vehicle.LicensePlate,
-            EngineType: vehicle.EngineType,
-            VehicleBrand: vehicle.VehicleBrand,
-            VehicleModel: vehicle.VehicleModel,
-            CustomName: vehicle.CustomName,
-            VehicleColor: vehicle.VehicleColor,
-            AutoPayment: vehicle.AutoPayment,
-            Id: vehicle.Id,
-            IsActive: vehicle.IsActive
-        );
+        return VehicleDto.From(vehicle, request.UserId);
     }
 }

@@ -1,42 +1,37 @@
-using System.Text.Json.Serialization;
-
 namespace SmartParking.Vehicle.API.DTOs;
 
-public record AddVehicleRequest(
-    [property: JsonPropertyName("licensePlate")]
-    string LicensePlate,
-
-    [property: JsonPropertyName("engineType")]
+/// <summary>
+/// POST /api/vehicles. vehicleType: "Car" (default when omitted); other types are rejected for now.
+/// engineType: ev | gas/oil (default) | hybrid | diesel.
+/// </summary>
+public record CreateVehicleRequest(
+    string? LicensePlate,
+    string? VehicleType,
     string? EngineType,
-
-    [property: JsonPropertyName("vehicleBrand")]
     string? VehicleBrand,
-
-    [property: JsonPropertyName("vehicleModel")]
     string? VehicleModel,
-
-    [property: JsonPropertyName("customName")]
     string? CustomName,
-
-    [property: JsonPropertyName("vehicleColor")]
     string? VehicleColor,
-
-    [property: JsonPropertyName("autoPayment")]
     bool AutoPayment = false
 );
 
-public record EditVehicleRequest(
-    [property: JsonPropertyName("customName")]
+/// <summary>
+/// PUT /api/vehicles/{id}: full update - send the complete desired state.
+/// Omitted text fields are cleared; autoPayment omitted keeps the current value.
+/// </summary>
+public record UpdateVehicleRequest(
+    string? LicensePlate,
+    string? VehicleType,
+    string? EngineType,
+    string? VehicleBrand,
+    string? VehicleModel,
     string? CustomName,
-
-    [property: JsonPropertyName("vehicleColor")]
     string? VehicleColor,
-
-    [property: JsonPropertyName("engineType")]
-    string? EngineType
+    bool? AutoPayment = null
 );
 
-public class UploadCertificateRequest
+/// <summary>Multipart field "file": JPG or PNG.</summary>
+public class VehicleFileUploadRequest
 {
-    public IFormFile? Certificate { get; set; }
+    public IFormFile? File { get; set; }
 }
