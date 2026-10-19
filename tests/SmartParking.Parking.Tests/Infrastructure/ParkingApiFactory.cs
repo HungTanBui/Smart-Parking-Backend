@@ -1,0 +1,124 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+using SmartParking.Parking.API.Controllers;
+using SmartParking.Parking.Application.Interfaces;
+using SmartParking.Parking.Infrastructure.Persistence.Context;
+using SmartParking.Parking.Infrastructure.Persistence.Seed;
+using SmartParking.Shared.Infrastructure.Authentication;
+
+namespace SmartParking.Parking.Tests.Infrastructure;
+
+/// <summary>
+/// Hosts the real Parking.API in memory against an isolated LocalDB database (migrated + seeded).
+/// The Redis session store is replaced by an in-memory fake, so Redis is not needed.
+/// </summary>
+public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, IAsyncLifetime
+{
+    public const string TestDatabaseName = "SmartParking_Parking_Tests";
+
+    public static readonly string TestConnectionString =
+        $@"Server=(localdb)\MSSQLLocalDB;Database={TestDatabaseName};Trusted_Connection=True;TrustServerCertificate=true;MultipleActiveResultSets=true";
+
+    public FakeSessionStore Sessions { get; } = new();
+    public RecordingLotStatusNotifier Notifier { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+
+        builder.ConfigureTestServices(services =>
+        {
+            // Database: drop the app's registration (which points at the .env / appsettings DB) and use the test DB
+            RemoveAll(services, typeof(DbContextOptions<ParkingDbContext>));
+            RemoveAll(services, typeof(IDbContextOptionsConfiguration<ParkingDbContext>));
+            services.AddDbContext<ParkingDbContext>(options =>
+                options.UseSqlServer(
+                    TestConnectionString,
+                    b => b.MigrationsAssembly(typeof(ParkingDbContext).Assembly.FullName)));
+
+            RemoveAll(services, typeof(ISessionValidator));
+            services.AddSingleton<ISessionValidator>(Sessions);
+
+            RemoveAll(services, typeof(ILotStatusChangedNotifier));
+            services.AddSingleton<ILotStatusChangedNotifier>(Notifier);
+        });
+    }
+
+    public async Task InitializeAsync()
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParkingDbContext>();
+
+        // Safety guard: never reset anything but the dedicated test database
+        var databaseName = db.Database.GetDbConnection().Database;
+        if (databaseName != TestDatabaseName)
+        {
+            throw new InvalidOperationException($"Refusing to use database '{databaseName}'. Tests must use '{TestDatabaseName}'.");
+        }
+
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+        await ParkingDataSeeder.SeedAsync(db);
+    }
+
+    Task IAsyncLifetime.DisposeAsync() => Task.CompletedTask;
+
+    /// <summary>Signs a JWT exactly like Identity's JwtProvider (same settings and claims, role as ClaimTypes.Role).</summary>
+    public string CreateToken(Guid userId, Guid sessionId, string role)
+    {
+        var configuration = Services.GetRequiredService<IConfiguration>();
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(configuration["JwtSettings:Secret"]!));
+
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, userId.ToString()),
+            new(ClaimTypes.NameIdentifier, userId.ToString()),
+            new(JwtRegisteredClaimNames.Email, $"{userId:N}@gmail.com"),
+            new(ClaimTypes.Email, $"{userId:N}@gmail.com"),
+            new("fullName", "Test User"),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new(JwtRegisteredClaimNames.Sid, sessionId.ToString()),
+            new("sessionId", sessionId.ToString()),
+            new(ClaimTypes.Role, role)
+        };
+
+        var token = new JwtSecurityToken(
+            issuer: configuration["JwtSettings:Issuer"],
+            audience: configuration["JwtSettings:Audience"],
+            claims: claims,
+            expires: DateTime.UtcNow.AddHours(1),
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    public async Task<T> WithDbAsync<T>(Func<ParkingDbContext, Task<T>> action)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParkingDbContext>();
+        return await action(db);
+    }
+
+    private static void RemoveAll(IServiceCollection services, Type serviceType)
+    {
+        foreach (var d in services.Where(d => d.ServiceType == serviceType).ToList())
+        {
+            services.Remove(d);
+        }
+    }
+}
+
+[CollectionDefinition(Name)]
+public class ParkingApiCollection : ICollectionFixture<ParkingApiFactory>
+{
+    public const string Name = "Parking API";
+}
