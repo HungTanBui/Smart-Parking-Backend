@@ -1,21 +1,25 @@
 using FluentValidation;
+using SmartParking.Vehicle.Application.Common.Constants;
+using SmartParking.Vehicle.Application.Common.Images;
 
 namespace SmartParking.Vehicle.Application.Features.Vehicles.Commands.OcrCertificate;
 
 public class OcrCertificateCommandValidator : AbstractValidator<OcrCertificateCommand>
 {
-    private const int MaxFileSizeInBytes = 10 * 1024 * 1024; // 10 MB
+    public const int MaxFileSizeInBytes = 5 * 1024 * 1024; // 5 MB
 
     public OcrCertificateCommandValidator()
     {
         RuleFor(x => x.UserId)
             .NotEmpty()
-            .WithMessage("User ID is required.");
+            .WithMessage(VehicleMessages.Unauthenticated);
 
+        // Real JPG/PNG content (magic bytes), not the file name or Content-Type
         RuleFor(x => x.FileBytes)
-            .NotEmpty()
-            .WithMessage("Tệp ảnh giấy đăng ký xe (cà-vẹt) không được để trống.")
-            .Must(x => x.Length <= MaxFileSizeInBytes)
-            .WithMessage("Kích thước tệp ảnh không được vượt quá 10 MB.");
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage(VehicleMessages.CertificateRequired)
+            .Must(bytes => bytes.Length <= MaxFileSizeInBytes && ImageFormatDetector.Detect(bytes) != ImageFormat.Unknown)
+            .WithMessage(VehicleMessages.CertificateInvalid)
+            .OverridePropertyName("file");
     }
 }

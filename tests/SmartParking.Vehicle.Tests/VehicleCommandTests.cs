@@ -1,4 +1,9 @@
 using Moq;
+using SmartParking.Vehicle.Application.Common.Access;
+using SmartParking.Vehicle.Application.Common.Constants;
+using SmartParking.Vehicle.Application.Common.Exceptions;
+using SmartParking.Vehicle.Application.Common.Settings;
+using SmartParking.Vehicle.Application.Interfaces;
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.AddVehicle;
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.EditVehicle;
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.RemoveVehicle;
@@ -18,7 +23,7 @@ public class VehicleCommandTests
     {
         // Arrange
         var userId = Guid.NewGuid();
-        var handler = new AddVehicleHandler(_repoMock.Object);
+        var handler = new AddVehicleHandler(_repoMock.Object, new VehicleSettings());
         var command = new AddVehicleCommand(
             userId,
             "51K-889.92",
@@ -49,11 +54,11 @@ public class VehicleCommandTests
     }
 
     [Fact]
-    public async Task AddVehicle_WhenPlateAlreadyExists_ShouldThrowInvalidOperationException()
+    public async Task AddVehicle_WhenPlateAlreadyExists_ShouldThrowConflictException()
     {
         // Arrange
         var userId = Guid.NewGuid();
-        var handler = new AddVehicleHandler(_repoMock.Object);
+        var handler = new AddVehicleHandler(_repoMock.Object, new VehicleSettings());
         var command = new AddVehicleCommand(
             userId,
             "51K-889.92",
@@ -63,15 +68,16 @@ public class VehicleCommandTests
             "Xe cá nhân",
             "Xanh Deep Ocean");
 
-        _repoMock.Setup(r => r.ExistsActiveLicensePlateAsync("51K88992", null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+        var otherUsersVehicle = Domain.Entities.Vehicle.Create(Guid.NewGuid(), "51K-889.92", "51K88992", "veh-51k-88992");
+        _repoMock.Setup(r => r.GetByNormalizedLicensePlateAsync("51K88992", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(otherUsersVehicle);
 
         // Act
         var act = async () => await handler.Handle(command, CancellationToken.None);
 
-        // Assert
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("Biển số xe không đúng định dạng quy định hoặc đã tồn tại.");
+        // Assert (409, distinct message for another account's plate)
+        await act.Should().ThrowAsync<ConflictException>()
+            .WithMessage(VehicleMessages.PlateRegisteredByAnotherAccount);
     }
 
     [Fact]
@@ -90,16 +96,20 @@ public class VehicleCommandTests
             "Xe ban đầu",
             "Đen Obsidian");
 
-        _repoMock.Setup(r => r.GetByIdOrCodeAsync("veh-51h-12345", It.IsAny<CancellationToken>()))
+        _repoMock.Setup(r => r.GetByIdAsync(vehicle.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(vehicle);
 
-        var handler = new EditVehicleHandler(_repoMock.Object);
+        var handler = new EditVehicleHandler(_repoMock.Object, new VehicleAccess(_repoMock.Object));
         var command = new EditVehicleCommand(
             userId,
-            "veh-51h-12345",
-            "Xe đi du lịch",
-            "Trắng Ngọc Trai",
-            "hybrid");
+            vehicle.Id,
+            LicensePlate: "51H-123.45",
+            VehicleType: "Car",
+            EngineType: "hybrid",
+            VehicleBrand: "VinFast",
+            VehicleModel: "VF 8",
+            CustomName: "Xe đi du lịch",
+            VehicleColor: "Trắng Ngọc Trai");
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);
@@ -115,7 +125,7 @@ public class VehicleCommandTests
     }
 
     [Fact]
-    public async Task EditVehicle_WhenUserIsNotOwner_ShouldThrowUnauthorizedAccessException()
+    public async Task EditVehicle_WhenUserIsNotOwner_ShouldThrowNotFoundException()
     {
         // Arrange
         var ownerId = Guid.NewGuid();
@@ -129,17 +139,18 @@ public class VehicleCommandTests
             "VinFast",
             "VF 8");
 
-        _repoMock.Setup(r => r.GetByIdOrCodeAsync("veh-51h-12345", It.IsAny<CancellationToken>()))
+        _repoMock.Setup(r => r.GetByIdAsync(vehicle.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(vehicle);
 
-        var handler = new EditVehicleHandler(_repoMock.Object);
-        var command = new EditVehicleCommand(attackerId, "veh-51h-12345", "Tên mới", "Trắng", "ev");
+        var handler = new EditVehicleHandler(_repoMock.Object, new VehicleAccess(_repoMock.Object));
+        var command = new EditVehicleCommand(attackerId, vehicle.Id, "51H-123.45", "Car", "ev", null, null, "Tên mới", "Trắng");
 
         // Act
         var act = async () => await handler.Handle(command, CancellationToken.None);
 
-        // Assert
-        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        // Assert (404: never reveal that another user's vehicle exists)
+        await act.Should().ThrowAsync<NotFoundException>()
+            .WithMessage(VehicleMessages.VehicleNotFound);
     }
 
     [Fact]
@@ -156,11 +167,11 @@ public class VehicleCommandTests
             "VinFast",
             "VF 8");
 
-        _repoMock.Setup(r => r.GetByIdOrCodeAsync("veh-51h-12345", It.IsAny<CancellationToken>()))
+        _repoMock.Setup(r => r.GetByIdAsync(vehicle.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(vehicle);
 
-        var handler = new RemoveVehicleHandler(_repoMock.Object);
-        var command = new RemoveVehicleCommand(userId, "veh-51h-12345");
+        var handler = new RemoveVehicleHandler(_repoMock.Object, new VehicleAccess(_repoMock.Object), new Mock<IVehicleUsageChecker>().Object, new Mock<IVehicleImageStorage>().Object);
+        var command = new RemoveVehicleCommand(userId, vehicle.Id);
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);
@@ -188,7 +199,7 @@ public class VehicleCommandTests
         _repoMock.Setup(r => r.GetActiveVehiclesByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(vehicles);
 
-        var handler = new GetMyVehiclesHandler(_repoMock.Object);
+        var handler = new GetMyVehiclesHandler(new VehicleAccess(_repoMock.Object));
 
         // Act
         var result = await handler.Handle(new GetMyVehiclesQuery(userId), CancellationToken.None);

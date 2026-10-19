@@ -1,4 +1,6 @@
 using MediatR;
+using SmartParking.Vehicle.Application.Common.Constants;
+using SmartParking.Vehicle.Application.Common.Exceptions;
 using SmartParking.Vehicle.Application.DTOs;
 using SmartParking.Vehicle.Application.Interfaces;
 using SmartParking.Vehicle.Domain.Entities;
@@ -25,6 +27,12 @@ public class OcrCertificateHandler : IRequestHandler<OcrCertificateCommand, OcrV
             request.FileBytes,
             request.FileName,
             cancellationToken);
+
+        // Nothing readable: no made-up data and no record saved; the user types the details instead
+        if (result == null)
+        {
+            throw new UnprocessableException(VehicleMessages.CertificateUnreadable);
+        }
 
         // Save OCR log / certificate history
         var certificateRecord = VehicleRegistrationCertificate.Create(

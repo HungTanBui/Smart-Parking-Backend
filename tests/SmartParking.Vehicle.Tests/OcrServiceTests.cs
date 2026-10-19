@@ -19,14 +19,14 @@ public class OcrServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.LicensePlate.Should().Be("51K-889.92");
+        result!.LicensePlate.Should().Be("51K-889.92");
         result.VehicleBrand.Should().Be("VinFast");
         result.VehicleModel.Should().Be("VF 7");
         result.VehicleColor.Should().Be("Trắng Ngọc Trai");
     }
 
     [Fact]
-    public async Task ExtractCertificateAsync_WithEmptyFile_ShouldFallbackGracefully()
+    public async Task ExtractCertificateAsync_WithNothingReadable_ShouldReturnNull_NoMadeUpData()
     {
         // Arrange
         var ocrService = new OcrService(NullLogger<OcrService>.Instance);
@@ -35,9 +35,22 @@ public class OcrServiceTests
         // Act
         var result = await ocrService.ExtractCertificateAsync(bytes, "cavet.jpg");
 
-        // Assert
+        // Assert: no default plate / brand is invented any more
+        result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ExtractCertificateAsync_BrandWithoutModel_DoesNotGuessModelOrColor()
+    {
+        var ocrService = new OcrService(NullLogger<OcrService>.Instance);
+        var bytes = Encoding.UTF8.GetBytes("BIEN SO: 30G-555.66 NHAN HIEU: Toyota");
+
+        var result = await ocrService.ExtractCertificateAsync(bytes, "cavet.jpg");
+
         result.Should().NotBeNull();
-        result.LicensePlate.Should().NotBeNullOrWhiteSpace();
-        result.VehicleBrand.Should().NotBeNullOrWhiteSpace();
+        result!.LicensePlate.Should().Be("30G-555.66");
+        result.VehicleBrand.Should().Be("Toyota");
+        result.VehicleModel.Should().BeNull();
+        result.VehicleColor.Should().BeNull();
     }
 }

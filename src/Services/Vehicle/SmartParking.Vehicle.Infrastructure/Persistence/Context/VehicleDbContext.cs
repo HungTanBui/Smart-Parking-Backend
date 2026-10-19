@@ -12,6 +12,13 @@ public class VehicleDbContext : DbContext
     {
     }
 
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        // All times are stored in UTC; mark values read back as UTC so the API always returns "...Z"
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+        configurationBuilder.Properties<DateTime?>().HaveConversion<UtcDateTimeConverter>();
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -66,9 +73,19 @@ public class VehicleDbContext : DbContext
             entity.Property(v => v.CreatedAt)
                 .IsRequired();
 
+            // Private storage object path (never exposed by the API)
+            entity.Property(v => v.ImageObjectPath)
+                .HasMaxLength(500);
+
+            entity.Ignore(v => v.HasImage);
+
             // Indexes
             entity.HasIndex(v => v.UserId);
-            entity.HasIndex(v => v.VehicleCode);
+
+            // VehicleCode is derived from the plate: unique among active vehicles, like the plate
+            entity.HasIndex(v => v.VehicleCode)
+                .IsUnique()
+                .HasFilter("[IsActive] = 1");
 
             // Filtered Unique Index: License plate must be unique among active vehicles
             entity.HasIndex(v => v.NormalizedLicensePlate)
