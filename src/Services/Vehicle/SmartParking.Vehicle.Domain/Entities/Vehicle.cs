@@ -38,6 +38,15 @@ public class Vehicle
     public string? VehicleColor { get; private set; }
     public VehicleType VehicleType { get; private set; } = VehicleType.Car;
     public bool AutoPayment { get; private set; }
+
+    /// <summary>
+    /// Object path of the vehicle image in private storage (e.g. "vehicles/{id}/{guid}.jpg").
+    /// Never returned by the API; the image is served through the API after an access check.
+    /// </summary>
+    public string? ImageObjectPath { get; private set; }
+
+    public bool HasImage => !string.IsNullOrEmpty(ImageObjectPath);
+
     public bool IsActive { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime? UpdatedAt { get; private set; }
@@ -80,6 +89,41 @@ public class Vehicle
             CreatedAt = DateTime.UtcNow
         };
     }
+
+    /// <summary>
+    /// Full update (PUT): replaces every editable field. The plate may change; VehicleCode follows it.
+    /// autoPayment = null keeps the current value.
+    /// </summary>
+    public void UpdateDetails(
+        string licensePlate,
+        string normalizedLicensePlate,
+        string vehicleCode,
+        VehicleType vehicleType,
+        string? engineType,
+        string? vehicleBrand,
+        string? vehicleModel,
+        string? customName,
+        string? vehicleColor,
+        bool? autoPayment)
+    {
+        LicensePlate = licensePlate.Trim();
+        NormalizedLicensePlate = normalizedLicensePlate.Trim().ToUpperInvariant();
+        VehicleCode = vehicleCode.Trim();
+        VehicleType = vehicleType;
+        EngineType = EngineTypes.Normalize(engineType);
+        VehicleBrand = Clean(vehicleBrand);
+        VehicleModel = Clean(vehicleModel);
+        CustomName = Clean(customName);
+        VehicleColor = Clean(vehicleColor);
+        if (autoPayment.HasValue)
+        {
+            AutoPayment = autoPayment.Value;
+        }
+
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public void UpdateInformation(string? customName, string? vehicleColor, string? engineType)
     {
@@ -125,6 +169,18 @@ public class Vehicle
             VehicleModel = model.Trim();
         }
 
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void SetImage(string imageObjectPath)
+    {
+        ImageObjectPath = imageObjectPath;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void RemoveImage()
+    {
+        ImageObjectPath = null;
         UpdatedAt = DateTime.UtcNow;
     }
 

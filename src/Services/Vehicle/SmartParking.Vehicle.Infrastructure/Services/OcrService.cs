@@ -45,7 +45,13 @@ public class OcrService : IOcrService
         _logger = logger;
     }
 
-    public async Task<OcrVehicleResult> ExtractCertificateAsync(
+    /// <summary>
+    /// NOT REAL OCR: this placeholder only looks for text already embedded in the file bytes
+    /// (e.g. image metadata) and in the file name. A real OCR engine/service must replace it.
+    /// It never invents data: when no valid license plate is found it returns null and the API
+    /// answers 422 so the user types the details by hand.
+    /// </summary>
+    public async Task<OcrVehicleResult?> ExtractCertificateAsync(
         byte[] imageBytes,
         string fileName,
         CancellationToken ct = default)
@@ -53,36 +59,26 @@ public class OcrService : IOcrService
         _logger.LogInformation("Processing vehicle registration certificate OCR for file: {FileName}, size: {Size} bytes",
             fileName, imageBytes.Length);
 
-        // Try extracting text hints if plain text / metadata is embedded
+        // Try extracting text hints if plain text / metadata is embedded (ASCII runs + UTF-8 text)
         var textContent = ExtractTextFromBytes(imageBytes);
-        var combinedSource = $"{fileName} {textContent}";
+        var combinedSource = $"{fileName} {textContent} {Encoding.UTF8.GetString(imageBytes)}";
 
-        // 1. License Plate Extraction
+        // 1. License Plate Extraction: must be a valid car plate, otherwise nothing was read
         var detectedPlate = ExtractLicensePlate(combinedSource);
-        if (string.IsNullOrEmpty(detectedPlate))
+        if (string.IsNullOrEmpty(detectedPlate) || !LicensePlateHelper.IsValid(detectedPlate))
         {
-            // Default fallback if OCR did not detect plate in mock/test environment
-            detectedPlate = "51K-889.92";
-        }
-        else
-        {
-            detectedPlate = LicensePlateHelper.Format(detectedPlate);
+            _logger.LogInformation("No valid license plate found in certificate file {FileName}.", fileName);
+            await Task.CompletedTask;
+            return null;
         }
 
-        // 2. Brand & Model Extraction
+        detectedPlate = LicensePlateHelper.Format(detectedPlate);
+
+        // 2. Brand & Model Extraction (left empty when not found - no default values)
         var (detectedBrand, detectedModel) = ExtractBrandAndModel(combinedSource);
-        if (string.IsNullOrEmpty(detectedBrand))
-        {
-            detectedBrand = "VinFast";
-            detectedModel = "VF 7";
-        }
 
-        // 3. Color Extraction
+        // 3. Color Extraction (left empty when not found)
         var detectedColor = ExtractColor(combinedSource);
-        if (string.IsNullOrEmpty(detectedColor))
-        {
-            detectedColor = "Trắng Ngọc Trai";
-        }
 
         // 4. Engine & Chassis Number Extraction
         var engineNumber = ExtractEngineNumber(combinedSource);
@@ -162,7 +158,8 @@ public class OcrService : IOcrService
                     }
                 }
 
-                return (brand, models.FirstOrDefault());
+                // Brand found but no known model: do not guess one
+                return (brand, null);
             }
         }
 

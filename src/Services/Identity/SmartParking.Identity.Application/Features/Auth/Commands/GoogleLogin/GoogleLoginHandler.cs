@@ -42,7 +42,16 @@ public class GoogleLoginHandler : IRequestHandler<GoogleLoginCommand, LoginResul
         // Identify by Google "sub" first; email can change on Google's side
         var user = await _userRepository.GetByGoogleSubjectAsync(googleUser.Subject, cancellationToken);
 
-        if (user == null)
+        if (user != null)
+        {
+            if (user.Status && string.IsNullOrWhiteSpace(user.AvatarUrl) && !string.IsNullOrWhiteSpace(avatarUrl))
+            {
+                user.UpdateProfile(null, null, avatarUrl);
+                _userRepository.Update(user);
+                await _userRepository.SaveChangesAsync(cancellationToken);
+            }
+        }
+        else
         {
             user = await _userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
 
