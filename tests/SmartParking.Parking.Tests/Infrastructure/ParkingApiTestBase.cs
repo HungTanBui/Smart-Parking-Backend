@@ -145,6 +145,9 @@ public abstract class ParkingApiTestBase
     protected Task<ApiResult<T>> PatchAsync<T>(string url, object body, TestUser? user) =>
         SendAsync<T>(HttpMethod.Patch, url, JsonContent.Create(body), user?.Token);
 
+    protected Task<ApiResult<T>> DeleteAsync<T>(string url, TestUser? user) =>
+        SendAsync<T>(HttpMethod.Delete, url, null, user?.Token);
+
     protected Task<ApiResult<T>> SendWithTokenAsync<T>(HttpMethod method, string url, object? body, string token) =>
         SendAsync<T>(method, url, body == null ? null : JsonContent.Create(body), token);
 
