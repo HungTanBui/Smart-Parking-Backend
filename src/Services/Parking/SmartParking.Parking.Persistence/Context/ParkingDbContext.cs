@@ -15,6 +15,7 @@ public class ParkingDbContext : DbContext
     public DbSet<ParkingZone> ParkingZones => Set<ParkingZone>();
     public DbSet<ParkingSlot> ParkingSlots => Set<ParkingSlot>();
     public DbSet<SlotStatusHistory> SlotStatusHistories => Set<SlotStatusHistory>();
+    public DbSet<LotPricingPolicy> LotPricingPolicies => Set<LotPricingPolicy>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {

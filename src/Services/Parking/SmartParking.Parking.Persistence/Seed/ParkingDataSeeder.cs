@@ -70,6 +70,8 @@ public static class ParkingDataSeeder
         lot.UpdateCapacity(SeedSlotCount);
 
         await context.ParkingLots.AddAsync(lot);
+        // Bảng giá mặc định theo SRS 3.5.1 (phiên bản 1)
+        await context.LotPricingPolicies.AddAsync(LotPricingPolicy.CreateDefault(lot.Id, lot.CreatedAt, createdBy: null));
         await context.SaveChangesAsync();
 
         // 2. Tạo 4 Tầng

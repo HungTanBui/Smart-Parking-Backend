@@ -12,11 +12,13 @@ namespace SmartParking.Parking.Application.Features.ParkingLots.Commands.CreateP
 public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, ParkingLotDto>
 {
     private readonly IParkingLotRepository _lotRepository;
+    private readonly ILotPricingRepository _pricingRepository;
     private readonly IUnitOfWork _unitOfWork;
 
-    public CreateParkingLotHandler(IParkingLotRepository lotRepository, IUnitOfWork unitOfWork)
+    public CreateParkingLotHandler(IParkingLotRepository lotRepository, ILotPricingRepository pricingRepository, IUnitOfWork unitOfWork)
     {
         _lotRepository = lotRepository;
+        _pricingRepository = pricingRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -33,6 +35,9 @@ public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, 
 
         var lot = ParkingLot.Create(code, details, request.AdminId);
         await _lotRepository.AddAsync(lot, cancellationToken);
+
+        // Every lot starts with the default tariff of SRS 3.5.1 (version 1)
+        await _pricingRepository.AddAsync(LotPricingPolicy.CreateDefault(lot.Id, lot.CreatedAt, request.AdminId), cancellationToken);
 
         try
         {
