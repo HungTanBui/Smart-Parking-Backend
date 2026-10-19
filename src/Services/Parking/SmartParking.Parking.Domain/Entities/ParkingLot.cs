@@ -100,6 +100,17 @@ public class ParkingLot
         TotalCapacity = capacity;
     }
 
+    /// <summary>
+    /// Records an admin change of floors / zones / slots: floor and slot totals are recomputed from the
+    /// active ones. Also marks the lot as edited, so the seeder never rebuilds it.
+    /// </summary>
+    public void RecordStructureChange(int activeFloors, int activeSlots, Guid changedBy)
+    {
+        TotalFloors = activeFloors;
+        TotalCapacity = activeSlots;
+        Touch(changedBy);
+    }
+
     /// <summary>Full update of the editable information. The code never changes.</summary>
     public void UpdateDetails(ParkingLotDetails details, Guid updatedBy)
     {

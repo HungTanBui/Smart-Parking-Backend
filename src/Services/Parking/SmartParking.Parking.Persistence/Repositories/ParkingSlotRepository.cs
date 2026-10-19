@@ -15,6 +15,10 @@ public class ParkingSlotRepository : IParkingSlotRepository
         _context = context;
     }
 
+    // The default lot is the oldest one (the seeded 3D lot): old endpoints without lotId only show its slots
+    private IQueryable<Guid> DefaultLotId() =>
+        _context.ParkingLots.OrderBy(l => l.CreatedAt).ThenBy(l => l.Id).Select(l => l.Id).Take(1);
+
     public async Task<ParkingSlot?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingSlots
@@ -45,10 +49,12 @@ public class ParkingSlotRepository : IParkingSlotRepository
 
     public async Task<IEnumerable<ParkingSlot>> GetSlotsByFloorNumberAsync(int floorNumber, CancellationToken cancellationToken = default)
     {
+        var defaultLotId = DefaultLotId();
         return await _context.ParkingSlots
             .AsNoTracking()
             .Include(x => x.Floor)
             .Include(x => x.Zone)
+            .Where(x => defaultLotId.Contains(x.ParkingLotId))
             .Where(x => x.Floor != null && x.Floor.FloorNumber == floorNumber)
             .OrderBy(x => x.SlotCode)
             .ToListAsync(cancellationToken);
@@ -56,10 +62,12 @@ public class ParkingSlotRepository : IParkingSlotRepository
 
     public async Task<IEnumerable<ParkingSlot>> GetAllSlotsAsync(CancellationToken cancellationToken = default)
     {
+        var defaultLotId = DefaultLotId();
         return await _context.ParkingSlots
             .AsNoTracking()
             .Include(x => x.Floor)
             .Include(x => x.Zone)
+            .Where(x => defaultLotId.Contains(x.ParkingLotId))
             .OrderBy(x => x.SlotCode)
             .ToListAsync(cancellationToken);
     }
@@ -109,6 +117,84 @@ public class ParkingSlotRepository : IParkingSlotRepository
                         Occupied: Count(SlotStatus.Occupied),
                         Maintenance: Count(SlotStatus.Maintenance));
                 });
+    }
+
+    public async Task<IEnumerable<ParkingSlot>> GetSlotsOfLotAsync(Guid lotId, int? floorNumber, CancellationToken cancellationToken = default)
+    {
+        var query = _context.ParkingSlots
+            .AsNoTracking()
+            .Include(x => x.Floor)
+            .Include(x => x.Zone)
+            .Where(x => x.ParkingLotId == lotId);
+
+        if (floorNumber.HasValue)
+        {
+            query = query.Where(x => x.Floor.FloorNumber == floorNumber.Value);
+        }
+
+        return await query.OrderBy(x => x.SlotCode).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ParkingSlot>> GetByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSlots
+            .AsNoTracking()
+            .Include(x => x.Zone)
+            .Where(x => x.ZoneId == zoneId)
+            .OrderBy(x => x.SlotNumber)
+            .ThenBy(x => x.SlotCode)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<ParkingSlot?> GetInLotAsync(Guid lotId, Guid slotId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSlots
+            .Include(x => x.Zone)
+            .FirstOrDefaultAsync(x => x.ParkingLotId == lotId && x.Id == slotId, cancellationToken);
+    }
+
+    public async Task<ParkingSlot?> GetByCodeInLotAsync(Guid lotId, string slotCode, CancellationToken cancellationToken = default)
+    {
+        var normalized = slotCode.Trim().ToUpperInvariant();
+        return await _context.ParkingSlots
+            .Include(x => x.Floor)
+            .Include(x => x.Zone)
+            .FirstOrDefaultAsync(x => x.ParkingLotId == lotId && x.SlotCode == normalized, cancellationToken);
+    }
+
+    public async Task<int> CountByCodeAsync(string slotCode, CancellationToken cancellationToken = default)
+    {
+        var normalized = slotCode.Trim().ToUpperInvariant();
+        return await _context.ParkingSlots.CountAsync(x => x.SlotCode == normalized, cancellationToken);
+    }
+
+    public Task<int> CountByLotAsync(Guid lotId, CancellationToken cancellationToken = default) =>
+        _context.ParkingSlots.CountAsync(x => x.ParkingLotId == lotId, cancellationToken);
+
+    public Task<int> CountByFloorAsync(Guid floorId, CancellationToken cancellationToken = default) =>
+        _context.ParkingSlots.CountAsync(x => x.FloorId == floorId, cancellationToken);
+
+    public Task<int> CountByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default) =>
+        _context.ParkingSlots.CountAsync(x => x.ZoneId == zoneId, cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, int>> CountByZoneOfLotAsync(Guid lotId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSlots
+            .AsNoTracking()
+            .Where(x => x.ParkingLotId == lotId)
+            .GroupBy(x => x.ZoneId)
+            .Select(g => new { ZoneId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ZoneId, x => x.Count, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<string>> GetCodesIncludingDeletedAsync(Guid lotId, string codePrefix, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSlots
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(x => x.ParkingLotId == lotId && x.SlotCode.StartsWith(codePrefix))
+            .Select(x => x.SlotCode)
+            .ToListAsync(cancellationToken);
     }
 
     public Task UpdateAsync(ParkingSlot slot, CancellationToken cancellationToken = default)

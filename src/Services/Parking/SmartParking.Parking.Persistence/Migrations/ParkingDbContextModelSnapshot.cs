@@ -34,6 +34,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<int>("FloorNumber")
                         .HasColumnType("int");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsRooftop")
                         .HasColumnType("bit");
 
@@ -58,7 +61,8 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ParkingLotId", "FloorNumber")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[IsActive] = 1");
 
                     b.ToTable("ParkingFloors", (string)null);
                 });
@@ -192,8 +196,17 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("FloorId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsNearElevator")
                         .HasColumnType("bit");
@@ -247,14 +260,15 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SlotCode")
-                        .IsUnique();
-
                     b.HasIndex("ZoneId")
                         .HasDatabaseName("IX_ParkingSlots_ZoneId");
 
                     b.HasIndex("FloorId", "Status")
                         .HasDatabaseName("IX_ParkingSlots_FloorId_Status");
+
+                    b.HasIndex("ParkingLotId", "SlotCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ParkingSlots_ParkingLotId_SlotCode");
 
                     b.HasIndex("ParkingLotId", "Status")
                         .HasDatabaseName("IX_ParkingSlots_ParkingLotId_Status");
@@ -275,6 +289,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<Guid>("FloorId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
 
@@ -293,7 +310,8 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.HasIndex("FloorId");
 
                     b.HasIndex("ParkingLotId", "ZoneCode")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[IsActive] = 1");
 
                     b.ToTable("ParkingZones", (string)null);
                 });

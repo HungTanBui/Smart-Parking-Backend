@@ -17,7 +17,14 @@ public static class ParkingDataSeeder
         var seedLot = await context.ParkingLots.FirstOrDefaultAsync(l => l.Code == SeedLotCode);
         if (seedLot != null)
         {
-            var seedSlots = context.ParkingSlots.Where(s => s.ParkingLotId == seedLot.Id);
+            // Bãi seed đã được admin chỉnh sửa (thông tin, tầng, khu, ô) thì không bao giờ tạo lại
+            if (seedLot.UpdatedAt != null)
+            {
+                return;
+            }
+
+            // Tính cả ô/khu/tầng đã xóa mềm
+            var seedSlots = context.ParkingSlots.IgnoreQueryFilters().Where(s => s.ParkingLotId == seedLot.Id);
 
             // Seed còn đúng (không có ô cấn cửa G-C08 và đủ 401 ô) thì giữ nguyên
             if (!await seedSlots.AnyAsync(s => s.SlotCode == "G-C08") &&
@@ -27,10 +34,10 @@ public static class ParkingDataSeeder
             }
 
             // Seed cũ: dọn dữ liệu của riêng bãi seed rồi tạo lại
-            context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories.Where(h => h.Slot.ParkingLotId == seedLot.Id));
+            context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories.Where(h => seedSlots.Select(s => s.Id).Contains(h.SlotId)));
             context.ParkingSlots.RemoveRange(seedSlots);
-            context.ParkingZones.RemoveRange(context.ParkingZones.Where(z => z.ParkingLotId == seedLot.Id));
-            context.ParkingFloors.RemoveRange(context.ParkingFloors.Where(f => f.ParkingLotId == seedLot.Id));
+            context.ParkingZones.RemoveRange(context.ParkingZones.IgnoreQueryFilters().Where(z => z.ParkingLotId == seedLot.Id));
+            context.ParkingFloors.RemoveRange(context.ParkingFloors.IgnoreQueryFilters().Where(f => f.ParkingLotId == seedLot.Id));
             context.ParkingLots.Remove(seedLot);
             await context.SaveChangesAsync();
         }

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using SmartParking.Parking.Domain.Entities;
 
 namespace SmartParking.Parking.Infrastructure.Persistence.Context;
@@ -14,6 +15,14 @@ public class ParkingDbContext : DbContext
     public DbSet<ParkingZone> ParkingZones => Set<ParkingZone>();
     public DbSet<ParkingSlot> ParkingSlots => Set<ParkingSlot>();
     public DbSet<SlotStatusHistory> SlotStatusHistories => Set<SlotStatusHistory>();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        // Floors, zones and slots have a soft-delete query filter. SlotStatusHistory (required link to its slot)
+        // has none on purpose: the history of a deleted slot is kept and is only read through its slot.
+        optionsBuilder.ConfigureWarnings(w =>
+            w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
