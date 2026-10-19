@@ -1,0 +1,88 @@
+using MediatR;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Common.Text;
+using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.ParkingLots.Common;
+using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Interfaces;
+
+namespace SmartParking.Parking.Application.Features.ParkingLots.Commands.CreateParkingLot;
+
+public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, ParkingLotDto>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IUnitOfWork _unitOfWork;
+
+    public CreateParkingLotHandler(IParkingLotRepository lotRepository, IUnitOfWork unitOfWork)
+    {
+        _lotRepository = lotRepository;
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<ParkingLotDto> Handle(CreateParkingLotCommand request, CancellationToken cancellationToken)
+    {
+        var details = ParkingLotInputMapper.ToDetails(request);
+
+        if (await _lotRepository.ActiveNameAddressExistsAsync(details.Name, details.Address, null, cancellationToken))
+        {
+            throw new ConflictException(ParkingLotMessages.NameAddressExists);
+        }
+
+        var code = await ResolveCodeAsync(request.Code, details.Name, cancellationToken);
+
+        var lot = ParkingLot.Create(code, details, request.AdminId);
+        await _lotRepository.AddAsync(lot, cancellationToken);
+
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (UniqueConstraintViolationException)
+        {
+            // Another request took the same code between the check and the insert
+            throw new ConflictException(ParkingLotMessages.CodeExists);
+        }
+
+        return ParkingLotDto.From(lot, counts: null, includeAudit: true);
+    }
+
+    private async Task<string> ResolveCodeAsync(string? requestedCode, string name, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedCode))
+        {
+            var code = requestedCode.Trim().ToLowerInvariant();
+            if (await _lotRepository.CodeExistsAsync(code, cancellationToken))
+            {
+                throw new ConflictException(ParkingLotMessages.CodeExists);
+            }
+
+            return code;
+        }
+
+        // No code given: build one from the name and add "-2", "-3"... when it is taken
+        var baseCode = TextNormalizer.Slugify(name);
+        var taken = (await _lotRepository.GetCodesWithPrefixAsync(baseCode, cancellationToken))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (!taken.Contains(baseCode))
+        {
+            return baseCode;
+        }
+
+        for (var n = 2; ; n++)
+        {
+            var suffix = $"-{n}";
+            var stem = baseCode.Length + suffix.Length > TextNormalizer.MaxCodeLength
+                ? baseCode[..(TextNormalizer.MaxCodeLength - suffix.Length)].TrimEnd('-')
+                : baseCode;
+            var candidate = stem + suffix;
+
+            if (!taken.Contains(candidate) &&
+                (stem == baseCode || !await _lotRepository.CodeExistsAsync(candidate, cancellationToken)))
+            {
+                return candidate;
+            }
+        }
+    }
+}

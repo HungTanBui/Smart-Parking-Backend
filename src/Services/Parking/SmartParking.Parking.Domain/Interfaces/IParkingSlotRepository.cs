@@ -12,6 +12,9 @@ public interface IParkingSlotRepository
     Task<IEnumerable<ParkingSlot>> GetAllSlotsAsync(CancellationToken cancellationToken = default);
     Task<IEnumerable<ParkingSlot>> GetSlotsByLotAsync(Guid lotId, CancellationToken cancellationToken = default);
     Task<int> GetCountByStatusAsync(Guid lotId, SlotStatus status, CancellationToken cancellationToken = default);
+
+    /// <summary>Slot counts per status for each lot, in one query. Lots without slots are absent from the result.</summary>
+    Task<IReadOnlyDictionary<Guid, LotSlotCounts>> GetStatusCountsByLotsAsync(IReadOnlyCollection<Guid> lotIds, CancellationToken cancellationToken = default);
     Task UpdateAsync(ParkingSlot slot, CancellationToken cancellationToken = default);
     Task AddAsync(ParkingSlot slot, CancellationToken cancellationToken = default);
     Task AddRangeAsync(IEnumerable<ParkingSlot> slots, CancellationToken cancellationToken = default);

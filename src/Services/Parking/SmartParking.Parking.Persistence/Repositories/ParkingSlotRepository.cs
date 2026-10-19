@@ -80,6 +80,37 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .CountAsync(x => x.ParkingLotId == lotId && x.Status == status, cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, LotSlotCounts>> GetStatusCountsByLotsAsync(
+        IReadOnlyCollection<Guid> lotIds, CancellationToken cancellationToken = default)
+    {
+        if (lotIds.Count == 0)
+        {
+            return new Dictionary<Guid, LotSlotCounts>();
+        }
+
+        var rows = await _context.ParkingSlots
+            .AsNoTracking()
+            .Where(x => lotIds.Contains(x.ParkingLotId))
+            .GroupBy(x => new { x.ParkingLotId, x.Status })
+            .Select(g => new { g.Key.ParkingLotId, g.Key.Status, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(r => r.ParkingLotId)
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                {
+                    int Count(SlotStatus status) => g.Where(r => r.Status == status).Sum(r => r.Count);
+                    return new LotSlotCounts(
+                        Total: g.Sum(r => r.Count),
+                        Available: Count(SlotStatus.Available),
+                        Reserved: Count(SlotStatus.Reserved),
+                        Occupied: Count(SlotStatus.Occupied),
+                        Maintenance: Count(SlotStatus.Maintenance));
+                });
+    }
+
     public Task UpdateAsync(ParkingSlot slot, CancellationToken cancellationToken = default)
     {
         _context.ParkingSlots.Update(slot);

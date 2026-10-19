@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
+using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
 
 namespace SmartParking.Parking.Infrastructure.Persistence.Seed;
@@ -36,14 +37,29 @@ public static class ParkingDataSeeder
 
         // 1. Tạo Bãi xe Nguyễn Huệ
         var lot = ParkingLot.Create(
-            code: SeedLotCode,
-            name: "Bãi xe Nguyễn Huệ",
-            address: "68A Đường Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
+            SeedLotCode,
+            new ParkingLotDetails(
+                Name: "Bãi xe Nguyễn Huệ",
+                Address: "68A Đường Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
+                Description: "Bãi đỗ ô tô nhiều tầng (tầng G, tầng 1, tầng 2 và sân thượng).",
+                Latitude: 10.774364m,
+                Longitude: 106.703950m,
+                EntranceLatitude: null,
+                EntranceLongitude: null,
+                Is24Hours: true,
+                OpenTime: null,
+                CloseTime: null,
+                ContactPhone: null,
+                HeightLimitMeters: 2.2m,
+                IsCovered: true,
+                Amenities: LotAmenities.AccessibleSlots | LotAmenities.Security24h | LotAmenities.Camera,
+                SearchRadiusMeters: ParkingLot.DefaultSearchRadiusMeters,
+                SupportedVehicleTypes: SupportedVehicleTypes.Car),
+            createdBy: null,
             totalFloors: 4,
             width: 86f,
             depth: 42f,
-            floorHeight: 3.8f
-        );
+            floorHeight: 3.8f);
         lot.UpdateCapacity(SeedSlotCount);
 
         await context.ParkingLots.AddAsync(lot);

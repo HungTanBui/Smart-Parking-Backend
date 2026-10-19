@@ -1,17 +1,54 @@
+using SmartParking.Parking.Domain.Enums;
+using SmartParking.Parking.Domain.ValueObjects;
+
 namespace SmartParking.Parking.Domain.Entities;
 
 public class ParkingLot
 {
+    public const int DefaultSearchRadiusMeters = 1000;
+
     public Guid Id { get; private set; }
     public string Code { get; private set; } = string.Empty;
     public string Name { get; private set; } = string.Empty;
     public string Address { get; private set; } = string.Empty;
+    public string? Description { get; private set; }
+
+    // Location (WGS84) and entrance for navigation (OR-LOT-01)
+    public decimal Latitude { get; private set; }
+    public decimal Longitude { get; private set; }
+    public decimal? EntranceLatitude { get; private set; }
+    public decimal? EntranceLongitude { get; private set; }
+
+    // Operation: Open/Closed/Maintenance and soft deactivation (OR-LOT-08: never hard-deleted)
+    public ParkingLotStatus Status { get; private set; } = ParkingLotStatus.Open;
+    public string? StatusReason { get; private set; }
+    public bool IsActive { get; private set; } = true;
+
+    // Opening hours are local (Vietnam) wall-clock times, not UTC. Close < Open means overnight.
+    public bool Is24Hours { get; private set; } = true;
+    public TimeOnly? OpenTime { get; private set; }
+    public TimeOnly? CloseTime { get; private set; }
+
+    public string? ContactPhone { get; private set; }
+    public decimal? HeightLimitMeters { get; private set; }
+    public bool IsCovered { get; private set; }
+    public LotAmenities Amenities { get; private set; } = LotAmenities.None;
+    public int SearchRadiusMeters { get; private set; } = DefaultSearchRadiusMeters;
+    public SupportedVehicleTypes SupportedVehicleTypes { get; private set; } = SupportedVehicleTypes.Car;
+
     public int TotalFloors { get; private set; }
     public int TotalCapacity { get; private set; }
+
+    // 3D model dimensions
     public float Width { get; private set; }
     public float Depth { get; private set; }
     public float FloorHeight { get; private set; }
+
+    // Audit (SRS 3.7.2: record the admin and time of each change)
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
+    public Guid? CreatedBy { get; private set; }
+    public DateTime? UpdatedAt { get; private set; }
+    public Guid? UpdatedBy { get; private set; }
 
     public ICollection<ParkingFloor> Floors { get; private set; } = new List<ParkingFloor>();
     public ICollection<ParkingZone> Zones { get; private set; } = new List<ParkingZone>();
@@ -42,8 +79,76 @@ public class ParkingLot
         };
     }
 
+    /// <summary>Creates a lot managed by an admin (or by the seeder when <paramref name="createdBy"/> is null).</summary>
+    public static ParkingLot Create(
+        string code,
+        ParkingLotDetails details,
+        Guid? createdBy,
+        int totalFloors = 0,
+        float width = 86f,
+        float depth = 42f,
+        float floorHeight = 3.8f)
+    {
+        var lot = Create(code, details.Name, details.Address, totalFloors, width, depth, floorHeight);
+        lot.ApplyDetails(details);
+        lot.CreatedBy = createdBy;
+        return lot;
+    }
+
     public void UpdateCapacity(int capacity)
     {
         TotalCapacity = capacity;
+    }
+
+    /// <summary>Full update of the editable information. The code never changes.</summary>
+    public void UpdateDetails(ParkingLotDetails details, Guid updatedBy)
+    {
+        ApplyDetails(details);
+        Touch(updatedBy);
+    }
+
+    public void ChangeStatus(ParkingLotStatus status, string? reason, Guid changedBy)
+    {
+        Status = status;
+        StatusReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        Touch(changedBy);
+    }
+
+    public void Deactivate(Guid changedBy)
+    {
+        IsActive = false;
+        Touch(changedBy);
+    }
+
+    public void Activate(Guid changedBy)
+    {
+        IsActive = true;
+        Touch(changedBy);
+    }
+
+    private void ApplyDetails(ParkingLotDetails details)
+    {
+        Name = details.Name.Trim();
+        Address = details.Address.Trim();
+        Description = string.IsNullOrWhiteSpace(details.Description) ? null : details.Description.Trim();
+        Latitude = Math.Round(details.Latitude, 6);
+        Longitude = Math.Round(details.Longitude, 6);
+        EntranceLatitude = details.EntranceLatitude.HasValue ? Math.Round(details.EntranceLatitude.Value, 6) : null;
+        EntranceLongitude = details.EntranceLongitude.HasValue ? Math.Round(details.EntranceLongitude.Value, 6) : null;
+        Is24Hours = details.Is24Hours;
+        OpenTime = details.Is24Hours ? null : details.OpenTime;
+        CloseTime = details.Is24Hours ? null : details.CloseTime;
+        ContactPhone = string.IsNullOrWhiteSpace(details.ContactPhone) ? null : details.ContactPhone.Trim();
+        HeightLimitMeters = details.HeightLimitMeters.HasValue ? Math.Round(details.HeightLimitMeters.Value, 2) : null;
+        IsCovered = details.IsCovered;
+        Amenities = details.Amenities;
+        SearchRadiusMeters = details.SearchRadiusMeters;
+        SupportedVehicleTypes = details.SupportedVehicleTypes;
+    }
+
+    private void Touch(Guid by)
+    {
+        UpdatedAt = DateTime.UtcNow;
+        UpdatedBy = by;
     }
 }

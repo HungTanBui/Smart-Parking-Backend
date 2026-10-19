@@ -7,6 +7,12 @@ namespace SmartParking.Parking.Infrastructure.Persistence.Repositories;
 
 public class ParkingLotRepository : IParkingLotRepository
 {
+    /// <summary>
+    /// Case- and accent-insensitive collation used for search. Unlike Vietnamese_CI_AI it also treats
+    /// "Đ" as "D", so "da nang" finds "Đà Nẵng".
+    /// </summary>
+    public const string AccentInsensitiveCollation = "Latin1_General_100_CI_AI";
+
     private readonly ParkingDbContext _context;
 
     public ParkingLotRepository(ParkingDbContext context)
@@ -53,5 +59,78 @@ public class ParkingLotRepository : IParkingLotRepository
     public async Task AddAsync(ParkingLot lot, CancellationToken cancellationToken = default)
     {
         await _context.ParkingLots.AddAsync(lot, cancellationToken);
+    }
+
+    public async Task<ParkingLot?> GetForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingLots.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+    }
+
+    public async Task<ParkingLot?> GetSummaryAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingLots
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+    }
+
+    public async Task<bool> CodeExistsAsync(string code, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingLots.AnyAsync(x => x.Code == code, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<string>> GetCodesWithPrefixAsync(string baseCode, CancellationToken cancellationToken = default)
+    {
+        var prefix = baseCode + "-";
+        return await _context.ParkingLots
+            .AsNoTracking()
+            .Where(x => x.Code == baseCode || x.Code.StartsWith(prefix))
+            .Select(x => x.Code)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<bool> ActiveNameAddressExistsAsync(string name, string address, Guid? excludeLotId, CancellationToken cancellationToken = default)
+    {
+        // Column collation is case-insensitive; inputs are already trimmed with single spaces
+        return await _context.ParkingLots.AnyAsync(
+            x => x.IsActive
+                 && x.Name == name
+                 && x.Address == address
+                 && (excludeLotId == null || x.Id != excludeLotId),
+            cancellationToken);
+    }
+
+    public async Task<(IReadOnlyList<ParkingLot> Items, int TotalCount)> SearchAsync(
+        ParkingLotSearchCriteria criteria, CancellationToken cancellationToken = default)
+    {
+        var query = _context.ParkingLots.AsNoTracking();
+
+        if (!criteria.IncludeInactive)
+        {
+            query = query.Where(x => x.IsActive);
+        }
+
+        if (criteria.Status.HasValue)
+        {
+            query = query.Where(x => x.Status == criteria.Status.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(criteria.Search))
+        {
+            var term = criteria.Search.Trim();
+            query = query.Where(x =>
+                EF.Functions.Collate(x.Name, AccentInsensitiveCollation).Contains(term) ||
+                EF.Functions.Collate(x.Address, AccentInsensitiveCollation).Contains(term));
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+
+        var items = await query
+            .OrderBy(x => x.Name)
+            .ThenBy(x => x.Id)
+            .Skip((criteria.Page - 1) * criteria.PageSize)
+            .Take(criteria.PageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, total);
     }
 }
