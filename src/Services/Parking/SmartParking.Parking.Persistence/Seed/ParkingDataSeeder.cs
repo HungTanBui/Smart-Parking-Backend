@@ -7,27 +7,36 @@ namespace SmartParking.Parking.Infrastructure.Persistence.Seed;
 
 public static class ParkingDataSeeder
 {
+    public const string SeedLotCode = "bai-xe-nguyen-hue";
+    public const int SeedSlotCount = 401;
+
     public static async Task SeedAsync(ParkingDbContext context)
     {
-        // Tự động dọn dẹp seed cũ nếu phát hiện ô cấn cửa G-C08 hoặc số lượng slot không khớp 401
-        if (await context.ParkingSlots.AnyAsync(s => s.SlotCode == "G-C08") || 
-            (await context.ParkingSlots.AnyAsync() && await context.ParkingSlots.CountAsync() != 401))
+        // Chỉ xét bãi seed: bãi do admin tạo không bao giờ bị xóa ở đây
+        var seedLot = await context.ParkingLots.FirstOrDefaultAsync(l => l.Code == SeedLotCode);
+        if (seedLot != null)
         {
-            context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories);
-            context.ParkingSlots.RemoveRange(context.ParkingSlots);
-            context.ParkingZones.RemoveRange(context.ParkingZones);
-            context.ParkingFloors.RemoveRange(context.ParkingFloors);
-            context.ParkingLots.RemoveRange(context.ParkingLots);
+            var seedSlots = context.ParkingSlots.Where(s => s.ParkingLotId == seedLot.Id);
+
+            // Seed còn đúng (không có ô cấn cửa G-C08 và đủ 401 ô) thì giữ nguyên
+            if (!await seedSlots.AnyAsync(s => s.SlotCode == "G-C08") &&
+                await seedSlots.CountAsync() == SeedSlotCount)
+            {
+                return;
+            }
+
+            // Seed cũ: dọn dữ liệu của riêng bãi seed rồi tạo lại
+            context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories.Where(h => h.Slot.ParkingLotId == seedLot.Id));
+            context.ParkingSlots.RemoveRange(seedSlots);
+            context.ParkingZones.RemoveRange(context.ParkingZones.Where(z => z.ParkingLotId == seedLot.Id));
+            context.ParkingFloors.RemoveRange(context.ParkingFloors.Where(f => f.ParkingLotId == seedLot.Id));
+            context.ParkingLots.Remove(seedLot);
             await context.SaveChangesAsync();
-        }
-        else if (await context.ParkingLots.AnyAsync())
-        {
-            return;
         }
 
         // 1. Tạo Bãi xe Nguyễn Huệ
         var lot = ParkingLot.Create(
-            code: "bai-xe-nguyen-hue",
+            code: SeedLotCode,
             name: "Bãi xe Nguyễn Huệ",
             address: "68A Đường Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
             totalFloors: 4,
@@ -35,7 +44,7 @@ public static class ParkingDataSeeder
             depth: 42f,
             floorHeight: 3.8f
         );
-        lot.UpdateCapacity(401);
+        lot.UpdateCapacity(SeedSlotCount);
 
         await context.ParkingLots.AddAsync(lot);
         await context.SaveChangesAsync();

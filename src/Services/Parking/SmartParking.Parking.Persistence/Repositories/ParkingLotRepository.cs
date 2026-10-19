@@ -32,8 +32,11 @@ public class ParkingLotRepository : IParkingLotRepository
 
     public async Task<IEnumerable<ParkingLot>> GetAllAsync(CancellationToken cancellationToken = default)
     {
+        // Oldest first: facility-info uses the first lot, which must stay the seeded 3D lot
         return await _context.ParkingLots
             .AsNoTracking()
+            .OrderBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
             .ToListAsync(cancellationToken);
     }
 
