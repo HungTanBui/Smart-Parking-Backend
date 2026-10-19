@@ -9,6 +9,7 @@ namespace SmartParking.Parking.Tests.ParkingLots;
 /// Startup migration on a database created by the old EnsureCreated call (no __EFMigrationsHistory).
 /// Uses its own LocalDB database so it never touches a real one.
 /// </summary>
+[Collection(SmartParking.Parking.Tests.Infrastructure.IsolatedDatabaseCollection.Name)]
 public class ParkingDatabaseInitializerTests : IAsyncLifetime
 {
     private const string DatabaseName = "SmartParking_Parking_Tests_Legacy";

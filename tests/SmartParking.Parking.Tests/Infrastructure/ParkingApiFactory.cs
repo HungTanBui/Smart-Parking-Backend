@@ -122,3 +122,13 @@ public class ParkingApiCollection : ICollectionFixture<ParkingApiFactory>
 {
     public const string Name = "Parking API";
 }
+
+/// <summary>
+/// Tests that create and drop their own LocalDB databases. They run alone (not in parallel with the API
+/// collection): concurrent CREATE/DROP DATABASE on LocalDB blocks other queries and caused timeouts.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public class IsolatedDatabaseCollection
+{
+    public const string Name = "Isolated LocalDB databases";
+}

@@ -12,6 +12,7 @@ namespace SmartParking.Parking.Tests.ParkingStructure;
 /// The seeder only rebuilds an outdated seed lot that no admin has edited, and never touches other lots.
 /// Uses its own LocalDB database.
 /// </summary>
+[Collection(SmartParking.Parking.Tests.Infrastructure.IsolatedDatabaseCollection.Name)]
 public class ParkingSeederTests : IAsyncLifetime
 {
     private const string DatabaseName = "SmartParking_Parking_Tests_Seed";
