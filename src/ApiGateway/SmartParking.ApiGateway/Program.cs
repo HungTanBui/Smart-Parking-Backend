@@ -63,7 +63,7 @@ app.UseCors("AllowAll");
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Map YARP proxy - routes defined in appsettings.json.
+// Map YARP proxy - routes defined in appsettings.json
 app.MapReverseProxy();
 
 app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "ApiGateway" }));

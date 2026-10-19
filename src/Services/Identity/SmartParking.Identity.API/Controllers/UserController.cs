@@ -8,16 +8,18 @@ using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 
+using SmartParking.Identity.API.Controllers.Base;
+
 namespace SmartParking.Identity.API.Controllers;
 
 [ApiController]
 [Route("api/user")]
 [Authorize]
-public class UserController : ControllerBase
+public class UserController : ApiControllerBase
 {
     private readonly ISender _sender;
 
-    public UserController(ISender sender)
+    public UserController(ISender sender) : base(sender)
     {
         _sender = sender;
     }
@@ -45,7 +47,8 @@ public class UserController : ControllerBase
             result.FullName,
             result.PhoneNumber,
             result.RoleName,
-            result.AvatarUrl
+            result.AvatarUrl,
+            result.PasswordLastChanged
         );
 
         return Ok(ApiResponse<UserProfileResponse>.Ok(response, "User profile retrieved successfully."));
@@ -82,7 +85,8 @@ public class UserController : ControllerBase
             result.FullName,
             result.PhoneNumber,
             result.RoleName,
-            result.AvatarUrl
+            result.AvatarUrl,
+            result.PasswordLastChanged
         );
 
         return Ok(ApiResponse<UserProfileResponse>.Ok(response, "User profile updated successfully."));

@@ -12,6 +12,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add Services
 builder.Services.AddControllers();
+builder.Services.AddTransient<SmartParking.Parking.API.Middlewares.ExceptionHandlingMiddleware>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -57,6 +58,10 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+// Global exception handling
+app.UseExceptionHandler("/Error");
+app.UseMiddleware<SmartParking.Parking.API.Middlewares.ExceptionHandlingMiddleware>();
 
 app.UseCors("AllowAll");
 app.UseAuthorization();

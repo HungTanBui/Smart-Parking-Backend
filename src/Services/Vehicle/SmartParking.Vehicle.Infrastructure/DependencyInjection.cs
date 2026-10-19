@@ -1,11 +1,8 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Vehicle.Application.Interfaces;
-using SmartParking.Vehicle.Domain.Interfaces;
-using SmartParking.Vehicle.Infrastructure.Persistence.Context;
-using SmartParking.Vehicle.Infrastructure.Persistence.Repositories;
 using SmartParking.Vehicle.Infrastructure.Services;
+using SmartParking.Vehicle.Persistence;
 
 namespace SmartParking.Vehicle.Infrastructure;
 
@@ -15,15 +12,10 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("VehicleDb")
-            ?? "Server=localhost;Database=SmartParking_Vehicle;Trusted_Connection=True;TrustServerCertificate=true;";
+        // Persistence services
+        services.AddVehiclePersistence(configuration);
 
-        services.AddDbContext<VehicleDbContext>(options =>
-            options.UseSqlServer(connectionString, b =>
-                b.MigrationsAssembly(typeof(VehicleDbContext).Assembly.FullName)));
-
-        services.AddScoped<IVehicleRepository, VehicleRepository>();
-        services.AddScoped<IVehicleCertificateRepository, VehicleCertificateRepository>();
+        // External services
         services.AddScoped<IOcrService, OcrService>();
 
         return services;

@@ -30,7 +30,8 @@ public class GetProfileHandler : IRequestHandler<GetProfileQuery, UserProfileRes
             user.FullName,
             user.PhoneNumber,
             roleName,
-            user.AvatarUrl
+            user.AvatarUrl,
+            user.PasswordLastChanged
         );
     }
 }

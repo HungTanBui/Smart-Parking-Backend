@@ -8,18 +8,21 @@
     <Project Path="src/Services/Identity/SmartParking.Identity.API/SmartParking.Identity.API.csproj" />
     <Project Path="src/Services/Identity/SmartParking.Identity.Application/SmartParking.Identity.Application.csproj" />
     <Project Path="src/Services/Identity/SmartParking.Identity.Domain/SmartParking.Identity.Domain.csproj" />
+    <Project Path="src/Services/Identity/SmartParking.Identity.Persistence/SmartParking.Identity.Persistence.csproj" />
     <Project Path="src/Services/Identity/SmartParking.Identity.Infrastructure/SmartParking.Identity.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Services/Parking/">
     <Project Path="src/Services/Parking/SmartParking.Parking.API/SmartParking.Parking.API.csproj" />
     <Project Path="src/Services/Parking/SmartParking.Parking.Application/SmartParking.Parking.Application.csproj" />
     <Project Path="src/Services/Parking/SmartParking.Parking.Domain/SmartParking.Parking.Domain.csproj" />
+    <Project Path="src/Services/Parking/SmartParking.Parking.Persistence/SmartParking.Parking.Persistence.csproj" />
     <Project Path="src/Services/Parking/SmartParking.Parking.Infrastructure/SmartParking.Parking.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Services/Vehicle/">
     <Project Path="src/Services/Vehicle/SmartParking.Vehicle.API/SmartParking.Vehicle.API.csproj" />
     <Project Path="src/Services/Vehicle/SmartParking.Vehicle.Application/SmartParking.Vehicle.Application.csproj" />
     <Project Path="src/Services/Vehicle/SmartParking.Vehicle.Domain/SmartParking.Vehicle.Domain.csproj" />
+    <Project Path="src/Services/Vehicle/SmartParking.Vehicle.Persistence/SmartParking.Vehicle.Persistence.csproj" />
     <Project Path="src/Services/Vehicle/SmartParking.Vehicle.Infrastructure/SmartParking.Vehicle.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Shared/">

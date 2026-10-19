@@ -9,13 +9,13 @@ using SmartParking.Vehicle.Infrastructure;
 using SmartParking.Vehicle.Infrastructure.Persistence.Context;
 using SmartParking.Vehicle.Infrastructure.Persistence.Seed;
 
-// Load local environment variables from .env if present.
+// Load local environment variables from .env if present
 DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
 // =============================================
-// 1. Application & Infrastructure Layers.
+// 1. Application & Infrastructure Layers
 // =============================================
 builder.Services.AddVehicleApplication();
 builder.Services.AddVehicleInfrastructure(builder.Configuration);
@@ -32,6 +32,7 @@ builder.Services.AddGrpc(options =>
 // 3. REST API Controllers & Swagger UI
 // =============================================
 builder.Services.AddControllers();
+builder.Services.AddTransient<ExceptionHandlingMiddleware>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -122,6 +123,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Global Exception Handling Middleware
+app.UseExceptionHandler("/Error");
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())

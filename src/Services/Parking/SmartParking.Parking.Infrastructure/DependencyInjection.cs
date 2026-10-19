@@ -1,9 +1,6 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using SmartParking.Parking.Domain.Interfaces;
-using SmartParking.Parking.Infrastructure.Persistence.Context;
-using SmartParking.Parking.Infrastructure.Persistence.Repositories;
+using SmartParking.Parking.Persistence;
 
 namespace SmartParking.Parking.Infrastructure;
 
@@ -11,18 +8,18 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddParkingInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddDbContext<ParkingDbContext>(options =>
-            options.UseSqlServer(
-                configuration.GetConnectionString("ParkingDb"),
-                sqlOptions =>
-                {
-                    sqlOptions.MigrationsAssembly(typeof(ParkingDbContext).Assembly.FullName);
-                    sqlOptions.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(30), errorNumbersToAdd: null);
-                }));
+        // Persistence services
+        services.AddParkingPersistence(configuration);
 
-        services.AddScoped<IParkingLotRepository, ParkingLotRepository>();
-        services.AddScoped<IParkingSlotRepository, ParkingSlotRepository>();
-        services.AddScoped<IUnitOfWork, UnitOfWork>();
+        // Redis cache & external infrastructure if configured
+        var redisConnectionString = configuration.GetConnectionString("Redis");
+        if (!string.IsNullOrEmpty(redisConnectionString))
+        {
+            var redisOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisConnectionString);
+            redisOptions.AbortOnConnectFail = false;
+            services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
+                StackExchange.Redis.ConnectionMultiplexer.Connect(redisOptions));
+        }
 
         return services;
     }

@@ -20,6 +20,13 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b %ERRORLEVEL%
 )
 
+dotnet test tests/SmartParking.Vehicle.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Vehicle -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Co test case trong SmartParking.Vehicle.Tests that bai!
+    pause
+    exit /b %ERRORLEVEL%
+)
+
 dotnet test tests/SmartParking.Identity.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Identity.Tests that bai!
@@ -41,7 +48,7 @@ if %ERRORLEVEL% NEQ 0 (
     )
 )
 
-%REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*Flexible*;-*Generated*" -filefilters:"-*.generated.cs"
+%REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-*.Persistence;-SmartParking.Vehicle.API;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*Flexible*;-*Generated*" -filefilters:"-*.generated.cs"
 
 echo.
 echo =====================================================================

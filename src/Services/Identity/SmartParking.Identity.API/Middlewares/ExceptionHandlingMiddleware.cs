@@ -1,115 +1,75 @@
-using System.Net;
-using System.Text.Json;
-using FluentValidation;
-using SmartParking.Identity.API.Models;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 
-namespace SmartParking.Identity.API.Middlewares;
-
-public class ExceptionHandlingMiddleware
+namespace SmartParking.Identity.API.Middlewares
 {
-    private readonly RequestDelegate _next;
-    private readonly ILogger<ExceptionHandlingMiddleware> _logger;
-
-    public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
+    /// <summary>
+    /// Exception handling middleware following Project.CleanArchitecture template.
+    /// </summary>
+    /// <seealso cref="Microsoft.AspNetCore.Http.IMiddleware" />
+    public class ExceptionHandlingMiddleware : IMiddleware
     {
-        _next = next;
-        _logger = logger;
-    }
+        private readonly RequestDelegate? _next;
+        private readonly ILogger<ExceptionHandlingMiddleware>? _logger;
 
-    public async Task InvokeAsync(HttpContext context)
-    {
-        try
+        public ExceptionHandlingMiddleware()
         {
-            await _next(context);
         }
-        catch (Exception ex)
+
+        public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
         {
-            await HandleExceptionAsync(context, ex);
+            _next = next;
+            _logger = logger;
         }
-    }
 
-    private async Task HandleExceptionAsync(HttpContext context, Exception exception)
-    {
-        context.Response.ContentType = "application/json";
-
-        switch (exception)
+        public async Task InvokeAsync(HttpContext context, RequestDelegate next)
         {
-            case ValidationException validationException:
+            try
             {
-                context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
-
-                var errors = validationException.Errors
-                    .GroupBy(e => ToCamelCase(e.PropertyName))
-                    .ToDictionary(
-                        g => g.Key,
-                        g => g.Select(e => e.ErrorMessage).ToArray()
-                    );
-
-                var response = ApiResponse.FailureResult("Validation failed.", errors);
-                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions), context.RequestAborted);
-                break;
+                await next(context);
             }
-
-            case KeyNotFoundException keyNotFoundException:
+            catch (Exception ex)
             {
-                context.Response.StatusCode = (int)HttpStatusCode.NotFound;
-                var response = ApiResponse.FailureResult(keyNotFoundException.Message);
-                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions), context.RequestAborted);
-                break;
-            }
-
-            case InvalidOperationException invalidOperationException:
-            {
-                int statusCode;
-                var msg = invalidOperationException.Message;
-
-                if (msg.Contains("already in use", StringComparison.OrdinalIgnoreCase) ||
-                    msg.Contains("already exists", StringComparison.OrdinalIgnoreCase))
-                {
-                    statusCode = (int)HttpStatusCode.Conflict;
-                }
-                else if (msg.Equals(SmartParking.Identity.Application.Common.Constants.AuthMessages.InvalidCredentials, StringComparison.OrdinalIgnoreCase))
-                {
-                    statusCode = (int)HttpStatusCode.Unauthorized;
-                }
-                else if (msg.Equals(SmartParking.Identity.Application.Common.Constants.AuthMessages.EmailNotVerified, StringComparison.OrdinalIgnoreCase) ||
-                         msg.Equals(SmartParking.Identity.Application.Common.Constants.AuthMessages.AccountDeactivated, StringComparison.OrdinalIgnoreCase))
-                {
-                    statusCode = (int)HttpStatusCode.Forbidden;
-                }
-                else
-                {
-                    statusCode = (int)HttpStatusCode.BadRequest;
-                }
-
-                context.Response.StatusCode = statusCode;
-                var response = ApiResponse.FailureResult(msg);
-                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions), context.RequestAborted);
-                break;
-            }
-
-            default:
-            {
-                _logger.LogError(exception, "An unhandled exception occurred.");
-                context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-
-                var response = ApiResponse.FailureResult("An unexpected error occurred. Please try again later.");
-                await context.Response.WriteAsync(JsonSerializer.Serialize(response, SerializerOptions), context.RequestAborted);
-                break;
+                await HandleException(context, ex, _logger);
             }
         }
+
+        public async Task InvokeAsync(HttpContext context)
+        {
+            if (_next == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await _next(context);
+            }
+            catch (Exception ex)
+            {
+                await HandleException(context, ex, _logger);
+            }
+        }
+
+        private static Task HandleException(HttpContext context, Exception ex, ILogger? logger = null)
+        {
+            if (logger != null && logger.IsEnabled(LogLevel.Error))
+            {
+                logger.LogError(ex, "An unhandled exception occurred: {Message}", ex.Message);
+            }
+
+            var exceptionHandle = new ErrorExceptionHandler();
+            var (status, errorMessage) = exceptionHandle.HandleException(ex);
+
+            var settings = new JsonSerializerSettings
+            {
+                ContractResolver = new CamelCasePropertyNamesContractResolver()
+            };
+            string result = JsonConvert.SerializeObject(errorMessage, settings);
+            context.Response.ContentType = "application/json";
+            context.Response.StatusCode = status;
+
+            return context.Response.WriteAsync(result, context.RequestAborted);
+        }
     }
-
-    private static string ToCamelCase(string str)
-    {
-        if (string.IsNullOrEmpty(str) || char.IsLower(str[0]))
-            return str;
-
-        return char.ToLowerInvariant(str[0]) + str[1..];
-    }
-
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
 }

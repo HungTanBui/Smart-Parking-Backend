@@ -10,16 +10,18 @@ using SmartParking.Vehicle.Application.Features.Vehicles.Commands.OcrCertificate
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.RemoveVehicle;
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetMyVehicles;
 
+using SmartParking.Vehicle.API.Controllers.Base;
+
 namespace SmartParking.Vehicle.API.Controllers;
 
 [ApiController]
 [Route("api/user/vehicle")]
 [Authorize]
-public class VehicleController : ControllerBase
+public class VehicleController : ApiControllerBase
 {
     private readonly ISender _sender;
 
-    public VehicleController(ISender sender)
+    public VehicleController(ISender sender) : base(sender)
     {
         _sender = sender;
     }

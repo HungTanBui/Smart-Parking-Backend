@@ -8,16 +8,18 @@ using SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetSlotsByFloor;
 using SmartParking.Parking.API.Models;
 
+using SmartParking.Parking.API.Controllers.Base;
+
 namespace SmartParking.Parking.API.Controllers;
 
 [ApiController]
 [Route("api/v1/slots")]
-public class SlotsController : ControllerBase
+public class SlotsController : ApiControllerBase
 {
     private readonly ISender _sender;
     private readonly IHubContext<ParkingHub, IParkingHubClient> _hubContext;
 
-    public SlotsController(ISender sender, IHubContext<ParkingHub, IParkingHubClient> hubContext)
+    public SlotsController(ISender sender, IHubContext<ParkingHub, IParkingHubClient> hubContext) : base(sender)
     {
         _sender = sender;
         _hubContext = hubContext;

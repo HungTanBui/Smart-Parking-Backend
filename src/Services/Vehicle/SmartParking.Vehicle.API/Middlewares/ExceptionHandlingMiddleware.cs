@@ -1,102 +1,75 @@
-using System.Net;
-using System.Text.Json;
-using FluentValidation;
-using SmartParking.Vehicle.API.DTOs;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 
-namespace SmartParking.Vehicle.API.Middlewares;
-
-public class ExceptionHandlingMiddleware
+namespace SmartParking.Vehicle.API.Middlewares
 {
-    private readonly RequestDelegate _next;
-    private readonly ILogger<ExceptionHandlingMiddleware> _logger;
-
-    public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
+    /// <summary>
+    /// Exception handling middleware following Project.CleanArchitecture template.
+    /// </summary>
+    /// <seealso cref="Microsoft.AspNetCore.Http.IMiddleware" />
+    public class ExceptionHandlingMiddleware : IMiddleware
     {
-        _next = next;
-        _logger = logger;
-    }
+        private readonly RequestDelegate? _next;
+        private readonly ILogger<ExceptionHandlingMiddleware>? _logger;
 
-    public async Task InvokeAsync(HttpContext context)
-    {
-        try
+        public ExceptionHandlingMiddleware()
         {
-            await _next(context);
         }
-        catch (Exception ex)
+
+        public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
         {
-            await HandleExceptionAsync(context, ex);
+            _next = next;
+            _logger = logger;
         }
-    }
 
-    private async Task HandleExceptionAsync(HttpContext context, Exception exception)
-    {
-        context.Response.ContentType = "application/json";
-
-        int statusCode;
-        string message;
-
-        switch (exception)
+        public async Task InvokeAsync(HttpContext context, RequestDelegate next)
         {
-            case ValidationException validationException:
+            try
             {
-                statusCode = (int)HttpStatusCode.BadRequest;
-                message = validationException.Errors.FirstOrDefault()?.ErrorMessage
-                    ?? "Dữ liệu không hợp lệ.";
-                break;
+                await next(context);
             }
-
-            case KeyNotFoundException keyNotFoundException:
+            catch (Exception ex)
             {
-                statusCode = (int)HttpStatusCode.NotFound;
-                message = keyNotFoundException.Message;
-                break;
-            }
-
-            case UnauthorizedAccessException unauthorizedAccessException:
-            {
-                statusCode = (int)HttpStatusCode.Forbidden;
-                message = unauthorizedAccessException.Message;
-                break;
-            }
-
-            case InvalidOperationException invalidOperationException:
-            {
-                statusCode = (int)HttpStatusCode.BadRequest;
-                message = invalidOperationException.Message;
-                break;
-            }
-
-            case ArgumentException argumentException:
-            {
-                statusCode = (int)HttpStatusCode.BadRequest;
-                message = argumentException.Message;
-                break;
-            }
-
-            default:
-            {
-                _logger.LogError(exception, "Unhandled exception occurred in Vehicle Service: {Message}", exception.Message);
-                statusCode = (int)HttpStatusCode.InternalServerError;
-                message = "Đã xảy ra lỗi trong quá trình xử lý yêu cầu.";
-                break;
+                await HandleException(context, ex, _logger);
             }
         }
 
-        context.Response.StatusCode = statusCode;
-
-        var response = new ApiResponse
+        public async Task InvokeAsync(HttpContext context)
         {
-            Status = statusCode,
-            Success = false,
-            Message = message
-        };
+            if (_next == null)
+            {
+                return;
+            }
 
-        var json = JsonSerializer.Serialize(response, SerializerOptions);
-        await context.Response.WriteAsync(json);
+            try
+            {
+                await _next(context);
+            }
+            catch (Exception ex)
+            {
+                await HandleException(context, ex, _logger);
+            }
+        }
+
+        private static Task HandleException(HttpContext context, Exception ex, ILogger? logger = null)
+        {
+            if (logger != null && logger.IsEnabled(LogLevel.Error))
+            {
+                logger.LogError(ex, "An unhandled exception occurred: {Message}", ex.Message);
+            }
+
+            var exceptionHandle = new ErrorExceptionHandler();
+            var (status, errorMessage) = exceptionHandle.HandleException(ex);
+
+            var settings = new JsonSerializerSettings
+            {
+                ContractResolver = new CamelCasePropertyNamesContractResolver()
+            };
+            string result = JsonConvert.SerializeObject(errorMessage, settings);
+            context.Response.ContentType = "application/json";
+            context.Response.StatusCode = status;
+
+            return context.Response.WriteAsync(result, context.RequestAborted);
+        }
     }
-
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
 }
