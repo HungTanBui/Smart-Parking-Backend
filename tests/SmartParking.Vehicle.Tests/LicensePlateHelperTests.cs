@@ -8,7 +8,7 @@ public class LicensePlateHelperTests
     [InlineData("51H-123.45", true)]
     [InlineData("51K-889.92", true)]
     [InlineData("30A-999.99", true)]
-    [InlineData("59-X1 123.45", true)]
+    [InlineData("59-X1 123.45", false)] // motorbike plate: the system supports cars only (OR-LOT-10)
     [InlineData("51H12345", true)]
     [InlineData("", false)]
     [InlineData("invalid", false)]

@@ -1,7 +1,11 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Vehicle.Application;
+using SmartParking.Vehicle.Application.Common.Constants;
+using SmartParking.Vehicle.Application.Common.Exceptions;
 using SmartParking.Vehicle.Application.Common.Models.Exceptions;
+using CaNotFoundException = SmartParking.Vehicle.Application.Common.Models.Exceptions.NotFoundException;
+using DomainNotFoundException = SmartParking.Vehicle.Application.Common.Exceptions.NotFoundException;
 
 namespace SmartParking.Vehicle.API.Middlewares
 {
@@ -17,8 +21,14 @@ namespace SmartParking.Vehicle.API.Middlewares
             this.ExceptionHandling = new Dictionary<Type, Func<Exception, ErrorMessage>>
             {
                 { typeof(ValidationException), HandleValidationException },
+                { typeof(BusinessRuleException), HandleVehicleDomainException },
+                { typeof(DomainNotFoundException), HandleVehicleDomainException },
+                { typeof(ConflictException), HandleVehicleDomainException },
+                { typeof(DuplicatePlateNumberException), HandleDuplicatePlateException },
+                { typeof(UnprocessableException), HandleVehicleDomainException },
+                { typeof(ServiceUnavailableException), HandleVehicleDomainException },
                 { typeof(NotImplementedException), HandleNotImplementedException },
-                { typeof(NotFoundException), HandleNotFoundException },
+                { typeof(CaNotFoundException), HandleNotFoundException },
                 { typeof(KeyNotFoundException), HandleKeyNotFoundException },
                 { typeof(InvalidOperationException), HandleInvalidOperationException },
                 { typeof(DbUpdateException), HandleDbUpdateException },
@@ -47,11 +57,53 @@ namespace SmartParking.Vehicle.API.Middlewares
             return exception switch
             {
                 ValidationException => StatusCodes.Status400BadRequest,
+                BusinessRuleException => StatusCodes.Status400BadRequest,
+                DomainNotFoundException => StatusCodes.Status404NotFound,
+                ConflictException => StatusCodes.Status409Conflict,
+                DuplicatePlateNumberException => StatusCodes.Status409Conflict,
+                UnprocessableException => StatusCodes.Status422UnprocessableEntity,
+                ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
                 NotImplementedException => StatusCodes.Status400BadRequest,
-                NotFoundException => StatusCodes.Status404NotFound,
+                CaNotFoundException => StatusCodes.Status404NotFound,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
                 DbUpdateException => StatusCodes.Status400BadRequest,
                 _ => StatusCodes.Status500InternalServerError
+            };
+        }
+
+        private ErrorMessage HandleDuplicatePlateException(Exception exception)
+        {
+            return new ErrorMessage()
+            {
+                Success = false,
+                Message = VehicleMessages.PlateRegisteredByAnotherAccount,
+                ErrorDetails =
+                [
+                    new ()
+                    {
+                        ErrorMessage = VehicleMessages.PlateRegisteredByAnotherAccount,
+                        ErrorCode = nameof(DuplicatePlateNumberException),
+                        ErrorField = "licensePlate",
+                    }
+                ]
+            };
+        }
+
+        private ErrorMessage HandleVehicleDomainException(Exception exception)
+        {
+            return new ErrorMessage()
+            {
+                Success = false,
+                Message = exception.Message,
+                ErrorDetails =
+                [
+                    new ()
+                    {
+                        ErrorMessage = exception.Message,
+                        ErrorCode = exception.GetType().Name,
+                        ErrorField = "",
+                    }
+                ]
             };
         }
 
@@ -81,10 +133,12 @@ namespace SmartParking.Vehicle.API.Middlewares
                 list.Add(error.ErrorMessage);
             }
 
+            var firstMessage = validationException.Errors.FirstOrDefault()?.ErrorMessage ?? VehicleMessages.ValidationFailed;
+
             return new ErrorMessage()
             {
                 Success = false,
-                Message = "Validation failed.",
+                Message = firstMessage,
                 ErrorDetails = listError,
                 Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
             };
@@ -110,7 +164,7 @@ namespace SmartParking.Vehicle.API.Middlewares
 
         private ErrorMessage HandleNotFoundException(Exception exception)
         {
-            var notFoundException = exception as NotFoundException;
+            var notFoundException = exception as CaNotFoundException;
             ArgumentNullException.ThrowIfNull(notFoundException);
 
             return new ErrorMessage()
@@ -191,7 +245,7 @@ namespace SmartParking.Vehicle.API.Middlewares
             return new ErrorMessage()
             {
                 Success = false,
-                Message = "An unexpected error occurred. Please try again later.",
+                Message = VehicleMessages.UnexpectedError,
                 ErrorDetails =
                 [
                     new ()

@@ -1,4 +1,6 @@
 using FluentValidation;
+using SmartParking.Vehicle.Application.Common.Constants;
+using SmartParking.Vehicle.Application.Common.Validation;
 
 namespace SmartParking.Vehicle.Application.Features.Vehicles.Commands.EditVehicle;
 
@@ -8,24 +10,18 @@ public class EditVehicleCommandValidator : AbstractValidator<EditVehicleCommand>
     {
         RuleFor(x => x.UserId)
             .NotEmpty()
-            .WithMessage("User ID is required.");
+            .WithMessage(VehicleMessages.Unauthenticated);
 
         RuleFor(x => x.VehicleId)
             .NotEmpty()
-            .WithMessage("Mã phương tiện (Vehicle ID) không được để trống.");
+            .WithMessage(VehicleMessages.VehicleNotFound);
 
-        When(x => !string.IsNullOrEmpty(x.CustomName), () =>
-        {
-            RuleFor(x => x.CustomName)
-                .MaximumLength(100)
-                .WithMessage("Tên gợi nhớ không được vượt quá 100 ký tự.");
-        });
-
-        When(x => !string.IsNullOrEmpty(x.VehicleColor), () =>
-        {
-            RuleFor(x => x.VehicleColor)
-                .MaximumLength(50)
-                .WithMessage("Màu xe không được vượt quá 50 ký tự.");
-        });
+        RuleFor(x => x.LicensePlate).ValidLicensePlate();
+        RuleFor(x => x.VehicleType).SupportedVehicleType();
+        RuleFor(x => x.EngineType).ValidEngineType();
+        RuleFor(x => x.VehicleBrand).OptionalMaxLength(50, VehicleMessages.BrandMaxLength);
+        RuleFor(x => x.VehicleModel).OptionalMaxLength(50, VehicleMessages.ModelMaxLength);
+        RuleFor(x => x.CustomName).OptionalMaxLength(100, VehicleMessages.CustomNameMaxLength);
+        RuleFor(x => x.VehicleColor).OptionalMaxLength(50, VehicleMessages.ColorMaxLength);
     }
 }

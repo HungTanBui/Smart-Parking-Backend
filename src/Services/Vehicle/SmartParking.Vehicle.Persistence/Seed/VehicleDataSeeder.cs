@@ -7,16 +7,21 @@ namespace SmartParking.Vehicle.Infrastructure.Persistence.Seed;
 
 public static class VehicleDataSeeder
 {
-    public static async Task SeedAsync(VehicleDbContext context)
+    /// <summary>
+    /// Development sample data. The owner must be an existing Identity user id
+    /// (VehicleSettings:SeedOwnerUserId); nothing is seeded when it is not set.
+    /// </summary>
+    public static async Task SeedAsync(VehicleDbContext context, Guid? ownerUserId)
     {
-        if (await context.Vehicles.AnyAsync())
+        if (ownerUserId is not { } defaultAdminUserId || defaultAdminUserId == Guid.Empty)
         {
             return;
         }
 
-        // Default test owner user ID (can be mapped to seeded admin or standard user)
-        // From SmartParking.Identity DefaultAdmin
-        var defaultAdminUserId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        if (await context.Vehicles.AnyAsync())
+        {
+            return;
+        }
 
         var vehicles = new[]
         {
