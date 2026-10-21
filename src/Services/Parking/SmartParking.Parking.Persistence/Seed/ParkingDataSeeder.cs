@@ -10,6 +10,8 @@ public static class ParkingDataSeeder
 {
     public const string SeedLotCode = "bai-xe-nguyen-hue";
     public const int SeedSlotCount = 401;
+    public const decimal SeedLatitude = 10.774364m;
+    public const decimal SeedLongitude = 106.703950m;
 
     public static async Task SeedAsync(ParkingDbContext context)
     {
@@ -30,6 +32,12 @@ public static class ParkingDataSeeder
             if (!await seedSlots.AnyAsync(s => s.SlotCode == "G-C08") &&
                 await seedSlots.CountAsync() == SeedSlotCount)
             {
+                // DB tạo trước khi có cột tọa độ (mặc định 0): bổ sung để API ETA (US-3.3) tính được
+                if (seedLot.Latitude == 0m && seedLot.Longitude == 0m)
+                {
+                    seedLot.UpdateCoordinates(SeedLatitude, SeedLongitude);
+                    await context.SaveChangesAsync();
+                }
                 return;
             }
 
@@ -49,8 +57,8 @@ public static class ParkingDataSeeder
                 Name: "Bãi xe Nguyễn Huệ",
                 Address: "68A Đường Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
                 Description: "Bãi đỗ ô tô nhiều tầng (tầng G, tầng 1, tầng 2 và sân thượng).",
-                Latitude: 10.774364m,
-                Longitude: 106.703950m,
+                Latitude: SeedLatitude,
+                Longitude: SeedLongitude,
                 EntranceLatitude: null,
                 EntranceLongitude: null,
                 Is24Hours: true,

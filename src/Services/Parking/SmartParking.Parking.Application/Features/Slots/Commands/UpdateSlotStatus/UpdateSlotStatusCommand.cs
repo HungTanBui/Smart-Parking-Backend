@@ -18,6 +18,9 @@ public record UpdateSlotStatusCommand(
     Guid? LotId = null
 ) : IRequest<ParkingSlotDto>;
 
+/// <summary>
+/// Xử lý lệnh cập nhật trạng thái của ô đỗ xe (Trống, Đặt trước, Đã đỗ, Bảo trì).
+/// </summary>
 public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, ParkingSlotDto>
 {
     private readonly IParkingSlotRepository _slotRepository;
@@ -29,6 +32,9 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
         _unitOfWork = unitOfWork;
     }
 
+    /// <summary>
+    /// Thực thi cập nhật trạng thái ô đỗ xe, lưu lịch sử thay đổi trạng thái và xác nhận giao dịch qua Unit of Work.
+    /// </summary>
     public async Task<ParkingSlotDto> Handle(UpdateSlotStatusCommand request, CancellationToken cancellationToken)
     {
         // Slot codes are unique per lot: with lotId look in that lot; without it the code must exist in only one lot

@@ -16,6 +16,7 @@ using SmartParking.Parking.Application.Features.ParkingLots.Commands.SetParkingL
 using SmartParking.Parking.Application.Features.ParkingLots.Commands.UpdateParkingLot;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLotById;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLots;
+using SmartParking.Parking.Application.Features.Navigation.Queries.GetParkingLotEta;
 
 namespace SmartParking.Parking.API.Controllers;
 
@@ -154,6 +155,31 @@ public class ParkingLotsController : ApiControllerBase
     {
         var result = await Sender.Send(new SetParkingLotActiveCommand(id, GetUserId(), Active: true), cancellationToken);
         return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Activated));
+    }
+
+    /// <summary>
+    /// Lấy ước tính khoảng cách và thời gian di chuyển (ETA) từ vị trí xuất phát đến bãi đỗ xe (US-3.3)
+    /// </summary>
+    /// <param name="id">Định danh của bãi đỗ xe</param>
+    /// <param name="originLat">Vĩ độ điểm xuất phát</param>
+    /// <param name="originLng">Kinh độ điểm xuất phát</param>
+    /// <param name="mode">Phương thức di chuyển (mặc định: driving. Hỗ trợ: driving, motorcycle, walking, bicycling, transit)</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    [HttpGet("{id:guid}/eta")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(ApiResponse<ParkingLotEtaResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetParkingLotEta(
+        Guid id,
+        [FromQuery] double originLat,
+        [FromQuery] double originLng,
+        [FromQuery] string? mode,
+        CancellationToken cancellationToken)
+    {
+        var query = new GetParkingLotEtaQuery(id, originLat, originLng, mode);
+        var result = await Sender.Send(query, cancellationToken);
+        return Ok(ApiResponse<ParkingLotEtaResponseDto>.Ok(result, "Ước tính thời gian di chuyển đến bãi đỗ xe thành công"));
     }
 
     private bool IsAdmin() =>

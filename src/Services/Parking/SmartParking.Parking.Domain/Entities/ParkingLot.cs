@@ -101,6 +101,16 @@ public class ParkingLot
     }
 
     /// <summary>
+    /// Sets the coordinates without marking the lot as edited by an admin. Used by the seeder for databases
+    /// created before the coordinate columns existed (they default to 0), so the ETA API (US-3.3) works.
+    /// </summary>
+    public void UpdateCoordinates(decimal latitude, decimal longitude)
+    {
+        Latitude = Math.Round(latitude, 6);
+        Longitude = Math.Round(longitude, 6);
+    }
+
+    /// <summary>
     /// Records an admin change of floors / zones / slots: floor and slot totals are recomputed from the
     /// active ones. Also marks the lot as edited, so the seeder never rebuilds it.
     /// </summary>

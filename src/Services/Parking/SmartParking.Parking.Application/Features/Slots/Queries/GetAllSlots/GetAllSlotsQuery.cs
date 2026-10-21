@@ -11,6 +11,9 @@ namespace SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
 /// </summary>
 public record GetAllSlotsQuery(int? FloorNumber = null, Guid? LotId = null) : IRequest<IEnumerable<ParkingSlotDto>>;
 
+/// <summary>
+/// Xử lý truy vấn lấy danh sách tất cả các ô đỗ xe trong bãi hoặc lọc theo số tầng.
+/// </summary>
 public class GetAllSlotsHandler : IRequestHandler<GetAllSlotsQuery, IEnumerable<ParkingSlotDto>>
 {
     private readonly IParkingSlotRepository _slotRepository;
@@ -20,6 +23,9 @@ public class GetAllSlotsHandler : IRequestHandler<GetAllSlotsQuery, IEnumerable<
         _slotRepository = slotRepository;
     }
 
+    /// <summary>
+    /// Thực thi truy xuất danh sách ô đỗ từ cơ sở dữ liệu dựa theo điều kiện lọc tầng.
+    /// </summary>
     public async Task<IEnumerable<ParkingSlotDto>> Handle(GetAllSlotsQuery request, CancellationToken cancellationToken)
     {
         IEnumerable<ParkingSlot> slots;

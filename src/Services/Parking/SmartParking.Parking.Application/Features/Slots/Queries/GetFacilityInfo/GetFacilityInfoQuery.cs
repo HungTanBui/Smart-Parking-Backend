@@ -12,6 +12,9 @@ namespace SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInf
 /// </summary>
 public record GetFacilityInfoQuery(Guid? LotId = null) : IRequest<ParkingFacilityInfoDto>;
 
+/// <summary>
+/// Xử lý truy vấn lấy toàn bộ thông tin cơ sở hạ tầng bãi xe, số tầng, số ô đỗ và trạng thái hoạt động hiện tại.
+/// </summary>
 public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, ParkingFacilityInfoDto>
 {
     private readonly IParkingLotRepository _lotRepository;
@@ -25,6 +28,9 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         _slotRepository = slotRepository;
     }
 
+    /// <summary>
+    /// Thực thi tổng hợp thông tin bãi xe, thống kê ô đỗ trống/đang đỗ/bảo trì và danh sách các tầng.
+    /// </summary>
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
         ParkingLot? lot;
@@ -72,6 +78,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             );
         }).ToList();
 
+        var hasCoordinates = lot.Latitude != 0m || lot.Longitude != 0m;
         return new ParkingFacilityInfoDto(
             lot.Id,
             lot.Code,
@@ -86,7 +93,10 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             lot.Width,
             lot.Depth,
             lot.FloorHeight,
-            floorSummaries
+            floorSummaries,
+            // Tọa độ decimal (Sprint3); (0, 0) = chưa cấu hình trên DB cũ → trả null như trước
+            hasCoordinates ? (double)lot.Latitude : null,
+            hasCoordinates ? (double)lot.Longitude : null
         );
     }
 }
