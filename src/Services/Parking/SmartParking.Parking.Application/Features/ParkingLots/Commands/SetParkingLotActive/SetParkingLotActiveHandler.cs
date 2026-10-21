@@ -1,0 +1,64 @@
+using MediatR;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.ParkingLots.Common;
+using SmartParking.Parking.Application.Interfaces;
+using SmartParking.Parking.Domain.Interfaces;
+
+namespace SmartParking.Parking.Application.Features.ParkingLots.Commands.SetParkingLotActive;
+
+public class SetParkingLotActiveHandler : IRequestHandler<SetParkingLotActiveCommand, ParkingLotDto>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IParkingSlotRepository _slotRepository;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ILotStatusChangedNotifier _notifier;
+
+    public SetParkingLotActiveHandler(
+        IParkingLotRepository lotRepository,
+        IParkingSlotRepository slotRepository,
+        IUnitOfWork unitOfWork,
+        ILotStatusChangedNotifier notifier)
+    {
+        _lotRepository = lotRepository;
+        _slotRepository = slotRepository;
+        _unitOfWork = unitOfWork;
+        _notifier = notifier;
+    }
+
+    public async Task<ParkingLotDto> Handle(SetParkingLotActiveCommand request, CancellationToken cancellationToken)
+    {
+        var lot = await _lotRepository.GetForUpdateAsync(request.LotId, cancellationToken)
+            ?? throw ParkingLotErrors.NotFound();
+
+        if (lot.IsActive == request.Active)
+        {
+            throw new BusinessRuleException(request.Active ? ParkingLotMessages.AlreadyActive : ParkingLotMessages.AlreadyInactive);
+        }
+
+        if (request.Active)
+        {
+            // While it was inactive another active lot may have taken the same name and address
+            if (await _lotRepository.ActiveNameAddressExistsAsync(lot.Name, lot.Address, lot.Id, cancellationToken))
+            {
+                throw new ConflictException(ParkingLotMessages.NameAddressExists);
+            }
+
+            lot.Activate(request.AdminId);
+        }
+        else
+        {
+            lot.Deactivate(request.AdminId);
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await _notifier.NotifyAsync(new LotStatusChange(
+            lot.Id, lot.Status, lot.Status, !request.Active, request.Active,
+            null, request.AdminId, lot.UpdatedAt!.Value), cancellationToken);
+
+        var counts = await _slotRepository.GetStatusCountsByLotsAsync([lot.Id], cancellationToken);
+        return ParkingLotDto.From(lot, counts.GetValueOrDefault(lot.Id), includeAudit: true);
+    }
+}

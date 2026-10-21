@@ -6,8 +6,18 @@ using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo;
 
-public record GetFacilityInfoQuery(string? LotId = null) : IRequest<ParkingFacilityInfoDto>;
+/// <summary>
+/// Overview of one lot for the 3D viewer. Without <paramref name="LotId"/> it is the default lot (the oldest one =
+/// the seeded 3D lot), as before. With a lotId, a missing or deactivated lot gives 404.
+/// </summary>
+public record GetFacilityInfoQuery(string? LotId = null) : IRequest<ParkingFacilityInfoDto>
+{
+    public GetFacilityInfoQuery(Guid? lotId) : this(lotId?.ToString()) { }
+}
 
+/// <summary>
+/// Xử lý truy vấn lấy toàn bộ thông tin cơ sở hạ tầng bãi xe, số tầng, số ô đỗ và trạng thái hoạt động hiện tại.
+/// </summary>
 public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, ParkingFacilityInfoDto>
 {
     private readonly IParkingLotRepository _lotRepository;
@@ -21,50 +31,51 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         _slotRepository = slotRepository;
     }
 
+    /// <summary>
+    /// Thực thi tổng hợp thông tin bãi xe, thống kê ô đỗ trống/đang đỗ/bảo trì và danh sách các tầng.
+    /// </summary>
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
-        var lots = (await _lotRepository.GetAllAsync(cancellationToken)).ToList();
         ParkingLot? lot = null;
+        List<ParkingSlot> allSlots;
 
         if (!string.IsNullOrWhiteSpace(request.LotId))
         {
             var search = request.LotId.Trim();
             if (Guid.TryParse(search, out var lotGuid))
             {
-                lot = lots.FirstOrDefault(l => l.Id == lotGuid);
+                lot = await _lotRepository.GetSummaryAsync(lotGuid, cancellationToken);
             }
             if (lot == null)
             {
-                lot = lots.FirstOrDefault(l => string.Equals(l.Code, search, StringComparison.OrdinalIgnoreCase));
+                lot = await _lotRepository.GetByCodeAsync(search, cancellationToken);
             }
             if (lot == null && (search.Equals("lot-central", StringComparison.OrdinalIgnoreCase) || search.Equals("central", StringComparison.OrdinalIgnoreCase)))
             {
-                lot = lots.FirstOrDefault(l => l.Code == "bai-xe-nguyen-hue");
+                lot = await _lotRepository.GetByCodeAsync("bai-xe-nguyen-hue", cancellationToken);
             }
-        }
 
-        lot ??= lots.FirstOrDefault();
-
-        if (lot == null)
-        {
-            throw new KeyNotFoundException("Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu.");
-        }
-
-        var fullLot = await _lotRepository.GetFullFacilityDetailsAsync(lot.Id, cancellationToken) ?? lot;
-        
-        List<Domain.Entities.ParkingSlot> allSlots;
-        if (!string.IsNullOrWhiteSpace(request.LotId))
-        {
-            allSlots = (await _slotRepository.GetSlotsByLotAsync(lot.Id, cancellationToken)).ToList();
-            if (allSlots.Count == 0)
+            if (lot == null || !lot.IsActive)
             {
-                allSlots = (await _slotRepository.GetAllSlotsAsync(cancellationToken)).Where(s => s.ParkingLotId == lot.Id).ToList();
+                throw new KeyNotFoundException("Không tìm thấy bãi đỗ.");
             }
+
+            allSlots = (await _slotRepository.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
         }
         else
         {
+            var lots = await _lotRepository.GetAllAsync(cancellationToken);
+            lot = lots.FirstOrDefault();
+
+            if (lot == null)
+            {
+                throw new KeyNotFoundException("Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu.");
+            }
+
             allSlots = (await _slotRepository.GetAllSlotsAsync(cancellationToken)).ToList();
         }
+
+        var fullLot = await _lotRepository.GetFullFacilityDetailsAsync(lot.Id, cancellationToken) ?? lot;
 
         var totalCapacity = allSlots.Count > 0 ? allSlots.Count : lot.TotalCapacity;
         var availableCount = allSlots.Count(s => s.Status == SlotStatus.Available);
@@ -83,6 +94,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             );
         }).ToList();
 
+        var hasCoordinates = lot.Latitude != 0m || lot.Longitude != 0m;
         return new ParkingFacilityInfoDto(
             lot.Id,
             lot.Code,
@@ -97,7 +109,10 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             lot.Width,
             lot.Depth,
             lot.FloorHeight,
-            floorSummaries
+            floorSummaries,
+            // Tọa độ decimal (Sprint3); (0, 0) = chưa cấu hình trên DB cũ → trả null như trước
+            hasCoordinates ? (double)lot.Latitude : null,
+            hasCoordinates ? (double)lot.Longitude : null
         );
     }
 }

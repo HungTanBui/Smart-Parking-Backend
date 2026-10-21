@@ -1,0 +1,65 @@
+using SmartParking.Parking.Domain.Entities;
+
+namespace SmartParking.Parking.Application.DTOs;
+
+/// <summary>Floor returned by /api/v1/parking-lots/{lotId}/floors.</summary>
+public sealed record FloorDto(
+    Guid Id,
+    Guid ParkingLotId,
+    int FloorNumber,
+    string Name,
+    string ShortName,
+    string SlotPrefix,
+    float Elevation,
+    bool IsRooftop,
+    int ZoneCount,
+    int SlotCount)
+{
+    public static FloorDto From(ParkingFloor f, int zoneCount, int slotCount) => new(
+        f.Id, f.ParkingLotId, f.FloorNumber, f.Name, f.ShortName, f.SlotPrefix, f.Elevation, f.IsRooftop, zoneCount, slotCount);
+}
+
+/// <summary>Zone returned by the zone endpoints.</summary>
+public sealed record ZoneDto(
+    Guid Id,
+    Guid ParkingLotId,
+    Guid FloorId,
+    string ZoneCode,
+    string ZoneName,
+    string? Description,
+    int SlotCount)
+{
+    public static ZoneDto From(ParkingZone z, int slotCount) => new(
+        z.Id, z.ParkingLotId, z.FloorId, z.ZoneCode, z.ZoneName, z.Description, slotCount);
+}
+
+/// <summary>
+/// Slot returned by the slot management endpoints. Enums are strings (the old /api/v1/slots API keeps numbers).
+/// Plate numbers and booking user ids are not exposed here.
+/// </summary>
+public sealed record ManagedSlotDto(
+    Guid Id,
+    Guid ParkingLotId,
+    Guid FloorId,
+    Guid ZoneId,
+    string ZoneCode,
+    string SlotCode,
+    int SlotNumber,
+    string Status,
+    string SlotType,
+    bool IsNearElevator,
+    float PositionX,
+    float PositionY,
+    float PositionZ,
+    float RotationY,
+    DateTime LastStatusChangedAt)
+{
+    public static ManagedSlotDto From(ParkingSlot s, string zoneCode) => new(
+        s.Id, s.ParkingLotId, s.FloorId, s.ZoneId, zoneCode, s.SlotCode, s.SlotNumber,
+        s.Status.ToString(), s.SlotType.ToString(), s.IsNearElevator,
+        s.PositionX, s.PositionY, s.PositionZ, s.RotationY,
+        DateTime.SpecifyKind(s.LastStatusChangedAt, DateTimeKind.Utc));
+}
+
+/// <summary>Result of a bulk slot creation: the new slots and the lot capacity afterwards.</summary>
+public sealed record BulkCreateSlotsResult(IReadOnlyList<ManagedSlotDto> Slots, int TotalCapacity);

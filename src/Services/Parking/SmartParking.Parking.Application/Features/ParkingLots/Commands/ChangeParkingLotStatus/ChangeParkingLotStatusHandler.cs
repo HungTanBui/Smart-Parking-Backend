@@ -1,0 +1,53 @@
+using MediatR;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.ParkingLots.Common;
+using SmartParking.Parking.Application.Interfaces;
+using SmartParking.Parking.Domain.Interfaces;
+
+namespace SmartParking.Parking.Application.Features.ParkingLots.Commands.ChangeParkingLotStatus;
+
+public class ChangeParkingLotStatusHandler : IRequestHandler<ChangeParkingLotStatusCommand, ParkingLotDto>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IParkingSlotRepository _slotRepository;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ILotStatusChangedNotifier _notifier;
+
+    public ChangeParkingLotStatusHandler(
+        IParkingLotRepository lotRepository,
+        IParkingSlotRepository slotRepository,
+        IUnitOfWork unitOfWork,
+        ILotStatusChangedNotifier notifier)
+    {
+        _lotRepository = lotRepository;
+        _slotRepository = slotRepository;
+        _unitOfWork = unitOfWork;
+        _notifier = notifier;
+    }
+
+    public async Task<ParkingLotDto> Handle(ChangeParkingLotStatusCommand request, CancellationToken cancellationToken)
+    {
+        ParkingLotFieldParser.TryParseStatus(request.Status, out var newStatus);
+
+        var lot = await _lotRepository.GetForUpdateAsync(request.LotId, cancellationToken)
+            ?? throw ParkingLotErrors.NotFound();
+
+        if (lot.Status == newStatus)
+        {
+            throw new BusinessRuleException(ParkingLotMessages.StatusUnchanged);
+        }
+
+        var oldStatus = lot.Status;
+        lot.ChangeStatus(newStatus, request.Reason, request.AdminId);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await _notifier.NotifyAsync(new LotStatusChange(
+            lot.Id, oldStatus, newStatus, lot.IsActive, lot.IsActive,
+            lot.StatusReason, request.AdminId, lot.UpdatedAt!.Value), cancellationToken);
+
+        var counts = await _slotRepository.GetStatusCountsByLotsAsync([lot.Id], cancellationToken);
+        return ParkingLotDto.From(lot, counts.GetValueOrDefault(lot.Id), includeAudit: true);
+    }
+}

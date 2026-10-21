@@ -14,7 +14,9 @@ public record ParkingFacilityInfoDto(
     float Width,
     float Depth,
     float FloorHeight,
-    IEnumerable<ParkingFloorSummaryDto> Floors
+    IEnumerable<ParkingFloorSummaryDto> Floors,
+    double? Latitude = null,
+    double? Longitude = null
 );
 
 public record ParkingFloorSummaryDto(
