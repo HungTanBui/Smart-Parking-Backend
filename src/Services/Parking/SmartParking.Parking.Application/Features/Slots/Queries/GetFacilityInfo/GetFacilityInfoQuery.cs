@@ -1,11 +1,16 @@
 using MediatR;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo;
 
-public record GetFacilityInfoQuery : IRequest<ParkingFacilityInfoDto>;
+/// <summary>
+/// Overview of one lot for the 3D viewer. Without <paramref name="LotId"/> it is the default lot (the oldest one =
+/// the seeded 3D lot), as before. With a lotId, a missing or deactivated lot gives 404.
+/// </summary>
+public record GetFacilityInfoQuery(Guid? LotId = null) : IRequest<ParkingFacilityInfoDto>;
 
 /// <summary>
 /// Xử lý truy vấn lấy toàn bộ thông tin cơ sở hạ tầng bãi xe, số tầng, số ô đỗ và trạng thái hoạt động hiện tại.
@@ -28,16 +33,33 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
     /// </summary>
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
-        var lots = await _lotRepository.GetAllAsync(cancellationToken);
-        var lot = lots.FirstOrDefault();
+        ParkingLot? lot;
+        List<ParkingSlot> allSlots;
 
-        if (lot == null)
+        if (request.LotId.HasValue)
         {
-            throw new KeyNotFoundException("Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu.");
+            lot = await _lotRepository.GetSummaryAsync(request.LotId.Value, cancellationToken);
+            if (lot == null || !lot.IsActive)
+            {
+                throw new KeyNotFoundException("Không tìm thấy bãi đỗ.");
+            }
+
+            allSlots = (await _slotRepository.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
+        }
+        else
+        {
+            var lots = await _lotRepository.GetAllAsync(cancellationToken);
+            lot = lots.FirstOrDefault();
+
+            if (lot == null)
+            {
+                throw new KeyNotFoundException("Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu.");
+            }
+
+            allSlots = (await _slotRepository.GetAllSlotsAsync(cancellationToken)).ToList();
         }
 
         var fullLot = await _lotRepository.GetFullFacilityDetailsAsync(lot.Id, cancellationToken) ?? lot;
-        var allSlots = (await _slotRepository.GetAllSlotsAsync(cancellationToken)).ToList();
 
         var totalCapacity = allSlots.Count > 0 ? allSlots.Count : lot.TotalCapacity;
         var availableCount = allSlots.Count(s => s.Status == SlotStatus.Available);
@@ -56,6 +78,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             );
         }).ToList();
 
+        var hasCoordinates = lot.Latitude != 0m || lot.Longitude != 0m;
         return new ParkingFacilityInfoDto(
             lot.Id,
             lot.Code,
@@ -71,8 +94,9 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             lot.Depth,
             lot.FloorHeight,
             floorSummaries,
-            lot.Latitude,
-            lot.Longitude
+            // Tọa độ decimal (Sprint3); (0, 0) = chưa cấu hình trên DB cũ → trả null như trước
+            hasCoordinates ? (double)lot.Latitude : null,
+            hasCoordinates ? (double)lot.Longitude : null
         );
     }
 }

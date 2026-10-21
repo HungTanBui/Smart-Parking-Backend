@@ -56,9 +56,8 @@ public class GetParkingLotEtaHandlerTests
             code: "bai-xe-test",
             name: "Bãi Xe Trung Tâm",
             address: "123 Lê Lợi, Q1, TP.HCM",
-            totalFloors: 3,
-            latitude: 10.7750,
-            longitude: 106.7000);
+            totalFloors: 3);
+        lot.UpdateCoordinates(10.7750m, 106.7000m);
 
         _lotRepositoryMock
             .Setup(x => x.GetByIdAsync(lot.Id, It.IsAny<CancellationToken>()))
@@ -106,7 +105,7 @@ public class GetParkingLotEtaHandlerTests
             code: "bai-xe-no-coords",
             name: "Bãi Xe Chưa Có Toạ Độ",
             address: "Nguyễn Huệ, Q1",
-            totalFloors: 2); // latitude and longitude default to null
+            totalFloors: 2); // coordinates default to (0, 0) = not configured
 
         _lotRepositoryMock
             .Setup(x => x.GetByIdAsync(lot.Id, It.IsAny<CancellationToken>()))

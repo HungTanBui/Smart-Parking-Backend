@@ -1,4 +1,3 @@
-using System.Reflection;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Parking.Application.Common.Behaviors;
@@ -9,7 +8,7 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddParkingApplication(this IServiceCollection services)
     {
-        var assembly = Assembly.GetExecutingAssembly();
+        var assembly = typeof(DependencyInjection).Assembly;
 
         services.AddMediatR(cfg =>
         {

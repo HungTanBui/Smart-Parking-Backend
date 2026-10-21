@@ -1,57 +1,85 @@
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
+using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
 
 namespace SmartParking.Parking.Infrastructure.Persistence.Seed;
 
 public static class ParkingDataSeeder
 {
+    public const string SeedLotCode = "bai-xe-nguyen-hue";
+    public const int SeedSlotCount = 401;
+    public const decimal SeedLatitude = 10.774364m;
+    public const decimal SeedLongitude = 106.703950m;
+
     public static async Task SeedAsync(ParkingDbContext context)
     {
-        // Tự động dọn dẹp seed cũ nếu phát hiện ô cấn cửa G-C08 hoặc số lượng slot không khớp 401
-        if (await context.ParkingSlots.AnyAsync(s => s.SlotCode == "G-C08") || 
-            (await context.ParkingSlots.AnyAsync() && await context.ParkingSlots.CountAsync() != 401))
+        // Chỉ xét bãi seed: bãi do admin tạo không bao giờ bị xóa ở đây
+        var seedLot = await context.ParkingLots.FirstOrDefaultAsync(l => l.Code == SeedLotCode);
+        if (seedLot != null)
         {
-            context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories);
-            context.ParkingSlots.RemoveRange(context.ParkingSlots);
-            context.ParkingZones.RemoveRange(context.ParkingZones);
-            context.ParkingFloors.RemoveRange(context.ParkingFloors);
-            context.ParkingLots.RemoveRange(context.ParkingLots);
-            await context.SaveChangesAsync();
-        }
-        else if (await context.ParkingLots.AnyAsync())
-        {
-            var existingLots = await context.ParkingLots.Where(l => l.Latitude == null || l.Longitude == null).ToListAsync();
-            if (existingLots.Count != 0)
+            // Bãi seed đã được admin chỉnh sửa (thông tin, tầng, khu, ô) thì không bao giờ tạo lại
+            if (seedLot.UpdatedAt != null)
             {
-                foreach (var existingLot in existingLots)
-                {
-                    if (existingLot.Code == "bai-xe-nguyen-hue")
-                    {
-                        existingLot.UpdateCoordinates(10.7743, 106.7032);
-                    }
-                }
-                await context.SaveChangesAsync();
+                return;
             }
-            return;
+
+            // Tính cả ô/khu/tầng đã xóa mềm
+            var seedSlots = context.ParkingSlots.IgnoreQueryFilters().Where(s => s.ParkingLotId == seedLot.Id);
+
+            // Seed còn đúng (không có ô cấn cửa G-C08 và đủ 401 ô) thì giữ nguyên
+            if (!await seedSlots.AnyAsync(s => s.SlotCode == "G-C08") &&
+                await seedSlots.CountAsync() == SeedSlotCount)
+            {
+                // DB tạo trước khi có cột tọa độ (mặc định 0): bổ sung để API ETA (US-3.3) tính được
+                if (seedLot.Latitude == 0m && seedLot.Longitude == 0m)
+                {
+                    seedLot.UpdateCoordinates(SeedLatitude, SeedLongitude);
+                    await context.SaveChangesAsync();
+                }
+                return;
+            }
+
+            // Seed cũ: dọn dữ liệu của riêng bãi seed rồi tạo lại
+            context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories.Where(h => seedSlots.Select(s => s.Id).Contains(h.SlotId)));
+            context.ParkingSlots.RemoveRange(seedSlots);
+            context.ParkingZones.RemoveRange(context.ParkingZones.IgnoreQueryFilters().Where(z => z.ParkingLotId == seedLot.Id));
+            context.ParkingFloors.RemoveRange(context.ParkingFloors.IgnoreQueryFilters().Where(f => f.ParkingLotId == seedLot.Id));
+            context.ParkingLots.Remove(seedLot);
+            await context.SaveChangesAsync();
         }
 
         // 1. Tạo Bãi xe Nguyễn Huệ
         var lot = ParkingLot.Create(
-            code: "bai-xe-nguyen-hue",
-            name: "Bãi xe Nguyễn Huệ",
-            address: "68A Đường Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
+            SeedLotCode,
+            new ParkingLotDetails(
+                Name: "Bãi xe Nguyễn Huệ",
+                Address: "68A Đường Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
+                Description: "Bãi đỗ ô tô nhiều tầng (tầng G, tầng 1, tầng 2 và sân thượng).",
+                Latitude: SeedLatitude,
+                Longitude: SeedLongitude,
+                EntranceLatitude: null,
+                EntranceLongitude: null,
+                Is24Hours: true,
+                OpenTime: null,
+                CloseTime: null,
+                ContactPhone: null,
+                HeightLimitMeters: 2.2m,
+                IsCovered: true,
+                Amenities: LotAmenities.AccessibleSlots | LotAmenities.Security24h | LotAmenities.Camera,
+                SearchRadiusMeters: ParkingLot.DefaultSearchRadiusMeters,
+                SupportedVehicleTypes: SupportedVehicleTypes.Car),
+            createdBy: null,
             totalFloors: 4,
             width: 86f,
             depth: 42f,
-            floorHeight: 3.8f,
-            latitude: 10.7743,
-            longitude: 106.7032
-        );
-        lot.UpdateCapacity(401);
+            floorHeight: 3.8f);
+        lot.UpdateCapacity(SeedSlotCount);
 
         await context.ParkingLots.AddAsync(lot);
+        // Bảng giá mặc định theo SRS 3.5.1 (phiên bản 1)
+        await context.LotPricingPolicies.AddAsync(LotPricingPolicy.CreateDefault(lot.Id, lot.CreatedAt, createdBy: null));
         await context.SaveChangesAsync();
 
         // 2. Tạo 4 Tầng

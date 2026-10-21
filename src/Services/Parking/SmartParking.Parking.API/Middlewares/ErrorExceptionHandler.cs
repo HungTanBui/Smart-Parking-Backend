@@ -1,7 +1,14 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Application;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Enums;
+using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
+// Two BusinessRuleException types: the plain one (lot management, HTTP 400) and the detailed one with
+// errorCode / errorField (ETA, HTTP 422).
+using CommonBusinessRuleException = SmartParking.Parking.Application.Common.Exceptions.BusinessRuleException;
+using DetailedBusinessRuleException = SmartParking.Parking.Application.Common.Models.Exceptions.BusinessRuleException;
 
 namespace SmartParking.Parking.API.Middlewares
 {
@@ -19,7 +26,10 @@ namespace SmartParking.Parking.API.Middlewares
                 { typeof(ValidationException), HandleValidationException },
                 { typeof(NotImplementedException), HandleNotImplementedException },
                 { typeof(NotFoundException), HandleNotFoundException },
-                { typeof(BusinessRuleException), HandleBusinessRuleException },
+                { typeof(ConflictException), HandleConflictException },
+                { typeof(UniqueConstraintViolationException), HandleUniqueConstraintViolationException },
+                { typeof(CommonBusinessRuleException), HandleBusinessRuleException },
+                { typeof(DetailedBusinessRuleException), HandleDetailedBusinessRuleException },
                 { typeof(KeyNotFoundException), HandleKeyNotFoundException },
                 { typeof(InvalidOperationException), HandleInvalidOperationException },
                 { typeof(DbUpdateException), HandleDbUpdateException },
@@ -50,7 +60,10 @@ namespace SmartParking.Parking.API.Middlewares
                 ValidationException => StatusCodes.Status400BadRequest,
                 NotImplementedException => StatusCodes.Status400BadRequest,
                 NotFoundException => StatusCodes.Status404NotFound,
-                BusinessRuleException => StatusCodes.Status422UnprocessableEntity,
+                ConflictException => StatusCodes.Status409Conflict,
+                UniqueConstraintViolationException => StatusCodes.Status409Conflict,
+                CommonBusinessRuleException => StatusCodes.Status400BadRequest,
+                DetailedBusinessRuleException => StatusCodes.Status422UnprocessableEntity,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
                 DbUpdateException => StatusCodes.Status400BadRequest,
                 _ => StatusCodes.Status500InternalServerError
@@ -86,7 +99,7 @@ namespace SmartParking.Parking.API.Middlewares
             return new ErrorMessage()
             {
                 Success = false,
-                Message = "Validation failed.",
+                Message = ParkingLotMessages.ValidationFailed,
                 ErrorDetails = listError,
                 Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
             };
@@ -131,9 +144,34 @@ namespace SmartParking.Parking.API.Middlewares
             };
         }
 
-        private ErrorMessage HandleBusinessRuleException(Exception exception)
+        private static ErrorMessage HandleConflictException(Exception exception) =>
+            SingleError(exception.Message, ErrorCode.Conflict.ToString());
+
+        private static ErrorMessage HandleUniqueConstraintViolationException(Exception exception) =>
+            SingleError(ParkingLotMessages.CodeExists, ErrorCode.Conflict.ToString());
+
+        private static ErrorMessage HandleBusinessRuleException(Exception exception) =>
+            SingleError(exception.Message, "BusinessRule");
+
+        private static ErrorMessage SingleError(string message, string errorCode) => new()
         {
-            var businessRuleException = exception as BusinessRuleException;
+            Success = false,
+            Message = message,
+            ErrorCode = errorCode,
+            ErrorDetails =
+            [
+                new ()
+                {
+                    ErrorMessage = message,
+                    ErrorCode = errorCode,
+                    ErrorField = "",
+                }
+            ]
+        };
+
+        private ErrorMessage HandleDetailedBusinessRuleException(Exception exception)
+        {
+            var businessRuleException = exception as DetailedBusinessRuleException;
             ArgumentNullException.ThrowIfNull(businessRuleException);
 
             return new ErrorMessage()

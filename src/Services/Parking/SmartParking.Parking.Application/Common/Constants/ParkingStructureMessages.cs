@@ -1,0 +1,46 @@
+namespace SmartParking.Parking.Application.Common.Constants;
+
+/// <summary>User-facing messages of the floor / zone / slot API (Vietnamese).</summary>
+public static class ParkingStructureMessages
+{
+    public const string FloorNotFound = "Không tìm thấy tầng.";
+    public const string ZoneNotFound = "Không tìm thấy khu.";
+    public const string SlotNotFound = "Không tìm thấy ô đỗ.";
+
+    public const string FloorNumberExists = "Bãi đỗ đã có tầng số này.";
+    public const string ZoneCodeExists = "Mã khu đã tồn tại trong bãi đỗ.";
+    public const string FloorHasActiveSlots = "Không thể xóa tầng còn ô đỗ đang hoạt động. Hãy xóa các ô trong tầng trước.";
+    public const string ZoneHasActiveSlots = "Không thể xóa khu còn ô đỗ đang hoạt động. Hãy xóa các ô trong khu trước.";
+    public const string SlotInUse = "Không thể xóa ô đang có xe đỗ hoặc đã được đặt trước.";
+    public const string SlotCodesTaken = "Mã ô đã tồn tại: {0}. Hãy chọn số bắt đầu khác hoặc bỏ trống để hệ thống tự chọn.";
+    public const string SlotCodeConflict = "Mã ô vừa được tạo bởi thao tác khác. Vui lòng thử lại.";
+    public const string SlotNumberOverflow = "Số thứ tự ô vượt quá 999. Hãy giảm số lượng hoặc số bắt đầu.";
+    public const string SlotCodeAmbiguous = "Mã ô {0} có ở nhiều bãi đỗ. Vui lòng truyền lotId.";
+
+    public const string FloorCreated = "Tạo tầng thành công.";
+    public const string FloorUpdated = "Cập nhật tầng thành công.";
+    public const string FloorDeleted = "Đã xóa tầng.";
+    public const string ZoneCreated = "Tạo khu thành công.";
+    public const string ZoneUpdated = "Cập nhật khu thành công.";
+    public const string ZoneDeleted = "Đã xóa khu.";
+    public const string SlotsCreated = "Đã tạo {0} ô đỗ.";
+    public const string SlotUpdated = "Cập nhật ô đỗ thành công.";
+    public const string SlotDeleted = "Đã xóa ô đỗ.";
+
+    // Field validation
+    public const string FloorNumberInvalid = "Số tầng phải từ -10 đến 200 (0 là tầng trệt, số âm là tầng hầm).";
+    public const string FloorNameRequired = "Vui lòng nhập tên tầng.";
+    public const string FloorNameTooLong = "Tên tầng tối đa 100 ký tự.";
+    public const string ShortNameTooLong = "Tên ngắn của tầng tối đa 20 ký tự.";
+    public const string SlotPrefixInvalid = "Tiền tố mã ô chỉ gồm chữ in hoa không dấu và số, 1–5 ký tự (ví dụ: G, 1, B1).";
+    public const string ElevationInvalid = "Cao độ tầng phải từ -100 đến 1000 mét.";
+    public const string ZoneCodeInvalid = "Mã khu chỉ gồm chữ in hoa không dấu và số, 1–5 ký tự (ví dụ: A, B2).";
+    public const string ZoneNameRequired = "Vui lòng nhập tên khu.";
+    public const string ZoneNameTooLong = "Tên khu tối đa 100 ký tự.";
+    public const string ZoneDescriptionTooLong = "Mô tả khu tối đa 255 ký tự.";
+    public const string SlotCountInvalid = "Số ô tạo mỗi lần phải từ 1 đến 200.";
+    public const string StartNumberInvalid = "Số bắt đầu phải từ 1 đến 999.";
+    public const string SlotTypeRequired = "Vui lòng chọn loại ô.";
+    public const string SlotTypeInvalid = "Loại ô phải là Standard, VIP, Handicap, EV hoặc SubscriptionOnly.";
+    public const string CoordinateInvalid = "Tọa độ 3D phải là số hữu hạn trong khoảng -10.000 đến 10.000.";
+}

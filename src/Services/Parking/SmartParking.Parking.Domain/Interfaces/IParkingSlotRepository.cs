@@ -16,11 +16,10 @@ public interface IParkingSlotRepository
 
     /// <summary>Lấy danh sách các ô đỗ xe theo định danh tầng (FloorId).</summary>
     Task<IEnumerable<ParkingSlot>> GetSlotsByFloorAsync(Guid floorId, CancellationToken cancellationToken = default);
-
-    /// <summary>Lấy danh sách các ô đỗ xe theo số thứ tự tầng (FloorNumber).</summary>
+    /// <summary>Slots of the given floor number in the default lot (the oldest one = the seeded 3D lot).</summary>
     Task<IEnumerable<ParkingSlot>> GetSlotsByFloorNumberAsync(int floorNumber, CancellationToken cancellationToken = default);
 
-    /// <summary>Lấy toàn bộ danh sách ô đỗ xe trong hệ thống kèm thông tin tầng và khu vực.</summary>
+    /// <summary>All slots of the default lot (the oldest one = the seeded 3D lot), as the 3D viewer expects.</summary>
     Task<IEnumerable<ParkingSlot>> GetAllSlotsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Lấy danh sách ô đỗ xe thuộc về một bãi đỗ xe cụ thể (ParkingLotId).</summary>
@@ -28,6 +27,38 @@ public interface IParkingSlotRepository
 
     /// <summary>Đếm số lượng ô đỗ theo trạng thái cụ thể trong một bãi đỗ xe.</summary>
     Task<int> GetCountByStatusAsync(Guid lotId, SlotStatus status, CancellationToken cancellationToken = default);
+
+    /// <summary>Slot counts per status for each lot, in one query. Lots without slots are absent from the result.</summary>
+    Task<IReadOnlyDictionary<Guid, LotSlotCounts>> GetStatusCountsByLotsAsync(IReadOnlyCollection<Guid> lotIds, CancellationToken cancellationToken = default);
+
+    // ── Slots of a given lot (active slots only) ────────────────────────
+
+    /// <summary>Slots of the lot (with zone), optionally only one floor number, ordered by code.</summary>
+    Task<IEnumerable<ParkingSlot>> GetSlotsOfLotAsync(Guid lotId, int? floorNumber, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ParkingSlot>> GetByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default);
+
+    /// <summary>Tracked slot of the given lot (with zone), or null.</summary>
+    Task<ParkingSlot?> GetInLotAsync(Guid lotId, Guid slotId, CancellationToken cancellationToken = default);
+
+    /// <summary>Tracked slot with this code in the given lot (with floor and zone), or null.</summary>
+    Task<ParkingSlot?> GetByCodeInLotAsync(Guid lotId, string slotCode, CancellationToken cancellationToken = default);
+
+    /// <summary>How many lots have an active slot with this code (PATCH /slots/{code} without lotId must be unambiguous).</summary>
+    Task<int> CountByCodeAsync(string slotCode, CancellationToken cancellationToken = default);
+
+    Task<int> CountByLotAsync(Guid lotId, CancellationToken cancellationToken = default);
+    Task<int> CountByFloorAsync(Guid floorId, CancellationToken cancellationToken = default);
+    Task<int> CountByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default);
+
+    /// <summary>Active slot count per zone of the lot.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountByZoneOfLotAsync(Guid lotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Codes of the lot starting with <paramref name="codePrefix"/>, INCLUDING deleted slots
+    /// (a deleted slot keeps its code, so new slots never reuse it).
+    /// </summary>
+    Task<IReadOnlyList<string>> GetCodesIncludingDeletedAsync(Guid lotId, string codePrefix, CancellationToken cancellationToken = default);
 
     /// <summary>Cập nhật thông tin thực thể ô đỗ xe vào DbContext.</summary>
     Task UpdateAsync(ParkingSlot slot, CancellationToken cancellationToken = default);

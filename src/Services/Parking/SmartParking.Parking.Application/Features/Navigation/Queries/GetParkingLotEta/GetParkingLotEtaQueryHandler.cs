@@ -40,7 +40,8 @@ public class GetParkingLotEtaQueryHandler : IRequestHandler<GetParkingLotEtaQuer
         }
 
         // Không tự đoán tọa độ: trả ETA tới sai địa điểm còn tệ hơn báo lỗi rõ ràng.
-        if (lot.Latitude is not double destLat || lot.Longitude is not double destLng)
+        // Tọa độ là decimal bắt buộc (Sprint3); (0, 0) = giá trị mặc định của cột trên DB cũ, tức là chưa cấu hình.
+        if (lot.Latitude == 0m && lot.Longitude == 0m)
         {
             _logger.LogWarning("Bãi đỗ xe {ParkingLotId} chưa được cấu hình tọa độ, không thể tính ETA.", lot.Id);
             throw new BusinessRuleException(
@@ -54,8 +55,8 @@ public class GetParkingLotEtaQueryHandler : IRequestHandler<GetParkingLotEtaQuer
         var estimate = await _travelEstimateService.GetTravelEstimateAsync(
             request.OriginLatitude,
             request.OriginLongitude,
-            destLat,
-            destLng,
+            (double)lot.Latitude,
+            (double)lot.Longitude,
             mode,
             cancellationToken);
 
@@ -66,7 +67,7 @@ public class GetParkingLotEtaQueryHandler : IRequestHandler<GetParkingLotEtaQuer
             DestinationAddress = string.IsNullOrWhiteSpace(estimate.DestinationAddress) ? lot.Address : estimate.DestinationAddress,
             OriginAddress = estimate.OriginAddress,
             OriginCoordinates = estimate.OriginCoordinates,
-            DestinationCoordinates = estimate.DestinationCoordinates ?? new CoordinatesDto(destLat, destLng),
+            DestinationCoordinates = estimate.DestinationCoordinates ?? new CoordinatesDto((double)lot.Latitude, (double)lot.Longitude),
             Distance = estimate.Distance,
             Duration = estimate.Duration,
             DurationInTraffic = estimate.DurationInTraffic,

@@ -25,6 +25,9 @@ public static class PersistenceDependencyInjection
         services.AddScoped(typeof(IRepository<>), typeof(GenericRepository<>));
         services.AddScoped<IParkingLotRepository, ParkingLotRepository>();
         services.AddScoped<IParkingSlotRepository, ParkingSlotRepository>();
+        services.AddScoped<IParkingFloorRepository, ParkingFloorRepository>();
+        services.AddScoped<IParkingZoneRepository, ParkingZoneRepository>();
+        services.AddScoped<ILotPricingRepository, LotPricingRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         return services;

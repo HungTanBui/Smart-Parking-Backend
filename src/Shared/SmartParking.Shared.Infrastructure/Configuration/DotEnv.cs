@@ -150,6 +150,11 @@ public static class DotEnv
                 case "VEHICLE_DB_CONNECTION_STRING":
                     Environment.SetEnvironmentVariable("ConnectionStrings__VehicleDb", val);
                     break;
+                case "PARKING_DB_CONNECTION_STRING":
+                    // Empty value keeps the appsettings.json connection string
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("ConnectionStrings__ParkingDb", val);
+                    break;
                 case "VEHICLE_MAX_PER_USER":
                     Environment.SetEnvironmentVariable("VehicleSettings__MaxVehiclesPerUser", val);
                     break;
