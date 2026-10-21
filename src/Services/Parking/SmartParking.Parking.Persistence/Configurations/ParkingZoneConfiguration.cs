@@ -23,9 +23,13 @@ public class ParkingZoneConfiguration : IEntityTypeConfiguration<ParkingZone>
         builder.Property(x => x.Description)
             .HasMaxLength(255);
 
-        // Ensures zone letter (A -> X) is unique across the facility
+        // Soft delete: deleted zones are hidden from every query (IgnoreQueryFilters to see them)
+        builder.HasQueryFilter(x => x.IsActive);
+
+        // Ensures zone letter (A -> X) is unique among the lot's active zones
         builder.HasIndex(x => new { x.ParkingLotId, x.ZoneCode })
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("[IsActive] = 1");
 
         builder.HasMany(x => x.Slots)
             .WithOne(x => x.Zone)

@@ -24,8 +24,13 @@ public class ParkingFloorConfiguration : IEntityTypeConfiguration<ParkingFloor>
             .IsRequired()
             .HasMaxLength(10);
 
+        // Soft delete: deleted floors are hidden from every query (IgnoreQueryFilters to see them)
+        builder.HasQueryFilter(x => x.IsActive);
+
+        // Floor number is unique among the lot's active floors
         builder.HasIndex(x => new { x.ParkingLotId, x.FloorNumber })
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("[IsActive] = 1");
 
         builder.HasMany(x => x.Zones)
             .WithOne(x => x.Floor)
