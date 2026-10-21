@@ -10,8 +10,13 @@ public static class ParkingDataSeeder
 {
     public const string SeedLotCode = "bai-xe-nguyen-hue";
     public const int SeedSlotCount = 401;
-    public const decimal SeedLatitude = 10.774364m;
-    public const decimal SeedLongitude = 106.703950m;
+    public const decimal SeedLatitude = 10.7730m;
+    public const decimal SeedLongitude = 106.6628m;
+
+    public const string SeedLotAddress = "332 Tô Hiến Thành, Diên Hồng, Hồ Chí Minh 700000, Việt Nam";
+    public const string OutdoorLotAddress = "550 Cách Mạng Tháng Tám, Nhiêu Lộc, Hồ Chí Minh, Việt Nam";
+    public const decimal OutdoorLatitude = 10.7853m;
+    public const decimal OutdoorLongitude = 106.6676m;
 
     public static async Task SeedAsync(ParkingDbContext context)
     {
@@ -29,14 +34,17 @@ public static class ParkingDataSeeder
                 if (!await seedSlots.AnyAsync(s => s.SlotCode == "G-C08") &&
                     await seedSlots.CountAsync() == SeedSlotCount)
                 {
-                    // DB tạo trước khi có cột tọa độ (mặc định 0): bổ sung để API ETA (US-3.3) tính được
-                    if (seedLot.Latitude == 0m && seedLot.Longitude == 0m)
+                    if (seedLot.Latitude != SeedLatitude || seedLot.Longitude != SeedLongitude)
                     {
                         seedLot.UpdateCoordinates(SeedLatitude, SeedLongitude);
                     }
                     if (seedLot.Name != "Bãi xe nhiều tầng A")
                     {
                         seedLot.UpdateName("Bãi xe nhiều tầng A");
+                    }
+                    if (seedLot.Address != SeedLotAddress)
+                    {
+                        seedLot.UpdateAddress(SeedLotAddress);
                     }
                     await context.SaveChangesAsync();
                 }
@@ -57,6 +65,13 @@ public static class ParkingDataSeeder
         var existingOutdoor = await context.ParkingLots.FirstOrDefaultAsync(l => l.Code == "lot-outdoor");
         if (existingOutdoor != null)
         {
+            if (existingOutdoor.Address != OutdoorLotAddress)
+            {
+                existingOutdoor.UpdateAddress(OutdoorLotAddress);
+                existingOutdoor.UpdateCoordinates(OutdoorLatitude, OutdoorLongitude);
+                await context.SaveChangesAsync();
+            }
+
             var outdoorSlotCount = await context.ParkingSlots.CountAsync(s => s.ParkingLotId == existingOutdoor.Id);
             bool hasHyphenSlots = await context.ParkingSlots.AnyAsync(s => s.ParkingLotId == existingOutdoor.Id && s.SlotCode == "A-01");
             if (outdoorSlotCount < 232 || hasHyphenSlots)
@@ -78,7 +93,7 @@ public static class ParkingDataSeeder
             SeedLotCode,
             new ParkingLotDetails(
                 Name: "Bãi xe nhiều tầng A",
-                Address: "68A Đường Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
+                Address: SeedLotAddress,
                 Description: "Bãi đỗ ô tô nhiều tầng (tầng G, tầng 1, tầng 2 và sân thượng).",
                 Latitude: SeedLatitude,
                 Longitude: SeedLongitude,
@@ -267,13 +282,14 @@ public static class ParkingDataSeeder
         var outdoorLot = ParkingLot.Create(
             code: "lot-outdoor",
             name: "Bãi xe ngoài trời B",
-            address: "Khu Công nghệ cao, Phường Long Thạnh Mỹ, TP. Thủ Đức, TP. Hồ Chí Minh",
+            address: OutdoorLotAddress,
             totalFloors: 1,
             width: 100f,
             depth: 120f,
             floorHeight: 0f
         );
         outdoorLot.UpdateCapacity(232);
+        outdoorLot.UpdateCoordinates(OutdoorLatitude, OutdoorLongitude);
 
         await context.ParkingLots.AddAsync(outdoorLot);
         await context.SaveChangesAsync();

@@ -365,7 +365,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         (await ListAsync($"?search=DONG DA {tag}")).Data!.Items.Select(x => x.Id).Should().Equal(c.Id);
         (await ListAsync($"?search=nguyen hue moi {tag}")).Data!.Items.Select(x => x.Id).Should().Equal(b.Id);
         (await ListAsync("?search=bach dang, hai chau")).Data!.Items.Should().Contain(x => x.Id == a.Id, "address is searched too");
-        (await ListAsync("?search=nguyen hue")).Data!.Items.Should().Contain(x => x.Code == ParkingDataSeeder.SeedLotCode, "the seeded 'Bãi xe nhiều tầng A'");
+        (await ListAsync("?search=to hien thanh")).Data!.Items.Should().Contain(x => x.Code == ParkingDataSeeder.SeedLotCode, "the seeded 'Bãi xe nhiều tầng A'");
 
         var maintenance = await ListAsync($"?search={tag}&status=maintenance");
         maintenance.Data!.Items.Select(x => x.Id).Should().Equal(c.Id);
