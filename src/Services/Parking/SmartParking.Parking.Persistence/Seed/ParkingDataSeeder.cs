@@ -9,9 +9,8 @@ public static class ParkingDataSeeder
 {
     public static async Task SeedAsync(ParkingDbContext context)
     {
-        // Tự động dọn dẹp seed cũ nếu phát hiện ô cấn cửa G-C08 hoặc số lượng slot không khớp 401
-        if (await context.ParkingSlots.AnyAsync(s => s.SlotCode == "G-C08") || 
-            (await context.ParkingSlots.AnyAsync() && await context.ParkingSlots.CountAsync() != 401))
+        // Tự động dọn dẹp seed cũ nếu phát hiện ô cấn cửa G-C08 hoặc ô có mã W/E cũ A-W01
+        if (await context.ParkingSlots.AnyAsync(s => s.SlotCode == "G-C08" || s.SlotCode == "A-W01"))
         {
             context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories);
             context.ParkingSlots.RemoveRange(context.ParkingSlots);
@@ -20,12 +19,28 @@ public static class ParkingDataSeeder
             context.ParkingLots.RemoveRange(context.ParkingLots);
             await context.SaveChangesAsync();
         }
-        else if (await context.ParkingLots.AnyAsync())
+
+        // Tự động dọn dẹp riêng bãi ngoài trời B nếu bãi bị thiếu slots (< 232 slots) hoặc còn dùng mã có dấu gạch ngang A-01
+        var existingOutdoor = await context.ParkingLots.FirstOrDefaultAsync(l => l.Code == "lot-outdoor");
+        if (existingOutdoor != null)
         {
-            return;
+            var outdoorSlotCount = await context.ParkingSlots.CountAsync(s => s.ParkingLotId == existingOutdoor.Id);
+            bool hasHyphenSlots = await context.ParkingSlots.AnyAsync(s => s.ParkingLotId == existingOutdoor.Id && s.SlotCode == "A-01");
+            if (outdoorSlotCount < 232 || hasHyphenSlots)
+            {
+                var oldSlots = context.ParkingSlots.Where(s => s.ParkingLotId == existingOutdoor.Id);
+                context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories.Where(h => oldSlots.Any(s => s.Id == h.SlotId)));
+                context.ParkingSlots.RemoveRange(oldSlots);
+                context.ParkingZones.RemoveRange(context.ParkingZones.Where(z => z.ParkingLotId == existingOutdoor.Id));
+                context.ParkingFloors.RemoveRange(context.ParkingFloors.Where(f => f.ParkingLotId == existingOutdoor.Id));
+                context.ParkingLots.Remove(existingOutdoor);
+                await context.SaveChangesAsync();
+            }
         }
 
-        // 1. Tạo Bãi xe Nguyễn Huệ
+        // 1. Tạo Bãi xe Nguyễn Huệ nếu chưa có
+        if (!await context.ParkingLots.AnyAsync(l => l.Code == "bai-xe-nguyen-hue"))
+        {
         var lot = ParkingLot.Create(
             code: "bai-xe-nguyen-hue",
             name: "Bãi xe Nguyễn Huệ",
@@ -195,6 +210,167 @@ public static class ParkingDataSeeder
         lot.UpdateCapacity(slots.Count);
         await context.SaveChangesAsync();
     }
+
+    // 2. Tạo Bãi xe ngoài trời B nếu chưa có
+    if (!await context.ParkingLots.AnyAsync(l => l.Code == "lot-outdoor"))
+    {
+        var outdoorLot = ParkingLot.Create(
+            code: "lot-outdoor",
+            name: "Bãi xe ngoài trời B",
+            address: "Khu Công nghệ cao, Phường Long Thạnh Mỹ, TP. Thủ Đức, TP. Hồ Chí Minh",
+            totalFloors: 1,
+            width: 100f,
+            depth: 120f,
+            floorHeight: 0f
+        );
+        outdoorLot.UpdateCapacity(232);
+
+        await context.ParkingLots.AddAsync(outdoorLot);
+        await context.SaveChangesAsync();
+
+        var outdoorFloor = ParkingFloor.Create(outdoorLot.Id, 0, "Ngoài trời", "OD", "OD", 0.0f, true);
+        await context.ParkingFloors.AddAsync(outdoorFloor);
+        await context.SaveChangesAsync();
+
+        // 13 Zones
+        var zoneA = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "A", "Khu A", "Zone A (Mái Che Tây Nam Ngoài)");
+        var zoneB = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "B", "Khu B", "Zone B (Mái Che Tây Nam Trong)");
+        var zoneC = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "C", "Khu C", "Zone C (Mái Che Đông Nam Trong)");
+        var zoneD = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "D", "Khu D", "Zone D (Mái Che Đông Nam Ngoài)");
+        var zoneG = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "G", "Khu G", "Zone G (Mái Che Đông Bắc Ngoài)");
+        var zoneH = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "H", "Khu H", "Zone H (Mái Che Đông Bắc Trong)");
+        var zoneI = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "I", "Khu I", "Zone I (Mái Che Tây Bắc Trong)");
+        var zoneJ = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "J", "Khu J", "Zone J (Mái Che Tây Bắc Ngoài)");
+        var zoneK = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "K", "Khu K", "Zone K (Dãy Viền Tây Bắc)");
+        var zoneEV = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "EV", "Khu EV", "Khu Vực Xe Điện (EV Charging)");
+        var zoneF = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "F", "Khu F", "Zone F (Dãy Viền Đông Bắc)");
+        var zoneE = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "E", "Khu E", "Zone E (Dãy Viền Đông Nam)");
+        var zoneL = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "L", "Khu L", "Zone L (Dãy Viền Bắc Trải Dài)");
+
+        var outdoorZones = new[] { zoneA, zoneB, zoneC, zoneD, zoneG, zoneH, zoneI, zoneJ, zoneK, zoneEV, zoneF, zoneE, zoneL };
+        await context.ParkingZones.AddRangeAsync(outdoorZones);
+        await context.SaveChangesAsync();
+
+        var outdoorSlots = new List<ParkingSlot>();
+        int slotIndex = 1;
+        const float slotW = 2.6f;
+
+        // 1. 8 Canopies (A, B, C, D, G, H, I, J)
+        var canopies = new[]
+        {
+            new { Zone = zoneA, Code = "A", X = -28.8f, Z = 22.5f },
+            new { Zone = zoneB, Code = "B", X = -9.6f,  Z = 22.5f },
+            new { Zone = zoneC, Code = "C", X = 9.6f,   Z = 22.5f },
+            new { Zone = zoneD, Code = "D", X = 28.8f,  Z = 22.5f },
+            new { Zone = zoneG, Code = "G", X = 28.8f,  Z = -22.5f },
+            new { Zone = zoneH, Code = "H", X = 9.6f,   Z = -22.5f },
+            new { Zone = zoneI, Code = "I", X = -9.6f,  Z = -22.5f },
+            new { Zone = zoneJ, Code = "J", X = -28.8f, Z = -22.5f },
+        };
+
+        foreach (var c in canopies)
+        {
+            float startZ = c.Z - ((10 - 1) * slotW) / 2f;
+            for (int i = 0; i < 10; i++)
+            {
+                int colW = i + 1;
+                float z = startZ + i * slotW;
+
+                // West row (01..10)
+                var codeW = $"{c.Code}{colW:D2}";
+                var statusW = GetSimulatedStatus(codeW, out var plateW);
+                var slotWObj = ParkingSlot.Create(
+                    outdoorLot.Id, outdoorFloor.Id, c.Zone.Id, codeW, slotIndex++,
+                    c.X - 2.8f, 0.02f, z, -MathF.PI / 2, SlotType.Standard, false, statusW);
+                if (statusW == SlotStatus.Occupied && plateW != null) slotWObj.MarkAsOccupied(plateW);
+                outdoorSlots.Add(slotWObj);
+
+                // East row (11..20)
+                int colE = i + 11;
+                var codeE = $"{c.Code}{colE:D2}";
+                var statusE = GetSimulatedStatus(codeE, out var plateE);
+                var slotEObj = ParkingSlot.Create(
+                    outdoorLot.Id, outdoorFloor.Id, c.Zone.Id, codeE, slotIndex++,
+                    c.X + 2.8f, 0.02f, z, MathF.PI / 2, SlotType.Standard, false, statusE);
+                if (statusE == SlotStatus.Occupied && plateE != null) slotEObj.MarkAsOccupied(plateE);
+                outdoorSlots.Add(slotEObj);
+            }
+        }
+
+        // 2. Uncovered Perimeter Rows (West: K, EV; East: F, E)
+        float startZNorth = -22.5f - ((10 - 1) * slotW) / 2f;
+        float startZSouth = 22.5f - ((10 - 1) * slotW) / 2f;
+
+        // West North: Zone K (K01..K10)
+        for (int i = 0; i < 10; i++)
+        {
+            int col = i + 1;
+            float z = startZNorth + i * slotW;
+            var code = $"K{col:D2}";
+            var status = GetSimulatedStatus(code, out var plate);
+            var type = col <= 2 ? SlotType.Handicap : SlotType.Standard;
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneK.Id, code, slotIndex++, -44.5f, 0.02f, z, MathF.PI / 2, type, false, status);
+            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            outdoorSlots.Add(s);
+        }
+
+        // West South: Zone EV (EV01..EV10)
+        for (int i = 0; i < 10; i++)
+        {
+            int col = i + 1;
+            float z = startZSouth + i * slotW;
+            var code = $"EV{col:D2}";
+            var status = GetSimulatedStatus(code, out var plate);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneEV.Id, code, slotIndex++, -44.5f, 0.02f, z, MathF.PI / 2, SlotType.EV, false, status);
+            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            outdoorSlots.Add(s);
+        }
+
+        // East North: Zone F (F01..F10)
+        for (int i = 0; i < 10; i++)
+        {
+            int col = i + 1;
+            float z = startZNorth + i * slotW;
+            var code = $"F{col:D2}";
+            var status = GetSimulatedStatus(code, out var plate);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneF.Id, code, slotIndex++, 44.5f, 0.02f, z, -MathF.PI / 2, SlotType.Standard, false, status);
+            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            outdoorSlots.Add(s);
+        }
+
+        // East South: Zone E (E01..E10)
+        for (int i = 0; i < 10; i++)
+        {
+            int col = i + 1;
+            float z = startZSouth + i * slotW;
+            var code = $"E{col:D2}";
+            var status = GetSimulatedStatus(code, out var plate);
+            var type = col <= 2 ? SlotType.VIP : SlotType.Standard;
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneE.Id, code, slotIndex++, 44.5f, 0.02f, z, -MathF.PI / 2, type, false, status);
+            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            outdoorSlots.Add(s);
+        }
+
+        // 3. North Continuous Row: Zone L (32 slots)
+        const int numNorth = 32;
+        float startXNorth = -((numNorth - 1) * slotW) / 2f;
+        for (int i = 0; i < numNorth; i++)
+        {
+            int col = i + 1;
+            float x = startXNorth + i * slotW;
+            var code = $"L{col:D2}";
+            var status = GetSimulatedStatus(code, out var plate);
+            var type = (col <= 2 || col >= numNorth - 1) ? SlotType.Handicap : (col >= 15 && col <= 18 ? SlotType.VIP : SlotType.Standard);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneL.Id, code, slotIndex++, x, 0.02f, -48.4f, 0f, type, false, status);
+            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            outdoorSlots.Add(s);
+        }
+
+        await context.ParkingSlots.AddRangeAsync(outdoorSlots);
+        outdoorLot.UpdateCapacity(outdoorSlots.Count);
+        await context.SaveChangesAsync();
+    }
+}
 
     private static SlotStatus GetSimulatedStatus(string slotCode, out string? plate)
     {

@@ -29,21 +29,27 @@ public class SlotsController : ApiControllerBase
     /// Lấy thông tin tổng quan của bãi xe từ Database (Tên bãi, địa chỉ, kích thước, tổng số slot, số ô trống)
     /// </summary>
     [HttpGet("facility-info")]
-    public async Task<IActionResult> GetFacilityInfo(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetFacilityInfo([FromQuery] string? lotId = null, CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo.GetFacilityInfoQuery(), cancellationToken);
+        var result = await _sender.Send(new SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo.GetFacilityInfoQuery(lotId), cancellationToken);
         return Ok(ApiResponse<ParkingFacilityInfoDto>.Ok(result));
     }
 
+    [NonAction]
+    public Task<IActionResult> GetFacilityInfo(CancellationToken cancellationToken) => GetFacilityInfo(null, cancellationToken);
+
     /// <summary>
-    /// Lấy danh sách toàn bộ các ô đỗ hoặc lọc theo số tầng (0: Tầng G, 1: Tầng 1, 2: Tầng 2, 3: Rooftop)
+    /// Lấy danh sách toàn bộ các ô đỗ hoặc lọc theo số tầng và bãi đỗ xe
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> GetSlots([FromQuery] int? floor, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetSlots([FromQuery] int? floor, [FromQuery] string? lotId = null, CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetAllSlotsQuery(floor), cancellationToken);
+        var result = await _sender.Send(new GetAllSlotsQuery(floor, lotId), cancellationToken);
         return Ok(ApiResponse<IEnumerable<ParkingSlotDto>>.Ok(result));
     }
+
+    [NonAction]
+    public Task<IActionResult> GetSlots(int? floor, CancellationToken cancellationToken) => GetSlots(floor, null, cancellationToken);
 
     /// <summary>
     /// Lấy danh sách toàn bộ các ô đỗ theo số tầng (0: Tầng G, 1: Tầng 1, 2: Tầng 2, 3: Rooftop)

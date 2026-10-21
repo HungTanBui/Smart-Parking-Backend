@@ -68,6 +68,8 @@ public class ParkingSlotRepository : IParkingSlotRepository
     {
         return await _context.ParkingSlots
             .AsNoTracking()
+            .Include(x => x.Floor)
+            .Include(x => x.Zone)
             .Where(x => x.ParkingLotId == lotId)
             .OrderBy(x => x.SlotCode)
             .ToListAsync(cancellationToken);

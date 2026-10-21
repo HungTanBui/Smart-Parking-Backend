@@ -1,11 +1,12 @@
 using MediatR;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo;
 
-public record GetFacilityInfoQuery : IRequest<ParkingFacilityInfoDto>;
+public record GetFacilityInfoQuery(string? LotId = null) : IRequest<ParkingFacilityInfoDto>;
 
 public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, ParkingFacilityInfoDto>
 {
@@ -22,8 +23,27 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
 
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
-        var lots = await _lotRepository.GetAllAsync(cancellationToken);
-        var lot = lots.FirstOrDefault();
+        var lots = (await _lotRepository.GetAllAsync(cancellationToken)).ToList();
+        ParkingLot? lot = null;
+
+        if (!string.IsNullOrWhiteSpace(request.LotId))
+        {
+            var search = request.LotId.Trim();
+            if (Guid.TryParse(search, out var lotGuid))
+            {
+                lot = lots.FirstOrDefault(l => l.Id == lotGuid);
+            }
+            if (lot == null)
+            {
+                lot = lots.FirstOrDefault(l => string.Equals(l.Code, search, StringComparison.OrdinalIgnoreCase));
+            }
+            if (lot == null && (search.Equals("lot-central", StringComparison.OrdinalIgnoreCase) || search.Equals("central", StringComparison.OrdinalIgnoreCase)))
+            {
+                lot = lots.FirstOrDefault(l => l.Code == "bai-xe-nguyen-hue");
+            }
+        }
+
+        lot ??= lots.FirstOrDefault();
 
         if (lot == null)
         {
@@ -31,7 +51,20 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         }
 
         var fullLot = await _lotRepository.GetFullFacilityDetailsAsync(lot.Id, cancellationToken) ?? lot;
-        var allSlots = (await _slotRepository.GetAllSlotsAsync(cancellationToken)).ToList();
+        
+        List<Domain.Entities.ParkingSlot> allSlots;
+        if (!string.IsNullOrWhiteSpace(request.LotId))
+        {
+            allSlots = (await _slotRepository.GetSlotsByLotAsync(lot.Id, cancellationToken)).ToList();
+            if (allSlots.Count == 0)
+            {
+                allSlots = (await _slotRepository.GetAllSlotsAsync(cancellationToken)).Where(s => s.ParkingLotId == lot.Id).ToList();
+            }
+        }
+        else
+        {
+            allSlots = (await _slotRepository.GetAllSlotsAsync(cancellationToken)).ToList();
+        }
 
         var totalCapacity = allSlots.Count > 0 ? allSlots.Count : lot.TotalCapacity;
         var availableCount = allSlots.Count(s => s.Status == SlotStatus.Available);
