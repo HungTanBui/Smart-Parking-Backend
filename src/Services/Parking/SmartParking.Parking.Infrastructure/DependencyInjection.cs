@@ -21,6 +21,32 @@ public static class DependencyInjection
                 StackExchange.Redis.ConnectionMultiplexer.Connect(redisOptions));
         }
 
+        // Memory Cache cho ETA Geo-bucket
+        services.AddMemoryCache();
+
+        // Cấu hình Maps provider & HttpClient
+        // Ưu tiên Goong (miễn phí) nếu có GoongMaps:ApiKey, ngược lại dùng Google Maps (hoặc Haversine fallback).
+        services.Configure<ExternalServices.GoogleMaps.GoogleMapsOptions>(
+            configuration.GetSection(ExternalServices.GoogleMaps.GoogleMapsOptions.SectionName));
+        services.Configure<ExternalServices.GoongMaps.GoongMapsOptions>(
+            configuration.GetSection(ExternalServices.GoongMaps.GoongMapsOptions.SectionName));
+
+        var goongApiKey = configuration[$"{ExternalServices.GoongMaps.GoongMapsOptions.SectionName}:ApiKey"];
+        if (!string.IsNullOrWhiteSpace(goongApiKey))
+        {
+            services.AddHttpClient<Application.Common.Interfaces.Services.ITravelEstimateService, ExternalServices.GoongMaps.GoongMapsService>(client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(5);
+            });
+        }
+        else
+        {
+            services.AddHttpClient<Application.Common.Interfaces.Services.ITravelEstimateService, ExternalServices.GoogleMaps.GoogleMapsService>(client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(5);
+            });
+        }
+
         return services;
     }
 }

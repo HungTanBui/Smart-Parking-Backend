@@ -19,6 +19,7 @@ namespace SmartParking.Parking.API.Middlewares
                 { typeof(ValidationException), HandleValidationException },
                 { typeof(NotImplementedException), HandleNotImplementedException },
                 { typeof(NotFoundException), HandleNotFoundException },
+                { typeof(BusinessRuleException), HandleBusinessRuleException },
                 { typeof(KeyNotFoundException), HandleKeyNotFoundException },
                 { typeof(InvalidOperationException), HandleInvalidOperationException },
                 { typeof(DbUpdateException), HandleDbUpdateException },
@@ -49,6 +50,7 @@ namespace SmartParking.Parking.API.Middlewares
                 ValidationException => StatusCodes.Status400BadRequest,
                 NotImplementedException => StatusCodes.Status400BadRequest,
                 NotFoundException => StatusCodes.Status404NotFound,
+                BusinessRuleException => StatusCodes.Status422UnprocessableEntity,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
                 DbUpdateException => StatusCodes.Status400BadRequest,
                 _ => StatusCodes.Status500InternalServerError
@@ -124,6 +126,27 @@ namespace SmartParking.Parking.API.Middlewares
                         ErrorMessage = notFoundException.ErrorMessage,
                         ErrorCode = notFoundException.ErrorCode,
                         ErrorField = notFoundException.ErrorField,
+                    }
+                ]
+            };
+        }
+
+        private ErrorMessage HandleBusinessRuleException(Exception exception)
+        {
+            var businessRuleException = exception as BusinessRuleException;
+            ArgumentNullException.ThrowIfNull(businessRuleException);
+
+            return new ErrorMessage()
+            {
+                Success = false,
+                Message = businessRuleException.Message,
+                ErrorDetails =
+                [
+                    new ()
+                    {
+                        ErrorMessage = businessRuleException.ErrorMessage,
+                        ErrorCode = businessRuleException.ErrorCode,
+                        ErrorField = businessRuleException.ErrorField,
                     }
                 ]
             };

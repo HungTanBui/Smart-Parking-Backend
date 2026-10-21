@@ -156,6 +156,24 @@ public static class DotEnv
                 case "VEHICLE_SEED_OWNER_USER_ID":
                     Environment.SetEnvironmentVariable("VehicleSettings__SeedOwnerUserId", val);
                     break;
+                case "GOOGLE_MAPS_API_KEY":
+                    Environment.SetEnvironmentVariable("GoogleMaps__ApiKey", val);
+                    break;
+                case "GOOGLE_MAPS_CACHE_MINUTES":
+                    Environment.SetEnvironmentVariable("GoogleMaps__CacheMinutes", val);
+                    break;
+                case "GOOGLE_MAPS_ENABLE_FALLBACK":
+                    Environment.SetEnvironmentVariable("GoogleMaps__EnableFallback", val);
+                    break;
+                case "GOONG_API_KEY":
+                    Environment.SetEnvironmentVariable("GoongMaps__ApiKey", val);
+                    break;
+                case "GOONG_CACHE_MINUTES":
+                    Environment.SetEnvironmentVariable("GoongMaps__CacheMinutes", val);
+                    break;
+                case "GOONG_ENABLE_FALLBACK":
+                    Environment.SetEnvironmentVariable("GoongMaps__EnableFallback", val);
+                    break;
             }
         }
     }

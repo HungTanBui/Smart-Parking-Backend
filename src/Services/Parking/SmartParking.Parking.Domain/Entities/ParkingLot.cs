@@ -11,6 +11,8 @@ public class ParkingLot
     public float Width { get; private set; }
     public float Depth { get; private set; }
     public float FloorHeight { get; private set; }
+    public double? Latitude { get; private set; }
+    public double? Longitude { get; private set; }
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
 
     public ICollection<ParkingFloor> Floors { get; private set; } = new List<ParkingFloor>();
@@ -26,7 +28,9 @@ public class ParkingLot
         int totalFloors = 4,
         float width = 86f,
         float depth = 42f,
-        float floorHeight = 3.8f)
+        float floorHeight = 3.8f,
+        double? latitude = null,
+        double? longitude = null)
     {
         return new ParkingLot
         {
@@ -38,8 +42,16 @@ public class ParkingLot
             Width = width,
             Depth = depth,
             FloorHeight = floorHeight,
+            Latitude = latitude,
+            Longitude = longitude,
             CreatedAt = DateTime.UtcNow
         };
+    }
+
+    public void UpdateCoordinates(double? latitude, double? longitude)
+    {
+        Latitude = latitude;
+        Longitude = longitude;
     }
 
     public void UpdateCapacity(int capacity)

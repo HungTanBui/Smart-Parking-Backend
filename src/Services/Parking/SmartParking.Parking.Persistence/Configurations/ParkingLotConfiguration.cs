@@ -27,6 +27,12 @@ public class ParkingLotConfiguration : IEntityTypeConfiguration<ParkingLot>
             .IsRequired()
             .HasMaxLength(255);
 
+        builder.Property(x => x.Latitude)
+            .IsRequired(false);
+
+        builder.Property(x => x.Longitude)
+            .IsRequired(false);
+
         builder.HasMany(x => x.Floors)
             .WithOne(x => x.ParkingLot)
             .HasForeignKey(x => x.ParkingLotId)

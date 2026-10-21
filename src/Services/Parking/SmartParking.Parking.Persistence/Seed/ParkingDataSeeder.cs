@@ -22,6 +22,18 @@ public static class ParkingDataSeeder
         }
         else if (await context.ParkingLots.AnyAsync())
         {
+            var existingLots = await context.ParkingLots.Where(l => l.Latitude == null || l.Longitude == null).ToListAsync();
+            if (existingLots.Count != 0)
+            {
+                foreach (var existingLot in existingLots)
+                {
+                    if (existingLot.Code == "bai-xe-nguyen-hue")
+                    {
+                        existingLot.UpdateCoordinates(10.7743, 106.7032);
+                    }
+                }
+                await context.SaveChangesAsync();
+            }
             return;
         }
 
@@ -33,7 +45,9 @@ public static class ParkingDataSeeder
             totalFloors: 4,
             width: 86f,
             depth: 42f,
-            floorHeight: 3.8f
+            floorHeight: 3.8f,
+            latitude: 10.7743,
+            longitude: 106.7032
         );
         lot.UpdateCapacity(401);
 

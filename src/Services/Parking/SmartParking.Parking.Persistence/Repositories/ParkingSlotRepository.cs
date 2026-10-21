@@ -6,6 +6,9 @@ using SmartParking.Parking.Infrastructure.Persistence.Context;
 
 namespace SmartParking.Parking.Infrastructure.Persistence.Repositories;
 
+/// <summary>
+/// Triển khai truy xuất và cập nhật dữ liệu các ô đỗ xe qua Entity Framework Core.
+/// </summary>
 public class ParkingSlotRepository : IParkingSlotRepository
 {
     private readonly ParkingDbContext _context;
@@ -15,6 +18,7 @@ public class ParkingSlotRepository : IParkingSlotRepository
         _context = context;
     }
 
+    /// <summary>Lấy thông tin chi tiết của một ô đỗ theo Id kèm tầng và khu vực.</summary>
     public async Task<ParkingSlot?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingSlots
@@ -23,6 +27,7 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
     }
 
+    /// <summary>Tìm ô đỗ xe dựa theo mã vị trí duy nhất (SlotCode, ví dụ: "F0-Z1-01").</summary>
     public async Task<ParkingSlot?> GetByCodeAsync(string slotCode, CancellationToken cancellationToken = default)
     {
         var normalized = slotCode.Trim().ToUpperInvariant();
@@ -32,6 +37,7 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .FirstOrDefaultAsync(x => x.SlotCode == normalized, cancellationToken);
     }
 
+    /// <summary>Lấy danh sách các ô đỗ xe theo định danh tầng (FloorId).</summary>
     public async Task<IEnumerable<ParkingSlot>> GetSlotsByFloorAsync(Guid floorId, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingSlots
@@ -43,6 +49,7 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>Lấy danh sách các ô đỗ xe theo số thứ tự tầng (FloorNumber).</summary>
     public async Task<IEnumerable<ParkingSlot>> GetSlotsByFloorNumberAsync(int floorNumber, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingSlots
@@ -54,6 +61,7 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>Lấy toàn bộ danh sách ô đỗ xe trong hệ thống kèm thông tin tầng và khu vực.</summary>
     public async Task<IEnumerable<ParkingSlot>> GetAllSlotsAsync(CancellationToken cancellationToken = default)
     {
         return await _context.ParkingSlots
@@ -64,6 +72,7 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>Lấy danh sách ô đỗ xe thuộc về một bãi đỗ xe cụ thể (ParkingLotId).</summary>
     public async Task<IEnumerable<ParkingSlot>> GetSlotsByLotAsync(Guid lotId, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingSlots
@@ -73,6 +82,7 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>Đếm số lượng ô đỗ theo trạng thái cụ thể trong một bãi đỗ xe.</summary>
     public async Task<int> GetCountByStatusAsync(Guid lotId, SlotStatus status, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingSlots
@@ -80,17 +90,20 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .CountAsync(x => x.ParkingLotId == lotId && x.Status == status, cancellationToken);
     }
 
+    /// <summary>Cập nhật thông tin thực thể ô đỗ xe vào DbContext.</summary>
     public Task UpdateAsync(ParkingSlot slot, CancellationToken cancellationToken = default)
     {
         _context.ParkingSlots.Update(slot);
         return Task.CompletedTask;
     }
 
+    /// <summary>Thêm mới một ô đỗ xe vào cơ sở dữ liệu.</summary>
     public async Task AddAsync(ParkingSlot slot, CancellationToken cancellationToken = default)
     {
         await _context.ParkingSlots.AddAsync(slot, cancellationToken);
     }
 
+    /// <summary>Thêm hàng loạt ô đỗ xe vào cơ sở dữ liệu.</summary>
     public async Task AddRangeAsync(IEnumerable<ParkingSlot> slots, CancellationToken cancellationToken = default)
     {
         await _context.ParkingSlots.AddRangeAsync(slots, cancellationToken);

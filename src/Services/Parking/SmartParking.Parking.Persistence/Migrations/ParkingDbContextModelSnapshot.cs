@@ -88,6 +88,12 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<float>("FloorHeight")
                         .HasColumnType("real");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("float");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)

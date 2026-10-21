@@ -7,6 +7,9 @@ namespace SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInf
 
 public record GetFacilityInfoQuery : IRequest<ParkingFacilityInfoDto>;
 
+/// <summary>
+/// Xử lý truy vấn lấy toàn bộ thông tin cơ sở hạ tầng bãi xe, số tầng, số ô đỗ và trạng thái hoạt động hiện tại.
+/// </summary>
 public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, ParkingFacilityInfoDto>
 {
     private readonly IParkingLotRepository _lotRepository;
@@ -20,6 +23,9 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         _slotRepository = slotRepository;
     }
 
+    /// <summary>
+    /// Thực thi tổng hợp thông tin bãi xe, thống kê ô đỗ trống/đang đỗ/bảo trì và danh sách các tầng.
+    /// </summary>
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
         var lots = await _lotRepository.GetAllAsync(cancellationToken);
@@ -64,7 +70,9 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             lot.Width,
             lot.Depth,
             lot.FloorHeight,
-            floorSummaries
+            floorSummaries,
+            lot.Latitude,
+            lot.Longitude
         );
     }
 }
