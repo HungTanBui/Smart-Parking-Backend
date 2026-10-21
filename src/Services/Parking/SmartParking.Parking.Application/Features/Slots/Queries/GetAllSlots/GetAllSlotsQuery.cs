@@ -5,7 +5,11 @@ using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
 
-public record GetAllSlotsQuery(int? FloorNumber = null) : IRequest<IEnumerable<ParkingSlotDto>>;
+/// <summary>
+/// Slots of one lot (optionally one floor number). Without <paramref name="LotId"/> it is the default lot
+/// (the seeded 3D lot), exactly as before multiple lots existed.
+/// </summary>
+public record GetAllSlotsQuery(int? FloorNumber = null, Guid? LotId = null) : IRequest<IEnumerable<ParkingSlotDto>>;
 
 public class GetAllSlotsHandler : IRequestHandler<GetAllSlotsQuery, IEnumerable<ParkingSlotDto>>
 {
@@ -19,7 +23,11 @@ public class GetAllSlotsHandler : IRequestHandler<GetAllSlotsQuery, IEnumerable<
     public async Task<IEnumerable<ParkingSlotDto>> Handle(GetAllSlotsQuery request, CancellationToken cancellationToken)
     {
         IEnumerable<ParkingSlot> slots;
-        if (request.FloorNumber.HasValue)
+        if (request.LotId.HasValue)
+        {
+            slots = await _slotRepository.GetSlotsOfLotAsync(request.LotId.Value, request.FloorNumber, cancellationToken);
+        }
+        else if (request.FloorNumber.HasValue)
         {
             slots = await _slotRepository.GetSlotsByFloorNumberAsync(request.FloorNumber.Value, cancellationToken);
         }

@@ -16,8 +16,13 @@ public class ParkingSlotConfiguration : IEntityTypeConfiguration<ParkingSlot>
             .IsRequired()
             .HasMaxLength(20);
 
-        builder.HasIndex(x => x.SlotCode)
-            .IsUnique();
+        // Slot code is unique within a lot (OR-LOT-02), deleted slots included: codes are never reused
+        builder.HasIndex(x => new { x.ParkingLotId, x.SlotCode })
+            .IsUnique()
+            .HasDatabaseName("IX_ParkingSlots_ParkingLotId_SlotCode");
+
+        // Soft delete: deleted slots are hidden from every query (IgnoreQueryFilters to see them)
+        builder.HasQueryFilter(x => x.IsActive);
 
         builder.Property(x => x.Status)
             .IsRequired()

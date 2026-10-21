@@ -1,6 +1,9 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Application;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Enums;
+using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 
 namespace SmartParking.Parking.API.Middlewares
@@ -19,6 +22,9 @@ namespace SmartParking.Parking.API.Middlewares
                 { typeof(ValidationException), HandleValidationException },
                 { typeof(NotImplementedException), HandleNotImplementedException },
                 { typeof(NotFoundException), HandleNotFoundException },
+                { typeof(ConflictException), HandleConflictException },
+                { typeof(UniqueConstraintViolationException), HandleUniqueConstraintViolationException },
+                { typeof(BusinessRuleException), HandleBusinessRuleException },
                 { typeof(KeyNotFoundException), HandleKeyNotFoundException },
                 { typeof(InvalidOperationException), HandleInvalidOperationException },
                 { typeof(DbUpdateException), HandleDbUpdateException },
@@ -49,6 +55,9 @@ namespace SmartParking.Parking.API.Middlewares
                 ValidationException => StatusCodes.Status400BadRequest,
                 NotImplementedException => StatusCodes.Status400BadRequest,
                 NotFoundException => StatusCodes.Status404NotFound,
+                ConflictException => StatusCodes.Status409Conflict,
+                UniqueConstraintViolationException => StatusCodes.Status409Conflict,
+                BusinessRuleException => StatusCodes.Status400BadRequest,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
                 DbUpdateException => StatusCodes.Status400BadRequest,
                 _ => StatusCodes.Status500InternalServerError
@@ -84,7 +93,7 @@ namespace SmartParking.Parking.API.Middlewares
             return new ErrorMessage()
             {
                 Success = false,
-                Message = "Validation failed.",
+                Message = ParkingLotMessages.ValidationFailed,
                 ErrorDetails = listError,
                 Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
             };
@@ -128,6 +137,31 @@ namespace SmartParking.Parking.API.Middlewares
                 ]
             };
         }
+
+        private static ErrorMessage HandleConflictException(Exception exception) =>
+            SingleError(exception.Message, ErrorCode.Conflict.ToString());
+
+        private static ErrorMessage HandleUniqueConstraintViolationException(Exception exception) =>
+            SingleError(ParkingLotMessages.CodeExists, ErrorCode.Conflict.ToString());
+
+        private static ErrorMessage HandleBusinessRuleException(Exception exception) =>
+            SingleError(exception.Message, "BusinessRule");
+
+        private static ErrorMessage SingleError(string message, string errorCode) => new()
+        {
+            Success = false,
+            Message = message,
+            ErrorCode = errorCode,
+            ErrorDetails =
+            [
+                new ()
+                {
+                    ErrorMessage = message,
+                    ErrorCode = errorCode,
+                    ErrorField = "",
+                }
+            ]
+        };
 
         private ErrorMessage HandleKeyNotFoundException(Exception exception)
         {

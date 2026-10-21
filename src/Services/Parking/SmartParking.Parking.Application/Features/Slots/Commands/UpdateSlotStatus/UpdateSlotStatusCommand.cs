@@ -1,4 +1,6 @@
 using MediatR;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
@@ -12,7 +14,8 @@ public record UpdateSlotStatusCommand(
     string? PlateNumber = null,
     Guid? ReservedByUserId = null,
     DateTime? ReservedUntil = null,
-    string? Reason = null
+    string? Reason = null,
+    Guid? LotId = null
 ) : IRequest<ParkingSlotDto>;
 
 public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, ParkingSlotDto>
@@ -28,8 +31,20 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
 
     public async Task<ParkingSlotDto> Handle(UpdateSlotStatusCommand request, CancellationToken cancellationToken)
     {
-        var slot = await _slotRepository.GetByCodeAsync(request.SlotCode, cancellationToken)
-            ?? throw new KeyNotFoundException($"Parking slot with code '{request.SlotCode}' not found.");
+        // Slot codes are unique per lot: with lotId look in that lot; without it the code must exist in only one lot
+        var slot = request.LotId.HasValue
+            ? await _slotRepository.GetByCodeInLotAsync(request.LotId.Value, request.SlotCode, cancellationToken)
+            : await _slotRepository.GetByCodeAsync(request.SlotCode, cancellationToken);
+
+        if (slot == null)
+        {
+            throw new KeyNotFoundException($"Parking slot with code '{request.SlotCode}' not found.");
+        }
+
+        if (!request.LotId.HasValue && await _slotRepository.CountByCodeAsync(request.SlotCode, cancellationToken) > 1)
+        {
+            throw new ConflictException(string.Format(ParkingStructureMessages.SlotCodeAmbiguous, slot.SlotCode));
+        }
 
         var oldStatus = slot.Status;
 

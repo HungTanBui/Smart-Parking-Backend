@@ -22,6 +22,75 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.LotPricingPolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ExtendedBlockMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<long>("ExtendedBlockPrice")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("FirstBlockMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<long>("FirstBlockPrice")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("GraceMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<long>("HourlyPrice")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("MaxDynamicMultiplier")
+                        .HasPrecision(3, 2)
+                        .HasColumnType("decimal(3,2)");
+
+                    b.Property<long>("MonthlyFee")
+                        .HasColumnType("bigint");
+
+                    b.Property<TimeOnly>("OvernightEnd")
+                        .HasColumnType("time");
+
+                    b.Property<long>("OvernightFee")
+                        .HasColumnType("bigint");
+
+                    b.Property<TimeOnly>("OvernightStart")
+                        .HasColumnType("time");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RoundingMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParkingLotId", "EffectiveFrom")
+                        .HasDatabaseName("IX_LotPricingPolicies_ParkingLotId_EffectiveFrom");
+
+                    b.HasIndex("ParkingLotId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("LotPricingPolicies", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ParkingFloor", b =>
                 {
                     b.Property<Guid>("Id")
@@ -33,6 +102,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
                     b.Property<int>("FloorNumber")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsRooftop")
                         .HasColumnType("bit");
@@ -58,7 +130,8 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ParkingLotId", "FloorNumber")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[IsActive] = 1");
 
                     b.ToTable("ParkingFloors", (string)null);
                 });
@@ -74,30 +147,99 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<int>("Amenities")
+                        .HasColumnType("int");
+
+                    b.Property<TimeOnly?>("CloseTime")
+                        .HasColumnType("time");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("ContactPhone")
+                        .HasMaxLength(15)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(15)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<float>("Depth")
                         .HasColumnType("real");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<decimal?>("EntranceLatitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal?>("EntranceLongitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
                     b.Property<float>("FloorHeight")
                         .HasColumnType("real");
+
+                    b.Property<decimal?>("HeightLimitMeters")
+                        .HasPrecision(3, 2)
+                        .HasColumnType("decimal(3,2)");
+
+                    b.Property<bool>("Is24Hours")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsCovered")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<TimeOnly?>("OpenTime")
+                        .HasColumnType("time");
+
+                    b.Property<int>("SearchRadiusMeters")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("StatusReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("SupportedVehicleTypes")
+                        .HasColumnType("int");
+
                     b.Property<int>("TotalCapacity")
                         .HasColumnType("int");
 
                     b.Property<int>("TotalFloors")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<float>("Width")
                         .HasColumnType("real");
@@ -106,6 +248,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("IsActive", "Status")
+                        .HasDatabaseName("IX_ParkingLots_IsActive_Status");
 
                     b.ToTable("ParkingLots", (string)null);
                 });
@@ -120,8 +265,17 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("FloorId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsNearElevator")
                         .HasColumnType("bit");
@@ -175,14 +329,15 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SlotCode")
-                        .IsUnique();
-
                     b.HasIndex("ZoneId")
                         .HasDatabaseName("IX_ParkingSlots_ZoneId");
 
                     b.HasIndex("FloorId", "Status")
                         .HasDatabaseName("IX_ParkingSlots_FloorId_Status");
+
+                    b.HasIndex("ParkingLotId", "SlotCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ParkingSlots_ParkingLotId_SlotCode");
 
                     b.HasIndex("ParkingLotId", "Status")
                         .HasDatabaseName("IX_ParkingSlots_ParkingLotId_Status");
@@ -203,6 +358,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<Guid>("FloorId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
 
@@ -221,7 +379,8 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.HasIndex("FloorId");
 
                     b.HasIndex("ParkingLotId", "ZoneCode")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[IsActive] = 1");
 
                     b.ToTable("ParkingZones", (string)null);
                 });
@@ -264,6 +423,17 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasDatabaseName("IX_SlotStatusHistories_SlotId_ChangedAt");
 
                     b.ToTable("SlotStatusHistories", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.LotPricingPolicy", b =>
+                {
+                    b.HasOne("SmartParking.Parking.Domain.Entities.ParkingLot", "ParkingLot")
+                        .WithMany()
+                        .HasForeignKey("ParkingLotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ParkingLot");
                 });
 
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ParkingFloor", b =>

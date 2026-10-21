@@ -27,6 +27,38 @@ public class ParkingLotConfiguration : IEntityTypeConfiguration<ParkingLot>
             .IsRequired()
             .HasMaxLength(255);
 
+        builder.Property(x => x.Description)
+            .HasMaxLength(1000);
+
+        // WGS84, 6 decimal places (~0.1 m)
+        builder.Property(x => x.Latitude).HasPrecision(9, 6);
+        builder.Property(x => x.Longitude).HasPrecision(9, 6);
+        builder.Property(x => x.EntranceLatitude).HasPrecision(9, 6);
+        builder.Property(x => x.EntranceLongitude).HasPrecision(9, 6);
+
+        builder.Property(x => x.Status)
+            .IsRequired()
+            .HasConversion<byte>();
+
+        builder.Property(x => x.StatusReason)
+            .HasMaxLength(500);
+
+        builder.Property(x => x.ContactPhone)
+            .HasMaxLength(15)
+            .IsUnicode(false);
+
+        builder.Property(x => x.HeightLimitMeters).HasPrecision(3, 2);
+
+        builder.Property(x => x.Amenities)
+            .HasConversion<int>();
+
+        builder.Property(x => x.SupportedVehicleTypes)
+            .HasConversion<int>();
+
+        // Public list: active lots filtered by status
+        builder.HasIndex(x => new { x.IsActive, x.Status })
+            .HasDatabaseName("IX_ParkingLots_IsActive_Status");
+
         builder.HasMany(x => x.Floors)
             .WithOne(x => x.ParkingLot)
             .HasForeignKey(x => x.ParkingLotId)

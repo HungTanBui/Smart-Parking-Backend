@@ -27,6 +27,11 @@ public class ParkingSlot
     public DateTime? ReservedUntil { get; private set; }
     public DateTime LastStatusChangedAt { get; private set; } = DateTime.UtcNow;
 
+    // Soft delete: a deleted slot keeps its code and status history but is hidden everywhere
+    public bool IsActive { get; private set; } = true;
+    public DateTime? DeletedAt { get; private set; }
+    public Guid? DeletedBy { get; private set; }
+
     // Optimistic Concurrency Control
     public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
 
@@ -102,6 +107,27 @@ public class ParkingSlot
         ReservedByUserId = null;
         ReservedUntil = null;
         LastStatusChangedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>Occupied or Reserved slots cannot be deleted (OR-LOT-03).</summary>
+    public bool IsInUse => Status is SlotStatus.Occupied or SlotStatus.Reserved;
+
+    /// <summary>Admin edit of the slot layout; null coordinates keep the current values.</summary>
+    public void UpdateLayout(SlotType slotType, bool isNearElevator, float? x, float? y, float? z, float? rotationY)
+    {
+        SlotType = slotType;
+        IsNearElevator = isNearElevator;
+        PositionX = x ?? PositionX;
+        PositionY = y ?? PositionY;
+        PositionZ = z ?? PositionZ;
+        RotationY = rotationY ?? RotationY;
+    }
+
+    public void Delete(Guid deletedBy)
+    {
+        IsActive = false;
+        DeletedAt = DateTime.UtcNow;
+        DeletedBy = deletedBy;
     }
 
     public void MarkAsMaintenance()

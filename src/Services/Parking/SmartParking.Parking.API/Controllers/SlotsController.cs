@@ -26,22 +26,24 @@ public class SlotsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Lấy thông tin tổng quan của bãi xe từ Database (Tên bãi, địa chỉ, kích thước, tổng số slot, số ô trống)
+    /// Lấy thông tin tổng quan của bãi xe từ Database (Tên bãi, địa chỉ, kích thước, tổng số slot, số ô trống).
+    /// Không truyền lotId: bãi mặc định (bãi seed 3D) như trước.
     /// </summary>
     [HttpGet("facility-info")]
-    public async Task<IActionResult> GetFacilityInfo(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetFacilityInfo(CancellationToken cancellationToken, [FromQuery] Guid? lotId = null)
     {
-        var result = await _sender.Send(new SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo.GetFacilityInfoQuery(), cancellationToken);
+        var result = await _sender.Send(new SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo.GetFacilityInfoQuery(lotId), cancellationToken);
         return Ok(ApiResponse<ParkingFacilityInfoDto>.Ok(result));
     }
 
     /// <summary>
-    /// Lấy danh sách toàn bộ các ô đỗ hoặc lọc theo số tầng (0: Tầng G, 1: Tầng 1, 2: Tầng 2, 3: Rooftop)
+    /// Lấy danh sách toàn bộ các ô đỗ hoặc lọc theo số tầng (0: Tầng G, 1: Tầng 1, 2: Tầng 2, 3: Rooftop).
+    /// Không truyền lotId: bãi mặc định (bãi seed 3D) như trước.
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> GetSlots([FromQuery] int? floor, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetSlots([FromQuery] int? floor, CancellationToken cancellationToken, [FromQuery] Guid? lotId = null)
     {
-        var result = await _sender.Send(new GetAllSlotsQuery(floor), cancellationToken);
+        var result = await _sender.Send(new GetAllSlotsQuery(floor, lotId), cancellationToken);
         return Ok(ApiResponse<IEnumerable<ParkingSlotDto>>.Ok(result));
     }
 
@@ -49,9 +51,9 @@ public class SlotsController : ApiControllerBase
     /// Lấy danh sách toàn bộ các ô đỗ theo số tầng (0: Tầng G, 1: Tầng 1, 2: Tầng 2, 3: Rooftop)
     /// </summary>
     [HttpGet("floor-number/{floorNumber:int}")]
-    public async Task<IActionResult> GetSlotsByFloorNumber(int floorNumber, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetSlotsByFloorNumber(int floorNumber, CancellationToken cancellationToken, [FromQuery] Guid? lotId = null)
     {
-        var result = await _sender.Send(new GetAllSlotsQuery(floorNumber), cancellationToken);
+        var result = await _sender.Send(new GetAllSlotsQuery(floorNumber, lotId), cancellationToken);
         return Ok(ApiResponse<IEnumerable<ParkingSlotDto>>.Ok(result));
     }
 
@@ -66,13 +68,15 @@ public class SlotsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Cập nhật trạng thái ô đỗ (Trống, Đặt trước, Đã đỗ, Bảo trì) và broadcast Real-time qua SignalR
+    /// Cập nhật trạng thái ô đỗ (Trống, Đặt trước, Đã đỗ, Bảo trì) và broadcast Real-time qua SignalR.
+    /// Mã ô là duy nhất trong một bãi: mã có ở nhiều bãi thì phải truyền lotId (nếu không: 409).
     /// </summary>
     [HttpPatch("{slotCode}/status")]
     public async Task<IActionResult> UpdateSlotStatus(
         string slotCode,
         [FromBody] UpdateSlotStatusRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] Guid? lotId = null)
     {
         var command = new UpdateSlotStatusCommand(
             slotCode,
@@ -80,7 +84,8 @@ public class SlotsController : ApiControllerBase
             request.PlateNumber,
             request.ReservedByUserId,
             request.ReservedUntil,
-            request.Reason
+            request.Reason,
+            lotId
         );
 
         var updatedSlot = await _sender.Send(command, cancellationToken);
