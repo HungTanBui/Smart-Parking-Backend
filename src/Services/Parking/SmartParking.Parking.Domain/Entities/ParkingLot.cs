@@ -111,6 +111,14 @@ public class ParkingLot
     }
 
     /// <summary>
+    /// Updates the name of the seed lot without marking it as edited by an admin.
+    /// </summary>
+    public void UpdateName(string name)
+    {
+        Name = name.Trim();
+    }
+
+    /// <summary>
     /// Records an admin change of floors / zones / slots: floor and slot totals are recomputed from the
     /// active ones. Also marks the lot as edited, so the seeder never rebuilds it.
     /// </summary>

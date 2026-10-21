@@ -33,8 +33,12 @@ public static class ParkingDataSeeder
                     if (seedLot.Latitude == 0m && seedLot.Longitude == 0m)
                     {
                         seedLot.UpdateCoordinates(SeedLatitude, SeedLongitude);
-                        await context.SaveChangesAsync();
                     }
+                    if (seedLot.Name != "Bãi xe nhiều tầng A")
+                    {
+                        seedLot.UpdateName("Bãi xe nhiều tầng A");
+                    }
+                    await context.SaveChangesAsync();
                 }
                 else
                 {
@@ -67,13 +71,13 @@ public static class ParkingDataSeeder
             }
         }
 
-        // 1. Tạo Bãi xe Nguyễn Huệ nếu chưa có
+        // 1. Tạo Bãi xe nhiều tầng A nếu chưa có
         if (!await context.ParkingLots.AnyAsync(l => l.Code == SeedLotCode))
         {
         var lot = ParkingLot.Create(
             SeedLotCode,
             new ParkingLotDetails(
-                Name: "Bãi xe Nguyễn Huệ",
+                Name: "Bãi xe nhiều tầng A",
                 Address: "68A Đường Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
                 Description: "Bãi đỗ ô tô nhiều tầng (tầng G, tầng 1, tầng 2 và sân thượng).",
                 Latitude: SeedLatitude,
