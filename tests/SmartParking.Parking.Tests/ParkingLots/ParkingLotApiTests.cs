@@ -104,6 +104,18 @@ public class ParkingLotApiTests : ParkingApiTestBase
         third.Code.Should().Be($"bai-do-xe-da-nang-{tag}-3");
     }
 
+    [Fact]
+    public async Task S03c_SupportsCarAndMotorbikeVehicleTypes()
+    {
+        var admin = NewAdmin();
+        var body = With(LotBody($"Bãi hỗn hợp {Tag()}"), "supportedVehicleTypes", new[] { "Car", "Motorbike" });
+
+        var result = await CreateAsync(body, admin);
+
+        result.Status.Should().Be(HttpStatusCode.Created, result.Body);
+        result.Data!.SupportedVehicleTypes.Should().Equal("Car", "Motorbike");
+    }
+
     // ── 4. Validation ───────────────────────────────────────────────────
 
     public static TheoryData<string, object?, string> InvalidFields => new()
@@ -121,7 +133,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         { "openTime", "25:00", "openTime" },
         { "closeTime", "06:00", "closeTime" },
         { "amenities", new[] { "Pool" }, "amenities" },
-        { "supportedVehicleTypes", new[] { "Motorbike" }, "supportedVehicleTypes" },
+        { "supportedVehicleTypes", new[] { "Truck" }, "supportedVehicleTypes" },
         { "searchRadiusMeters", 50, "searchRadiusMeters" },
         { "entranceLongitude", null, "entranceLatitude" },
         { "code", "Có Dấu!", "code" },
