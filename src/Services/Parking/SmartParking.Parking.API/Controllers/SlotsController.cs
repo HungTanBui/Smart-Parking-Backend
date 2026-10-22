@@ -30,28 +30,34 @@ public class SlotsController : ApiControllerBase
     /// Không truyền lotId: bãi mặc định (bãi seed 3D) như trước.
     /// </summary>
     [HttpGet("facility-info")]
-    public async Task<IActionResult> GetFacilityInfo(CancellationToken cancellationToken, [FromQuery] Guid? lotId = null)
+    public async Task<IActionResult> GetFacilityInfo(CancellationToken cancellationToken, [FromQuery] string? lotId = null)
     {
         var result = await _sender.Send(new SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo.GetFacilityInfoQuery(lotId), cancellationToken);
         return Ok(ApiResponse<ParkingFacilityInfoDto>.Ok(result));
     }
+
+    [NonAction]
+    public Task<IActionResult> GetFacilityInfo(CancellationToken cancellationToken) => GetFacilityInfo(cancellationToken, null);
 
     /// <summary>
     /// Lấy danh sách toàn bộ các ô đỗ hoặc lọc theo số tầng (0: Tầng G, 1: Tầng 1, 2: Tầng 2, 3: Rooftop).
     /// Không truyền lotId: bãi mặc định (bãi seed 3D) như trước.
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> GetSlots([FromQuery] int? floor, CancellationToken cancellationToken, [FromQuery] Guid? lotId = null)
+    public async Task<IActionResult> GetSlots([FromQuery] int? floor, CancellationToken cancellationToken, [FromQuery] string? lotId = null)
     {
         var result = await _sender.Send(new GetAllSlotsQuery(floor, lotId), cancellationToken);
         return Ok(ApiResponse<IEnumerable<ParkingSlotDto>>.Ok(result));
     }
 
+    [NonAction]
+    public Task<IActionResult> GetSlots(int? floor, CancellationToken cancellationToken) => GetSlots(floor, cancellationToken, null);
+
     /// <summary>
     /// Lấy danh sách toàn bộ các ô đỗ theo số tầng (0: Tầng G, 1: Tầng 1, 2: Tầng 2, 3: Rooftop)
     /// </summary>
     [HttpGet("floor-number/{floorNumber:int}")]
-    public async Task<IActionResult> GetSlotsByFloorNumber(int floorNumber, CancellationToken cancellationToken, [FromQuery] Guid? lotId = null)
+    public async Task<IActionResult> GetSlotsByFloorNumber(int floorNumber, CancellationToken cancellationToken, [FromQuery] string? lotId = null)
     {
         var result = await _sender.Send(new GetAllSlotsQuery(floorNumber, lotId), cancellationToken);
         return Ok(ApiResponse<IEnumerable<ParkingSlotDto>>.Ok(result));
