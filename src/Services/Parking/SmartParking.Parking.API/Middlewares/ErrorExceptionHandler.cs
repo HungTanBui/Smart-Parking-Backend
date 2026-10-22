@@ -5,6 +5,10 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Enums;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
+// Two BusinessRuleException types: the plain one (lot management, HTTP 400) and the detailed one with
+// errorCode / errorField (ETA, HTTP 422).
+using CommonBusinessRuleException = SmartParking.Parking.Application.Common.Exceptions.BusinessRuleException;
+using DetailedBusinessRuleException = SmartParking.Parking.Application.Common.Models.Exceptions.BusinessRuleException;
 
 namespace SmartParking.Parking.API.Middlewares
 {
@@ -24,7 +28,8 @@ namespace SmartParking.Parking.API.Middlewares
                 { typeof(NotFoundException), HandleNotFoundException },
                 { typeof(ConflictException), HandleConflictException },
                 { typeof(UniqueConstraintViolationException), HandleUniqueConstraintViolationException },
-                { typeof(BusinessRuleException), HandleBusinessRuleException },
+                { typeof(CommonBusinessRuleException), HandleBusinessRuleException },
+                { typeof(DetailedBusinessRuleException), HandleDetailedBusinessRuleException },
                 { typeof(KeyNotFoundException), HandleKeyNotFoundException },
                 { typeof(InvalidOperationException), HandleInvalidOperationException },
                 { typeof(DbUpdateException), HandleDbUpdateException },
@@ -57,7 +62,8 @@ namespace SmartParking.Parking.API.Middlewares
                 NotFoundException => StatusCodes.Status404NotFound,
                 ConflictException => StatusCodes.Status409Conflict,
                 UniqueConstraintViolationException => StatusCodes.Status409Conflict,
-                BusinessRuleException => StatusCodes.Status400BadRequest,
+                CommonBusinessRuleException => StatusCodes.Status400BadRequest,
+                DetailedBusinessRuleException => StatusCodes.Status422UnprocessableEntity,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
                 DbUpdateException => StatusCodes.Status400BadRequest,
                 _ => StatusCodes.Status500InternalServerError
@@ -162,6 +168,27 @@ namespace SmartParking.Parking.API.Middlewares
                 }
             ]
         };
+
+        private ErrorMessage HandleDetailedBusinessRuleException(Exception exception)
+        {
+            var businessRuleException = exception as DetailedBusinessRuleException;
+            ArgumentNullException.ThrowIfNull(businessRuleException);
+
+            return new ErrorMessage()
+            {
+                Success = false,
+                Message = businessRuleException.Message,
+                ErrorDetails =
+                [
+                    new ()
+                    {
+                        ErrorMessage = businessRuleException.ErrorMessage,
+                        ErrorCode = businessRuleException.ErrorCode,
+                        ErrorField = businessRuleException.ErrorField,
+                    }
+                ]
+            };
+        }
 
         private ErrorMessage HandleKeyNotFoundException(Exception exception)
         {
