@@ -57,7 +57,9 @@ public class ParkingLotPricingController : ApiControllerBase
             request.OvernightStart,
             request.OvernightEnd,
             request.MonthlyFee,
-            request.MaxDynamicMultiplier), cancellationToken);
+            request.MaxDynamicMultiplier,
+            request.HourlyMotorbikePrice,
+            request.OvernightMotorbikeFee), cancellationToken);
         return Ok(ApiResponse<PricingPolicyDto>.Ok(result, PricingMessages.PricingUpdated));
     }
 

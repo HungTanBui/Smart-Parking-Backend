@@ -31,57 +31,76 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
 
     public async Task<ParkingSlotDto> Handle(UpdateSlotStatusCommand request, CancellationToken cancellationToken)
     {
-        // Slot codes are unique per lot: with lotId look in that lot; without it the code must exist in only one lot
-        var slot = request.LotId.HasValue
-            ? await _slotRepository.GetByCodeInLotAsync(request.LotId.Value, request.SlotCode, cancellationToken)
-            : await _slotRepository.GetByCodeAsync(request.SlotCode, cancellationToken);
+        ParkingSlot? slot;
+        var isGuidIdentifier = Guid.TryParse(request.SlotCode, out var slotId);
+
+        if (isGuidIdentifier)
+        {
+            slot = request.LotId.HasValue
+                ? await _slotRepository.GetInLotAsync(request.LotId.Value, slotId, cancellationToken)
+                : await _slotRepository.GetByIdAsync(slotId, cancellationToken);
+        }
+        else
+        {
+            // Slot codes are unique per lot: with lotId look in that lot; without it the code must exist in only one lot
+            slot = request.LotId.HasValue
+                ? await _slotRepository.GetByCodeInLotAsync(request.LotId.Value, request.SlotCode, cancellationToken)
+                : await _slotRepository.GetByCodeAsync(request.SlotCode, cancellationToken);
+        }
 
         if (slot == null)
         {
             throw new KeyNotFoundException($"Parking slot with code '{request.SlotCode}' not found.");
         }
 
-        if (!request.LotId.HasValue && await _slotRepository.CountByCodeAsync(request.SlotCode, cancellationToken) > 1)
+        if (!isGuidIdentifier && !request.LotId.HasValue && await _slotRepository.CountByCodeAsync(request.SlotCode, cancellationToken) > 1)
         {
             throw new ConflictException(string.Format(ParkingStructureMessages.SlotCodeAmbiguous, slot.SlotCode));
         }
 
         var oldStatus = slot.Status;
+        var finalStatus = request.NewStatus;
 
-        slot.UpdateStatus(request.NewStatus, request.PlateNumber, request.ReservedByUserId, request.ReservedUntil);
+        // Safety Switch Auto-Release (OR-LOT-05):
+        // When a vehicle exits and the slot is released to Available, check if PendingStatus is armed.
+        if (request.NewStatus == SlotStatus.Available && slot.PendingStatus.HasValue)
+        {
+            finalStatus = slot.PendingStatus.Value;
+            slot.UpdateStatus(finalStatus, null, null, null);
 
-        var history = SlotStatusHistory.Create(
-            slot.Id,
-            oldStatus,
-            request.NewStatus,
-            request.Reason,
-            request.ReservedByUserId?.ToString() ?? "System/Sensor",
-            request.PlateNumber
-        );
+            var safetySwitchHistory = SlotStatusHistory.Create(
+                slot.Id,
+                oldStatus,
+                finalStatus,
+                request.Reason ?? $"SafetySwitch auto-transition to {finalStatus}",
+                "SafetySwitch",
+                request.PlateNumber
+            );
+            slot.StatusHistories.Add(safetySwitchHistory);
+        }
+        else if (slot.IsInUse && request.NewStatus is SlotStatus.Maintenance or SlotStatus.Unavailable)
+        {
+            // Safety Switch Arming: if Occupied/Reserved and targeted for Maintenance/Unavailable, queue PendingStatus
+            slot.SetPendingStatus(request.NewStatus);
+        }
+        else
+        {
+            slot.UpdateStatus(request.NewStatus, request.PlateNumber, request.ReservedByUserId, request.ReservedUntil);
 
-        slot.StatusHistories.Add(history);
+            var history = SlotStatusHistory.Create(
+                slot.Id,
+                oldStatus,
+                request.NewStatus,
+                request.Reason,
+                request.ReservedByUserId?.ToString() ?? "System/Sensor",
+                request.PlateNumber
+            );
+            slot.StatusHistories.Add(history);
+        }
+
         await _slotRepository.UpdateAsync(slot, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return new ParkingSlotDto(
-            slot.Id,
-            slot.SlotCode,
-            slot.FloorId,
-            slot.ZoneId,
-            slot.Zone?.ZoneCode ?? string.Empty,
-            slot.Zone?.ZoneName ?? string.Empty,
-            slot.SlotNumber,
-            slot.Status,
-            slot.SlotType,
-            slot.IsNearElevator,
-            slot.PositionX,
-            slot.PositionY,
-            slot.PositionZ,
-            slot.RotationY,
-            slot.CurrentPlateNumber,
-            slot.ReservedByUserId,
-            slot.ReservedUntil,
-            slot.LastStatusChangedAt
-        );
+        return ParkingSlotDto.From(slot);
     }
 }

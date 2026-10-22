@@ -14,7 +14,8 @@ public record ParkingFacilityInfoDto(
     float Width,
     float Depth,
     float FloorHeight,
-    IEnumerable<ParkingFloorSummaryDto> Floors
+    IEnumerable<ParkingFloorSummaryDto> Floors,
+    int UnavailableSlots = 0
 );
 
 public record ParkingFloorSummaryDto(

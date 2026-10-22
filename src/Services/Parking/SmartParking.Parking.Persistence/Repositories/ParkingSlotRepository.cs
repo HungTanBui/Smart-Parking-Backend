@@ -115,7 +115,8 @@ public class ParkingSlotRepository : IParkingSlotRepository
                         Available: Count(SlotStatus.Available),
                         Reserved: Count(SlotStatus.Reserved),
                         Occupied: Count(SlotStatus.Occupied),
-                        Maintenance: Count(SlotStatus.Maintenance));
+                        Maintenance: Count(SlotStatus.Maintenance),
+                        Unavailable: Count(SlotStatus.Unavailable));
                 });
     }
 
@@ -151,6 +152,31 @@ public class ParkingSlotRepository : IParkingSlotRepository
         return await _context.ParkingSlots
             .Include(x => x.Zone)
             .FirstOrDefaultAsync(x => x.ParkingLotId == lotId && x.Id == slotId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ParkingSlot>> GetByIdsInLotAsync(Guid lotId, IReadOnlyCollection<Guid> slotIds, CancellationToken cancellationToken = default)
+    {
+        if (slotIds.Count == 0)
+        {
+            return Array.Empty<ParkingSlot>();
+        }
+
+        return await _context.ParkingSlots
+            .Include(x => x.Floor)
+            .Include(x => x.Zone)
+            .Where(x => x.ParkingLotId == lotId && slotIds.Contains(x.Id))
+            .OrderBy(x => x.SlotCode)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ParkingSlot>> GetTrackedByFloorInLotAsync(Guid lotId, Guid floorId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSlots
+            .Include(x => x.Floor)
+            .Include(x => x.Zone)
+            .Where(x => x.ParkingLotId == lotId && x.FloorId == floorId)
+            .OrderBy(x => x.SlotCode)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<ParkingSlot?> GetByCodeInLotAsync(Guid lotId, string slotCode, CancellationToken cancellationToken = default)

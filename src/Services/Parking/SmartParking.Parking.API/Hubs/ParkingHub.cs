@@ -6,7 +6,9 @@ namespace SmartParking.Parking.API.Hubs;
 public interface IParkingHubClient
 {
     Task SlotStatusChanged(ParkingSlotDto slot);
+    Task SlotsBatchUpdated(Guid lotId, Guid floorId, IEnumerable<ParkingSlotDto> slots);
     Task FloorCapacityChanged(Guid floorId, int availableCount, int totalCount);
+    Task FloorLayoutUpdated(Guid lotId, Guid floorId);
 }
 
 public class ParkingHub : Hub<IParkingHubClient>

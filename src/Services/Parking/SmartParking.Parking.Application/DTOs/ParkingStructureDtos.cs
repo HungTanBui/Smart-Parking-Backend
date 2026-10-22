@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using SmartParking.Parking.Domain.Entities;
 
 namespace SmartParking.Parking.Application.DTOs;
@@ -35,7 +36,6 @@ public sealed record ZoneDto(
 
 /// <summary>
 /// Slot returned by the slot management endpoints. Enums are strings (the old /api/v1/slots API keeps numbers).
-/// Plate numbers and booking user ids are not exposed here.
 /// </summary>
 public sealed record ManagedSlotDto(
     Guid Id,
@@ -46,20 +46,55 @@ public sealed record ManagedSlotDto(
     string SlotCode,
     int SlotNumber,
     string Status,
+    string? PendingStatus,
     string SlotType,
     bool IsNearElevator,
+    int? Row,
+    int? Col,
+    string? Orientation,
+    float Width,
+    float Height,
     float PositionX,
     float PositionY,
     float PositionZ,
     float RotationY,
+    string? CurrentPlateNumber,
     DateTime LastStatusChangedAt)
 {
     public static ManagedSlotDto From(ParkingSlot s, string zoneCode) => new(
-        s.Id, s.ParkingLotId, s.FloorId, s.ZoneId, zoneCode, s.SlotCode, s.SlotNumber,
-        s.Status.ToString(), s.SlotType.ToString(), s.IsNearElevator,
-        s.PositionX, s.PositionY, s.PositionZ, s.RotationY,
+        s.Id,
+        s.ParkingLotId,
+        s.FloorId,
+        s.ZoneId,
+        zoneCode,
+        s.SlotCode,
+        s.SlotNumber,
+        s.Status.ToString(),
+        s.PendingStatus?.ToString(),
+        s.SlotType.ToString(),
+        s.IsNearElevator,
+        s.Row,
+        s.Col,
+        s.Orientation,
+        s.Width,
+        s.Height,
+        s.PositionX,
+        s.PositionY,
+        s.PositionZ,
+        s.RotationY,
+        s.CurrentPlateNumber,
         DateTime.SpecifyKind(s.LastStatusChangedAt, DateTimeKind.Utc));
 }
 
 /// <summary>Result of a bulk slot creation: the new slots and the lot capacity afterwards.</summary>
 public sealed record BulkCreateSlotsResult(IReadOnlyList<ManagedSlotDto> Slots, int TotalCapacity);
+
+/// <summary>Result of a batch slot update (OR-LOT-04, OR-LOT-05).</summary>
+public sealed record BatchUpdateSlotsResultDto(
+    int UpdatedCount,
+    int SafetySwitchArmedCount,
+    IReadOnlyList<ManagedSlotDto> Slots,
+    [property: JsonIgnore] IReadOnlyList<ParkingSlotDto> RawSlots);
+
+/// <summary>Result of saving a floor's 2D/3D layout.</summary>
+public sealed record SaveFloorLayoutResultDto(Guid FloorId, int SyncedSlotCount);

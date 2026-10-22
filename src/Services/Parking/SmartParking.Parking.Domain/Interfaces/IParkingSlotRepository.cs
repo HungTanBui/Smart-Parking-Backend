@@ -29,6 +29,12 @@ public interface IParkingSlotRepository
     /// <summary>Tracked slot of the given lot (with zone), or null.</summary>
     Task<ParkingSlot?> GetInLotAsync(Guid lotId, Guid slotId, CancellationToken cancellationToken = default);
 
+    /// <summary>Tracked slots of the given lot matching the provided IDs (with floor and zone).</summary>
+    Task<IReadOnlyList<ParkingSlot>> GetByIdsInLotAsync(Guid lotId, IReadOnlyCollection<Guid> slotIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Tracked slots of the given floor in the given lot (with floor and zone).</summary>
+    Task<IReadOnlyList<ParkingSlot>> GetTrackedByFloorInLotAsync(Guid lotId, Guid floorId, CancellationToken cancellationToken = default);
+
     /// <summary>Tracked slot with this code in the given lot (with floor and zone), or null.</summary>
     Task<ParkingSlot?> GetByCodeInLotAsync(Guid lotId, string slotCode, CancellationToken cancellationToken = default);
 

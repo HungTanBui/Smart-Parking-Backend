@@ -60,6 +60,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         var occupiedCount = allSlots.Count(s => s.Status == SlotStatus.Occupied);
         var reservedCount = allSlots.Count(s => s.Status == SlotStatus.Reserved);
         var maintenanceCount = allSlots.Count(s => s.Status == SlotStatus.Maintenance);
+        var unavailableCount = allSlots.Count(s => s.Status == SlotStatus.Unavailable);
 
         var floorSummaries = fullLot.Floors.OrderBy(f => f.FloorNumber).Select(f =>
         {
@@ -86,7 +87,8 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             lot.Width,
             lot.Depth,
             lot.FloorHeight,
-            floorSummaries
+            floorSummaries,
+            unavailableCount
         );
     }
 }

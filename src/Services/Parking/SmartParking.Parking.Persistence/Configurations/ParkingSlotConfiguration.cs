@@ -28,9 +28,22 @@ public class ParkingSlotConfiguration : IEntityTypeConfiguration<ParkingSlot>
             .IsRequired()
             .HasConversion<byte>();
 
+        builder.Property(x => x.PendingStatus)
+            .HasConversion<byte?>();
+
         builder.Property(x => x.SlotType)
             .IsRequired()
             .HasConversion<byte>();
+
+        builder.Property(x => x.Orientation)
+            .HasMaxLength(15)
+            .HasDefaultValue("vertical");
+
+        builder.Property(x => x.Width)
+            .HasDefaultValue(2.5f);
+
+        builder.Property(x => x.Height)
+            .HasDefaultValue(5.0f);
 
         builder.Property(x => x.CurrentPlateNumber)
             .HasMaxLength(20);
