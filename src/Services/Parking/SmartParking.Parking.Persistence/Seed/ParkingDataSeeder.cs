@@ -72,6 +72,18 @@ public static class ParkingDataSeeder
                 await context.SaveChangesAsync();
             }
 
+            if (existingOutdoor.Amenities == LotAmenities.None)
+            {
+                existingOutdoor.UpdateAmenities(LotAmenities.EvCharging);
+                await context.SaveChangesAsync();
+            }
+
+            if (!await context.LotPricingPolicies.AnyAsync(p => p.ParkingLotId == existingOutdoor.Id))
+            {
+                await context.LotPricingPolicies.AddAsync(LotPricingPolicy.CreateDefault(existingOutdoor.Id, existingOutdoor.CreatedAt, createdBy: null));
+                await context.SaveChangesAsync();
+            }
+
             var outdoorSlotCount = await context.ParkingSlots.CountAsync(s => s.ParkingLotId == existingOutdoor.Id);
             bool hasHyphenSlots = await context.ParkingSlots.AnyAsync(s => s.ParkingLotId == existingOutdoor.Id && s.SlotCode == "A-01");
             if (outdoorSlotCount < 232 || hasHyphenSlots)
@@ -280,18 +292,34 @@ public static class ParkingDataSeeder
     if (!await context.ParkingLots.AnyAsync(l => l.Code == "lot-outdoor"))
     {
         var outdoorLot = ParkingLot.Create(
-            code: "lot-outdoor",
-            name: "Bãi xe ngoài trời B",
-            address: OutdoorLotAddress,
+            "lot-outdoor",
+            new ParkingLotDetails(
+                Name: "Bãi xe ngoài trời B",
+                Address: OutdoorLotAddress,
+                Description: "Bãi đỗ ô tô ngoài trời với các khu vực mái che solar và trạm sạc xe điện.",
+                Latitude: OutdoorLatitude,
+                Longitude: OutdoorLongitude,
+                EntranceLatitude: null,
+                EntranceLongitude: null,
+                Is24Hours: true,
+                OpenTime: null,
+                CloseTime: null,
+                ContactPhone: null,
+                HeightLimitMeters: null,
+                IsCovered: false,
+                Amenities: LotAmenities.EvCharging,
+                SearchRadiusMeters: ParkingLot.DefaultSearchRadiusMeters,
+                SupportedVehicleTypes: SupportedVehicleTypes.Car),
+            createdBy: null,
             totalFloors: 1,
             width: 100f,
             depth: 120f,
-            floorHeight: 0f
-        );
+            floorHeight: 0f);
         outdoorLot.UpdateCapacity(232);
-        outdoorLot.UpdateCoordinates(OutdoorLatitude, OutdoorLongitude);
 
         await context.ParkingLots.AddAsync(outdoorLot);
+        // Bảng giá mặc định theo SRS 3.5.1 (phiên bản 1)
+        await context.LotPricingPolicies.AddAsync(LotPricingPolicy.CreateDefault(outdoorLot.Id, outdoorLot.CreatedAt, createdBy: null));
         await context.SaveChangesAsync();
 
         var outdoorFloor = ParkingFloor.Create(outdoorLot.Id, 0, "Ngoài trời", "OD", "OD", 0.0f, true);
