@@ -130,6 +130,16 @@ public class ParkingSlot
         DeletedBy = deletedBy;
     }
 
+    /// <summary>
+    /// Status as seen by drivers and maps: a free slot on a floor under maintenance cannot be used, so it is reported
+    /// as Maintenance. Parked and reserved slots keep their status until the car leaves.
+    /// </summary>
+    public static SlotStatus EffectiveStatus(SlotStatus status, FloorStatus floorStatus) =>
+        floorStatus == FloorStatus.Maintenance && status == SlotStatus.Available ? SlotStatus.Maintenance : status;
+
+    /// <summary><see cref="EffectiveStatus(SlotStatus, FloorStatus)"/> using the loaded floor (raw status when it is not loaded).</summary>
+    public SlotStatus GetEffectiveStatus() => EffectiveStatus(Status, Floor?.Status ?? FloorStatus.Open);
+
     public void MarkAsMaintenance()
     {
         Status = SlotStatus.Maintenance;

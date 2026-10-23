@@ -25,25 +25,6 @@ public class GetSlotsByFloorHandler : IRequestHandler<GetSlotsByFloorQuery, IEnu
     {
         var slots = await _slotRepository.GetSlotsByFloorAsync(request.FloorId, cancellationToken);
 
-        return slots.Select(s => new ParkingSlotDto(
-            s.Id,
-            s.SlotCode,
-            s.FloorId,
-            s.ZoneId,
-            s.Zone?.ZoneCode ?? string.Empty,
-            s.Zone?.ZoneName ?? string.Empty,
-            s.SlotNumber,
-            s.Status,
-            s.SlotType,
-            s.IsNearElevator,
-            s.PositionX,
-            s.PositionY,
-            s.PositionZ,
-            s.RotationY,
-            s.CurrentPlateNumber,
-            s.ReservedByUserId,
-            s.ReservedUntil,
-            s.LastStatusChangedAt
-        ));
+        return slots.Select(ParkingSlotDto.From);
     }
 }

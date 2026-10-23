@@ -1,3 +1,5 @@
+using SmartParking.Parking.Domain.Enums;
+
 namespace SmartParking.Parking.Domain.Entities;
 
 public class ParkingFloor
@@ -16,6 +18,12 @@ public class ParkingFloor
 
     /// <summary>False once deleted (soft delete): hidden everywhere, data kept.</summary>
     public bool IsActive { get; private set; } = true;
+
+    /// <summary>Open, or under maintenance (no new check-in / booking on the whole floor).</summary>
+    public FloorStatus Status { get; private set; } = FloorStatus.Open;
+    public string? StatusReason { get; private set; }
+    public DateTime? StatusChangedAt { get; private set; }
+    public Guid? StatusChangedBy { get; private set; }
 
     public ParkingLot ParkingLot { get; private set; } = null!;
     public ICollection<ParkingZone> Zones { get; private set; } = new List<ParkingZone>();
@@ -57,5 +65,13 @@ public class ParkingFloor
     public void Deactivate()
     {
         IsActive = false;
+    }
+
+    public void ChangeStatus(FloorStatus status, string? reason, Guid changedBy)
+    {
+        Status = status;
+        StatusReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        StatusChangedAt = DateTime.UtcNow;
+        StatusChangedBy = changedBy;
     }
 }

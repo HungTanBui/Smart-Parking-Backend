@@ -1,3 +1,5 @@
+using SmartParking.Parking.Application.DTOs;
+
 namespace SmartParking.Parking.API.DTOs;
 
 /// <summary>POST /api/v1/parking-lots/{lotId}/floors.</summary>
@@ -24,6 +26,18 @@ public class UpdateFloorRequest
     public float? Elevation { get; init; }
     public bool IsRooftop { get; init; }
 }
+
+/// <summary>PATCH /api/v1/parking-lots/{lotId}/floors/{floorId}/status.</summary>
+public class ChangeFloorStatusRequest
+{
+    /// <summary>"Open" or "Maintenance".</summary>
+    public string? Status { get; init; }
+
+    public string? Reason { get; init; }
+}
+
+/// <summary>Response of a floor status change: the floor and the cars still parked / reserved on it.</summary>
+public sealed record FloorStatusChangeResponse(FloorDto Floor, int OccupiedCount, int ReservedCount);
 
 /// <summary>POST /api/v1/parking-lots/{lotId}/floors/{floorId}/zones.</summary>
 public class CreateZoneRequest

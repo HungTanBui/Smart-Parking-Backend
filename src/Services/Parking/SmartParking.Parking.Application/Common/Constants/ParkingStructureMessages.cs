@@ -16,10 +16,15 @@ public static class ParkingStructureMessages
     public const string SlotCodeConflict = "Mã ô vừa được tạo bởi thao tác khác. Vui lòng thử lại.";
     public const string SlotNumberOverflow = "Số thứ tự ô vượt quá 999. Hãy giảm số lượng hoặc số bắt đầu.";
     public const string SlotCodeAmbiguous = "Mã ô {0} có ở nhiều bãi đỗ. Vui lòng truyền lotId.";
+    public const string FloorStatusUnchanged = "Tầng đã ở trạng thái này.";
+    public const string FloorUnderMaintenance = "{0} đang bảo trì, không nhận xe hoặc đặt chỗ mới. Vui lòng chọn ô ở tầng khác.";
 
     public const string FloorCreated = "Tạo tầng thành công.";
     public const string FloorUpdated = "Cập nhật tầng thành công.";
     public const string FloorDeleted = "Đã xóa tầng.";
+    public const string FloorUnderMaintenanceSet = "Đã chuyển tầng sang bảo trì.";
+    public const string FloorUnderMaintenanceWithCars = "Đã chuyển tầng sang bảo trì. Tầng còn {0} xe đang đỗ và {1} ô đã đặt trước: các xe này vẫn ra vào bình thường.";
+    public const string FloorReopened = "Đã mở lại tầng.";
     public const string ZoneCreated = "Tạo khu thành công.";
     public const string ZoneUpdated = "Cập nhật khu thành công.";
     public const string ZoneDeleted = "Đã xóa khu.";
@@ -43,4 +48,7 @@ public static class ParkingStructureMessages
     public const string SlotTypeRequired = "Vui lòng chọn loại ô.";
     public const string SlotTypeInvalid = "Loại ô phải là Standard, VIP, Handicap, EV hoặc SubscriptionOnly.";
     public const string CoordinateInvalid = "Tọa độ 3D phải là số hữu hạn trong khoảng -10.000 đến 10.000.";
+    public const string FloorStatusRequired = "Vui lòng chọn trạng thái tầng.";
+    public const string FloorStatusInvalid = "Trạng thái tầng phải là Open hoặc Maintenance.";
+    public const string FloorStatusReasonTooLong = "Lý do tối đa 500 ký tự.";
 }

@@ -106,12 +106,20 @@ public class ParkingSlotRepository : IParkingSlotRepository
             return new Dictionary<Guid, LotSlotCounts>();
         }
 
-        var rows = await _context.ParkingSlots
+        var grouped = await _context.ParkingSlots
             .AsNoTracking()
             .Where(x => lotIds.Contains(x.ParkingLotId))
-            .GroupBy(x => new { x.ParkingLotId, x.Status })
-            .Select(g => new { g.Key.ParkingLotId, g.Key.Status, Count = g.Count() })
+            .GroupBy(x => new { x.ParkingLotId, x.Status, FloorStatus = x.Floor.Status })
+            .Select(g => new { g.Key.ParkingLotId, g.Key.Status, g.Key.FloorStatus, Count = g.Count() })
             .ToListAsync(cancellationToken);
+
+        // Free slots of a floor under maintenance count as Maintenance (same status as the maps show)
+        var rows = grouped.Select(r => new
+        {
+            r.ParkingLotId,
+            Status = ParkingSlot.EffectiveStatus(r.Status, r.FloorStatus),
+            r.Count
+        });
 
         return rows
             .GroupBy(r => r.ParkingLotId)

@@ -52,6 +52,14 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
             throw new ConflictException(string.Format(ParkingStructureMessages.SlotCodeAmbiguous, slot.SlotCode));
         }
 
+        // A floor under maintenance takes no new car or booking; cars already there can still leave
+        if (slot.Floor?.Status == FloorStatus.Maintenance &&
+            request.NewStatus is SlotStatus.Reserved or SlotStatus.Occupied &&
+            !slot.IsInUse)
+        {
+            throw new ConflictException(string.Format(ParkingStructureMessages.FloorUnderMaintenance, slot.Floor.Name));
+        }
+
         var oldStatus = slot.Status;
 
         slot.UpdateStatus(request.NewStatus, request.PlateNumber, request.ReservedByUserId, request.ReservedUntil);
@@ -69,25 +77,6 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
         await _slotRepository.UpdateAsync(slot, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return new ParkingSlotDto(
-            slot.Id,
-            slot.SlotCode,
-            slot.FloorId,
-            slot.ZoneId,
-            slot.Zone?.ZoneCode ?? string.Empty,
-            slot.Zone?.ZoneName ?? string.Empty,
-            slot.SlotNumber,
-            slot.Status,
-            slot.SlotType,
-            slot.IsNearElevator,
-            slot.PositionX,
-            slot.PositionY,
-            slot.PositionZ,
-            slot.RotationY,
-            slot.CurrentPlateNumber,
-            slot.ReservedByUserId,
-            slot.ReservedUntil,
-            slot.LastStatusChangedAt
-        );
+        return ParkingSlotDto.From(slot);
     }
 }

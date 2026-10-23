@@ -121,6 +121,12 @@ public class ParkingLot
         Touch(changedBy);
     }
 
+    /// <summary>Records that an admin opened a floor or put it under maintenance (audit; the seeder never rebuilds the lot).</summary>
+    public void RecordFloorStatusChange(Guid changedBy)
+    {
+        Touch(changedBy);
+    }
+
     /// <summary>Full update of the editable information. The code never changes.</summary>
     public void UpdateDetails(ParkingLotDetails details, Guid updatedBy)
     {

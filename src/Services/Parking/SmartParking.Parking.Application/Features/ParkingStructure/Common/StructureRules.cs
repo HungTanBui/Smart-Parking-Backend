@@ -61,6 +61,16 @@ public static partial class StructureRules
                && Enum.IsDefined(slotType);
     }
 
+    /// <summary>Floor status by name only (Open, Maintenance), case-insensitive.</summary>
+    public static bool TryParseFloorStatus(string? value, out FloorStatus status)
+    {
+        status = FloorStatus.Open;
+        return !string.IsNullOrWhiteSpace(value)
+               && !int.TryParse(value, out _)
+               && Enum.TryParse(value.Trim(), ignoreCase: true, out status)
+               && Enum.IsDefined(status);
+    }
+
     public static bool IsValidCoordinate(float? value) =>
         value == null || (float.IsFinite(value.Value) && Math.Abs(value.Value) <= MaxCoordinate);
 
