@@ -7,7 +7,8 @@ using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests.ParkingStructure;
 
-public record FloorData(Guid Id, Guid ParkingLotId, int FloorNumber, string Name, string ShortName, string SlotPrefix, float Elevation, bool IsRooftop, int ZoneCount, int SlotCount);
+public record FloorData(Guid Id, Guid ParkingLotId, int FloorNumber, string Name, string ShortName, string SlotPrefix, float Elevation, bool IsRooftop, int ZoneCount, int SlotCount,
+    string Status = "Open", string? StatusReason = null, DateTime? StatusChangedAt = null);
 
 public record ZoneData(Guid Id, Guid ParkingLotId, Guid FloorId, string ZoneCode, string ZoneName, string? Description, int SlotCount);
 
