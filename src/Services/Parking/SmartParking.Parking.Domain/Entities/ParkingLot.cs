@@ -127,6 +127,14 @@ public class ParkingLot
     }
 
     /// <summary>
+    /// Updates amenities of the seed lot without marking it as edited by an admin.
+    /// </summary>
+    public void UpdateAmenities(LotAmenities amenities)
+    {
+        Amenities = amenities;
+    }
+
+    /// <summary>
     /// Records an admin change of floors / zones / slots: floor and slot totals are recomputed from the
     /// active ones. Also marks the lot as edited, so the seeder never rebuilds it.
     /// </summary>
