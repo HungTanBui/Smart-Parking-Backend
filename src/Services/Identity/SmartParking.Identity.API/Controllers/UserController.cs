@@ -5,6 +5,7 @@ using SmartParking.Identity.API.DTOs;
 using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
+using SmartParking.Identity.Application.Features.Users.Commands.LinkVneid;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 
@@ -49,7 +50,8 @@ public class UserController : ApiControllerBase
             result.PhoneNumber,
             result.RoleName,
             result.AvatarUrl,
-            result.PasswordLastChanged
+            result.PasswordLastChanged,
+            result.IsVneidVerified
         );
 
         return Ok(ApiResponse<UserProfileResponse>.Ok(response, "User profile retrieved successfully."));
@@ -87,10 +89,32 @@ public class UserController : ApiControllerBase
             result.PhoneNumber,
             result.RoleName,
             result.AvatarUrl,
-            result.PasswordLastChanged
+            result.PasswordLastChanged,
+            result.IsVneidVerified
         );
 
         return Ok(ApiResponse<UserProfileResponse>.Ok(response, "User profile updated successfully."));
+    }
+
+    /// <summary>
+    /// Link VNeID to the current account using the code from the VNeID callback (PKCE).
+    /// </summary>
+    [HttpPost("profile/vneid")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> LinkVneid([FromBody] LinkVneidRequest request, CancellationToken cancellationToken)
+    {
+        var currentUserId = User.GetUserId();
+        if (!currentUserId.HasValue)
+        {
+            return Unauthorized(ApiResponse.FailureResult("User is not authenticated."));
+        }
+
+        await _sender.Send(new LinkVneidCommand(
+            currentUserId.Value, request.Code, request.CodeVerifier, request.RedirectUri, request.Nonce), cancellationToken);
+
+        return Ok(ApiResponse.SuccessResult("Đã liên kết VNeID với tài khoản."));
     }
 
     /// <summary>

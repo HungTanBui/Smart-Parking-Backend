@@ -30,6 +30,13 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .IsUnique()
             .HasFilter("[GoogleSubject] IS NOT NULL");
 
+        builder.Property(x => x.VneidSubject)
+            .HasMaxLength(255);
+
+        builder.HasIndex(x => x.VneidSubject)
+            .IsUnique()
+            .HasFilter("[VneidSubject] IS NOT NULL");
+
         builder.Property(x => x.FullName)
             .HasMaxLength(200)
             .IsRequired();

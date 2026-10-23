@@ -16,6 +16,13 @@ public record RegisterResponse(
     bool IsEmailVerified
 );
 
+/// <summary>Either a session (Login) or, for a new user VNeID gave no email for, a ticket to finish with an email.</summary>
+public record VneidLoginResponse(
+    bool RequiresEmail,
+    string? Ticket,
+    LoginResponse? Login
+);
+
 public record LoginResponse(
     string AccessToken,
     string RefreshToken,

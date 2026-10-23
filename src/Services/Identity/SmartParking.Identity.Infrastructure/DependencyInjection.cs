@@ -27,6 +27,15 @@ public static class DependencyInjection
             configuration.GetSection(SmartParking.Identity.Infrastructure.Authentication.GoogleSettings.SectionName));
         services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IGoogleTokenValidator, SmartParking.Identity.Infrastructure.Authentication.GoogleTokenValidator>();
 
+        // VNeID Sign-In (OpenID Connect; the mock provider is only exposed in Development, see VneidMockController)
+        services.Configure<SmartParking.Identity.Infrastructure.Authentication.VneidSettings>(
+            configuration.GetSection(SmartParking.Identity.Infrastructure.Authentication.VneidSettings.SectionName));
+        services.AddHttpClient<SmartParking.Identity.Application.Interfaces.Auth.IVneidClient, SmartParking.Identity.Infrastructure.Authentication.VneidOidcClient>(
+            client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IVneidPendingStore, SmartParking.Identity.Infrastructure.Authentication.VneidPendingStore>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<SmartParking.Identity.Infrastructure.Authentication.VneidMockProvider>();
+
         // Redis & Session Management
         var redisConnectionString = configuration.GetConnectionString("Redis") ?? "localhost:6379";
         var redisOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisConnectionString);

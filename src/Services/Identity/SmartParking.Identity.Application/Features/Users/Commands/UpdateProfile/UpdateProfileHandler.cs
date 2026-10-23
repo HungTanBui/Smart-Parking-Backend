@@ -97,7 +97,8 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserPr
             user.PhoneNumber,
             roleName,
             user.AvatarUrl,
-            user.PasswordLastChanged
+            user.PasswordLastChanged,
+            user.IsVneidVerified
         );
     }
 
