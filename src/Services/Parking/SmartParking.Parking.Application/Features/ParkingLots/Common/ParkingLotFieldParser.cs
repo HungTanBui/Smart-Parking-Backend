@@ -21,7 +21,7 @@ public static class ParkingLotFieldParser
                && Enum.IsDefined(amenity);
     }
 
-    /// <summary>Supported vehicle type by name only (Car / Motorbike, case-insensitive); numbers and combined flags are rejected.</summary>
+    /// <summary>Supported vehicle type by name only (only "Car": the system supports cars only, OR-LOT-10); numbers and combined flags are rejected.</summary>
     public static bool TryParseVehicleType(string? value, out SupportedVehicleTypes vehicleType)
     {
         vehicleType = SupportedVehicleTypes.None;

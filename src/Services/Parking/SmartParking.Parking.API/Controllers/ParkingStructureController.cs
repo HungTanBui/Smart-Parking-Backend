@@ -69,6 +69,35 @@ public class ParkingStructureController : ApiControllerBase
         return Ok(ApiResponse<FloorDto>.Ok(floor, ParkingStructureMessages.FloorUpdated));
     }
 
+    /// <summary>
+    /// Mở tầng / chuyển cả tầng sang bảo trì (Admin). Ô trống của tầng bảo trì hiện là "Bảo trì" trên bản đồ và không
+    /// nhận xe, đặt chỗ mới; xe đang đỗ / đã đặt vẫn ra vào bình thường (số lượng trả về để cảnh báo).
+    /// </summary>
+    [HttpPatch("floors/{floorId:guid}/status")]
+    [ProducesResponseType(typeof(ApiResponse<FloorStatusChangeResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ChangeFloorStatus(Guid lotId, Guid floorId, [FromBody] ChangeFloorStatusRequest request, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new ChangeFloorStatusCommand(lotId, floorId, GetUserId(), request.Status, request.Reason), cancellationToken);
+
+        // Maps update live: every free slot of the floor turned Maintenance (or back to Available)
+        foreach (var slot in result.ChangedSlots)
+        {
+            await _hubContext.Clients.All.SlotStatusChanged(slot);
+        }
+
+        var available = result.IsUnderMaintenance ? 0 : result.ChangedSlots.Count;
+        await _hubContext.Clients.Group($"floor_{floorId}").FloorCapacityChanged(floorId, available, result.Floor.SlotCount);
+
+        var message = !result.IsUnderMaintenance
+            ? ParkingStructureMessages.FloorReopened
+            : result.OccupiedCount + result.ReservedCount > 0
+                ? string.Format(ParkingStructureMessages.FloorUnderMaintenanceWithCars, result.OccupiedCount, result.ReservedCount)
+                : ParkingStructureMessages.FloorUnderMaintenanceSet;
+
+        return Ok(ApiResponse<FloorStatusChangeResponse>.Ok(
+            new FloorStatusChangeResponse(result.Floor, result.OccupiedCount, result.ReservedCount), message));
+    }
+
     /// <summary>Xóa tầng (xóa mềm, kèm các khu). Còn ô đang hoạt động → 409.</summary>
     [HttpDelete("floors/{floorId:guid}")]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]

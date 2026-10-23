@@ -7,7 +7,8 @@ using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests.ParkingStructure;
 
-public record FloorData(Guid Id, Guid ParkingLotId, int FloorNumber, string Name, string ShortName, string SlotPrefix, float Elevation, bool IsRooftop, int ZoneCount, int SlotCount);
+public record FloorData(Guid Id, Guid ParkingLotId, int FloorNumber, string Name, string ShortName, string SlotPrefix, float Elevation, bool IsRooftop, int ZoneCount, int SlotCount,
+    string Status = "Open", string? StatusReason = null, DateTime? StatusChangedAt = null);
 
 public record ZoneData(Guid Id, Guid ParkingLotId, Guid FloorId, string ZoneCode, string ZoneName, string? Description, int SlotCount);
 
@@ -263,13 +264,13 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         // Mark first slot as Occupied
         (await PatchSlotStatusAsync(occupiedSlot.SlotCode, (int)SlotStatus.Occupied, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
 
-        // Batch update all 3 slots to Motorbike + Maintenance with Safety Switch enabled
+        // Batch update all 3 slots to EV + Maintenance with Safety Switch enabled
         var batch = await PatchAsync<BatchUpdateData>(
             SlotsBatch(lot.Id),
             new
             {
                 slotIds = new[] { occupiedSlot.Id, availableSlot.Id, thirdSlot.Id },
-                slotType = "Motorbike",
+                slotType = "EV",
                 status = "Maintenance",
                 applySafetySwitch = true
             },
@@ -282,12 +283,12 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var updatedOccupied = batch.Data.Slots.Single(s => s.Id == occupiedSlot.Id);
         updatedOccupied.Status.Should().Be("Occupied");
         updatedOccupied.PendingStatus.Should().Be("Maintenance");
-        updatedOccupied.SlotType.Should().Be("Motorbike");
+        updatedOccupied.SlotType.Should().Be("EV");
 
         var updatedAvailable = batch.Data.Slots.Single(s => s.Id == availableSlot.Id);
         updatedAvailable.Status.Should().Be("Maintenance");
         updatedAvailable.PendingStatus.Should().BeNull();
-        updatedAvailable.SlotType.Should().Be("Motorbike");
+        updatedAvailable.SlotType.Should().Be("EV");
 
         // Now when the vehicle exits (status updated to Available = 0, tested using slot ID Guid as frontend does)
         var exitResponse = await PatchAsync<object>(
@@ -351,7 +352,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
                     new
                     {
                         id = slots[1].Id,
-                        type = "Motorbike",
+                        type = "Handicap",
                         row = 3,
                         col = 4,
                         orientation = "vertical",
@@ -381,7 +382,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         s0.PositionX.Should().BeApproximately(-10.5f, 0.01f);
 
         var s1 = fetched.Single(s => s.Id == slots[1].Id);
-        s1.SlotType.Should().Be("Motorbike");
+        s1.SlotType.Should().Be("Handicap");
         s1.Row.Should().Be(3);
         s1.Col.Should().Be(4);
         s1.Width.Should().BeApproximately(1.2f, 0.01f);

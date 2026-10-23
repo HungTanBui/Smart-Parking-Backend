@@ -26,11 +26,9 @@ public class LotPricingPolicy
     public int FirstBlockMinutes { get; private set; }
     public long FirstBlockPrice { get; private set; }
     public long HourlyPrice { get; private set; }
-    public long HourlyMotorbikePrice { get; private set; } = 5_000;
     public int ExtendedBlockMinutes { get; private set; }
     public long ExtendedBlockPrice { get; private set; }
     public long OvernightFee { get; private set; }
-    public long OvernightMotorbikeFee { get; private set; } = 25_000;
     public TimeOnly OvernightStart { get; private set; }
     public TimeOnly OvernightEnd { get; private set; }
     public long MonthlyFee { get; private set; }
@@ -55,11 +53,9 @@ public class LotPricingPolicy
             FirstBlockMinutes = terms.FirstBlockMinutes,
             FirstBlockPrice = terms.FirstBlockPrice,
             HourlyPrice = terms.HourlyPrice,
-            HourlyMotorbikePrice = terms.HourlyMotorbikePrice,
             ExtendedBlockMinutes = terms.ExtendedBlockMinutes,
             ExtendedBlockPrice = terms.ExtendedBlockPrice,
             OvernightFee = terms.OvernightFee,
-            OvernightMotorbikeFee = terms.OvernightMotorbikeFee,
             OvernightStart = terms.OvernightStart,
             OvernightEnd = terms.OvernightEnd,
             MonthlyFee = terms.MonthlyFee,
@@ -74,5 +70,5 @@ public class LotPricingPolicy
     public PricingTerms Terms => new(
         GraceMinutes, RoundingMinutes, FirstBlockMinutes, FirstBlockPrice, HourlyPrice,
         ExtendedBlockMinutes, ExtendedBlockPrice, OvernightFee, OvernightStart, OvernightEnd,
-        MonthlyFee, MaxDynamicMultiplier, HourlyMotorbikePrice, OvernightMotorbikeFee);
+        MonthlyFee, MaxDynamicMultiplier);
 }

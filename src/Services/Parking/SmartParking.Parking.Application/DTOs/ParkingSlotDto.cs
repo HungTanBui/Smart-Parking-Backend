@@ -31,6 +31,10 @@ public record ParkingSlotDto(
     float Height = 5.0f
 )
 {
+    /// <summary>
+    /// Slot as the maps see it: <c>Status</c> is the effective status (a free slot on a floor under maintenance is
+    /// Maintenance), so load the slot with its floor.
+    /// </summary>
     public static ParkingSlotDto From(ParkingSlot s) => new(
         s.Id,
         s.SlotCode,
@@ -39,7 +43,7 @@ public record ParkingSlotDto(
         s.Zone?.ZoneCode ?? string.Empty,
         s.Zone?.ZoneName ?? string.Empty,
         s.SlotNumber,
-        s.Status,
+        s.GetEffectiveStatus(),
         s.SlotType,
         s.IsNearElevator,
         s.PositionX,

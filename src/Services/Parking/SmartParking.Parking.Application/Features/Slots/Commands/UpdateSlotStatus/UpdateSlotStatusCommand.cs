@@ -64,6 +64,14 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
             throw new ConflictException(string.Format(ParkingStructureMessages.SlotCodeAmbiguous, slot.SlotCode));
         }
 
+        // A floor under maintenance takes no new car or booking; cars already there can still leave
+        if (slot.Floor?.Status == FloorStatus.Maintenance &&
+            request.NewStatus is SlotStatus.Reserved or SlotStatus.Occupied &&
+            !slot.IsInUse)
+        {
+            throw new ConflictException(string.Format(ParkingStructureMessages.FloorUnderMaintenance, slot.Floor.Name));
+        }
+
         var oldStatus = slot.Status;
         var finalStatus = request.NewStatus;
 

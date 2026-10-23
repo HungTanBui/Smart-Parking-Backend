@@ -24,6 +24,13 @@ public class ParkingFloorConfiguration : IEntityTypeConfiguration<ParkingFloor>
             .IsRequired()
             .HasMaxLength(10);
 
+        builder.Property(x => x.Status)
+            .IsRequired()
+            .HasConversion<byte>();
+
+        builder.Property(x => x.StatusReason)
+            .HasMaxLength(500);
+
         // Soft delete: deleted floors are hidden from every query (IgnoreQueryFilters to see them)
         builder.HasQueryFilter(x => x.IsActive);
 

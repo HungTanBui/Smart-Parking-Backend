@@ -10,8 +10,8 @@ namespace SmartParking.Parking.Tests.Pricing;
 
 public record PricingData(
     Guid Id, Guid ParkingLotId, int Version, DateTime EffectiveFrom, bool IsCurrent, bool IsScheduled, string Currency,
-    int GraceMinutes, int RoundingMinutes, int FirstBlockMinutes, long FirstBlockPrice, long HourlyPrice, long HourlyMotorbikePrice,
-    int ExtendedBlockMinutes, long ExtendedBlockPrice, long OvernightFee, long OvernightMotorbikeFee, string OvernightStart, string OvernightEnd,
+    int GraceMinutes, int RoundingMinutes, int FirstBlockMinutes, long FirstBlockPrice, long HourlyPrice,
+    int ExtendedBlockMinutes, long ExtendedBlockPrice, long OvernightFee, string OvernightStart, string OvernightEnd,
     long MonthlyFee, decimal MaxDynamicMultiplier, DateTime CreatedAt, Guid? CreatedBy);
 
 /// <summary>Integration tests for /api/v1/parking-lots/{id}/pricing (TASK_PARKING_LOT_CRUD, đợt 3).</summary>
@@ -31,11 +31,9 @@ public class PricingApiTests : ParkingApiTestBase
         ["firstBlockMinutes"] = 60,
         ["firstBlockPrice"] = 25_000L,
         ["hourlyPrice"] = hourlyPrice,
-        ["hourlyMotorbikePrice"] = 6_000L,
         ["extendedBlockMinutes"] = 720,
         ["extendedBlockPrice"] = 80_000L,
         ["overnightFee"] = 45_000L,
-        ["overnightMotorbikeFee"] = 20_000L,
         ["overnightStart"] = "23:00",
         ["overnightEnd"] = "05:30",
         ["monthlyFee"] = 1_500_000L,
@@ -63,10 +61,10 @@ public class PricingApiTests : ParkingApiTestBase
         p.IsCurrent.Should().BeTrue();
         p.IsScheduled.Should().BeFalse();
         p.Currency.Should().Be("VND");
-        (p.GraceMinutes, p.RoundingMinutes, p.FirstBlockMinutes, p.FirstBlockPrice, p.HourlyPrice, p.HourlyMotorbikePrice)
-            .Should().Be((15, 15, 90, 30_000L, 10_000L, 5_000L));
-        (p.ExtendedBlockMinutes, p.ExtendedBlockPrice, p.OvernightFee, p.OvernightMotorbikeFee, p.OvernightStart, p.OvernightEnd, p.MonthlyFee, p.MaxDynamicMultiplier)
-            .Should().Be((720, 75_000L, 50_000L, 25_000L, "22:00", "06:00", 1_600_000L, 1.5m));
+        (p.GraceMinutes, p.RoundingMinutes, p.FirstBlockMinutes, p.FirstBlockPrice, p.HourlyPrice)
+            .Should().Be((15, 15, 90, 30_000L, 10_000L));
+        (p.ExtendedBlockMinutes, p.ExtendedBlockPrice, p.OvernightFee, p.OvernightStart, p.OvernightEnd, p.MonthlyFee, p.MaxDynamicMultiplier)
+            .Should().Be((720, 75_000L, 50_000L, "22:00", "06:00", 1_600_000L, 1.5m));
         p.CreatedBy.Should().BeNull("audit ids are only shown to admins");
         result.Body.Should().MatchRegex("\"effectiveFrom\":\"[^\"]+Z\"");
 
@@ -82,8 +80,6 @@ public class PricingApiTests : ParkingApiTestBase
 
         result.Status.Should().Be(HttpStatusCode.OK);
         result.Data!.HourlyPrice.Should().Be(10_000);
-        result.Data.HourlyMotorbikePrice.Should().Be(5_000);
-        result.Data.OvernightMotorbikeFee.Should().Be(25_000);
     }
 
     [Fact]
@@ -97,8 +93,6 @@ public class PricingApiTests : ParkingApiTestBase
         put.Message.Should().Be("Đã tạo phiên bản bảng giá mới.");
         put.Data!.Version.Should().Be(2);
         put.Data.IsCurrent.Should().BeTrue();
-        put.Data.HourlyMotorbikePrice.Should().Be(6_000);
-        put.Data.OvernightMotorbikeFee.Should().Be(20_000);
         put.Data.OvernightStart.Should().Be("23:00");
         put.Data.MaxDynamicMultiplier.Should().Be(1.2m);
         put.Data.CreatedBy.Should().Be(admin.UserId);
@@ -136,8 +130,6 @@ public class PricingApiTests : ParkingApiTestBase
         put.Data.OvernightFee.Should().Be(60_000L);
         put.Data.MaxDynamicMultiplier.Should().Be(1.3m);
         put.Data.GraceMinutes.Should().Be(15);
-        put.Data.HourlyMotorbikePrice.Should().Be(5_000L);
-        put.Data.OvernightMotorbikeFee.Should().Be(25_000L);
     }
 
     [Fact]
@@ -188,8 +180,6 @@ public class PricingApiTests : ParkingApiTestBase
     public static TheoryData<string, object?, string> InvalidTariffs => new()
     {
         { "hourlyPrice", -1L, "hourlyPrice" },
-        { "hourlyMotorbikePrice", -1L, "hourlyMotorbikePrice" },
-        { "overnightMotorbikeFee", -1L, "overnightMotorbikeFee" },
         { "monthlyFee", 2_000_000_000L, "monthlyFee" },
         { "graceMinutes", 0, "graceMinutes" },
         { "roundingMinutes", -5, "roundingMinutes" },
