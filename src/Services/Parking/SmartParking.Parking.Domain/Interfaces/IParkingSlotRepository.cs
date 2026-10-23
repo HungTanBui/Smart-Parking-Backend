@@ -74,4 +74,7 @@ public interface IParkingSlotRepository
 
     /// <summary>Thêm hàng loạt ô đỗ xe vào cơ sở dữ liệu.</summary>
     Task AddRangeAsync(IEnumerable<ParkingSlot> slots, CancellationToken cancellationToken = default);
+
+    /// <summary>Trả về danh sách ParkingLotId trong <paramref name="lotIds"/> có chứa ô sạc EV (SlotType.EV).</summary>
+    Task<IReadOnlySet<Guid>> GetLotIdsWithEvSlotsAsync(IReadOnlyCollection<Guid> lotIds, CancellationToken cancellationToken = default);
 }

@@ -13,5 +13,9 @@ public interface ILotPricingRepository
 
     Task<int> GetLatestVersionAsync(Guid lotId, CancellationToken cancellationToken = default);
 
+    /// <summary>Bảng giá hiệu lực tại <paramref name="atUtc"/> cho từng bãi xe trong danh sách.</summary>
+    Task<IReadOnlyDictionary<Guid, LotPricingPolicy>> GetEffectivePoliciesByLotsAsync(
+        IReadOnlyCollection<Guid> lotIds, DateTime atUtc, CancellationToken cancellationToken = default);
+
     Task AddAsync(LotPricingPolicy policy, CancellationToken cancellationToken = default);
 }

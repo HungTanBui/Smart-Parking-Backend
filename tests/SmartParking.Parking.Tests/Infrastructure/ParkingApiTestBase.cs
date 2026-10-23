@@ -34,7 +34,11 @@ public record ParkingLotData(
     DateTime CreatedAt,
     Guid? CreatedBy,
     DateTime? UpdatedAt,
-    Guid? UpdatedBy);
+    Guid? UpdatedBy,
+    decimal? HourlyPrice = null,
+    double? DistanceMeters = null,
+    string? DistanceText = null,
+    bool HasEvCharging = false);
 
 public record PagedData<T>(List<T> Items, int Page, int PageSize, int TotalCount, int TotalPages);
 
