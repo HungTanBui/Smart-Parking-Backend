@@ -82,6 +82,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         var occupiedCount = allSlots.Count(s => s.Status == SlotStatus.Occupied);
         var reservedCount = allSlots.Count(s => s.Status == SlotStatus.Reserved);
         var maintenanceCount = allSlots.Count(s => s.Status == SlotStatus.Maintenance);
+        var unavailableCount = allSlots.Count(s => s.Status == SlotStatus.Unavailable);
 
         var floorSummaries = fullLot.Floors.OrderBy(f => f.FloorNumber).Select(f =>
         {
@@ -112,7 +113,8 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             floorSummaries,
             // Tọa độ decimal (Sprint3); (0, 0) = chưa cấu hình trên DB cũ → trả null như trước
             hasCoordinates ? (double)lot.Latitude : null,
-            hasCoordinates ? (double)lot.Longitude : null
+            hasCoordinates ? (double)lot.Longitude : null,
+            unavailableCount
         );
     }
 }

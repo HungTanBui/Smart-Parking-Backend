@@ -31,40 +31,48 @@ public sealed record ParkingLotDto(
     int SearchRadiusMeters,
     IReadOnlyList<string> SupportedVehicleTypes,
     int TotalFloors,
+    int TotalCapacity,
     LotSlotStatsDto Slots,
     DateTime CreatedAt,
     Guid? CreatedBy,
     DateTime? UpdatedAt,
     Guid? UpdatedBy)
 {
-    public static ParkingLotDto From(ParkingLot lot, LotSlotCounts? counts, bool includeAudit) => new(
-        lot.Id,
-        lot.Code,
-        lot.Name,
-        lot.Address,
-        lot.Description,
-        lot.Latitude,
-        lot.Longitude,
-        lot.EntranceLatitude,
-        lot.EntranceLongitude,
-        lot.Status.ToString(),
-        lot.StatusReason,
-        lot.IsActive,
-        lot.Is24Hours,
-        lot.OpenTime?.ToString("HH:mm"),
-        lot.CloseTime?.ToString("HH:mm"),
-        lot.ContactPhone,
-        lot.HeightLimitMeters,
-        lot.IsCovered,
-        ParkingLotFieldParser.AmenityNames(lot.Amenities),
-        lot.SearchRadiusMeters,
-        ParkingLotFieldParser.VehicleTypeNames(lot.SupportedVehicleTypes),
-        lot.TotalFloors,
-        LotSlotStatsDto.From(counts ?? LotSlotCounts.Empty),
-        AsUtc(lot.CreatedAt),
-        includeAudit ? lot.CreatedBy : null,
-        lot.UpdatedAt.HasValue ? AsUtc(lot.UpdatedAt.Value) : null,
-        includeAudit ? lot.UpdatedBy : null);
+    public static ParkingLotDto From(ParkingLot lot, LotSlotCounts? counts, bool includeAudit)
+    {
+        var slotCounts = counts ?? LotSlotCounts.Empty;
+        var totalCapacity = slotCounts.Total > 0 ? slotCounts.Total : lot.TotalCapacity;
+
+        return new(
+            lot.Id,
+            lot.Code,
+            lot.Name,
+            lot.Address,
+            lot.Description,
+            lot.Latitude,
+            lot.Longitude,
+            lot.EntranceLatitude,
+            lot.EntranceLongitude,
+            lot.Status.ToString(),
+            lot.StatusReason,
+            lot.IsActive,
+            lot.Is24Hours,
+            lot.OpenTime?.ToString("HH:mm"),
+            lot.CloseTime?.ToString("HH:mm"),
+            lot.ContactPhone,
+            lot.HeightLimitMeters,
+            lot.IsCovered,
+            ParkingLotFieldParser.AmenityNames(lot.Amenities),
+            lot.SearchRadiusMeters,
+            ParkingLotFieldParser.VehicleTypeNames(lot.SupportedVehicleTypes),
+            lot.TotalFloors,
+            totalCapacity,
+            LotSlotStatsDto.From(slotCounts),
+            AsUtc(lot.CreatedAt),
+            includeAudit ? lot.CreatedBy : null,
+            lot.UpdatedAt.HasValue ? AsUtc(lot.UpdatedAt.Value) : null,
+            includeAudit ? lot.UpdatedBy : null);
+    }
 
     // SQL Server datetime2 comes back as Unspecified; the values are stored in UTC
     private static DateTime AsUtc(DateTime value) =>
@@ -81,6 +89,7 @@ public sealed record LotSlotStatsDto(
     int Reserved,
     int Occupied,
     int Maintenance,
+    int Unavailable,
     double OccupancyRate)
 {
     public static LotSlotStatsDto From(LotSlotCounts c) => new(
@@ -89,5 +98,6 @@ public sealed record LotSlotStatsDto(
         c.Reserved,
         c.Occupied,
         c.Maintenance,
+        c.Unavailable,
         c.Total == 0 ? 0 : Math.Round((c.Occupied + c.Reserved) * 100.0 / c.Total, 1));
 }

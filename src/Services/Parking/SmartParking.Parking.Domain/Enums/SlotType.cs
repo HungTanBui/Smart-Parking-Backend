@@ -14,5 +14,8 @@ public enum SlotType : byte
     EV = 3,
 
     /// <summary>Reserved for monthly subscribers (SRS "subscription-only").</summary>
-    SubscriptionOnly = 4
+    SubscriptionOnly = 4,
+
+    /// <summary>Dedicated 2-wheeler / motorbike bay.</summary>
+    Motorbike = 5
 }

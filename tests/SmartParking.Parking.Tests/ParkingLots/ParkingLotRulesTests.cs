@@ -103,7 +103,7 @@ public class ParkingLotRulesTests
             CloseTime = "06:00",
             ContactPhone = "+84 28 3812 3456",
             Amenities = ["camera", "EvCharging", "Camera"],
-            SupportedVehicleTypes = ["car"]
+            SupportedVehicleTypes = ["car", "motorbike"]
         };
 
         var details = ParkingLotInputMapper.ToDetails(command);
@@ -114,7 +114,7 @@ public class ParkingLotRulesTests
         details.ContactPhone.Should().Be("02838123456");
         details.Amenities.Should().Be(LotAmenities.Camera | LotAmenities.EvCharging);
         details.SearchRadiusMeters.Should().Be(1000);
-        details.SupportedVehicleTypes.Should().Be(SupportedVehicleTypes.Car);
+        details.SupportedVehicleTypes.Should().Be(SupportedVehicleTypes.Car | SupportedVehicleTypes.Motorbike);
     }
 
     [Theory]
@@ -144,8 +144,9 @@ public class ParkingLotRulesTests
     [Fact]
     public void SlotStats_OccupancyRate()
     {
-        LotSlotStatsDto.From(new LotSlotCounts(Total: 3, Available: 1, Reserved: 1, Occupied: 1, Maintenance: 0))
-            .OccupancyRate.Should().Be(66.7);
+        var stats = LotSlotStatsDto.From(new LotSlotCounts(Total: 4, Available: 1, Reserved: 1, Occupied: 1, Maintenance: 0, Unavailable: 1));
+        stats.OccupancyRate.Should().Be(50.0);
+        stats.Unavailable.Should().Be(1);
         LotSlotStatsDto.From(LotSlotCounts.Empty).OccupancyRate.Should().Be(0);
     }
 

@@ -50,7 +50,7 @@ public class BulkCreateSlotsRequest
     /// <summary>Optional (1–999); by default numbering continues after the highest number used in the zone.</summary>
     public int? StartNumber { get; init; }
 
-    /// <summary>Standard (default), VIP, Handicap, EV or SubscriptionOnly.</summary>
+    /// <summary>Standard (default), VIP, Handicap, EV, SubscriptionOnly or Motorbike.</summary>
     public string? SlotType { get; init; }
 }
 
@@ -59,8 +59,50 @@ public class UpdateSlotRequest
 {
     public string? SlotType { get; init; }
     public bool IsNearElevator { get; init; }
+    public int? Row { get; init; }
+    public int? Col { get; init; }
+    public string? Orientation { get; init; }
+    public float? Width { get; init; }
+    public float? Height { get; init; }
     public float? PositionX { get; init; }
     public float? PositionY { get; init; }
     public float? PositionZ { get; init; }
     public float? RotationY { get; init; }
+}
+
+/// <summary>PATCH /api/v1/parking-lots/{lotId}/slots/batch (OR-LOT-04, OR-LOT-05).</summary>
+public class BatchUpdateSlotsRequest
+{
+    public List<Guid>? SlotIds { get; init; }
+    public string? SlotType { get; init; }
+    public string? Status { get; init; }
+    public bool ApplySafetySwitch { get; init; } = true;
+}
+
+/// <summary>PUT|POST /api/v1/parking-lots/{lotId}/floors/{floorId}/layout.</summary>
+public class SaveFloorLayoutRequest
+{
+    public List<FloorSlotLayoutItemRequest>? Slots { get; init; }
+    public List<FloorSlotLayoutItemRequest>? Spots { get; init; }
+
+    public IReadOnlyList<FloorSlotLayoutItemRequest>? EffectiveSlots => Slots ?? Spots;
+}
+
+public class FloorSlotLayoutItemRequest
+{
+    public Guid Id { get; init; }
+    public string? SlotType { get; init; }
+    public string? Type { get; init; }
+    public bool? IsNearElevator { get; init; }
+    public int? Row { get; init; }
+    public int? Col { get; init; }
+    public string? Orientation { get; init; }
+    public float? Width { get; init; }
+    public float? Height { get; init; }
+    public float? PositionX { get; init; }
+    public float? PositionY { get; init; }
+    public float? PositionZ { get; init; }
+    public float? RotationY { get; init; }
+
+    public string? EffectiveSlotType => SlotType ?? Type;
 }

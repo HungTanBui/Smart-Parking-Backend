@@ -20,6 +20,8 @@ public class LotPricingPolicyConfiguration : IEntityTypeConfiguration<LotPricing
         builder.HasIndex(x => new { x.ParkingLotId, x.EffectiveFrom })
             .HasDatabaseName("IX_LotPricingPolicies_ParkingLotId_EffectiveFrom");
 
+        builder.Property(x => x.HourlyMotorbikePrice).HasDefaultValue(5000L);
+        builder.Property(x => x.OvernightMotorbikeFee).HasDefaultValue(25000L);
         builder.Property(x => x.MaxDynamicMultiplier).HasPrecision(3, 2);
 
         // Lots are never hard-deleted by the API (only the seeder rebuilds an untouched seed lot)
