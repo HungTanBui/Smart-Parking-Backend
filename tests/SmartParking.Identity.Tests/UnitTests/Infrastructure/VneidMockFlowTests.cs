@@ -89,7 +89,7 @@ public class VneidMockFlowTests
     }
 
     [Fact]
-    public async Task PasswordAndOtp_ShouldYieldVerifiedCitizenWithoutIdNumber()
+    public async Task PasswordAndOtp_ShouldYieldVerifiedCitizenWithoutIdNumberOrEmail()
     {
         // Arrange
         var citizen = VneidMockProvider.Citizens[0];
@@ -102,12 +102,12 @@ public class VneidMockFlowTests
         info.Subject.Should().Be(citizen.Subject).And.NotContain(citizen.IdNumber);
         info.FullName.Should().Be(citizen.FullName);
         info.PhoneNumber.Should().Be(citizen.PhoneNumber);
-        info.Email.Should().Be(citizen.Email);
+        info.Email.Should().BeNull();
         info.Birthdate.Should().Be(citizen.Birthdate);
     }
 
     [Fact]
-    public async Task QrScan_ShouldYieldCitizenWithoutEmail()
+    public async Task QrScan_ShouldYieldTheScannedCitizen()
     {
         // Act
         var code = CodeFrom(_provider.ScanQr(Start(), 1));

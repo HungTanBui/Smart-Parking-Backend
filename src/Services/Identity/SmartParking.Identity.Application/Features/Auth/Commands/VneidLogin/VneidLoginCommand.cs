@@ -4,8 +4,9 @@ using SmartParking.Identity.Application.Features.Auth.Commands.Login;
 namespace SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin;
 
 /// <summary>
-/// Either the authorization code from the VNeID callback, or (second call for a new user without email)
-/// the ticket returned by the first call plus the email the user typed.
+/// Step 1: the authorization code from the VNeID callback.
+/// For a new user without email: step 2 sends the ticket + email (a 6-digit code is mailed),
+/// step 3 sends the ticket + email + that code.
 /// </summary>
 public record VneidLoginCommand(
     string? Code,
@@ -14,11 +15,12 @@ public record VneidLoginCommand(
     string? Nonce,
     string? Ticket = null,
     string? Email = null,
+    string? EmailCode = null,
     string? IpAddress = null,
     string? DeviceInfo = null
 ) : IRequest<VneidLoginResult>;
 
-public record VneidLoginResult(LoginResult? Login, string? EmailTicket)
+public record VneidLoginResult(LoginResult? Login, string? EmailTicket, bool EmailCodeSent = false)
 {
     public bool RequiresEmail => EmailTicket != null;
 }

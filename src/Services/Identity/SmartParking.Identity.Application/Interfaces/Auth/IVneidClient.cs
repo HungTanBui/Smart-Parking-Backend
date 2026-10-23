@@ -26,10 +26,22 @@ public interface IVneidClient
 }
 
 /// <summary>
-/// Keeps a verified VNeID identity for a few minutes while a new user types the email VNeID did not provide.
+/// A verified VNeID identity waiting for the new user to set up and verify an email (VNeID provides none).
 /// </summary>
+public record VneidPendingLogin(
+    VneidUserInfo Info,
+    string? Email = null,
+    string? EmailCode = null,
+    DateTimeOffset? CodeExpiresAt = null,
+    DateTimeOffset? CodeSentAt = null,
+    int FailedAttempts = 0
+);
+
 public interface IVneidPendingStore
 {
-    Task<string> SaveAsync(VneidUserInfo info, CancellationToken cancellationToken = default);
-    Task<VneidUserInfo?> TakeAsync(string ticket, CancellationToken cancellationToken = default);
+    /// <summary>Stores a pending login for a few minutes and returns its random ticket.</summary>
+    Task<string> CreateAsync(VneidUserInfo info, CancellationToken cancellationToken = default);
+    Task<VneidPendingLogin?> GetAsync(string ticket, CancellationToken cancellationToken = default);
+    Task UpdateAsync(string ticket, VneidPendingLogin pending, CancellationToken cancellationToken = default);
+    Task RemoveAsync(string ticket, CancellationToken cancellationToken = default);
 }

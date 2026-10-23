@@ -17,7 +17,8 @@ public class VneidMockException(string message) : Exception(message);
 /// </summary>
 public class VneidMockProvider
 {
-    public record Citizen(string IdNumber, string Password, string FullName, string PhoneNumber, string? Email, string Birthdate)
+    // Like the real VNeID, no citizen carries an email: SPACEIN asks for one and verifies it
+    public record Citizen(string IdNumber, string Password, string FullName, string Gender, string PhoneNumber, string Birthdate)
     {
         // Stable pseudonymous subject; the citizen ID number itself never leaves the provider
         public string Subject =>
@@ -45,11 +46,16 @@ public class VneidMockProvider
 
     public static readonly IReadOnlyList<Citizen> Citizens =
     [
-        new("001099012345", "Vneid@123", "Nguyễn Văn An", "0912345678", "an.nguyen.vneid@gmail.com", "1999-05-12"),
-        new("079200054321", "Vneid@123", "Trần Thị Bình", "0987654321", null, "2000-08-21"),
-        new("048201067890", "Vneid@123", "Lê Hoàng Cường", "0901122334", "cuong.le.vneid@gmail.com", "2001-02-03"),
-        // No email and a phone number no account uses: for trying "Liên kết VNeID" from the profile
-        new("092198076543", "Vneid@123", "Phạm Thị Dung", "0933445566", null, "1998-11-30")
+        new("001099012345", "Vneid@123", "Nguyễn Văn An", "Nam", "0912345678", "1999-05-12"),
+        new("079300054321", "Vneid@123", "Trần Thị Bình", "Nữ", "0987654321", "2000-08-21"),
+        new("048201067890", "Vneid@123", "Lê Hoàng Cường", "Nam", "0901122334", "2001-02-03"),
+        new("092198076543", "Vneid@123", "Phạm Thị Dung", "Nữ", "0933445566", "1998-11-30"),
+        new("031085123456", "Vneid@123", "Hoàng Minh Đức", "Nam", "0977112233", "1985-04-17"),
+        new("052192234567", "Vneid@123", "Võ Thị Hồng", "Nữ", "0905667788", "1992-09-09"),
+        new("075203345678", "Vneid@123", "Đặng Quốc Huy", "Nam", "0868223344", "2003-12-25"),
+        new("001176456789", "Vneid@123", "Bùi Ngọc Lan", "Nữ", "0916334455", "1976-06-01"),
+        new("038062567890", "Vneid@123", "Ngô Thanh Phong", "Nam", "0983556677", "1962-03-15"),
+        new("079305678901", "Vneid@123", "Đỗ Thị Thu Trang", "Nữ", "0378990011", "2005-10-10")
     ];
 
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(10);
@@ -207,10 +213,10 @@ public class VneidMockProvider
             ["name"] = issued.Citizen.FullName,
             ["phone_number"] = issued.Citizen.PhoneNumber,
             ["birthdate"] = issued.Citizen.Birthdate,
+            ["gender"] = issued.Citizen.Gender,
             ["identity_level"] = 2,
             ["nonce"] = issued.Nonce
         };
-        if (issued.Citizen.Email != null) claims["email"] = issued.Citizen.Email;
 
         var now = Now.UtcDateTime;
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor

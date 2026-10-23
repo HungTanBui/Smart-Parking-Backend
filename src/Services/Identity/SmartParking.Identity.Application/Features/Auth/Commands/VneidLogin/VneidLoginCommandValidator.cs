@@ -19,6 +19,9 @@ public class VneidLoginCommandValidator : AbstractValidator<VneidLoginCommand>
                 .NotEmpty().WithMessage(AuthMessages.VneidEmailRequired)
                 .EmailAddress().WithMessage(AuthMessages.EmailInvalidFormat)
                 .MaximumLength(256);
+            RuleFor(x => x.EmailCode)
+                .Matches("^[0-9]{6}$").WithMessage(AuthMessages.VneidEmailCodeInvalid)
+                .When(x => x.EmailCode != null);
         });
     }
 }
