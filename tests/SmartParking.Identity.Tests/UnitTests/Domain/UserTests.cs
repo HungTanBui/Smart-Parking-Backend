@@ -158,6 +158,41 @@ public class UserTests
     }
 
     [Fact]
+    public void CreateFromVneid_ShouldSetVneidVerifiedAndNullPassword()
+    {
+        // Act
+        var user = User.CreateFromVneid("citizen@gmail.com", "Nguyen Van A", "0912345678", "vneid-sub-1", Roles.UserId, emailVerified: false);
+
+        // Assert
+        user.UserId.Should().NotBeEmpty();
+        user.Email.Should().Be("citizen@gmail.com");
+        user.FullName.Should().Be("Nguyen Van A");
+        user.PhoneNumber.Should().Be("0912345678");
+        user.VneidSubject.Should().Be("vneid-sub-1");
+        user.IsVneidVerified.Should().BeTrue();
+        user.VneidVerifiedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(2));
+        user.IsEmailVerified.Should().BeFalse();
+        user.HasPassword.Should().BeFalse();
+        user.GoogleSubject.Should().BeNull();
+        user.Status.Should().BeTrue();
+    }
+
+    [Fact]
+    public void LinkVneid_ShouldSetSubjectAndVerifiedTime()
+    {
+        // Arrange
+        var user = User.Create("a@b.com", "pass", "Name", null, Roles.UserId);
+        user.IsVneidVerified.Should().BeFalse();
+
+        // Act
+        user.LinkVneid("vneid-sub-2");
+
+        // Assert
+        user.VneidSubject.Should().Be("vneid-sub-2");
+        user.IsVneidVerified.Should().BeTrue();
+    }
+
+    [Fact]
     public void LinkGoogle_ShouldUpdateGoogleSubject()
     {
         // Arrange

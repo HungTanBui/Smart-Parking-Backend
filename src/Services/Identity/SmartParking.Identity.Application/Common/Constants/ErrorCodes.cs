@@ -68,6 +68,15 @@ public static class AuthMessages
     public const string GoogleEmailNotVerified = "Email Google của bạn chưa được xác minh. Vui lòng xác minh email với Google rồi thử lại.";
     public const string GoogleLoginNotConfigured = "Đăng nhập Google chưa được cấu hình trên máy chủ. Vui lòng dùng email và mật khẩu hoặc liên hệ quản trị viên.";
 
+    // VNeID Sign-In
+    public const string VneidCodeRequired = "Thiếu thông tin đăng nhập VNeID. Vui lòng thử lại.";
+    public const string VneidTokenInvalid = "Phiên đăng nhập VNeID không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.";
+    public const string VneidLoginNotConfigured = "Đăng nhập VNeID chưa được cấu hình trên máy chủ. Vui lòng dùng cách đăng nhập khác.";
+    public const string VneidTicketExpired = "Phiên đăng nhập VNeID đã hết hạn. Vui lòng đăng nhập VNeID lại.";
+    public const string VneidEmailRequired = "Vui lòng nhập email để hoàn tất tạo tài khoản.";
+    public const string VneidEmailTaken = "Email này đã thuộc một tài khoản khác. Hãy đăng nhập tài khoản đó rồi liên kết VNeID trong Hồ sơ.";
+    public const string VneidAlreadyLinked = "Tài khoản VNeID này đã liên kết với một tài khoản khác.";
+
     // Success Messages
     public const string RegistrationSuccess = "User registered successfully. Please check your email for the 6-digit verification code.";
     public const string VerificationSuccess = "Email verified successfully! You can now log in.";

@@ -9,6 +9,7 @@ using SmartParking.Identity.Application.Features.Auth.Commands.Login;
 using SmartParking.Identity.Application.Features.Auth.Commands.Register;
 using SmartParking.Identity.Application.Features.Auth.Commands.ResendCode;
 using SmartParking.Identity.Application.Features.Auth.Commands.VerifyEmail;
+using SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin;
 
 using SmartParking.Identity.API.Controllers.Base;
 
@@ -191,6 +192,44 @@ public class AuthController : ApiControllerBase
         );
 
         return Ok(ApiResponse<LoginResponse>.Ok(response, AuthMessages.LoginSuccess));
+    }
+
+    /// <summary>
+    /// Sign in with VNeID (OpenID Connect authorization code + PKCE) and receive the system's JWT access token.
+    /// </summary>
+    [HttpPost("vneid")]
+    [ProducesResponseType(typeof(ApiResponse<VneidLoginResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> VneidLogin([FromBody] VneidLoginRequest request, CancellationToken cancellationToken)
+    {
+        var command = new VneidLoginCommand(
+            request.Code, request.CodeVerifier, request.RedirectUri, request.Nonce, request.Ticket, request.Email,
+            HttpContext.GetClientIpAddress(), HttpContext.GetUserAgent());
+        var result = await _sender.Send(command, cancellationToken);
+
+        if (result.Login == null)
+        {
+            return Ok(ApiResponse<VneidLoginResponse>.Ok(
+                new VneidLoginResponse(true, result.EmailTicket, null), AuthMessages.VneidEmailRequired));
+        }
+
+        var login = result.Login;
+        var response = new LoginResponse(
+            login.AccessToken,
+            login.RefreshToken,
+            login.TokenType,
+            login.ExpiresIn,
+            new UserResponse(
+                login.User.UserId,
+                login.User.Email,
+                login.User.FullName,
+                login.User.Role,
+                login.User.AvatarUrl
+            )
+        );
+
+        return Ok(ApiResponse<VneidLoginResponse>.Ok(new VneidLoginResponse(false, null, response), AuthMessages.LoginSuccess));
     }
 
     /// <summary>

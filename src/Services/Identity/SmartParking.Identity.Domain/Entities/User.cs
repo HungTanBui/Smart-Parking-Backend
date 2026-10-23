@@ -13,7 +13,11 @@ public class User
     public string? AvatarUrl { get; private set; }
     public bool IsEmailVerified { get; private set; }
     public string? GoogleSubject { get; private set; }
+    public string? VneidSubject { get; private set; }
+    public DateTime? VneidVerifiedAt { get; private set; }
     public DateTime? PasswordLastChanged { get; private set; }
+
+    public bool IsVneidVerified => VneidVerifiedAt.HasValue;
 
     public bool HasPassword => !string.IsNullOrEmpty(Password);
 
@@ -60,6 +64,27 @@ public class User
         };
     }
 
+    public static User CreateFromVneid(string email, string fullName, string? phoneNumber, string vneidSubject, int roleId, bool emailVerified)
+    {
+        var now = DateTime.UtcNow;
+        return new User
+        {
+            UserId = Guid.NewGuid(),
+            Email = email,
+            Password = null,
+            FullName = fullName,
+            PhoneNumber = phoneNumber,
+            RoleId = roleId,
+            Status = true,
+            CreatedAt = now,
+            // An email typed by the user (VNeID had none) is not proven yet
+            IsEmailVerified = emailVerified,
+            VneidSubject = vneidSubject,
+            VneidVerifiedAt = now,
+            PasswordLastChanged = null
+        };
+    }
+
     public void UpdateProfile(string? fullName, string? phoneNumber, string? avatarUrl = null, bool removeAvatar = false)
     {
         if (!string.IsNullOrWhiteSpace(fullName))
@@ -96,6 +121,12 @@ public class User
     public void LinkGoogle(string googleSubject)
     {
         GoogleSubject = googleSubject;
+    }
+
+    public void LinkVneid(string vneidSubject)
+    {
+        VneidSubject = vneidSubject;
+        VneidVerifiedAt = DateTime.UtcNow;
     }
 
     public void MarkEmailAsVerified()

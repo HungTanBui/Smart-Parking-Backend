@@ -36,6 +36,20 @@ public class UserRepository : IUserRepository
             .FirstOrDefaultAsync(u => u.GoogleSubject == googleSubject, cancellationToken);
     }
 
+    public async Task<User?> GetByVneidSubjectAsync(string vneidSubject, CancellationToken cancellationToken = default)
+    {
+        return await _context.Users
+            .Include(u => u.Role)
+            .FirstOrDefaultAsync(u => u.VneidSubject == vneidSubject, cancellationToken);
+    }
+
+    public async Task<User?> GetByPhoneNumberAsync(string phoneNumber, CancellationToken cancellationToken = default)
+    {
+        return await _context.Users
+            .Include(u => u.Role)
+            .FirstOrDefaultAsync(u => u.PhoneNumber == phoneNumber, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<User>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         return await _context.Users
