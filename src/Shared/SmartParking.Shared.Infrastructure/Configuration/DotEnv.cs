@@ -22,7 +22,7 @@ public static class DotEnv
             foreach (var startDir in searchRoots)
             {
                 var dir = new DirectoryInfo(startDir);
-                for (int i = 0; i < 6 && dir != null; i++)
+                for (int i = 0; i < 10 && dir != null; i++)
                 {
                     var candidate = Path.Combine(dir.FullName, ".env");
                     if (File.Exists(candidate))
