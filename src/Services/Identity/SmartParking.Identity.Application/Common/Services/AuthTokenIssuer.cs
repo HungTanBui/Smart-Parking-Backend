@@ -27,14 +27,15 @@ public class AuthTokenIssuer : IAuthTokenIssuer
         var roleName = user.Role?.RoleName ?? Roles.User;
         var refreshToken = _jwtProvider.GenerateRefreshToken();
 
-        // Create (or rotate) the single active session in Redis (session + refresh token in Redis, pure domain User in DB)
+        // Create (or rotate) the single active session in Redis (session + refresh token in Redis, pure domain User in DB).
+        // Lifetimes come from JwtSettings so the token's exp, expiresIn and the Redis TTL always agree.
         var sessionId = await _userSessionService.CreateSessionAsync(
             user.UserId,
             ipAddress,
             deviceInfo,
             refreshToken,
-            TimeSpan.FromMinutes(1440),
-            TimeSpan.FromDays(7),
+            _jwtProvider.AccessTokenLifetime,
+            _jwtProvider.RefreshTokenLifetime,
             cancellationToken);
 
         var accessToken = _jwtProvider.Generate(user, roleName, sessionId);
@@ -43,7 +44,7 @@ public class AuthTokenIssuer : IAuthTokenIssuer
             AccessToken: accessToken,
             RefreshToken: refreshToken,
             TokenType: "Bearer",
-            ExpiresIn: 86400,
+            ExpiresIn: (int)_jwtProvider.AccessTokenLifetime.TotalSeconds,
             User: new UserDto(
                 UserId: user.UserId,
                 Email: user.Email,

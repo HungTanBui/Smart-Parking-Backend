@@ -28,6 +28,27 @@ public class JwtProviderTests
     }
 
     [Fact]
+    public void Lifetimes_ShouldComeFromSettings()
+    {
+        // Act & Assert
+        _jwtProvider.AccessTokenLifetime.Should().Be(TimeSpan.FromMinutes(60));
+        _jwtProvider.RefreshTokenLifetime.Should().Be(TimeSpan.FromDays(7));
+    }
+
+    [Fact]
+    public void Generate_TokenExpiry_ShouldMatchAccessTokenLifetime()
+    {
+        // Arrange
+        var user = User.Create("exp@gmail.com", "pass", "Exp User", null, Roles.UserId);
+
+        // Act
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(_jwtProvider.Generate(user, Roles.User, Guid.NewGuid()));
+
+        // Assert
+        (token.ValidTo - DateTime.UtcNow).Should().BeCloseTo(_jwtProvider.AccessTokenLifetime, TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
     public void Generate_WithValidUserAndSession_ShouldContainExpectedClaims()
     {
         // Arrange

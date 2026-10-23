@@ -17,6 +17,10 @@ public class JwtProvider : IJwtProvider
         _jwtSettings = jwtOptions.Value;
     }
 
+    public TimeSpan AccessTokenLifetime => TimeSpan.FromMinutes(_jwtSettings.ExpiryMinutes);
+
+    public TimeSpan RefreshTokenLifetime => TimeSpan.FromDays(_jwtSettings.RefreshTokenExpiryDays);
+
     public string Generate(User user, string roleName, Guid? sessionId = null)
     {
         var claims = new List<Claim>
@@ -47,7 +51,7 @@ public class JwtProvider : IJwtProvider
             issuer: _jwtSettings.Issuer,
             audience: _jwtSettings.Audience,
             claims: claims,
-            expires: DateTime.UtcNow.AddMinutes(_jwtSettings.ExpiryMinutes),
+            expires: DateTime.UtcNow.Add(AccessTokenLifetime),
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
