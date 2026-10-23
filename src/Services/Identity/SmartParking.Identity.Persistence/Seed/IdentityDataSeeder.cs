@@ -63,5 +63,31 @@ public static class IdentityDataSeeder
             await context.Users.AddAsync(adminUser);
             await context.SaveChangesAsync();
         }
+
+        // 3. Seed Default Staff Account
+        var staffEmail = configuration["DefaultStaff:Email"] ?? "staff@gmail.com";
+        var staffPassword = configuration["DefaultStaff:Password"] ?? "Staff@123456";
+        var staffFullName = configuration["DefaultStaff:FullName"] ?? "Nhân viên vận hành bãi xe";
+        var staffPhoneNumber = configuration["DefaultStaff:PhoneNumber"] ?? "0900000002";
+
+        var normalizedStaffEmail = staffEmail.Trim().ToLowerInvariant();
+        var existingStaff = await context.Users
+            .FirstOrDefaultAsync(u => u.Email == normalizedStaffEmail);
+
+        if (existingStaff == null)
+        {
+            var staffUser = User.Create(
+                email: normalizedStaffEmail,
+                password: BCrypt.Net.BCrypt.HashPassword(staffPassword),
+                fullName: staffFullName,
+                phoneNumber: staffPhoneNumber,
+                roleId: Roles.StaffId
+            );
+
+            staffUser.MarkEmailAsVerified();
+
+            await context.Users.AddAsync(staffUser);
+            await context.SaveChangesAsync();
+        }
     }
 }
