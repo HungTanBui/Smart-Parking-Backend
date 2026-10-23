@@ -8,10 +8,13 @@ services:
       - "8080:8080"
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
+      - JwtSettings__Secret=${JWT_SECRET}
       - ReverseProxy__Clusters__identity-cluster__Destinations__identity__Address=http://identity-service:5001
       - ReverseProxy__Clusters__parking-cluster__Destinations__parking__Address=http://parking-service:5002
       - ReverseProxy__Clusters__vehicle-cluster__Destinations__vehicle__Address=http://vehicle-service:5003
       - ReverseProxy__Clusters__assistant-cluster__Destinations__assistant__Address=${ASSISTANT_URL:-http://host.docker.internal:5006}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - identity-service
       - parking-service
@@ -32,12 +35,19 @@ services:
       # appsettings binds to localhost, which is unreachable through the port mapping
       - Kestrel__Endpoints__Http__Url=http://+:5001
       - Kestrel__Endpoints__gRpc__Url=http://+:5101
-      - ConnectionStrings__IdentityDb=Server=sqlserver;Database=SmartParking_Identity;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__IdentityDb=Server=sqlserver;Database=SmartParking_Identity;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
-      - JwtSettings__Secret=${JWT_SECRET:-SuperSecretKeyForSmartParkingSystem_MakeItAtLeast32BytesLong!}
+      - JwtSettings__Secret=${JWT_SECRET}
       - GoogleSettings__ClientId=${GOOGLE_CLIENT_ID}
-      - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL:-your-gmail@gmail.com}
-      - MailSettings__Password=${MAIL_PASSWORD:-your-gmail-app-password}
+      - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL}
+      - MailSettings__Password=${MAIL_PASSWORD}
+      - DefaultAdmin__Email=${ADMIN_EMAIL}
+      - DefaultAdmin__Password=${ADMIN_PASSWORD}
+      - DefaultAdmin__FullName=${ADMIN_FULL_NAME}
+      - DefaultAdmin__PhoneNumber=${ADMIN_PHONE}
+      - SupabaseSettings__Url=${SUPABASE_URL}
+      - SupabaseSettings__ServiceRoleKey=${SUPABASE_SERVICE_ROLE_KEY}
+      - SupabaseSettings__StorageBucket=${SUPABASE_STORAGE_BUCKET}
     depends_on:
       - sqlserver
       - redis
@@ -54,8 +64,16 @@ services:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
       # the .NET image listens on 8080 by default, but the port mapping and the Gateway use 5002
       - ASPNETCORE_HTTP_PORTS=5002
-      - ConnectionStrings__ParkingDb=Server=sqlserver;Database=SmartParking_Parking;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__ParkingDb=Server=sqlserver;Database=SmartParking_Parking;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
+      - JwtSettings__Secret=${JWT_SECRET}
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - GoogleMaps__ApiKey=${GOOGLE_MAPS_API_KEY}
+      - GoogleMaps__CacheMinutes=${GOOGLE_MAPS_CACHE_MINUTES:-10}
+      - GoogleMaps__EnableFallback=${GOOGLE_MAPS_ENABLE_FALLBACK:-true}
+      - GoongMaps__ApiKey=${GOONG_API_KEY}
+      - GoongMaps__CacheMinutes=${GOONG_CACHE_MINUTES:-10}
+      - GoongMaps__EnableFallback=${GOONG_ENABLE_FALLBACK:-true}
     depends_on:
       - sqlserver
       - redis
@@ -74,8 +92,15 @@ services:
       # appsettings binds to localhost, which is unreachable through the port mapping
       - Kestrel__Endpoints__Http__Url=http://+:5003
       - Kestrel__Endpoints__gRpc__Url=http://+:5103
-      - ConnectionStrings__VehicleDb=Server=sqlserver;Database=SmartParking_Vehicle;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__VehicleDb=Server=sqlserver;Database=SmartParking_Vehicle;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
+      - JwtSettings__Secret=${JWT_SECRET}
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - VehicleSettings__MaxVehiclesPerUser=${VEHICLE_MAX_PER_USER:-10}
+      - VehicleSettings__SeedOwnerUserId=${VEHICLE_SEED_OWNER_USER_ID}
+      - SupabaseSettings__Url=${SUPABASE_URL}
+      - SupabaseSettings__ServiceRoleKey=${SUPABASE_SERVICE_ROLE_KEY}
+      - SupabaseSettings__VehicleBucket=${SUPABASE_VEHICLE_BUCKET}
     depends_on:
       - sqlserver
       - redis
@@ -89,7 +114,7 @@ services:
       - "14333:1433"
     environment:
       - ACCEPT_EULA=Y
-      - SA_PASSWORD=${SA_PASSWORD:-YourStrong@Password}
+      - SA_PASSWORD=${SA_PASSWORD}
       - MSSQL_PID=Express
     volumes:
       - sqlserver_data:/var/opt/mssql
