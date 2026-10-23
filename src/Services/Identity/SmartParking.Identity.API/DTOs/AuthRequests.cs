@@ -27,7 +27,8 @@ public record GoogleLoginRequest(
 
 /// <summary>
 /// First call: the VNeID callback's code with the PKCE verifier, redirect URI and nonce.
-/// Second call (new user without email): the ticket from the first response plus the typed email.
+/// New user without email: the ticket from the first response plus the email (mails a 6-digit code),
+/// then the ticket + email + that code.
 /// </summary>
 public record VneidLoginRequest(
     string? Code,
@@ -35,7 +36,8 @@ public record VneidLoginRequest(
     string? RedirectUri,
     string? Nonce,
     string? Ticket,
-    string? Email
+    string? Email,
+    string? EmailCode = null
 );
 
 public record RefreshTokenRequest(

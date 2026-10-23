@@ -205,14 +205,15 @@ public class AuthController : ApiControllerBase
     public async Task<IActionResult> VneidLogin([FromBody] VneidLoginRequest request, CancellationToken cancellationToken)
     {
         var command = new VneidLoginCommand(
-            request.Code, request.CodeVerifier, request.RedirectUri, request.Nonce, request.Ticket, request.Email,
+            request.Code, request.CodeVerifier, request.RedirectUri, request.Nonce, request.Ticket, request.Email, request.EmailCode,
             HttpContext.GetClientIpAddress(), HttpContext.GetUserAgent());
         var result = await _sender.Send(command, cancellationToken);
 
         if (result.Login == null)
         {
             return Ok(ApiResponse<VneidLoginResponse>.Ok(
-                new VneidLoginResponse(true, result.EmailTicket, null), AuthMessages.VneidEmailRequired));
+                new VneidLoginResponse(true, result.EmailTicket, null, result.EmailCodeSent),
+                result.EmailCodeSent ? AuthMessages.VneidEmailCodeSent : AuthMessages.VneidEmailRequired));
         }
 
         var login = result.Login;

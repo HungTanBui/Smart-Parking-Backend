@@ -64,7 +64,7 @@ public class VneidMockController : ControllerBase
 
         var citizens = VneidMockProvider.Citizens.Select(c => new
         {
-            c.IdNumber, c.Password, c.FullName, c.PhoneNumber, HasEmail = c.Email != null
+            c.IdNumber, c.Password, c.FullName, c.Gender, BirthYear = c.Birthdate[..4]
         });
         return Content(VneidMockPage.Render(sessionId, JsonSerializer.Serialize(citizens, JsonSerializerOptions.Web)), "text/html; charset=utf-8");
     }

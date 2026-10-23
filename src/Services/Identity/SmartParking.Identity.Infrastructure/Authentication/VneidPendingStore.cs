@@ -9,7 +9,8 @@ namespace SmartParking.Identity.Infrastructure.Authentication;
 
 public class VneidPendingStore : IVneidPendingStore
 {
-    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+    // Fixed from creation: setting up an email must finish within this window
+    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
     private const string KeyPrefix = "vneid_pending:";
 
     // Same in-memory fallback as VerificationCodeService when Redis is offline
@@ -24,38 +25,21 @@ public class VneidPendingStore : IVneidPendingStore
         _logger = logger;
     }
 
-    public async Task<string> SaveAsync(VneidUserInfo info, CancellationToken cancellationToken = default)
+    public async Task<string> CreateAsync(VneidUserInfo info, CancellationToken cancellationToken = default)
     {
         var ticket = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-        var json = JsonSerializer.Serialize(info);
-
-        if (_redis.IsConnected)
-        {
-            try
-            {
-                await _redis.GetDatabase().StringSetAsync(KeyPrefix + ticket, json, Lifetime);
-                return ticket;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Redis failed while saving a VNeID ticket. Falling back to in-memory store.");
-            }
-        }
-
-        _inMemoryStore[ticket] = (json, DateTime.UtcNow.Add(Lifetime));
+        await WriteAsync(ticket, new VneidPendingLogin(info), Lifetime, cancellationToken);
         return ticket;
     }
 
-    public async Task<VneidUserInfo?> TakeAsync(string ticket, CancellationToken cancellationToken = default)
+    public async Task<VneidPendingLogin?> GetAsync(string ticket, CancellationToken cancellationToken = default)
     {
         string? json = null;
-
         if (_redis.IsConnected)
         {
             try
             {
-                // Get-and-delete so a ticket can only be used once
-                json = await _redis.GetDatabase().StringGetDeleteAsync(KeyPrefix + ticket);
+                json = await _redis.GetDatabase().StringGetAsync(KeyPrefix + ticket);
             }
             catch (Exception ex)
             {
@@ -63,11 +47,71 @@ public class VneidPendingStore : IVneidPendingStore
             }
         }
 
-        if (json == null && _inMemoryStore.TryRemove(ticket, out var entry) && entry.Expiry > DateTime.UtcNow)
+        if (json == null && _inMemoryStore.TryGetValue(ticket, out var entry))
         {
-            json = entry.Json;
+            if (entry.Expiry > DateTime.UtcNow) json = entry.Json;
+            else _inMemoryStore.TryRemove(ticket, out _);
         }
 
-        return json == null ? null : JsonSerializer.Deserialize<VneidUserInfo>(json);
+        return json == null ? null : JsonSerializer.Deserialize<VneidPendingLogin>(json);
+    }
+
+    public async Task UpdateAsync(string ticket, VneidPendingLogin pending, CancellationToken cancellationToken = default)
+    {
+        TimeSpan? remaining = null;
+        if (_redis.IsConnected)
+        {
+            try
+            {
+                remaining = await _redis.GetDatabase().KeyTimeToLiveAsync(KeyPrefix + ticket);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Redis failed while reading a VNeID ticket lifetime.");
+            }
+        }
+        if (remaining == null && _inMemoryStore.TryGetValue(ticket, out var entry))
+        {
+            remaining = entry.Expiry - DateTime.UtcNow;
+        }
+
+        // Keep the original expiry; an expired ticket is not brought back
+        if (remaining is { } left && left > TimeSpan.Zero)
+        {
+            await WriteAsync(ticket, pending, left, cancellationToken);
+        }
+    }
+
+    public async Task RemoveAsync(string ticket, CancellationToken cancellationToken = default)
+    {
+        _inMemoryStore.TryRemove(ticket, out _);
+        if (!_redis.IsConnected) return;
+        try
+        {
+            await _redis.GetDatabase().KeyDeleteAsync(KeyPrefix + ticket);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Redis failed while removing a VNeID ticket.");
+        }
+    }
+
+    private async Task WriteAsync(string ticket, VneidPendingLogin pending, TimeSpan expiry, CancellationToken cancellationToken)
+    {
+        var json = JsonSerializer.Serialize(pending);
+        if (_redis.IsConnected)
+        {
+            try
+            {
+                await _redis.GetDatabase().StringSetAsync(KeyPrefix + ticket, json, expiry);
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Redis failed while saving a VNeID ticket. Falling back to in-memory store.");
+            }
+        }
+
+        _inMemoryStore[ticket] = (json, DateTime.UtcNow.Add(expiry));
     }
 }

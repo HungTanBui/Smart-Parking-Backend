@@ -75,8 +75,11 @@ public static class AuthMessages
     public const string VneidTokenInvalid = "Phiên đăng nhập VNeID không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.";
     public const string VneidLoginNotConfigured = "Đăng nhập VNeID chưa được cấu hình trên máy chủ. Vui lòng dùng cách đăng nhập khác.";
     public const string VneidTicketExpired = "Phiên đăng nhập VNeID đã hết hạn. Vui lòng đăng nhập VNeID lại.";
-    public const string VneidEmailRequired = "Vui lòng nhập email để hoàn tất tạo tài khoản.";
-    public const string VneidEmailTaken = "Email này đã thuộc một tài khoản khác. Hãy đăng nhập tài khoản đó rồi liên kết VNeID trong Hồ sơ.";
+    public const string VneidEmailRequired = "Vui lòng thiết lập email cho tài khoản SPACEIN.";
+    public const string VneidEmailCodeSent = "Đã gửi mã xác minh 6 số tới email của bạn.";
+    public const string VneidEmailCodeInvalid = "Mã xác minh không đúng hoặc đã hết hạn.";
+    public const string VneidEmailCodeTooManyAttempts = "Nhập sai mã quá 5 lần. Vui lòng đăng nhập VNeID lại.";
+    public const string VneidEmailCodeResendWait = "Vui lòng chờ {0} giây rồi gửi lại mã.";
     public const string VneidAlreadyLinked = "Tài khoản VNeID này đã liên kết với một tài khoản khác.";
 
     // Success Messages
