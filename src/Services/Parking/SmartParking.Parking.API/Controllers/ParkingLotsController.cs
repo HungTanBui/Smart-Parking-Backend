@@ -34,22 +34,57 @@ public class ParkingLotsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Danh sách bãi đang hoạt động (kể cả Closed/Maintenance), lọc theo tên/địa chỉ (không dấu) và trạng thái, có phân trang.
+    /// Danh sách bãi đang hoạt động (kể cả Closed/Maintenance), lọc theo tên/địa chỉ (không dấu), trạng thái,
+    /// giá (min/max), khoảng cách (bán kính theo toạ độ người dùng), chỗ trống, trạm sạc EV, và sắp xếp (US-3.2).
     /// Admin gửi includeInactive=true để thấy cả bãi đã ngừng hoạt động.
     /// </summary>
     [HttpGet]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PagedResult<ParkingLotDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetParkingLots(
         [FromQuery] string? search,
         [FromQuery] string? status,
         [FromQuery] bool includeInactive = false,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] double? userLat = null,
+        [FromQuery] double? userLng = null,
+        [FromQuery] double? lat = null,
+        [FromQuery] double? lng = null,
+        [FromQuery] double? radiusMeters = null,
+        [FromQuery] double? maxDistance = null,
+        [FromQuery] long? minPrice = null,
+        [FromQuery] long? maxPrice = null,
+        [FromQuery] bool? hasAvailableSlots = null,
+        [FromQuery] bool? onlyAvailable = null,
+        [FromQuery] bool? hasEvCharging = null,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? sortOrder = null,
         CancellationToken cancellationToken = default)
     {
+        var resolvedLat = userLat ?? lat;
+        var resolvedLng = userLng ?? lng;
+        var resolvedRadius = radiusMeters ?? maxDistance;
+        var resolvedAvailable = hasAvailableSlots ?? onlyAvailable;
+
         var result = await Sender.Send(
-            new GetParkingLotsQuery(search, status, includeInactive, page, pageSize, IsAdmin()),
+            new GetParkingLotsQuery(
+                search,
+                status,
+                includeInactive,
+                page,
+                pageSize,
+                IsAdmin(),
+                resolvedLat,
+                resolvedLng,
+                resolvedRadius,
+                minPrice,
+                maxPrice,
+                resolvedAvailable,
+                hasEvCharging,
+                sortBy,
+                sortOrder),
             cancellationToken);
         return Ok(ApiResponse<PagedResult<ParkingLotDto>>.Ok(result));
     }

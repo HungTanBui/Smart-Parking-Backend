@@ -261,4 +261,19 @@ public class ParkingSlotRepository : IParkingSlotRepository
     {
         await _context.ParkingSlots.AddRangeAsync(slots, cancellationToken);
     }
+
+    /// <summary>Trả về danh sách ParkingLotId trong <paramref name="lotIds"/> có chứa ô sạc EV (SlotType.EV).</summary>
+    public async Task<IReadOnlySet<Guid>> GetLotIdsWithEvSlotsAsync(IReadOnlyCollection<Guid> lotIds, CancellationToken cancellationToken = default)
+    {
+        if (lotIds.Count == 0) return new HashSet<Guid>();
+
+        var lotsWithEv = await _context.ParkingSlots
+            .AsNoTracking()
+            .Where(x => lotIds.Contains(x.ParkingLotId) && x.SlotType == SlotType.EV)
+            .Select(x => x.ParkingLotId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return lotsWithEv.ToHashSet();
+    }
 }

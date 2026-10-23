@@ -141,4 +141,30 @@ public class ParkingLotRepository : IParkingLotRepository
 
         return (items, total);
     }
+
+    public async Task<IReadOnlyList<ParkingLot>> SearchMatchingAsync(
+        ParkingLotSearchCriteria criteria, CancellationToken cancellationToken = default)
+    {
+        var query = _context.ParkingLots.AsNoTracking();
+
+        if (!criteria.IncludeInactive)
+        {
+            query = query.Where(x => x.IsActive);
+        }
+
+        if (criteria.Status.HasValue)
+        {
+            query = query.Where(x => x.Status == criteria.Status.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(criteria.Search))
+        {
+            var term = criteria.Search.Trim();
+            query = query.Where(x =>
+                EF.Functions.Collate(x.Name, AccentInsensitiveCollation).Contains(term) ||
+                EF.Functions.Collate(x.Address, AccentInsensitiveCollation).Contains(term));
+        }
+
+        return await query.ToListAsync(cancellationToken);
+    }
 }

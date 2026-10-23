@@ -36,12 +36,24 @@ public sealed record ParkingLotDto(
     DateTime CreatedAt,
     Guid? CreatedBy,
     DateTime? UpdatedAt,
-    Guid? UpdatedBy)
+    Guid? UpdatedBy,
+    long? HourlyPrice = null,
+    double? DistanceMeters = null,
+    string? DistanceText = null,
+    bool HasEvCharging = false)
 {
-    public static ParkingLotDto From(ParkingLot lot, LotSlotCounts? counts, bool includeAudit)
+    public static ParkingLotDto From(
+        ParkingLot lot,
+        LotSlotCounts? counts,
+        bool includeAudit,
+        long? hourlyPrice = null,
+        double? distanceMeters = null,
+        string? distanceText = null,
+        bool? hasEvCharging = null)
     {
         var slotCounts = counts ?? LotSlotCounts.Empty;
         var totalCapacity = slotCounts.Total > 0 ? slotCounts.Total : lot.TotalCapacity;
+        var isEv = hasEvCharging ?? lot.Amenities.HasFlag(SmartParking.Parking.Domain.Enums.LotAmenities.EvCharging);
 
         return new(
             lot.Id,
@@ -71,7 +83,11 @@ public sealed record ParkingLotDto(
             AsUtc(lot.CreatedAt),
             includeAudit ? lot.CreatedBy : null,
             lot.UpdatedAt.HasValue ? AsUtc(lot.UpdatedAt.Value) : null,
-            includeAudit ? lot.UpdatedBy : null);
+            includeAudit ? lot.UpdatedBy : null,
+            hourlyPrice,
+            distanceMeters,
+            distanceText,
+            isEv);
     }
 
     // SQL Server datetime2 comes back as Unspecified; the values are stored in UTC
