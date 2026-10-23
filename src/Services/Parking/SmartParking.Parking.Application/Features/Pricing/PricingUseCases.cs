@@ -95,7 +95,9 @@ public record UpdatePricingCommand(
     string? OvernightStart,
     string? OvernightEnd,
     long? MonthlyFee,
-    decimal? MaxDynamicMultiplier
+    decimal? MaxDynamicMultiplier,
+    long? HourlyMotorbikePrice = null,
+    long? OvernightMotorbikeFee = null
 ) : IRequest<PricingPolicyDto>;
 
 public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingCommand>
@@ -111,42 +113,51 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
 
     public UpdatePricingCommandValidator()
     {
-        Minutes(x => x.GraceMinutes, MaxBlockMinutes);
-        Minutes(x => x.RoundingMinutes, MaxBlockMinutes);
-        Minutes(x => x.ExtendedBlockMinutes, MaxExtendedBlockMinutes);
+        OptionalMinutes(x => x.GraceMinutes, MaxBlockMinutes);
+        OptionalMinutes(x => x.RoundingMinutes, MaxBlockMinutes);
+        OptionalMinutes(x => x.ExtendedBlockMinutes, MaxExtendedBlockMinutes);
 
         RuleFor(x => x.FirstBlockMinutes)
             .Cascade(CascadeMode.Stop)
-            .NotNull().WithMessage(PricingMessages.FieldRequired)
             .GreaterThan(0).WithMessage(PricingMessages.MinutesInvalid.Replace("{MaxValue}", "1439"))
-            .LessThan(MaxBlockMinutes).WithMessage(PricingMessages.FirstBlockTooLong);
+            .LessThan(MaxBlockMinutes).WithMessage(PricingMessages.FirstBlockTooLong)
+            .When(x => x.FirstBlockMinutes.HasValue);
 
-        Price(x => x.FirstBlockPrice);
-        Price(x => x.HourlyPrice);
-        Price(x => x.ExtendedBlockPrice);
-        Price(x => x.OvernightFee);
-        Price(x => x.MonthlyFee);
+        RuleFor(x => x.HourlyPrice)
+            .Cascade(CascadeMode.Stop)
+            .NotNull().WithMessage(PricingMessages.FieldRequired)
+            .InclusiveBetween(0, MaxPrice).WithMessage(PricingMessages.PriceInvalid);
+
+        OptionalPrice(x => x.FirstBlockPrice);
+        OptionalPrice(x => x.HourlyMotorbikePrice);
+        OptionalPrice(x => x.ExtendedBlockPrice);
+        OptionalPrice(x => x.OvernightFee);
+        OptionalPrice(x => x.OvernightMotorbikeFee);
+        OptionalPrice(x => x.MonthlyFee);
 
         RuleFor(x => x.MaxDynamicMultiplier)
-            .Cascade(CascadeMode.Stop)
-            .NotNull().WithMessage(PricingMessages.FieldRequired)
-            .InclusiveBetween(MinMultiplier, MaxMultiplier).WithMessage(PricingMessages.MultiplierInvalid);
+            .InclusiveBetween(MinMultiplier, MaxMultiplier)
+            .When(x => x.MaxDynamicMultiplier.HasValue)
+            .WithMessage(PricingMessages.MultiplierInvalid);
 
-        RuleFor(x => x.OvernightStart)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage(PricingMessages.FieldRequired)
-            .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid);
+        When(x => x.OvernightStart != null || x.OvernightEnd != null, () =>
+        {
+            RuleFor(x => x.OvernightStart)
+                .Cascade(CascadeMode.Stop)
+                .NotEmpty().WithMessage(PricingMessages.FieldRequired)
+                .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid);
 
-        RuleFor(x => x.OvernightEnd)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage(PricingMessages.FieldRequired)
-            .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid);
+            RuleFor(x => x.OvernightEnd)
+                .Cascade(CascadeMode.Stop)
+                .NotEmpty().WithMessage(PricingMessages.FieldRequired)
+                .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid);
 
-        RuleFor(x => x)
-            .Must(x => !(ParkingLotFieldParser.TryParseTime(x.OvernightStart, out var s) &&
-                         ParkingLotFieldParser.TryParseTime(x.OvernightEnd, out var e) && s == e))
-            .WithMessage(PricingMessages.OvernightSameTime)
-            .OverridePropertyName("overnightEnd");
+            RuleFor(x => x)
+                .Must(x => !(ParkingLotFieldParser.TryParseTime(x.OvernightStart, out var s) &&
+                             ParkingLotFieldParser.TryParseTime(x.OvernightEnd, out var e) && s == e))
+                .WithMessage(PricingMessages.OvernightSameTime)
+                .OverridePropertyName("overnightEnd");
+        });
 
         RuleFor(x => x.EffectiveFrom)
             .Must(v => v == null || ToUtc(v.Value) >= DateTime.UtcNow - PastTolerance)
@@ -160,17 +171,17 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc) // no offset given: treated as UTC
     };
 
-    private void Minutes(System.Linq.Expressions.Expression<Func<UpdatePricingCommand, int?>> field, int max) =>
+    private void OptionalMinutes(System.Linq.Expressions.Expression<Func<UpdatePricingCommand, int?>> field, int max) =>
         RuleFor(field)
-            .Cascade(CascadeMode.Stop)
-            .NotNull().WithMessage(PricingMessages.FieldRequired)
-            .InclusiveBetween(1, max).WithMessage(PricingMessages.MinutesInvalid.Replace("{MaxValue}", max.ToString()));
+            .InclusiveBetween(1, max)
+            .When(x => field.Compile()(x).HasValue)
+            .WithMessage(PricingMessages.MinutesInvalid.Replace("{MaxValue}", max.ToString()));
 
-    private void Price(System.Linq.Expressions.Expression<Func<UpdatePricingCommand, long?>> field) =>
+    private void OptionalPrice(System.Linq.Expressions.Expression<Func<UpdatePricingCommand, long?>> field) =>
         RuleFor(field)
-            .Cascade(CascadeMode.Stop)
-            .NotNull().WithMessage(PricingMessages.FieldRequired)
-            .InclusiveBetween(0, MaxPrice).WithMessage(PricingMessages.PriceInvalid);
+            .InclusiveBetween(0, MaxPrice)
+            .When(x => field.Compile()(x).HasValue)
+            .WithMessage(PricingMessages.PriceInvalid);
 }
 
 public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, PricingPolicyDto>
@@ -194,22 +205,31 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
         var requested = request.EffectiveFrom.HasValue ? UpdatePricingCommandValidator.ToUtc(request.EffectiveFrom.Value) : now;
         var effectiveFrom = requested < now ? now : requested; // within the clock tolerance = now
 
-        ParkingLotFieldParser.TryParseTime(request.OvernightStart, out var overnightStart);
-        ParkingLotFieldParser.TryParseTime(request.OvernightEnd, out var overnightEnd);
+        var currentPolicy = await _pricing.GetEffectiveAsync(lot.Id, now, cancellationToken);
+        var fallback = currentPolicy?.Terms ?? PricingTerms.Default;
+
+        var overnightStart = ParkingLotFieldParser.TryParseTime(request.OvernightStart, out var parsedStart)
+            ? parsedStart
+            : fallback.OvernightStart;
+        var overnightEnd = ParkingLotFieldParser.TryParseTime(request.OvernightEnd, out var parsedEnd)
+            ? parsedEnd
+            : fallback.OvernightEnd;
 
         var terms = new PricingTerms(
-            request.GraceMinutes!.Value,
-            request.RoundingMinutes!.Value,
-            request.FirstBlockMinutes!.Value,
-            request.FirstBlockPrice!.Value,
-            request.HourlyPrice!.Value,
-            request.ExtendedBlockMinutes!.Value,
-            request.ExtendedBlockPrice!.Value,
-            request.OvernightFee!.Value,
-            overnightStart,
-            overnightEnd,
-            request.MonthlyFee!.Value,
-            request.MaxDynamicMultiplier!.Value);
+            GraceMinutes: request.GraceMinutes ?? fallback.GraceMinutes,
+            RoundingMinutes: request.RoundingMinutes ?? fallback.RoundingMinutes,
+            FirstBlockMinutes: request.FirstBlockMinutes ?? fallback.FirstBlockMinutes,
+            FirstBlockPrice: request.FirstBlockPrice ?? fallback.FirstBlockPrice,
+            HourlyPrice: request.HourlyPrice!.Value,
+            ExtendedBlockMinutes: request.ExtendedBlockMinutes ?? fallback.ExtendedBlockMinutes,
+            ExtendedBlockPrice: request.ExtendedBlockPrice ?? fallback.ExtendedBlockPrice,
+            OvernightFee: request.OvernightFee ?? fallback.OvernightFee,
+            OvernightStart: overnightStart,
+            OvernightEnd: overnightEnd,
+            MonthlyFee: request.MonthlyFee ?? fallback.MonthlyFee,
+            MaxDynamicMultiplier: request.MaxDynamicMultiplier ?? fallback.MaxDynamicMultiplier,
+            HourlyMotorbikePrice: request.HourlyMotorbikePrice ?? fallback.HourlyMotorbikePrice,
+            OvernightMotorbikeFee: request.OvernightMotorbikeFee ?? fallback.OvernightMotorbikeFee);
 
         var version = await _pricing.GetLatestVersionAsync(lot.Id, cancellationToken) + 1;
         var policy = LotPricingPolicy.Create(lot.Id, version, effectiveFrom, request.AdminId, terms);
