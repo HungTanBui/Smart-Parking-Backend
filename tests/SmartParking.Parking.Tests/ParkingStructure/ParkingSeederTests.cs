@@ -94,4 +94,20 @@ public class ParkingSeederTests : IAsyncLifetime
         await using var check = NewContext();
         (await check.ParkingLots.AnyAsync(l => l.Code == "bai-khac")).Should().BeTrue();
     }
+
+    [Fact]
+    public async Task SeedLotB_HasEvChargingAmenity_PricingPolicy_And10EvSlots()
+    {
+        await using var db = NewContext();
+        var outdoorLot = await db.ParkingLots.SingleOrDefaultAsync(l => l.Code == "lot-outdoor");
+        outdoorLot.Should().NotBeNull();
+        outdoorLot!.Amenities.HasFlag(LotAmenities.EvCharging).Should().BeTrue("Bãi B có 10 ô sạc EV nên tiện ích phải có EvCharging");
+
+        var pricingPolicy = await db.LotPricingPolicies.FirstOrDefaultAsync(p => p.ParkingLotId == outdoorLot.Id);
+        pricingPolicy.Should().NotBeNull("Bãi B phải có bảng giá mặc định");
+
+        var evSlots = await db.ParkingSlots.Where(s => s.ParkingLotId == outdoorLot.Id && s.SlotType == SlotType.EV).ToListAsync();
+        evSlots.Should().HaveCount(10, "Bãi B có đúng 10 ô sạc điện EV01-EV10");
+        evSlots.Select(s => s.SlotCode).Should().BeEquivalentTo(Enumerable.Range(1, 10).Select(i => $"EV{i:D2}"));
+    }
 }

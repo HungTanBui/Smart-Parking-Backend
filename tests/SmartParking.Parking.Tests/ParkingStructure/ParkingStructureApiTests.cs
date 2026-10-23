@@ -13,9 +13,14 @@ public record FloorData(Guid Id, Guid ParkingLotId, int FloorNumber, string Name
 public record ZoneData(Guid Id, Guid ParkingLotId, Guid FloorId, string ZoneCode, string ZoneName, string? Description, int SlotCount);
 
 public record SlotData(Guid Id, Guid ParkingLotId, Guid FloorId, Guid ZoneId, string ZoneCode, string SlotCode, int SlotNumber,
-    string Status, string SlotType, bool IsNearElevator, float PositionX, float PositionY, float PositionZ, float RotationY);
+    string Status, string? PendingStatus, string SlotType, bool IsNearElevator, int? Row, int? Col, string? Orientation, float Width, float Height,
+    float PositionX, float PositionY, float PositionZ, float RotationY);
 
 public record BulkData(List<SlotData> Slots, int TotalCapacity);
+
+public record BatchUpdateData(int UpdatedCount, int SafetySwitchArmedCount, List<SlotData> Slots);
+
+public record FloorLayoutSaveData(Guid FloorId, int SyncedSlotCount);
 
 /// <summary>Integration tests for floors / zones / slots (TASK_PARKING_LOT_CRUD, đợt 2).</summary>
 [Collection(ParkingApiCollection.Name)]
@@ -25,11 +30,13 @@ public class ParkingStructureApiTests : ParkingApiTestBase
 
     private static string Floors(Guid lotId) => $"{Base}/{lotId}/floors";
     private static string Floor(Guid lotId, Guid floorId) => $"{Base}/{lotId}/floors/{floorId}";
+    private static string FloorLayout(Guid lotId, Guid floorId) => $"{Base}/{lotId}/floors/{floorId}/layout";
     private static string Zones(Guid lotId, Guid floorId) => $"{Base}/{lotId}/floors/{floorId}/zones";
     private static string Zone(Guid lotId, Guid zoneId) => $"{Base}/{lotId}/zones/{zoneId}";
     private static string ZoneSlots(Guid lotId, Guid zoneId) => $"{Base}/{lotId}/zones/{zoneId}/slots";
     private static string Bulk(Guid lotId, Guid zoneId) => $"{Base}/{lotId}/zones/{zoneId}/slots/bulk";
     private static string Slot(Guid lotId, Guid slotId) => $"{Base}/{lotId}/slots/{slotId}";
+    private static string SlotsBatch(Guid lotId) => $"{Base}/{lotId}/slots/batch";
 
     private Task<Guid> SeedLotIdAsync() =>
         Factory.WithDbAsync(db => db.ParkingLots.Where(l => l.Code == ParkingDataSeeder.SeedLotCode).Select(l => l.Id).SingleAsync());
@@ -198,7 +205,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 201 }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
         (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 0 }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
         (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 5, startNumber = 998 }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
-        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 1, slotType = "Motorbike" }, admin)).Errors.Should().ContainKey("slotType");
+        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 1, slotType = "Truck" }, admin)).Errors.Should().ContainKey("slotType");
         (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 1, slotType = "3" }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
 
         var detail = (await GetLotAsync(lot.Id)).Data!;
@@ -239,6 +246,147 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var stored = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == slot.Id).Select(s => s.SlotType).SingleAsync());
         stored.Should().Be(SlotType.Handicap);
         ((byte)stored).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task BatchUpdateSlots_ArmsSafetySwitchForOccupied_AndAutoTransitionsWhenReleased()
+    {
+        var admin = NewAdmin();
+        var lot = await CreateOkAsync(admin);
+        var g = await CreateFloorOkAsync(admin, lot.Id, 0);
+        var a = await CreateZoneOkAsync(admin, lot.Id, g.Id, "A");
+        var slots = (await BulkOkAsync(admin, lot.Id, a.Id, 3)).Slots;
+
+        var occupiedSlot = slots[0];
+        var availableSlot = slots[1];
+        var thirdSlot = slots[2];
+
+        // Mark first slot as Occupied
+        (await PatchSlotStatusAsync(occupiedSlot.SlotCode, (int)SlotStatus.Occupied, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
+
+        // Batch update all 3 slots to Motorbike + Maintenance with Safety Switch enabled
+        var batch = await PatchAsync<BatchUpdateData>(
+            SlotsBatch(lot.Id),
+            new
+            {
+                slotIds = new[] { occupiedSlot.Id, availableSlot.Id, thirdSlot.Id },
+                slotType = "Motorbike",
+                status = "Maintenance",
+                applySafetySwitch = true
+            },
+            admin);
+
+        batch.Status.Should().Be(HttpStatusCode.OK, batch.Body);
+        batch.Data!.UpdatedCount.Should().Be(3);
+        batch.Data.SafetySwitchArmedCount.Should().Be(1);
+
+        var updatedOccupied = batch.Data.Slots.Single(s => s.Id == occupiedSlot.Id);
+        updatedOccupied.Status.Should().Be("Occupied");
+        updatedOccupied.PendingStatus.Should().Be("Maintenance");
+        updatedOccupied.SlotType.Should().Be("Motorbike");
+
+        var updatedAvailable = batch.Data.Slots.Single(s => s.Id == availableSlot.Id);
+        updatedAvailable.Status.Should().Be("Maintenance");
+        updatedAvailable.PendingStatus.Should().BeNull();
+        updatedAvailable.SlotType.Should().Be("Motorbike");
+
+        // Now when the vehicle exits (status updated to Available = 0, tested using slot ID Guid as frontend does)
+        var exitResponse = await PatchAsync<object>(
+            $"/api/v1/slots/{occupiedSlot.Id}/status?lotId={lot.Id}",
+            new { status = (int)SlotStatus.Available },
+            null);
+        exitResponse.Status.Should().Be(HttpStatusCode.OK, exitResponse.Body);
+
+        // Verify Safety Switch automatically transitioned the slot to Maintenance and cleared PendingStatus
+        var afterRelease = (await GetAsync<SlotData>(Slot(lot.Id, occupiedSlot.Id))).Data!;
+        afterRelease.Status.Should().Be("Maintenance");
+        afterRelease.PendingStatus.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SaveFloorLayout_Updates2DAnd3DCoordinates_SupportsSlotsAndSpotsPayloads()
+    {
+        var admin = NewAdmin();
+        var lot = await CreateOkAsync(admin);
+        var g = await CreateFloorOkAsync(admin, lot.Id, 0);
+        var a = await CreateZoneOkAsync(admin, lot.Id, g.Id, "A");
+        var slots = (await BulkOkAsync(admin, lot.Id, a.Id, 2)).Slots;
+
+        // 1. PUT with "slots" (API spec format)
+        var putLayout = await PutAsync<FloorLayoutSaveData>(
+            FloorLayout(lot.Id, g.Id),
+            new
+            {
+                slots = new[]
+                {
+                    new
+                    {
+                        id = slots[0].Id,
+                        slotType = "VIP",
+                        isNearElevator = true,
+                        row = 1,
+                        col = 2,
+                        orientation = "horizontal",
+                        width = 2.8f,
+                        height = 5.2f,
+                        positionX = -10.5f,
+                        positionY = 0f,
+                        positionZ = 4.2f,
+                        rotationY = 1.57f
+                    }
+                }
+            },
+            admin);
+
+        putLayout.Status.Should().Be(HttpStatusCode.OK, putLayout.Body);
+        putLayout.Data!.FloorId.Should().Be(g.Id);
+        putLayout.Data.SyncedSlotCount.Should().Be(1);
+
+        // 2. POST with "spots" (frontend parking-lot.service.ts format)
+        var postLayout = await PostAsync<FloorLayoutSaveData>(
+            FloorLayout(lot.Id, g.Id),
+            new
+            {
+                spots = new[]
+                {
+                    new
+                    {
+                        id = slots[1].Id,
+                        type = "Motorbike",
+                        row = 3,
+                        col = 4,
+                        orientation = "vertical",
+                        width = 1.2f,
+                        height = 2.5f,
+                        positionX = 5.0f,
+                        positionY = 0f,
+                        positionZ = -3.0f,
+                        rotationY = 0f
+                    }
+                }
+            },
+            admin);
+
+        postLayout.Status.Should().Be(HttpStatusCode.OK, postLayout.Body);
+        postLayout.Data!.SyncedSlotCount.Should().Be(1);
+
+        var fetched = (await GetAsync<List<SlotData>>(ZoneSlots(lot.Id, a.Id))).Data!;
+        var s0 = fetched.Single(s => s.Id == slots[0].Id);
+        s0.SlotType.Should().Be("VIP");
+        s0.IsNearElevator.Should().BeTrue();
+        s0.Row.Should().Be(1);
+        s0.Col.Should().Be(2);
+        s0.Orientation.Should().Be("horizontal");
+        s0.Width.Should().BeApproximately(2.8f, 0.01f);
+        s0.Height.Should().BeApproximately(5.2f, 0.01f);
+        s0.PositionX.Should().BeApproximately(-10.5f, 0.01f);
+
+        var s1 = fetched.Single(s => s.Id == slots[1].Id);
+        s1.SlotType.Should().Be("Motorbike");
+        s1.Row.Should().Be(3);
+        s1.Col.Should().Be(4);
+        s1.Width.Should().BeApproximately(1.2f, 0.01f);
+        s1.Height.Should().BeApproximately(2.5f, 0.01f);
     }
 
     // ── Soft delete ─────────────────────────────────────────────────────

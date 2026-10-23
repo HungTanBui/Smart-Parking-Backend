@@ -31,6 +31,8 @@ public static class ParkingStructureMessages
     public const string SlotsCreated = "Đã tạo {0} ô đỗ.";
     public const string SlotUpdated = "Cập nhật ô đỗ thành công.";
     public const string SlotDeleted = "Đã xóa ô đỗ.";
+    public const string SlotsBatchUpdated = "Đã cập nhật hàng loạt {0} ô đỗ.";
+    public const string FloorLayoutSaved = "Đã lưu sơ đồ bố trí tầng.";
 
     // Field validation
     public const string FloorNumberInvalid = "Số tầng phải từ -10 đến 200 (0 là tầng trệt, số âm là tầng hầm).";
@@ -46,7 +48,11 @@ public static class ParkingStructureMessages
     public const string SlotCountInvalid = "Số ô tạo mỗi lần phải từ 1 đến 200.";
     public const string StartNumberInvalid = "Số bắt đầu phải từ 1 đến 999.";
     public const string SlotTypeRequired = "Vui lòng chọn loại ô.";
-    public const string SlotTypeInvalid = "Loại ô phải là Standard, VIP, Handicap, EV hoặc SubscriptionOnly.";
+    public const string SlotTypeInvalid = "Loại ô phải là Standard, VIP, Handicap, EV, SubscriptionOnly hoặc Motorbike.";
+    public const string SlotStatusInvalid = "Trạng thái ô phải là Available, Reserved, Occupied, Maintenance hoặc Unavailable.";
+    public const string SlotIdsRequired = "Vui lòng chọn ít nhất một ô đỗ.";
+    public const string BatchChangeRequired = "Vui lòng chọn loại ô hoặc trạng thái cần cập nhật.";
+    public const string OrientationInvalid = "Hướng ô đỗ phải là vertical hoặc horizontal.";
     public const string CoordinateInvalid = "Tọa độ 3D phải là số hữu hạn trong khoảng -10.000 đến 10.000.";
     public const string FloorStatusRequired = "Vui lòng chọn trạng thái tầng.";
     public const string FloorStatusInvalid = "Trạng thái tầng phải là Open hoặc Maintenance.";

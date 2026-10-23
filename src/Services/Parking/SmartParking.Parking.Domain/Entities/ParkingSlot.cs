@@ -12,8 +12,16 @@ public class ParkingSlot
     public int SlotNumber { get; private set; }
 
     public SlotStatus Status { get; private set; } = SlotStatus.Available;
+    public SlotStatus? PendingStatus { get; private set; }
     public SlotType SlotType { get; private set; } = SlotType.Standard;
     public bool IsNearElevator { get; private set; }
+
+    // 2D Architectural Grid & Dimensions
+    public int? Row { get; private set; }
+    public int? Col { get; private set; }
+    public string? Orientation { get; private set; } = "vertical";
+    public float Width { get; private set; } = 2.5f;
+    public float Height { get; private set; } = 5.0f;
 
     // 3D Engine Coordinates & Orientation
     public float PositionX { get; private set; }
@@ -54,7 +62,12 @@ public class ParkingSlot
         float rotationY,
         SlotType slotType = SlotType.Standard,
         bool isNearElevator = false,
-        SlotStatus status = SlotStatus.Available)
+        SlotStatus status = SlotStatus.Available,
+        int? row = null,
+        int? col = null,
+        string? orientation = "vertical",
+        float width = 2.5f,
+        float height = 5.0f)
     {
         return new ParkingSlot
         {
@@ -71,6 +84,11 @@ public class ParkingSlot
             SlotType = slotType,
             IsNearElevator = isNearElevator,
             Status = status,
+            Row = row,
+            Col = col,
+            Orientation = string.IsNullOrWhiteSpace(orientation) ? "vertical" : orientation.Trim().ToLowerInvariant(),
+            Width = width > 0 ? width : 2.5f,
+            Height = height > 0 ? height : 5.0f,
             LastStatusChangedAt = DateTime.UtcNow
         };
     }
@@ -78,10 +96,54 @@ public class ParkingSlot
     public void UpdateStatus(SlotStatus newStatus, string? plateNumber = null, Guid? reservedBy = null, DateTime? reservedUntil = null)
     {
         Status = newStatus;
+        PendingStatus = null;
         CurrentPlateNumber = plateNumber?.Trim();
         ReservedByUserId = reservedBy;
         ReservedUntil = reservedUntil;
         LastStatusChangedAt = DateTime.UtcNow;
+    }
+
+    public void SetPendingStatus(SlotStatus? pendingStatus)
+    {
+        PendingStatus = pendingStatus;
+    }
+
+    /// <summary>
+    /// Applies an admin status update, honoring the Safety Switch (OR-LOT-05) when the slot is currently
+    /// Occupied or Reserved and the target status is Maintenance or Unavailable.
+    /// </summary>
+    public void ApplyAdminStatus(
+        SlotStatus targetStatus,
+        bool applySafetySwitch,
+        out SlotStatus? previousStatusIfChanged,
+        out bool safetySwitchArmed)
+    {
+        if (IsInUse && applySafetySwitch && targetStatus is SlotStatus.Maintenance or SlotStatus.Unavailable)
+        {
+            PendingStatus = targetStatus;
+            previousStatusIfChanged = null;
+            safetySwitchArmed = true;
+            return;
+        }
+
+        safetySwitchArmed = false;
+        PendingStatus = null;
+        previousStatusIfChanged = Status != targetStatus ? Status : null;
+        Status = targetStatus;
+
+        if (targetStatus is SlotStatus.Available or SlotStatus.Maintenance or SlotStatus.Unavailable)
+        {
+            CurrentPlateNumber = null;
+            ReservedByUserId = null;
+            ReservedUntil = null;
+        }
+
+        LastStatusChangedAt = DateTime.UtcNow;
+    }
+
+    public void UpdateSlotType(SlotType slotType)
+    {
+        SlotType = slotType;
     }
 
     public void MarkAsOccupied(string plateNumber)
@@ -103,6 +165,7 @@ public class ParkingSlot
     public void MarkAsAvailable()
     {
         Status = SlotStatus.Available;
+        PendingStatus = null;
         CurrentPlateNumber = null;
         ReservedByUserId = null;
         ReservedUntil = null;
@@ -113,7 +176,18 @@ public class ParkingSlot
     public bool IsInUse => Status is SlotStatus.Occupied or SlotStatus.Reserved;
 
     /// <summary>Admin edit of the slot layout; null coordinates keep the current values.</summary>
-    public void UpdateLayout(SlotType slotType, bool isNearElevator, float? x, float? y, float? z, float? rotationY)
+    public void UpdateLayout(
+        SlotType slotType,
+        bool isNearElevator,
+        float? x,
+        float? y,
+        float? z,
+        float? rotationY,
+        int? row = null,
+        int? col = null,
+        string? orientation = null,
+        float? width = null,
+        float? height = null)
     {
         SlotType = slotType;
         IsNearElevator = isNearElevator;
@@ -121,6 +195,22 @@ public class ParkingSlot
         PositionY = y ?? PositionY;
         PositionZ = z ?? PositionZ;
         RotationY = rotationY ?? RotationY;
+        Row = row ?? Row;
+        Col = col ?? Col;
+        if (!string.IsNullOrWhiteSpace(orientation))
+        {
+            Orientation = orientation.Trim().ToLowerInvariant();
+        }
+
+        if (width.HasValue && width.Value > 0)
+        {
+            Width = width.Value;
+        }
+
+        if (height.HasValue && height.Value > 0)
+        {
+            Height = height.Value;
+        }
     }
 
     public void Delete(Guid deletedBy)
@@ -143,6 +233,7 @@ public class ParkingSlot
     public void MarkAsMaintenance()
     {
         Status = SlotStatus.Maintenance;
+        PendingStatus = null;
         CurrentPlateNumber = null;
         ReservedByUserId = null;
         ReservedUntil = null;

@@ -1,7 +1,6 @@
 using FluentValidation;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Text;
-using SmartParking.Parking.Domain.Enums;
 
 namespace SmartParking.Parking.Application.Features.ParkingLots.Common;
 
@@ -90,7 +89,7 @@ public abstract class ParkingLotInputValidator<T> : AbstractValidator<T> where T
             .WithMessage(ParkingLotMessages.SearchRadiusInvalid);
 
         RuleFor(x => x.SupportedVehicleTypes)
-            .Must(list => list == null || list.All(t => string.Equals(t?.Trim(), nameof(SupportedVehicleTypes.Car), StringComparison.OrdinalIgnoreCase)))
+            .Must(list => list == null || list.All(t => ParkingLotFieldParser.TryParseVehicleType(t, out _)))
             .WithMessage(ParkingLotMessages.VehicleTypeUnsupported);
     }
 }

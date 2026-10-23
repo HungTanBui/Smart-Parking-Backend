@@ -28,6 +28,20 @@ public static class ParkingLotInputMapper
             }
         }
 
+        var vehicleTypes = SupportedVehicleTypes.None;
+        foreach (var value in input.SupportedVehicleTypes ?? [])
+        {
+            if (ParkingLotFieldParser.TryParseVehicleType(value, out var vehicleType))
+            {
+                vehicleTypes |= vehicleType;
+            }
+        }
+
+        if (vehicleTypes == SupportedVehicleTypes.None)
+        {
+            vehicleTypes = SupportedVehicleTypes.Car;
+        }
+
         return new ParkingLotDetails(
             Name: TextNormalizer.CollapseSpaces(input.Name)!,
             Address: TextNormalizer.CollapseSpaces(input.Address)!,
@@ -44,6 +58,6 @@ public static class ParkingLotInputMapper
             IsCovered: input.IsCovered,
             Amenities: amenities,
             SearchRadiusMeters: input.SearchRadiusMeters ?? ParkingLot.DefaultSearchRadiusMeters,
-            SupportedVehicleTypes: SupportedVehicleTypes.Car);
+            SupportedVehicleTypes: vehicleTypes);
     }
 }

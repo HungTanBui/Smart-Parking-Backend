@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 
@@ -21,7 +22,13 @@ public record ParkingSlotDto(
     string? CurrentPlateNumber,
     Guid? ReservedByUserId,
     DateTime? ReservedUntil,
-    DateTime LastStatusChangedAt
+    DateTime LastStatusChangedAt,
+    SlotStatus? PendingStatus = null,
+    int? Row = null,
+    int? Col = null,
+    string? Orientation = "vertical",
+    float Width = 2.5f,
+    float Height = 5.0f
 )
 {
     /// <summary>
@@ -46,10 +53,17 @@ public record ParkingSlotDto(
         s.CurrentPlateNumber,
         s.ReservedByUserId,
         s.ReservedUntil,
-        s.LastStatusChangedAt);
+        s.LastStatusChangedAt,
+        s.PendingStatus,
+        s.Row,
+        s.Col,
+        s.Orientation,
+        s.Width,
+        s.Height);
 }
 
 public record UpdateSlotStatusRequest(
+    [property: JsonConverter(typeof(JsonStringEnumConverter))]
     SlotStatus Status,
     string? PlateNumber = null,
     Guid? ReservedByUserId = null,

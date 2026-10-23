@@ -10,7 +10,10 @@ namespace SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInf
 /// Overview of one lot for the 3D viewer. Without <paramref name="LotId"/> it is the default lot (the oldest one =
 /// the seeded 3D lot), as before. With a lotId, a missing or deactivated lot gives 404.
 /// </summary>
-public record GetFacilityInfoQuery(Guid? LotId = null) : IRequest<ParkingFacilityInfoDto>;
+public record GetFacilityInfoQuery(string? LotId = null) : IRequest<ParkingFacilityInfoDto>
+{
+    public GetFacilityInfoQuery(Guid? lotId) : this(lotId?.ToString()) { }
+}
 
 /// <summary>
 /// Xử lý truy vấn lấy toàn bộ thông tin cơ sở hạ tầng bãi xe, số tầng, số ô đỗ và trạng thái hoạt động hiện tại.
@@ -33,12 +36,25 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
     /// </summary>
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
-        ParkingLot? lot;
+        ParkingLot? lot = null;
         List<ParkingSlot> allSlots;
 
-        if (request.LotId.HasValue)
+        if (!string.IsNullOrWhiteSpace(request.LotId))
         {
-            lot = await _lotRepository.GetSummaryAsync(request.LotId.Value, cancellationToken);
+            var search = request.LotId.Trim();
+            if (Guid.TryParse(search, out var lotGuid))
+            {
+                lot = await _lotRepository.GetSummaryAsync(lotGuid, cancellationToken);
+            }
+            if (lot == null)
+            {
+                lot = await _lotRepository.GetByCodeAsync(search, cancellationToken);
+            }
+            if (lot == null && (search.Equals("lot-central", StringComparison.OrdinalIgnoreCase) || search.Equals("central", StringComparison.OrdinalIgnoreCase)))
+            {
+                lot = await _lotRepository.GetByCodeAsync("bai-xe-nguyen-hue", cancellationToken);
+            }
+
             if (lot == null || !lot.IsActive)
             {
                 throw new KeyNotFoundException("Không tìm thấy bãi đỗ.");
@@ -67,6 +83,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         var occupiedCount = allSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Occupied);
         var reservedCount = allSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Reserved);
         var maintenanceCount = allSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Maintenance);
+        var unavailableCount = allSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Unavailable);
 
         var floorSummaries = fullLot.Floors.OrderBy(f => f.FloorNumber).Select(f =>
         {
@@ -97,7 +114,8 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             floorSummaries,
             // Tọa độ decimal (Sprint3); (0, 0) = chưa cấu hình trên DB cũ → trả null như trước
             hasCoordinates ? (double)lot.Latitude : null,
-            hasCoordinates ? (double)lot.Longitude : null
+            hasCoordinates ? (double)lot.Longitude : null,
+            unavailableCount
         );
     }
 }

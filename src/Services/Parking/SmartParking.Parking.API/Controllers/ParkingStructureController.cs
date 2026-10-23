@@ -107,6 +107,46 @@ public class ParkingStructureController : ApiControllerBase
         return Ok(ApiResponse<object>.Ok(null!, ParkingStructureMessages.FloorDeleted));
     }
 
+    /// <summary>Lưu sơ đồ bố trí 2D/3D của tầng (Admin).</summary>
+    [HttpPut("floors/{floorId:guid}/layout")]
+    [HttpPost("floors/{floorId:guid}/layout")]
+    [ProducesResponseType(typeof(ApiResponse<SaveFloorLayoutResultDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SaveFloorLayout(
+        Guid lotId,
+        Guid floorId,
+        [FromBody] SaveFloorLayoutRequest request,
+        CancellationToken cancellationToken)
+    {
+        var items = request.EffectiveSlots?
+            .Select(x => new FloorSlotLayoutItemInput(
+                x.Id,
+                x.EffectiveSlotType,
+                x.IsNearElevator,
+                x.Row,
+                x.Col,
+                x.Orientation,
+                x.Width,
+                x.Height,
+                x.PositionX,
+                x.PositionY,
+                x.PositionZ,
+                x.RotationY))
+            .ToList();
+
+        var result = await Sender.Send(
+            new SaveFloorLayoutCommand(lotId, floorId, GetUserId(), items),
+            cancellationToken);
+
+        await _hubContext.Clients.Group($"floor_{floorId}")
+            .FloorLayoutUpdated(lotId, floorId);
+        await _hubContext.Clients.Group($"lot_{lotId}")
+            .FloorLayoutUpdated(lotId, floorId);
+        await _hubContext.Clients.All
+            .FloorLayoutUpdated(lotId, floorId);
+
+        return Ok(ApiResponse<SaveFloorLayoutResultDto>.Ok(result, ParkingStructureMessages.FloorLayoutSaved));
+    }
+
     // ── Zones ────────────────────────────────────────────────────────────
 
     /// <summary>Danh sách khu của một tầng.</summary>
@@ -175,15 +215,50 @@ public class ParkingStructureController : ApiControllerBase
             ApiResponse<BulkCreateSlotsResult>.Ok(result, string.Format(ParkingStructureMessages.SlotsCreated, result.Slots.Count)));
     }
 
-    /// <summary>Sửa ô (Admin): loại ô, gần thang máy, tọa độ 3D (tùy chọn).</summary>
+    /// <summary>Sửa ô (Admin): loại ô, gần thang máy, tọa độ 2D/3D (tùy chọn).</summary>
     [HttpPut("slots/{slotId:guid}")]
     [ProducesResponseType(typeof(ApiResponse<ManagedSlotDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateSlot(Guid lotId, Guid slotId, [FromBody] UpdateSlotRequest request, CancellationToken cancellationToken)
     {
         var slot = await Sender.Send(new UpdateSlotCommand(
             lotId, slotId, GetUserId(), request.SlotType, request.IsNearElevator,
-            request.PositionX, request.PositionY, request.PositionZ, request.RotationY), cancellationToken);
+            request.PositionX, request.PositionY, request.PositionZ, request.RotationY,
+            request.Row, request.Col, request.Orientation, request.Width, request.Height), cancellationToken);
         return Ok(ApiResponse<ManagedSlotDto>.Ok(slot, ParkingStructureMessages.SlotUpdated));
+    }
+
+    /// <summary>Cập nhật hàng loạt loại ô / trạng thái ô đỗ với Safety Switch (OR-LOT-04, OR-LOT-05).</summary>
+    [HttpPatch("slots/batch")]
+    [ProducesResponseType(typeof(ApiResponse<BatchUpdateSlotsResultDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> BatchUpdateSlots(
+        Guid lotId,
+        [FromBody] BatchUpdateSlotsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(
+            new BatchUpdateSlotsCommand(
+                lotId,
+                GetUserId(),
+                request.SlotIds,
+                request.SlotType,
+                request.Status,
+                request.ApplySafetySwitch),
+            cancellationToken);
+
+        foreach (var floorGroup in result.RawSlots.GroupBy(s => s.FloorId))
+        {
+            var floorSlots = floorGroup.ToList();
+            await _hubContext.Clients.Group($"floor_{floorGroup.Key}")
+                .SlotsBatchUpdated(lotId, floorGroup.Key, floorSlots);
+            await _hubContext.Clients.Group($"lot_{lotId}")
+                .SlotsBatchUpdated(lotId, floorGroup.Key, floorSlots);
+            await _hubContext.Clients.All
+                .SlotsBatchUpdated(lotId, floorGroup.Key, floorSlots);
+        }
+
+        return Ok(ApiResponse<BatchUpdateSlotsResultDto>.Ok(
+            result,
+            string.Format(ParkingStructureMessages.SlotsBatchUpdated, result.UpdatedCount)));
     }
 
     /// <summary>Xóa ô (xóa mềm, giữ lịch sử). Ô đang đỗ hoặc đã đặt trước → 409.</summary>

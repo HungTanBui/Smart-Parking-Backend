@@ -51,7 +51,7 @@ public static partial class StructureRules
 
     public static bool IsValidCodePart(string? value) => value != null && CodePart().IsMatch(value.Trim().ToUpperInvariant());
 
-    /// <summary>Slot type by name only (Standard, VIP, Handicap, EV, SubscriptionOnly), case-insensitive.</summary>
+    /// <summary>Slot type by name only (Standard, VIP, Handicap, EV, SubscriptionOnly, Motorbike), case-insensitive.</summary>
     public static bool TryParseSlotType(string? value, out SlotType slotType)
     {
         slotType = SlotType.Standard;
@@ -70,6 +70,21 @@ public static partial class StructureRules
                && Enum.TryParse(value.Trim(), ignoreCase: true, out status)
                && Enum.IsDefined(status);
     }
+
+    /// <summary>Slot status by name only (Available, Reserved, Occupied, Maintenance, Unavailable), case-insensitive.</summary>
+    public static bool TryParseSlotStatus(string? value, out SlotStatus status)
+    {
+        status = SlotStatus.Available;
+        return !string.IsNullOrWhiteSpace(value)
+               && !int.TryParse(value, out _)
+               && Enum.TryParse(value.Trim(), ignoreCase: true, out status)
+               && Enum.IsDefined(status);
+    }
+
+    public static bool IsValidOrientation(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+        || string.Equals(value.Trim(), "vertical", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(value.Trim(), "horizontal", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsValidCoordinate(float? value) =>
         value == null || (float.IsFinite(value.Value) && Math.Abs(value.Value) <= MaxCoordinate);

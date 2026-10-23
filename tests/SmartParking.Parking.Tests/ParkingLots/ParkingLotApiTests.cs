@@ -104,6 +104,18 @@ public class ParkingLotApiTests : ParkingApiTestBase
         third.Code.Should().Be($"bai-do-xe-da-nang-{tag}-3");
     }
 
+    [Fact]
+    public async Task S03c_SupportsCarAndMotorbikeVehicleTypes()
+    {
+        var admin = NewAdmin();
+        var body = With(LotBody($"Bãi hỗn hợp {Tag()}"), "supportedVehicleTypes", new[] { "Car", "Motorbike" });
+
+        var result = await CreateAsync(body, admin);
+
+        result.Status.Should().Be(HttpStatusCode.Created, result.Body);
+        result.Data!.SupportedVehicleTypes.Should().Equal("Car", "Motorbike");
+    }
+
     // ── 4. Validation ───────────────────────────────────────────────────
 
     public static TheoryData<string, object?, string> InvalidFields => new()
@@ -121,7 +133,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         { "openTime", "25:00", "openTime" },
         { "closeTime", "06:00", "closeTime" },
         { "amenities", new[] { "Pool" }, "amenities" },
-        { "supportedVehicleTypes", new[] { "Motorbike" }, "supportedVehicleTypes" },
+        { "supportedVehicleTypes", new[] { "Truck" }, "supportedVehicleTypes" },
         { "searchRadiusMeters", 50, "searchRadiusMeters" },
         { "entranceLongitude", null, "entranceLatitude" },
         { "code", "Có Dấu!", "code" },
@@ -365,7 +377,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         (await ListAsync($"?search=DONG DA {tag}")).Data!.Items.Select(x => x.Id).Should().Equal(c.Id);
         (await ListAsync($"?search=nguyen hue moi {tag}")).Data!.Items.Select(x => x.Id).Should().Equal(b.Id);
         (await ListAsync("?search=bach dang, hai chau")).Data!.Items.Should().Contain(x => x.Id == a.Id, "address is searched too");
-        (await ListAsync("?search=nguyen hue")).Data!.Items.Should().Contain(x => x.Code == ParkingDataSeeder.SeedLotCode, "the seeded 'Bãi xe Nguyễn Huệ'");
+        (await ListAsync("?search=to hien thanh")).Data!.Items.Should().Contain(x => x.Code == ParkingDataSeeder.SeedLotCode, "the seeded 'Bãi xe nhiều tầng A'");
 
         var maintenance = await ListAsync($"?search={tag}&status=maintenance");
         maintenance.Data!.Items.Select(x => x.Id).Should().Equal(c.Id);

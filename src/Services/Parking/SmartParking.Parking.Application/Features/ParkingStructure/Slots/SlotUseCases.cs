@@ -152,7 +152,7 @@ public class BulkCreateSlotsHandler : IRequestHandler<BulkCreateSlotsCommand, Bu
 
 // ── Update ───────────────────────────────────────────────────────────────
 
-/// <summary>Updates type, "near elevator" and (optionally) the 3D position of one slot. Status is changed by the slots API.</summary>
+/// <summary>Updates type, "near elevator" and (optionally) the 2D/3D layout of one slot. Status is changed by the slots API.</summary>
 public record UpdateSlotCommand(
     Guid LotId,
     Guid SlotId,
@@ -162,7 +162,12 @@ public record UpdateSlotCommand(
     float? PositionX,
     float? PositionY,
     float? PositionZ,
-    float? RotationY
+    float? RotationY,
+    int? Row = null,
+    int? Col = null,
+    string? Orientation = null,
+    float? Width = null,
+    float? Height = null
 ) : IRequest<ManagedSlotDto>;
 
 public class UpdateSlotCommandValidator : AbstractValidator<UpdateSlotCommand>
@@ -173,6 +178,11 @@ public class UpdateSlotCommandValidator : AbstractValidator<UpdateSlotCommand>
             .Cascade(CascadeMode.Stop)
             .NotEmpty().WithMessage(ParkingStructureMessages.SlotTypeRequired)
             .Must(v => StructureRules.TryParseSlotType(v, out _)).WithMessage(ParkingStructureMessages.SlotTypeInvalid);
+
+        RuleFor(x => x.Orientation)
+            .Must(StructureRules.IsValidOrientation)
+            .When(x => x.Orientation != null)
+            .WithMessage(ParkingStructureMessages.OrientationInvalid);
 
         RuleFor(x => x.PositionX).Must(StructureRules.IsValidCoordinate).WithMessage(ParkingStructureMessages.CoordinateInvalid);
         RuleFor(x => x.PositionY).Must(StructureRules.IsValidCoordinate).WithMessage(ParkingStructureMessages.CoordinateInvalid);
@@ -202,7 +212,19 @@ public class UpdateSlotHandler : IRequestHandler<UpdateSlotCommand, ManagedSlotD
         var slot = await _slots.GetInLotAsync(lot.Id, request.SlotId, cancellationToken) ?? throw StructureRules.SlotNotFound();
         StructureRules.TryParseSlotType(request.SlotType, out var slotType);
 
-        slot.UpdateLayout(slotType, request.IsNearElevator, request.PositionX, request.PositionY, request.PositionZ, request.RotationY);
+        slot.UpdateLayout(
+            slotType,
+            request.IsNearElevator,
+            request.PositionX,
+            request.PositionY,
+            request.PositionZ,
+            request.RotationY,
+            request.Row,
+            request.Col,
+            request.Orientation,
+            request.Width,
+            request.Height);
+
         lot.RecordStructureChange(
             await _floors.CountByLotAsync(lot.Id, cancellationToken),
             await _slots.CountByLotAsync(lot.Id, cancellationToken),
@@ -210,6 +232,249 @@ public class UpdateSlotHandler : IRequestHandler<UpdateSlotCommand, ManagedSlotD
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return ManagedSlotDto.From(slot, slot.Zone.ZoneCode);
+    }
+}
+
+// ── Batch Update Slots (OR-LOT-04, OR-LOT-05) ────────────────────────────
+
+public record BatchUpdateSlotsCommand(
+    Guid LotId,
+    Guid AdminId,
+    IReadOnlyList<Guid>? SlotIds,
+    string? SlotType,
+    string? Status,
+    bool ApplySafetySwitch = true
+) : IRequest<BatchUpdateSlotsResultDto>;
+
+public class BatchUpdateSlotsCommandValidator : AbstractValidator<BatchUpdateSlotsCommand>
+{
+    public BatchUpdateSlotsCommandValidator()
+    {
+        RuleFor(x => x.SlotIds)
+            .Must(ids => ids is { Count: > 0 })
+            .WithMessage(ParkingStructureMessages.SlotIdsRequired);
+
+        RuleFor(x => x)
+            .Must(x => !string.IsNullOrWhiteSpace(x.SlotType) || !string.IsNullOrWhiteSpace(x.Status))
+            .WithMessage(ParkingStructureMessages.BatchChangeRequired)
+            .OverridePropertyName("slotType");
+
+        RuleFor(x => x.SlotType)
+            .Must(v => StructureRules.TryParseSlotType(v, out _))
+            .When(x => !string.IsNullOrWhiteSpace(x.SlotType))
+            .WithMessage(ParkingStructureMessages.SlotTypeInvalid);
+
+        RuleFor(x => x.Status)
+            .Must(v => StructureRules.TryParseSlotStatus(v, out _))
+            .When(x => !string.IsNullOrWhiteSpace(x.Status))
+            .WithMessage(ParkingStructureMessages.SlotStatusInvalid);
+    }
+}
+
+public class BatchUpdateSlotsHandler : IRequestHandler<BatchUpdateSlotsCommand, BatchUpdateSlotsResultDto>
+{
+    private readonly IParkingLotRepository _lots;
+    private readonly IParkingFloorRepository _floors;
+    private readonly IParkingSlotRepository _slots;
+    private readonly IUnitOfWork _unitOfWork;
+
+    public BatchUpdateSlotsHandler(
+        IParkingLotRepository lots,
+        IParkingFloorRepository floors,
+        IParkingSlotRepository slots,
+        IUnitOfWork unitOfWork)
+    {
+        _lots = lots;
+        _floors = floors;
+        _slots = slots;
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<BatchUpdateSlotsResultDto> Handle(BatchUpdateSlotsCommand request, CancellationToken cancellationToken)
+    {
+        var lot = await StructureRules.GetLotForUpdateAsync(_lots, request.LotId, cancellationToken);
+        var distinctIds = request.SlotIds!.Distinct().ToList();
+        var slots = await _slots.GetByIdsInLotAsync(lot.Id, distinctIds, cancellationToken);
+
+        if (slots.Count != distinctIds.Count)
+        {
+            throw StructureRules.SlotNotFound();
+        }
+
+        SlotType? targetType = null;
+        if (!string.IsNullOrWhiteSpace(request.SlotType) && StructureRules.TryParseSlotType(request.SlotType, out var parsedType))
+        {
+            targetType = parsedType;
+        }
+
+        SlotStatus? targetStatus = null;
+        if (!string.IsNullOrWhiteSpace(request.Status) && StructureRules.TryParseSlotStatus(request.Status, out var parsedStatus))
+        {
+            targetStatus = parsedStatus;
+        }
+
+        var safetySwitchArmedCount = 0;
+        foreach (var slot in slots)
+        {
+            if (targetType.HasValue)
+            {
+                slot.UpdateSlotType(targetType.Value);
+            }
+
+            if (targetStatus.HasValue)
+            {
+                slot.ApplyAdminStatus(
+                    targetStatus.Value,
+                    request.ApplySafetySwitch,
+                    out var previousStatus,
+                    out var safetySwitchArmed);
+
+                if (safetySwitchArmed)
+                {
+                    safetySwitchArmedCount++;
+                }
+                else if (previousStatus.HasValue)
+                {
+                    slot.StatusHistories.Add(SlotStatusHistory.Create(
+                        slot.Id,
+                        previousStatus.Value,
+                        slot.Status,
+                        "Batch status update",
+                        request.AdminId.ToString(),
+                        slot.CurrentPlateNumber));
+                }
+            }
+        }
+
+        lot.RecordStructureChange(
+            await _floors.CountByLotAsync(lot.Id, cancellationToken),
+            await _slots.CountByLotAsync(lot.Id, cancellationToken),
+            request.AdminId);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return new BatchUpdateSlotsResultDto(
+            UpdatedCount: slots.Count,
+            SafetySwitchArmedCount: safetySwitchArmedCount,
+            Slots: slots.Select(s => ManagedSlotDto.From(s, s.Zone?.ZoneCode ?? string.Empty)).ToList(),
+            RawSlots: slots.Select(ParkingSlotDto.From).ToList());
+    }
+}
+
+// ── Save Floor Layout (2D & 3D Architectural Grid Sync) ──────────────────
+
+public record FloorSlotLayoutItemInput(
+    Guid Id,
+    string? SlotType,
+    bool? IsNearElevator,
+    int? Row,
+    int? Col,
+    string? Orientation,
+    float? Width,
+    float? Height,
+    float? PositionX,
+    float? PositionY,
+    float? PositionZ,
+    float? RotationY);
+
+public record SaveFloorLayoutCommand(
+    Guid LotId,
+    Guid FloorId,
+    Guid AdminId,
+    IReadOnlyList<FloorSlotLayoutItemInput>? Slots
+) : IRequest<SaveFloorLayoutResultDto>;
+
+public class SaveFloorLayoutCommandValidator : AbstractValidator<SaveFloorLayoutCommand>
+{
+    public SaveFloorLayoutCommandValidator()
+    {
+        RuleFor(x => x.Slots)
+            .NotNull()
+            .WithMessage(ParkingStructureMessages.SlotIdsRequired);
+
+        RuleForEach(x => x.Slots).ChildRules(item =>
+        {
+            item.RuleFor(x => x.SlotType)
+                .Must(v => StructureRules.TryParseSlotType(v, out _))
+                .When(x => !string.IsNullOrWhiteSpace(x.SlotType))
+                .WithMessage(ParkingStructureMessages.SlotTypeInvalid);
+
+            item.RuleFor(x => x.Orientation)
+                .Must(StructureRules.IsValidOrientation)
+                .When(x => x.Orientation != null)
+                .WithMessage(ParkingStructureMessages.OrientationInvalid);
+
+            item.RuleFor(x => x.PositionX).Must(StructureRules.IsValidCoordinate).WithMessage(ParkingStructureMessages.CoordinateInvalid);
+            item.RuleFor(x => x.PositionY).Must(StructureRules.IsValidCoordinate).WithMessage(ParkingStructureMessages.CoordinateInvalid);
+            item.RuleFor(x => x.PositionZ).Must(StructureRules.IsValidCoordinate).WithMessage(ParkingStructureMessages.CoordinateInvalid);
+            item.RuleFor(x => x.RotationY).Must(StructureRules.IsValidCoordinate).WithMessage(ParkingStructureMessages.CoordinateInvalid);
+        });
+    }
+}
+
+public class SaveFloorLayoutHandler : IRequestHandler<SaveFloorLayoutCommand, SaveFloorLayoutResultDto>
+{
+    private readonly IParkingLotRepository _lots;
+    private readonly IParkingFloorRepository _floors;
+    private readonly IParkingSlotRepository _slots;
+    private readonly IUnitOfWork _unitOfWork;
+
+    public SaveFloorLayoutHandler(
+        IParkingLotRepository lots,
+        IParkingFloorRepository floors,
+        IParkingSlotRepository slots,
+        IUnitOfWork unitOfWork)
+    {
+        _lots = lots;
+        _floors = floors;
+        _slots = slots;
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<SaveFloorLayoutResultDto> Handle(SaveFloorLayoutCommand request, CancellationToken cancellationToken)
+    {
+        var lot = await StructureRules.GetLotForUpdateAsync(_lots, request.LotId, cancellationToken);
+        var floor = await _floors.GetAsync(lot.Id, request.FloorId, cancellationToken) ?? throw StructureRules.FloorNotFound();
+
+        var existingSlots = await _slots.GetTrackedByFloorInLotAsync(lot.Id, floor.Id, cancellationToken);
+        var slotMap = existingSlots.ToDictionary(s => s.Id);
+
+        var syncedCount = 0;
+        foreach (var item in request.Slots ?? Array.Empty<FloorSlotLayoutItemInput>())
+        {
+            if (!slotMap.TryGetValue(item.Id, out var slot))
+            {
+                continue;
+            }
+
+            var slotType = !string.IsNullOrWhiteSpace(item.SlotType) && StructureRules.TryParseSlotType(item.SlotType, out var parsedType)
+                ? parsedType
+                : slot.SlotType;
+
+            slot.UpdateLayout(
+                slotType,
+                item.IsNearElevator ?? slot.IsNearElevator,
+                item.PositionX,
+                item.PositionY,
+                item.PositionZ,
+                item.RotationY,
+                item.Row,
+                item.Col,
+                item.Orientation,
+                item.Width,
+                item.Height);
+
+            syncedCount++;
+        }
+
+        lot.RecordStructureChange(
+            await _floors.CountByLotAsync(lot.Id, cancellationToken),
+            await _slots.CountByLotAsync(lot.Id, cancellationToken),
+            request.AdminId);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return new SaveFloorLayoutResultDto(floor.Id, syncedCount);
     }
 }
 

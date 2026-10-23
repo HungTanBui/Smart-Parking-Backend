@@ -21,6 +21,18 @@ public static class ParkingLotFieldParser
                && Enum.IsDefined(amenity);
     }
 
+    /// <summary>Supported vehicle type by name only (Car / Motorbike, case-insensitive); numbers and combined flags are rejected.</summary>
+    public static bool TryParseVehicleType(string? value, out SupportedVehicleTypes vehicleType)
+    {
+        vehicleType = SupportedVehicleTypes.None;
+        return !string.IsNullOrWhiteSpace(value)
+               && !value.Contains(',')
+               && !int.TryParse(value, out _)
+               && Enum.TryParse(value.Trim(), ignoreCase: true, out vehicleType)
+               && vehicleType != SupportedVehicleTypes.None
+               && Enum.IsDefined(vehicleType);
+    }
+
     /// <summary>Lot status by name only (Open / Closed / Maintenance, case-insensitive).</summary>
     public static bool TryParseStatus(string? value, out ParkingLotStatus status)
     {
