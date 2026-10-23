@@ -51,7 +51,7 @@ public static partial class StructureRules
 
     public static bool IsValidCodePart(string? value) => value != null && CodePart().IsMatch(value.Trim().ToUpperInvariant());
 
-    /// <summary>Slot type by name only (Standard, VIP, Handicap, EV, SubscriptionOnly, Motorbike), case-insensitive.</summary>
+    /// <summary>Slot type by name only (Standard, VIP, Handicap, EV, SubscriptionOnly), case-insensitive.</summary>
     public static bool TryParseSlotType(string? value, out SlotType slotType)
     {
         slotType = SlotType.Standard;

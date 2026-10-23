@@ -48,7 +48,7 @@ public static class ParkingStructureMessages
     public const string SlotCountInvalid = "Số ô tạo mỗi lần phải từ 1 đến 200.";
     public const string StartNumberInvalid = "Số bắt đầu phải từ 1 đến 999.";
     public const string SlotTypeRequired = "Vui lòng chọn loại ô.";
-    public const string SlotTypeInvalid = "Loại ô phải là Standard, VIP, Handicap, EV, SubscriptionOnly hoặc Motorbike.";
+    public const string SlotTypeInvalid = "Loại ô phải là Standard, VIP, Handicap, EV hoặc SubscriptionOnly.";
     public const string SlotStatusInvalid = "Trạng thái ô phải là Available, Reserved, Occupied, Maintenance hoặc Unavailable.";
     public const string SlotIdsRequired = "Vui lòng chọn ít nhất một ô đỗ.";
     public const string BatchChangeRequired = "Vui lòng chọn loại ô hoặc trạng thái cần cập nhật.";

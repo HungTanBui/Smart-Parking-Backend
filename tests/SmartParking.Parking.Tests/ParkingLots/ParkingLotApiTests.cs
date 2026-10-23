@@ -105,15 +105,20 @@ public class ParkingLotApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task S03c_SupportsCarAndMotorbikeVehicleTypes()
+    public async Task S03c_OnlyCarsAreSupported()
     {
+        // The system supports cars only (OR-LOT-10): motorbikes are rejected
         var admin = NewAdmin();
         var body = With(LotBody($"Bãi hỗn hợp {Tag()}"), "supportedVehicleTypes", new[] { "Car", "Motorbike" });
 
         var result = await CreateAsync(body, admin);
 
-        result.Status.Should().Be(HttpStatusCode.Created, result.Body);
-        result.Data!.SupportedVehicleTypes.Should().Equal("Car", "Motorbike");
+        result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
+        result.Errors!.Values.SelectMany(v => v).Should().Contain("Loại phương tiện không hợp lệ. Hệ thống chỉ hỗ trợ ô tô (Car).");
+
+        var car = await CreateAsync(With(LotBody($"Bãi ô tô {Tag()}"), "supportedVehicleTypes", new[] { "car" }), admin);
+        car.Status.Should().Be(HttpStatusCode.Created, car.Body);
+        car.Data!.SupportedVehicleTypes.Should().Equal("Car");
     }
 
     // ── 4. Validation ───────────────────────────────────────────────────

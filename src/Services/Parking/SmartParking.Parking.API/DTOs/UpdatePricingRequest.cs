@@ -12,11 +12,9 @@ public class UpdatePricingRequest
     public int? FirstBlockMinutes { get; init; }
     public long? FirstBlockPrice { get; init; }
     public long? HourlyPrice { get; init; }
-    public long? HourlyMotorbikePrice { get; init; }
     public int? ExtendedBlockMinutes { get; init; }
     public long? ExtendedBlockPrice { get; init; }
     public long? OvernightFee { get; init; }
-    public long? OvernightMotorbikeFee { get; init; }
     public string? OvernightStart { get; init; }
     public string? OvernightEnd { get; init; }
     public long? MonthlyFee { get; init; }

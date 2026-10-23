@@ -38,7 +38,7 @@ public static class ParkingLotMessages
     public const string HeightLimitInvalid = "Giới hạn chiều cao phải từ 1,5 đến 5,0 mét.";
     public const string AmenityInvalid = "Tiện ích không hợp lệ. Chỉ chấp nhận: EvCharging, AccessibleSlots, Security24h, Camera.";
     public const string SearchRadiusInvalid = "Bán kính tìm kiếm phải từ 100 đến 10.000 mét.";
-    public const string VehicleTypeUnsupported = "Loại phương tiện không hợp lệ. Chỉ chấp nhận: Car, Motorbike.";
+    public const string VehicleTypeUnsupported = "Loại phương tiện không hợp lệ. Hệ thống chỉ hỗ trợ ô tô (Car).";
     public const string StatusRequired = "Vui lòng chọn trạng thái.";
     public const string StatusInvalid = "Trạng thái phải là Open, Closed hoặc Maintenance.";
     public const string ReasonTooLong = "Lý do tối đa 500 ký tự.";
