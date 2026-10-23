@@ -35,6 +35,7 @@ services:
       - ConnectionStrings__IdentityDb=Server=sqlserver;Database=SmartParking_Identity;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
       - JwtSettings__Secret=${JWT_SECRET:-SuperSecretKeyForSmartParkingSystem_MakeItAtLeast32BytesLong!}
+      - GoogleSettings__ClientId=${GOOGLE_CLIENT_ID}
       - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL:-your-gmail@gmail.com}
       - MailSettings__Password=${MAIL_PASSWORD:-your-gmail-app-password}
     depends_on:
