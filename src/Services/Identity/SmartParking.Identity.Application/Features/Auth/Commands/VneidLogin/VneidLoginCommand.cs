@@ -20,7 +20,7 @@ public record VneidLoginCommand(
     string? DeviceInfo = null
 ) : IRequest<VneidLoginResult>;
 
-public record VneidLoginResult(LoginResult? Login, string? EmailTicket, bool EmailCodeSent = false)
+public record VneidLoginResult(LoginResult? Login, string? EmailTicket, bool EmailCodeSent = false, DateTimeOffset? TicketExpiresAt = null)
 {
     public bool RequiresEmail => EmailTicket != null;
 }
