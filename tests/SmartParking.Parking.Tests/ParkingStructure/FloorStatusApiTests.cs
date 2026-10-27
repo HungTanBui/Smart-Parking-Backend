@@ -21,7 +21,7 @@ public class FloorStatusApiTests : ParkingApiTestBase
 
     public FloorStatusApiTests(ParkingApiFactory factory) : base(factory) { }
 
-    private static string FloorStatus(Guid lotId, Guid floorId) => $"{Base}/{lotId}/floors/{floorId}/status";
+    private static string FloorStatus(Guid lotId, Guid floorId) => $"{ManagerBase}/{lotId}/floors/{floorId}/status";
 
     private Task<ApiResult<FloorStatusChangeData>> ChangeFloorStatusAsync(Guid lotId, Guid floorId, object body, TestUser? user) =>
         PatchAsync<FloorStatusChangeData>(FloorStatus(lotId, floorId), body, user);
@@ -30,62 +30,63 @@ public class FloorStatusApiTests : ParkingApiTestBase
         PatchAsync<LegacySlotData>($"/api/v1/slots/{code}/status?lotId={lotId}", new { status, plateNumber = "51K99999" }, null);
 
     /// <summary>A new lot with ground floor "G", zone A and 5 free slots G-A01..G-A05.</summary>
-    private async Task<(ParkingLotData Lot, FloorData Floor, ZoneData Zone)> CreateLotWithSlotsAsync(TestUser admin)
+    private async Task<(ParkingLotData Lot, FloorData Floor, ZoneData Zone)> CreateLotWithSlotsAsync(TestUser manager)
     {
-        var lot = await CreateOkAsync(admin);
-        var floor = (await PostAsync<FloorData>($"{Base}/{lot.Id}/floors", new { floorNumber = 0, name = "Tầng trệt" }, admin)).Data!;
-        var zone = (await PostAsync<ZoneData>($"{Base}/{lot.Id}/floors/{floor.Id}/zones", new { zoneCode = "A", zoneName = "Khu A" }, admin)).Data!;
-        var bulk = await PostAsync<BulkData>($"{Base}/{lot.Id}/zones/{zone.Id}/slots/bulk", new { count = 5 }, admin);
+        var lot = await CreateOkAsync(manager);
+        var floor = (await PostAsync<FloorData>($"{ManagerBase}/{lot.Id}/floors", new { floorNumber = 0, name = "Tầng trệt" }, manager)).Data!;
+        var zone = (await PostAsync<ZoneData>($"{ManagerBase}/{lot.Id}/floors/{floor.Id}/zones", new { zoneCode = "A", zoneName = "Khu A" }, manager)).Data!;
+        var bulk = await PostAsync<BulkData>($"{ManagerBase}/{lot.Id}/zones/{zone.Id}/slots/bulk", new { count = 5 }, manager);
         bulk.Status.Should().Be(HttpStatusCode.Created, bulk.Body);
         return (lot, floor, zone);
     }
 
     [Fact]
-    public async Task ChangeFloorStatus_NeedsAdmin()
+    public async Task ChangeFloorStatus_NeedsTheLotManager()
     {
-        var admin = NewAdmin();
-        var (lot, floor, _) = await CreateLotWithSlotsAsync(admin);
+        var manager = NewManager();
+        var (lot, floor, _) = await CreateLotWithSlotsAsync(manager);
         var body = new { status = "Maintenance" };
 
         (await ChangeFloorStatusAsync(lot.Id, floor.Id, body, null)).Status.Should().Be(HttpStatusCode.Unauthorized);
-        (await ChangeFloorStatusAsync(lot.Id, floor.Id, body, NewUser("Manager"))).Status.Should().Be(HttpStatusCode.Forbidden);
+        (await ChangeFloorStatusAsync(lot.Id, floor.Id, body, NewManager())).Status.Should().Be(HttpStatusCode.NotFound);
+        (await ChangeFloorStatusAsync(lot.Id, floor.Id, body, NewAdmin())).Status.Should().Be(HttpStatusCode.Forbidden);
         (await ChangeFloorStatusAsync(lot.Id, floor.Id, body, NewUser())).Status.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
     public async Task ChangeFloorStatus_Validation()
     {
-        var admin = NewAdmin();
-        var (lot, floor, _) = await CreateLotWithSlotsAsync(admin);
+        var manager = NewManager();
+        var (lot, floor, _) = await CreateLotWithSlotsAsync(manager);
 
-        (await ChangeFloorStatusAsync(lot.Id, floor.Id, new { }, admin)).Errors.Should().ContainKey("status");
+        (await ChangeFloorStatusAsync(lot.Id, floor.Id, new { }, manager)).Errors.Should().ContainKey("status");
 
-        var closed = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Closed" }, admin);
+        var closed = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Closed" }, manager);
         closed.Status.Should().Be(HttpStatusCode.BadRequest);
         closed.Errors!["status"].Should().Contain("Trạng thái tầng phải là Open hoặc Maintenance.");
 
-        (await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "1" }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
-        (await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Maintenance", reason = new string('x', 501) }, admin))
+        (await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "1" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Maintenance", reason = new string('x', 501) }, manager))
             .Errors.Should().ContainKey("reason");
 
-        var same = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "open" }, admin);
+        var same = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "open" }, manager);
         same.Status.Should().Be(HttpStatusCode.BadRequest);
         same.Message.Should().Be("Tầng đã ở trạng thái này.");
 
-        (await ChangeFloorStatusAsync(lot.Id, Guid.NewGuid(), new { status = "Maintenance" }, admin)).Status.Should().Be(HttpStatusCode.NotFound);
-        (await ChangeFloorStatusAsync(Guid.NewGuid(), floor.Id, new { status = "Maintenance" }, admin)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await ChangeFloorStatusAsync(lot.Id, Guid.NewGuid(), new { status = "Maintenance" }, manager)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await ChangeFloorStatusAsync(Guid.NewGuid(), floor.Id, new { status = "Maintenance" }, manager)).Status.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
     public async Task Maintenance_FreeSlotsUnavailableEverywhere_CarsThereCanLeave_ReopenRestores()
     {
-        var admin = NewAdmin();
-        var (lot, floor, zone) = await CreateLotWithSlotsAsync(admin);
+        var manager = NewManager();
+        var (lot, floor, zone) = await CreateLotWithSlotsAsync(manager);
         (await PatchSlotStatusAsync(lot.Id, "G-A01", Occupied)).Status.Should().Be(HttpStatusCode.OK);
         (await PatchSlotStatusAsync(lot.Id, "G-A02", Reserved)).Status.Should().Be(HttpStatusCode.OK);
 
-        // Put the floor under maintenance: allowed with cars on it, the admin is told how many
-        var change = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "maintenance", reason = "  Sơn lại vạch kẻ  " }, admin);
+        // Put the floor under maintenance: allowed with cars on it, the manager is told how many
+        var change = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "maintenance", reason = "  Sơn lại vạch kẻ  " }, manager);
         change.Status.Should().Be(HttpStatusCode.OK, change.Body);
         change.Message.Should().Be("Đã chuyển tầng sang bảo trì. Tầng còn 1 xe đang đỗ và 1 ô đã đặt trước: các xe này vẫn ra vào bình thường.");
         change.Data!.OccupiedCount.Should().Be(1);
@@ -94,13 +95,13 @@ public class FloorStatusApiTests : ParkingApiTestBase
         change.Data.Floor.StatusReason.Should().Be("Sơn lại vạch kẻ");
         change.Data.Floor.StatusChangedAt.Should().NotBeNull();
 
-        var floors = (await GetAsync<List<FloorData>>($"{Base}/{lot.Id}/floors")).Data!;
+        var floors = (await GetAsync<List<FloorData>>($"{ManagerBase}/{lot.Id}/floors")).Data!;
         floors.Single().Status.Should().Be("Maintenance");
 
         // Lot statistics: the 3 free slots count as maintenance
-        var stats = (await GetLotAsync(lot.Id, admin)).Data!;
+        var stats = (await GetAsync<ParkingLotData>(ManagerItemUrl(lot.Id), manager)).Data!;
         stats.Slots.Should().Be(new SlotStatsData(5, 0, 1, 1, 3, 40.0));
-        stats.UpdatedBy.Should().Be(admin.UserId);
+        stats.UpdatedBy.Should().Be(manager.UserId);
 
         // Old slots API and facility-info (2D / 3D maps) show the free slots as maintenance
         var legacy = (await GetAsync<List<LegacySlotData>>($"/api/v1/slots?lotId={lot.Id}")).Data!;
@@ -112,9 +113,9 @@ public class FloorStatusApiTests : ParkingApiTestBase
         facility.MaintenanceSlots.Should().Be(3);
         facility.Floors.Single().AvailableSlots.Should().Be(0);
 
-        // The admin structure tab keeps each slot's own status
-        var adminSlots = (await GetAsync<List<SlotData>>($"{Base}/{lot.Id}/zones/{zone.Id}/slots", admin)).Data!;
-        adminSlots.Count(s => s.Status == "Available").Should().Be(3);
+        // The manager structure tab keeps each slot's own status
+        var managerSlots = (await GetAsync<List<SlotData>>($"{ManagerBase}/{lot.Id}/zones/{zone.Id}/slots", manager)).Data!;
+        managerSlots.Count(s => s.Status == "Available").Should().Be(3);
 
         // No new car or booking on the floor
         var newCar = await PatchSlotStatusAsync(lot.Id, "G-A03", Occupied);
@@ -129,7 +130,7 @@ public class FloorStatusApiTests : ParkingApiTestBase
         leave.Data!.Status.Should().Be(Maintenance);
 
         // Reopen: free slots are available again
-        var reopen = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Open" }, admin);
+        var reopen = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Open" }, manager);
         reopen.Status.Should().Be(HttpStatusCode.OK, reopen.Body);
         reopen.Message.Should().Be("Đã mở lại tầng.");
         reopen.Data!.Floor.Status.Should().Be("Open");
@@ -142,13 +143,13 @@ public class FloorStatusApiTests : ParkingApiTestBase
     [Fact]
     public async Task Maintenance_EmptyFloor_PlainMessage_OtherFloorsUntouched()
     {
-        var admin = NewAdmin();
-        var (lot, floor, _) = await CreateLotWithSlotsAsync(admin);
-        var first = (await PostAsync<FloorData>($"{Base}/{lot.Id}/floors", new { floorNumber = 1, name = "Tầng 1" }, admin)).Data!;
-        var zoneB = (await PostAsync<ZoneData>($"{Base}/{lot.Id}/floors/{first.Id}/zones", new { zoneCode = "B", zoneName = "Khu B" }, admin)).Data!;
-        await PostAsync<BulkData>($"{Base}/{lot.Id}/zones/{zoneB.Id}/slots/bulk", new { count = 2 }, admin);
+        var manager = NewManager();
+        var (lot, floor, _) = await CreateLotWithSlotsAsync(manager);
+        var first = (await PostAsync<FloorData>($"{ManagerBase}/{lot.Id}/floors", new { floorNumber = 1, name = "Tầng 1" }, manager)).Data!;
+        var zoneB = (await PostAsync<ZoneData>($"{ManagerBase}/{lot.Id}/floors/{first.Id}/zones", new { zoneCode = "B", zoneName = "Khu B" }, manager)).Data!;
+        await PostAsync<BulkData>($"{ManagerBase}/{lot.Id}/zones/{zoneB.Id}/slots/bulk", new { count = 2 }, manager);
 
-        var change = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Maintenance" }, admin);
+        var change = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Maintenance" }, manager);
         change.Message.Should().Be("Đã chuyển tầng sang bảo trì.");
         change.Data!.Floor.StatusReason.Should().BeNull();
 

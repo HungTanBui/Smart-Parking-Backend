@@ -76,7 +76,11 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthorizationPolicies.AdminOnly, policy => policy
         .RequireAuthenticatedUser()
         .RequireRole(AuthorizationPolicies.AdminRole));
+    options.AddPolicy(AuthorizationPolicies.ManagerOnly, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireRole(AuthorizationPolicies.ManagerRole));
 });
+builder.Services.AddScoped<ManagedLotAccessFilter>();
 builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthorizationResultHandler>();
 
 // Application & Infrastructure Layers

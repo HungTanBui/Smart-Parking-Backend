@@ -36,6 +36,9 @@ public interface IParkingSlotRepository
     /// <summary>Slots of the lot (with zone), optionally only one floor number, ordered by code.</summary>
     Task<IEnumerable<ParkingSlot>> GetSlotsOfLotAsync(Guid lotId, int? floorNumber, CancellationToken cancellationToken = default);
 
+    /// <summary>Status changes of the lot's slots (deleted slots included) in [fromUtc, toUtc), oldest first.</summary>
+    Task<IReadOnlyList<SlotStatusHistory>> GetStatusHistoryOfLotAsync(Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<ParkingSlot>> GetByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default);
 
     /// <summary>Tracked slot of the given lot (with zone), or null.</summary>

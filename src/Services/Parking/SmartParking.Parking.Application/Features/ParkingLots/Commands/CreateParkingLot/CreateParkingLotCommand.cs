@@ -5,6 +5,7 @@ using SmartParking.Parking.Application.Features.ParkingLots.Common;
 namespace SmartParking.Parking.Application.Features.ParkingLots.Commands.CreateParkingLot;
 
 /// <param name="Code">Optional; generated from the name when empty (no accents, lower case, hyphens, "-2", "-3"... if taken).</param>
+/// <param name="ManagerId">Optional manager (lot owner) who will run the lot; can be assigned later.</param>
 public record CreateParkingLotCommand(
     Guid AdminId,
     string? Code,
@@ -23,5 +24,6 @@ public record CreateParkingLotCommand(
     bool IsCovered,
     IReadOnlyList<string>? Amenities,
     int? SearchRadiusMeters,
-    IReadOnlyList<string>? SupportedVehicleTypes
+    IReadOnlyList<string>? SupportedVehicleTypes,
+    Guid? ManagerId = null
 ) : IRequest<ParkingLotDto>, IParkingLotInput;

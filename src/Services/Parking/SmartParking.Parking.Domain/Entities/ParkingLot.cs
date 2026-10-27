@@ -39,6 +39,9 @@ public class ParkingLot
     public int TotalFloors { get; private set; }
     public int TotalCapacity { get; private set; }
 
+    /// <summary>Manager (lot owner) who runs this lot; assigned by an admin. Null = not assigned yet.</summary>
+    public Guid? ManagerId { get; private set; }
+
     // 3D model dimensions
     public float Width { get; private set; }
     public float Depth { get; private set; }
@@ -79,7 +82,10 @@ public class ParkingLot
         };
     }
 
-    /// <summary>Creates a lot managed by an admin (or by the seeder when <paramref name="createdBy"/> is null).</summary>
+    /// <summary>
+    /// Creates a lot (by an admin, or by the seeder when <paramref name="createdBy"/> is null), optionally
+    /// already assigned to its manager.
+    /// </summary>
     public static ParkingLot Create(
         string code,
         ParkingLotDetails details,
@@ -87,11 +93,13 @@ public class ParkingLot
         int totalFloors = 0,
         float width = 86f,
         float depth = 42f,
-        float floorHeight = 3.8f)
+        float floorHeight = 3.8f,
+        Guid? managerId = null)
     {
         var lot = Create(code, details.Name, details.Address, totalFloors, width, depth, floorHeight);
         lot.ApplyDetails(details);
         lot.CreatedBy = createdBy;
+        lot.ManagerId = managerId;
         return lot;
     }
 
@@ -162,6 +170,13 @@ public class ParkingLot
     {
         Status = status;
         StatusReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        Touch(changedBy);
+    }
+
+    /// <summary>Admin assigns the lot to a manager, changes the manager, or removes it (null).</summary>
+    public void AssignManager(Guid? managerId, Guid changedBy)
+    {
+        ManagerId = managerId;
         Touch(changedBy);
     }
 

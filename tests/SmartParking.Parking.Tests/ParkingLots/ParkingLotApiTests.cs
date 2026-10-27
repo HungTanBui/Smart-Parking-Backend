@@ -7,7 +7,10 @@ using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests.ParkingLots;
 
-/// <summary>Integration tests for /api/v1/parking-lots (TASK_PARKING_LOT_CRUD, đợt 1, kịch bản 1–12).</summary>
+/// <summary>
+/// Integration tests for the parking lots (TASK_PARKING_LOT_CRUD, đợt 1, kịch bản 1–12): public reads, admin creates /
+/// deactivates, the lot's manager edits it (TASK_MANAGER_ROLE).
+/// </summary>
 [Collection(ParkingApiCollection.Name)]
 public class ParkingLotApiTests : ParkingApiTestBase
 {
@@ -27,7 +30,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         (await GetLotAsync(seedId)).Status.Should().Be(HttpStatusCode.OK);
 
         (await CreateAsync(LotBody($"Bãi {Tag()}"), null)).Status.Should().Be(HttpStatusCode.Unauthorized);
-        (await PutAsync<object>(ItemUrl(seedId), LotBody($"Bãi {Tag()}"), null)).Status.Should().Be(HttpStatusCode.Unauthorized);
+        (await PutAsync<object>(ManagerItemUrl(seedId), LotBody($"Bãi {Tag()}"), null)).Status.Should().Be(HttpStatusCode.Unauthorized);
         (await PatchAsync<object>(StatusUrl(seedId), new { status = "Closed" }, null)).Status.Should().Be(HttpStatusCode.Unauthorized);
         (await PostAsync<object>(DeactivateUrl(seedId), null, null)).Status.Should().Be(HttpStatusCode.Unauthorized);
         (await PostAsync<object>(ActivateUrl(seedId), null, null)).Status.Should().Be(HttpStatusCode.Unauthorized);
@@ -224,13 +227,14 @@ public class ParkingLotApiTests : ParkingApiTestBase
     [Fact]
     public async Task S06_Put_UpdatesFields_AndAudit_KeepsCodeAndCreatedBy()
     {
+        // The admin creates the lot for its manager; the manager edits it
         var creator = NewAdmin();
-        var editor = NewAdmin();
-        var lot = await CreateOkAsync(creator);
+        var editor = NewManager();
+        var lot = (await CreateAsync(With(LotBody($"Bãi thử {Tag()}"), "managerId", editor.UserId), creator)).Data!;
         var newName = $"Bãi đổi tên {Tag()}";
 
         var body = With(With(LotBody(newName, "99 Hai Bà Trưng, Quận 1"), "code", "ma-moi-khong-duoc-doi"), "amenities", Array.Empty<string>());
-        var result = await PutAsync<ParkingLotData>(ItemUrl(lot.Id), body, editor);
+        var result = await PutAsync<ParkingLotData>(ManagerItemUrl(lot.Id), body, editor);
 
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
         var updated = result.Data!;
@@ -242,12 +246,13 @@ public class ParkingLotApiTests : ParkingApiTestBase
         updated.UpdatedBy.Should().Be(editor.UserId);
         updated.UpdatedAt.Should().NotBeNull();
         updated.UpdatedAt!.Value.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+        updated.ManagerId.Should().Be(editor.UserId);
     }
 
     [Fact]
     public async Task S06b_Put_UnknownLot_Returns404()
     {
-        var result = await PutAsync<ParkingLotData>(ItemUrl(Guid.NewGuid()), LotBody($"Bãi {Tag()}"), NewAdmin());
+        var result = await PutAsync<ParkingLotData>(ManagerItemUrl(Guid.NewGuid()), LotBody($"Bãi {Tag()}"), NewManager());
 
         result.Status.Should().Be(HttpStatusCode.NotFound);
         result.Message.Should().Be("Không tìm thấy bãi đỗ.");
@@ -258,30 +263,30 @@ public class ParkingLotApiTests : ParkingApiTestBase
     [Fact]
     public async Task S07_ChangeStatus_Closed_StillListed_SameStatusAgain400_HookCalled()
     {
-        var admin = NewAdmin();
+        var manager = NewManager();
         var tag = Tag();
-        var lot = await CreateOkAsync(admin, $"Bãi trạng thái {tag}");
+        var lot = await CreateOkAsync(manager, $"Bãi trạng thái {tag}");
 
-        var result = await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "closed", reason = "Sửa đường ống" }, admin);
+        var result = await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "closed", reason = "Sửa đường ống" }, manager);
 
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
         result.Data!.Status.Should().Be("Closed");
         result.Data.StatusReason.Should().Be("Sửa đường ống");
-        result.Data.UpdatedBy.Should().Be(admin.UserId);
+        result.Data.UpdatedBy.Should().Be(manager.UserId);
 
         var list = await ListAsync($"?search={tag}");
         list.Data!.Items.Should().ContainSingle(x => x.Id == lot.Id && x.Status == "Closed");
 
-        var again = await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "Closed" }, admin);
+        var again = await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "Closed" }, manager);
         again.Status.Should().Be(HttpStatusCode.BadRequest);
         again.Message.Should().Be("Bãi đỗ đã ở trạng thái này.");
 
         Factory.Notifier.Changes.Should().Contain(c =>
-            c.LotId == lot.Id && c.OldStatus == ParkingLotStatus.Open && c.NewStatus == ParkingLotStatus.Closed && c.ChangedBy == admin.UserId);
+            c.LotId == lot.Id && c.OldStatus == ParkingLotStatus.Open && c.NewStatus == ParkingLotStatus.Closed && c.ChangedBy == manager.UserId);
 
-        (await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "Maintenance" }, admin)).Data!.Status.Should().Be("Maintenance");
-        (await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "Sleeping" }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
-        (await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "1" }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "Maintenance" }, manager)).Data!.Status.Should().Be("Maintenance");
+        (await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "Sleeping" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PatchAsync<ParkingLotData>(StatusUrl(lot.Id), new { status = "1" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
     }
 
     // ── 8. Deactivate / activate ────────────────────────────────────────
@@ -371,12 +376,12 @@ public class ParkingLotApiTests : ParkingApiTestBase
     [Fact]
     public async Task S10_Search_IgnoresAccents_FiltersByStatus_Pages()
     {
-        var admin = NewAdmin();
+        var manager = NewManager();
         var tag = Tag();
-        var a = await CreateOkAsync(admin, $"Bãi Đà Nẵng Center {tag}", "12 Bạch Đằng, Hải Châu, Đà Nẵng");
-        var b = await CreateOkAsync(admin, $"Bãi Nguyễn Huệ Mới {tag}", "70 Nguyễn Huệ, Quận 1");
-        var c = await CreateOkAsync(admin, $"Bãi Đống Đa {tag}", "5 Tây Sơn, Đống Đa, Hà Nội");
-        await PatchAsync<ParkingLotData>(StatusUrl(c.Id), new { status = "Maintenance" }, admin);
+        var a = await CreateOkAsync(manager, $"Bãi Đà Nẵng Center {tag}", "12 Bạch Đằng, Hải Châu, Đà Nẵng");
+        var b = await CreateOkAsync(manager, $"Bãi Nguyễn Huệ Mới {tag}", "70 Nguyễn Huệ, Quận 1");
+        var c = await CreateOkAsync(manager, $"Bãi Đống Đa {tag}", "5 Tây Sơn, Đống Đa, Hà Nội");
+        await PatchAsync<ParkingLotData>(StatusUrl(c.Id), new { status = "Maintenance" }, manager);
 
         (await ListAsync($"?search=da nang center {tag}")).Data!.Items.Select(x => x.Id).Should().Equal(a.Id);
         (await ListAsync($"?search=DONG DA {tag}")).Data!.Items.Select(x => x.Id).Should().Equal(c.Id);
@@ -442,7 +447,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         var oldToken = admin.Token;
         LoginAgain(admin);
 
-        var result = await SendWithTokenAsync<ParkingLotData>(HttpMethod.Post, Base, LotBody($"Bãi {Tag()}"), oldToken);
+        var result = await SendWithTokenAsync<ParkingLotData>(HttpMethod.Post, AdminBase, LotBody($"Bãi {Tag()}"), oldToken);
 
         result.Status.Should().Be(HttpStatusCode.Unauthorized);
         result.ErrorCode.Should().Be("SESSION_TERMINATED");
@@ -504,14 +509,14 @@ public class ParkingLotApiTests : ParkingApiTestBase
     [Fact]
     public async Task S13b_FilterByPrice_ReturnsLotsWithinRange()
     {
-        var admin = NewAdmin();
+        var manager = NewManager();
         var tag = Tag();
 
         // Lot A has default tariff with HourlyPrice = 10,000
-        var lotA = await CreateOkAsync(admin, $"Bãi Giá Thấp {tag}");
+        var lotA = await CreateOkAsync(manager, $"Bãi Giá Thấp {tag}");
 
         // Lot B has custom tariff with HourlyPrice = 30,000
-        var lotB = await CreateOkAsync(admin, $"Bãi Giá Cao {tag}");
+        var lotB = await CreateOkAsync(manager, $"Bãi Giá Cao {tag}");
         var tariffB = new Dictionary<string, object?>
         {
             ["graceMinutes"] = 10,
@@ -527,7 +532,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
             ["monthlyFee"] = 2_000_000L,
             ["maxDynamicMultiplier"] = 1.2m
         };
-        (await PutAsync<object>($"{Base}/{lotB.Id}/pricing", tariffB, admin)).Status.Should().Be(HttpStatusCode.OK);
+        (await PutAsync<object>($"{ManagerBase}/{lotB.Id}/pricing", tariffB, manager)).Status.Should().Be(HttpStatusCode.OK);
 
         // Filter minPrice=20,000 -> only lotB
         var resHigh = await ListAsync($"?search={tag}&minPrice=20000");

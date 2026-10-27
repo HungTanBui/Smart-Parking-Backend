@@ -221,6 +221,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasPrecision(9, 6)
                         .HasColumnType("decimal(9,6)");
 
+                    b.Property<Guid?>("ManagerId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -261,6 +264,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("ManagerId")
+                        .HasDatabaseName("IX_ParkingLots_ManagerId");
 
                     b.HasIndex("IsActive", "Status")
                         .HasDatabaseName("IX_ParkingLots_IsActive_Status");

@@ -20,4 +20,10 @@ public record ManagedUserDto(
     bool IsActive,
     string? AvatarUrl,
     DateTime CreatedAt
-);
+)
+{
+    /// <summary>
+    /// Mã định danh người dùng (alias của Id để tương thích với API gán bãi đỗ cho Manager).
+    /// </summary>
+    public string UserId => Id;
+}

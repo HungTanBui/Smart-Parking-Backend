@@ -38,7 +38,8 @@ public record ParkingLotData(
     decimal? HourlyPrice = null,
     double? DistanceMeters = null,
     string? DistanceText = null,
-    bool HasEvCharging = false);
+    bool HasEvCharging = false,
+    Guid? ManagerId = null);
 
 public record PagedData<T>(List<T> Items, int Page, int PageSize, int TotalCount, int TotalPages);
 
@@ -60,14 +61,23 @@ public class TestUser
     public string Token { get; set; } = string.Empty;
 }
 
-/// <summary>Helpers bound to /api/v1/parking-lots.</summary>
+/// <summary>
+/// Helpers for the parking lot API: public reads under /api/v1/parking-lots, admin actions under
+/// /api/v1/admin/parking-lots, lot owner (manager) actions under /api/v1/manager/parking-lots.
+/// </summary>
 public abstract class ParkingApiTestBase
 {
+    /// <summary>Public (anonymous) reads.</summary>
     protected const string Base = "/api/v1/parking-lots";
+    protected const string AdminBase = "/api/v1/admin/parking-lots";
+    protected const string ManagerBase = "/api/v1/manager/parking-lots";
+
     protected static string ItemUrl(Guid id) => $"{Base}/{id}";
-    protected static string StatusUrl(Guid id) => $"{Base}/{id}/status";
-    protected static string DeactivateUrl(Guid id) => $"{Base}/{id}/deactivate";
-    protected static string ActivateUrl(Guid id) => $"{Base}/{id}/activate";
+    protected static string ManagerItemUrl(Guid id) => $"{ManagerBase}/{id}";
+    protected static string StatusUrl(Guid id) => $"{ManagerBase}/{id}/status";
+    protected static string DeactivateUrl(Guid id) => $"{AdminBase}/{id}/deactivate";
+    protected static string ActivateUrl(Guid id) => $"{AdminBase}/{id}/activate";
+    protected static string AssignManagerUrl(Guid id) => $"{AdminBase}/{id}/manager";
 
     protected static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
@@ -90,6 +100,8 @@ public abstract class ParkingApiTestBase
     }
 
     protected TestUser NewAdmin() => NewUser("Admin");
+
+    protected TestUser NewManager() => NewUser("Manager");
 
     /// <summary>Logs the user in again elsewhere: the previous token's session is replaced.</summary>
     protected string LoginAgain(TestUser user)
@@ -138,7 +150,12 @@ public abstract class ParkingApiTestBase
 
     // ── HTTP helpers ────────────────────────────────────────────────────
 
-    protected Task<ApiResult<T>> GetAsync<T>(string url, TestUser? user = null) => SendAsync<T>(HttpMethod.Get, url, null, user?.Token);
+    /// <summary>
+    /// GET. An anonymous read of a lot-owner URL (/api/v1/manager/parking-lots/...) goes to the same public resource
+    /// (/api/v1/parking-lots/...), so tests can build one URL and read it as the manager or as the public.
+    /// </summary>
+    protected Task<ApiResult<T>> GetAsync<T>(string url, TestUser? user = null) =>
+        SendAsync<T>(HttpMethod.Get, user == null && url.StartsWith(ManagerBase) ? Base + url[ManagerBase.Length..] : url, null, user?.Token);
 
     protected Task<ApiResult<T>> PostAsync<T>(string url, object? body, TestUser? user) =>
         SendAsync<T>(HttpMethod.Post, url, body == null ? null : JsonContent.Create(body), user?.Token);
@@ -185,11 +202,24 @@ public abstract class ParkingApiTestBase
 
     // ── Lot flows ───────────────────────────────────────────────────────
 
-    protected Task<ApiResult<ParkingLotData>> CreateAsync(object body, TestUser? user) => PostAsync<ParkingLotData>(Base, body, user);
+    /// <summary>POST /api/v1/admin/parking-lots (admins create lots).</summary>
+    protected Task<ApiResult<ParkingLotData>> CreateAsync(object body, TestUser? user) => PostAsync<ParkingLotData>(AdminBase, body, user);
 
-    protected async Task<ParkingLotData> CreateOkAsync(TestUser admin, string? name = null, string? address = null, string? code = null)
+    /// <summary>
+    /// Creates a lot. With an admin the lot has no manager; with a manager a new admin creates the lot already
+    /// assigned to that manager, who can then run it under /api/v1/manager/parking-lots.
+    /// </summary>
+    protected async Task<ParkingLotData> CreateOkAsync(TestUser user, string? name = null, string? address = null, string? code = null)
     {
-        var result = await CreateAsync(LotBody(name ?? $"Bãi thử {Tag()}", address, code), admin);
+        var body = LotBody(name ?? $"Bãi thử {Tag()}", address, code);
+        var creator = user;
+        if (user.Role == "Manager")
+        {
+            body["managerId"] = user.UserId;
+            creator = NewAdmin();
+        }
+
+        var result = await CreateAsync(body, creator);
         Assert.True(result.Status == HttpStatusCode.Created, result.Body);
         return result.Data!;
     }

@@ -21,18 +21,28 @@ public class ParkingLotFieldsRequest
     public List<string>? SupportedVehicleTypes { get; init; }
 }
 
-/// <summary>POST /api/v1/parking-lots. <see cref="Code"/> is optional (generated from the name).</summary>
+/// <summary>
+/// POST /api/v1/admin/parking-lots. <see cref="Code"/> is optional (generated from the name);
+/// <see cref="ManagerId"/> (Identity user id of a Manager) can also be assigned later.
+/// </summary>
 public class CreateParkingLotRequest : ParkingLotFieldsRequest
 {
     public string? Code { get; init; }
+    public Guid? ManagerId { get; init; }
 }
 
-/// <summary>PUT /api/v1/parking-lots/{id}: send every field (full update). The code cannot be changed.</summary>
+/// <summary>PUT /api/v1/admin/parking-lots/{lotId}/manager: assign, change or remove (null) the lot's manager.</summary>
+public class AssignLotManagerRequest
+{
+    public Guid? ManagerId { get; init; }
+}
+
+/// <summary>PUT /api/v1/manager/parking-lots/{lotId}: send every field (full update). The code cannot be changed.</summary>
 public class UpdateParkingLotRequest : ParkingLotFieldsRequest
 {
 }
 
-/// <summary>PATCH /api/v1/parking-lots/{id}/status.</summary>
+/// <summary>PATCH /api/v1/manager/parking-lots/{lotId}/status.</summary>
 public class ChangeParkingLotStatusRequest
 {
     /// <summary>"Open", "Closed" or "Maintenance".</summary>
