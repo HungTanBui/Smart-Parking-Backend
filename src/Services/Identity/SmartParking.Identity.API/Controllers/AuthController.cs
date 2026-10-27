@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using SmartParking.Identity.API.DTOs;
 using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Models;
@@ -198,7 +199,9 @@ public class AuthController : ApiControllerBase
     /// Sign in with VNeID (OpenID Connect authorization code + PKCE) and receive the system's JWT access token.
     /// </summary>
     [HttpPost("vneid")]
+    [EnableRateLimiting(VneidRateLimit.Policy)]
     [ProducesResponseType(typeof(ApiResponse<VneidLoginResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> VneidLogin([FromBody] VneidLoginRequest request, CancellationToken cancellationToken)
@@ -211,7 +214,7 @@ public class AuthController : ApiControllerBase
         if (result.Login == null)
         {
             return Ok(ApiResponse<VneidLoginResponse>.Ok(
-                new VneidLoginResponse(true, result.EmailTicket, null, result.EmailCodeSent),
+                new VneidLoginResponse(true, result.EmailTicket, null, result.EmailCodeSent, result.TicketExpiresAt),
                 result.EmailCodeSent ? AuthMessages.VneidEmailCodeSent : AuthMessages.VneidEmailRequired));
         }
 

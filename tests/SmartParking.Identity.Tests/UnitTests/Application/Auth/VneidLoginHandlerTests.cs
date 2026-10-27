@@ -22,6 +22,7 @@ public class VneidLoginHandlerTests
     private readonly Mock<IUserRepository> _userRepoMock = new();
     private readonly Mock<IAuthTokenIssuer> _tokenIssuerMock = new();
     private readonly Mock<IEmailService> _emailMock = new();
+    private readonly Mock<IUserSessionService> _sessionMock = new();
     private readonly ManualTime _time = new();
     private readonly VneidLoginHandler _handler;
     private readonly LoginResult _issued = new("acc", "ref", "Bearer", 3600, new UserDto(Guid.NewGuid(), "x@gmail.com", "X", Roles.User));
@@ -33,10 +34,14 @@ public class VneidLoginHandlerTests
     public VneidLoginHandlerTests()
     {
         _handler = new VneidLoginHandler(_clientMock.Object, _storeMock.Object, _userRepoMock.Object,
-            _tokenIssuerMock.Object, _emailMock.Object, _time);
+            _tokenIssuerMock.Object, _emailMock.Object, _sessionMock.Object, _time);
         _tokenIssuerMock.Setup(t => t.IssueAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                         .ReturnsAsync(_issued);
-        _storeMock.Setup(s => s.UpdateAsync("t-1", It.IsAny<VneidPendingLogin>(), It.IsAny<CancellationToken>()))
+        _storeMock.Setup(s => s.TryStartCooldownAsync("t-1", VneidLoginHandler.EmailCodeResendCooldown, It.IsAny<CancellationToken>()))
+                  .ReturnsAsync(true);
+        CounterIs(VneidLoginHandler.SendsCounter, 1);
+        CounterIs(VneidLoginHandler.AttemptsCounter, 1);
+        _storeMock.Setup(s => s.ExtendAsync("t-1", It.IsAny<VneidPendingLogin>(), It.IsAny<CancellationToken>()))
                   .Callback<string, VneidPendingLogin, CancellationToken>((_, p, _) => _savedPending = p)
                   .Returns(Task.CompletedTask);
     }
@@ -48,8 +53,15 @@ public class VneidLoginHandlerTests
     private void PendingIs(VneidPendingLogin pending) =>
         _storeMock.Setup(s => s.GetAsync("t-1", It.IsAny<CancellationToken>())).ReturnsAsync(pending);
 
-    private VneidPendingLogin CodeSentTo(string email, string code = "123456", int failed = 0) =>
-        new(Citizen, email, code, _time.Now.AddMinutes(10), _time.Now, failed);
+    private VneidPendingLogin CodeSentTo(string email, string code = "123456") =>
+        new(Citizen, email, code, _time.Now.AddMinutes(10), _time.Now);
+
+    /// <summary>The value the store's atomic counter returns for this call.</summary>
+    private void CounterIs(string counter, long value) =>
+        _storeMock.Setup(s => s.IncrementAsync("t-1", counter, It.IsAny<CancellationToken>())).ReturnsAsync(value);
+
+    private void CooldownRunning() =>
+        _storeMock.Setup(s => s.TryStartCooldownAsync("t-1", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
     private static VneidLoginCommand Ticket(string email, string? code = null) =>
         new(null, null, null, null, "t-1", email, code);
@@ -85,51 +97,56 @@ public class VneidLoginHandlerTests
         result.RequiresEmail.Should().BeTrue();
         result.EmailTicket.Should().Be("t-1");
         result.EmailCodeSent.Should().BeFalse();
+        result.TicketExpiresAt.Should().Be(_time.Now + VneidPendingLogin.Lifetime);
         _userRepoMock.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Handle_WhenVneidProvidesEmail_ShouldCreateVerifiedUserDirectly()
+    public async Task Handle_WhenVneidProvidesEmail_ShouldStillAskToProveAnEmail()
     {
-        // Arrange (a real provider may send an email claim)
+        // Arrange (an IdP email claim is not trusted to pick or create an account)
         VneidReturns(Citizen with { Email = "Binh@Gmail.com" });
+        _storeMock.Setup(s => s.CreateAsync(It.IsAny<VneidUserInfo>(), It.IsAny<CancellationToken>())).ReturnsAsync("t-1");
 
         // Act
         var result = await _handler.Handle(CodeCommand, CancellationToken.None);
 
         // Assert
-        result.Login.Should().Be(_issued);
-        _userRepoMock.Verify(r => r.AddAsync(It.Is<User>(u =>
-            u.Email == "binh@gmail.com" && u.IsEmailVerified && u.VneidSubject == "sub-1"), It.IsAny<CancellationToken>()), Times.Once);
+        result.RequiresEmail.Should().BeTrue();
+        _userRepoMock.Verify(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _userRepoMock.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Handle_WhenExistingAccountHasVneidPhone_ShouldLinkIt()
+    public async Task Handle_WhenAnAccountHasTheCitizensPhone_ShouldNotLinkIt()
     {
-        // Arrange
-        var existing = User.Create("b@gmail.com", "hash", "Binh", "0987654321", Roles.UserId);
+        // Arrange (profile phones are unverified, so anyone could have typed the citizen's number)
+        var squatter = User.Create("attacker@gmail.com", "hash", "Attacker", "0987654321", Roles.UserId);
         VneidReturns(Citizen);
-        _userRepoMock.Setup(r => r.GetByPhoneNumberAsync("0987654321", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        _userRepoMock.Setup(r => r.GetByPhoneNumberAsync("0987654321", It.IsAny<CancellationToken>())).ReturnsAsync(squatter);
+        _storeMock.Setup(s => s.CreateAsync(Citizen, It.IsAny<CancellationToken>())).ReturnsAsync("t-1");
 
         // Act
-        await _handler.Handle(CodeCommand, CancellationToken.None);
+        var result = await _handler.Handle(CodeCommand, CancellationToken.None);
 
         // Assert
-        existing.VneidSubject.Should().Be("sub-1");
-        _tokenIssuerMock.Verify(t => t.IssueAsync(existing, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        result.RequiresEmail.Should().BeTrue();
+        squatter.VneidSubject.Should().BeNull();
+        _tokenIssuerMock.Verify(t => t.IssueAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Handle_WhenMatchedAccountIsDeactivated_ShouldThrowAndNotLink()
+    public async Task Handle_WhenEmailAccountIsDeactivated_ShouldThrowAndNotLink()
     {
         // Arrange
-        var existing = User.Create("b@gmail.com", "hash", "Binh", "0987654321", Roles.UserId);
+        var existing = User.Create("binh@gmail.com", "hash", "Binh", null, Roles.UserId);
+        existing.MarkEmailAsVerified();
         existing.Deactivate();
-        VneidReturns(Citizen);
-        _userRepoMock.Setup(r => r.GetByPhoneNumberAsync("0987654321", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        PendingIs(CodeSentTo("binh@gmail.com"));
+        _userRepoMock.Setup(r => r.GetByEmailAsync("binh@gmail.com", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
 
         // Act
-        var act = () => _handler.Handle(CodeCommand, CancellationToken.None);
+        var act = () => _handler.Handle(Ticket("binh@gmail.com", "123456"), CancellationToken.None);
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(AuthMessages.AccountDeactivated);
@@ -137,15 +154,15 @@ public class VneidLoginHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenMatchedAccountHasAnotherVneid_ShouldThrow()
+    public async Task Handle_WhenEmailAccountHasAnotherVneid_ShouldThrow()
     {
         // Arrange
-        var existing = User.CreateFromVneid("b@gmail.com", "Binh", "0987654321", "other-sub", Roles.UserId, emailVerified: true);
-        VneidReturns(Citizen);
-        _userRepoMock.Setup(r => r.GetByPhoneNumberAsync("0987654321", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        var existing = User.CreateFromVneid("binh@gmail.com", "Binh", null, "other-sub", Roles.UserId, emailVerified: true);
+        PendingIs(CodeSentTo("binh@gmail.com"));
+        _userRepoMock.Setup(r => r.GetByEmailAsync("binh@gmail.com", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
 
         // Act
-        var act = () => _handler.Handle(CodeCommand, CancellationToken.None);
+        var act = () => _handler.Handle(Ticket("binh@gmail.com", "123456"), CancellationToken.None);
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(AuthMessages.VneidAlreadyLinked);
@@ -164,7 +181,10 @@ public class VneidLoginHandlerTests
         result.EmailCodeSent.Should().BeTrue();
         result.EmailTicket.Should().Be("t-1");
         result.Login.Should().BeNull();
+        result.TicketExpiresAt.Should().Be(_time.Now + VneidPendingLogin.Lifetime);
+        _storeMock.Verify(s => s.ExtendAsync("t-1", It.IsAny<VneidPendingLogin>(), It.IsAny<CancellationToken>()), Times.Once);
         _savedPending!.Email.Should().Be("binh@gmail.com");
+        _storeMock.Verify(s => s.IncrementAsync("t-1", VneidLoginHandler.SendsCounter, It.IsAny<CancellationToken>()), Times.Once);
         _savedPending.EmailCode.Should().MatchRegex("^[0-9]{6}$");
         _savedPending.CodeExpiresAt.Should().Be(_time.Now + VneidLoginHandler.EmailCodeLifetime);
         _emailMock.Verify(e => e.SendVerificationEmailAsync("binh@gmail.com", "Trần Thị Bình", _savedPending.EmailCode!, It.IsAny<CancellationToken>()), Times.Once);
@@ -176,6 +196,7 @@ public class VneidLoginHandlerTests
     {
         // Arrange
         PendingIs(CodeSentTo("binh@gmail.com"));
+        CooldownRunning();
         _time.Now = _time.Now.AddSeconds(20);
 
         // Act
@@ -187,17 +208,52 @@ public class VneidLoginHandlerTests
     }
 
     [Fact]
-    public async Task Handle_ChangingEmail_ShouldSendANewCodeRightAway()
+    public async Task Handle_ChangingEmailWithinCooldown_ShouldStillWait()
+    {
+        // Arrange (the wait belongs to the ticket, otherwise switching emails floods mail and resets guesses)
+        PendingIs(CodeSentTo("old@gmail.com"));
+        CooldownRunning();
+        _time.Now = _time.Now.AddSeconds(5);
+
+        // Act
+        var act = () => _handler.Handle(Ticket("new@gmail.com"), CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*55 giây*");
+        _emailMock.Verify(e => e.SendVerificationEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ResendAfterCooldown_ShouldNotTouchTheWrongGuessCount()
     {
         // Arrange
         PendingIs(CodeSentTo("old@gmail.com"));
+        _time.Now = _time.Now.AddSeconds(61);
 
         // Act
         await _handler.Handle(Ticket("new@gmail.com"), CancellationToken.None);
 
         // Assert
         _savedPending!.Email.Should().Be("new@gmail.com");
-        _emailMock.Verify(e => e.SendVerificationEmailAsync("new@gmail.com", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _storeMock.Verify(s => s.IncrementAsync("t-1", VneidLoginHandler.AttemptsCounter, It.IsAny<CancellationToken>()), Times.Never);
+        _storeMock.Verify(s => s.RemoveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_SendingMoreThanMaxCodes_ShouldDropTheTicket()
+    {
+        // Arrange
+        PendingIs(CodeSentTo("binh@gmail.com"));
+        CounterIs(VneidLoginHandler.SendsCounter, VneidLoginHandler.MaxEmailCodeSends + 1);
+        _time.Now = _time.Now.AddMinutes(2);
+
+        // Act
+        var act = () => _handler.Handle(Ticket("binh@gmail.com"), CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(AuthMessages.VneidEmailCodeTooManySends);
+        _storeMock.Verify(s => s.RemoveAsync("t-1", It.IsAny<CancellationToken>()), Times.Once);
+        _emailMock.Verify(e => e.SendVerificationEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -218,10 +274,11 @@ public class VneidLoginHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WithRightCodeForExistingEmail_ShouldLinkThatAccount()
+    public async Task Handle_WithRightCodeForVerifiedEmailAccount_ShouldLinkAndKeepItsPassword()
     {
         // Arrange
         var existing = User.Create("binh@gmail.com", "hash", "Binh", null, Roles.UserId);
+        existing.MarkEmailAsVerified();
         PendingIs(CodeSentTo("binh@gmail.com"));
         _userRepoMock.Setup(r => r.GetByEmailAsync("binh@gmail.com", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
 
@@ -230,10 +287,29 @@ public class VneidLoginHandlerTests
 
         // Assert
         existing.VneidSubject.Should().Be("sub-1");
-        existing.IsEmailVerified.Should().BeTrue();
+        existing.HasPassword.Should().BeTrue();
         existing.PhoneNumber.Should().Be("0987654321");
+        _sessionMock.Verify(s => s.RevokeSessionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         _tokenIssuerMock.Verify(t => t.IssueAsync(existing, null, null, It.IsAny<CancellationToken>()), Times.Once);
         _userRepoMock.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WithRightCodeForUnverifiedEmailAccount_ShouldDropTheOldPasswordAndSessions()
+    {
+        // Arrange (someone registered the citizen's email first and never proved it)
+        var squatter = User.Create("binh@gmail.com", "attacker-hash", "Binh", null, Roles.UserId);
+        PendingIs(CodeSentTo("binh@gmail.com"));
+        _userRepoMock.Setup(r => r.GetByEmailAsync("binh@gmail.com", It.IsAny<CancellationToken>())).ReturnsAsync(squatter);
+
+        // Act
+        await _handler.Handle(Ticket("binh@gmail.com", "123456"), CancellationToken.None);
+
+        // Assert
+        squatter.HasPassword.Should().BeFalse();
+        squatter.IsEmailVerified.Should().BeTrue();
+        squatter.VneidSubject.Should().Be("sub-1");
+        _sessionMock.Verify(s => s.RevokeSessionAsync(squatter.UserId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -259,7 +335,8 @@ public class VneidLoginHandlerTests
     public async Task Handle_WithWrongOrExpiredCode_ShouldCountTheAttempt(string code, string email, int minutesLater)
     {
         // Arrange
-        PendingIs(CodeSentTo("binh@gmail.com", failed: 1));
+        PendingIs(CodeSentTo("binh@gmail.com"));
+        CounterIs(VneidLoginHandler.AttemptsCounter, 2);
         _time.Now = _time.Now.AddMinutes(minutesLater);
 
         // Act
@@ -267,7 +344,8 @@ public class VneidLoginHandlerTests
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(AuthMessages.VneidEmailCodeInvalid);
-        _savedPending!.FailedAttempts.Should().Be(2);
+        _storeMock.Verify(s => s.IncrementAsync("t-1", VneidLoginHandler.AttemptsCounter, It.IsAny<CancellationToken>()), Times.Once);
+        _storeMock.Verify(s => s.RemoveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _userRepoMock.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -275,7 +353,8 @@ public class VneidLoginHandlerTests
     public async Task Handle_WithFifthWrongCode_ShouldDropTheTicket()
     {
         // Arrange
-        PendingIs(CodeSentTo("binh@gmail.com", failed: VneidLoginHandler.MaxEmailCodeAttempts - 1));
+        PendingIs(CodeSentTo("binh@gmail.com"));
+        CounterIs(VneidLoginHandler.AttemptsCounter, VneidLoginHandler.MaxEmailCodeAttempts);
 
         // Act
         var act = () => _handler.Handle(Ticket("binh@gmail.com", "000000"), CancellationToken.None);
@@ -283,6 +362,21 @@ public class VneidLoginHandlerTests
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(AuthMessages.VneidEmailCodeTooManyAttempts);
         _storeMock.Verify(s => s.RemoveAsync("t-1", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_AttemptBeyondTheLimit_ShouldBeRejectedEvenWithTheRightCode()
+    {
+        // Arrange (a parallel guess that arrives after the limit was used up)
+        PendingIs(CodeSentTo("binh@gmail.com"));
+        CounterIs(VneidLoginHandler.AttemptsCounter, VneidLoginHandler.MaxEmailCodeAttempts + 1);
+
+        // Act
+        var act = () => _handler.Handle(Ticket("binh@gmail.com", "123456"), CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(AuthMessages.VneidEmailCodeTooManyAttempts);
+        _tokenIssuerMock.Verify(t => t.IssueAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

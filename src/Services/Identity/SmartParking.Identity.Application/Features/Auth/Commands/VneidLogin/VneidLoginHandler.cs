@@ -14,12 +14,16 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
     public static readonly TimeSpan EmailCodeLifetime = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan EmailCodeResendCooldown = TimeSpan.FromSeconds(60);
     public const int MaxEmailCodeAttempts = 5;
+    public const int MaxEmailCodeSends = 5;
+    public const string AttemptsCounter = "attempts";
+    public const string SendsCounter = "sends";
 
     private readonly IVneidClient _vneidClient;
     private readonly IVneidPendingStore _pendingStore;
     private readonly IUserRepository _userRepository;
     private readonly IAuthTokenIssuer _authTokenIssuer;
     private readonly IEmailService _emailService;
+    private readonly IUserSessionService _sessionService;
     private readonly TimeProvider _time;
 
     public VneidLoginHandler(
@@ -28,6 +32,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         IUserRepository userRepository,
         IAuthTokenIssuer authTokenIssuer,
         IEmailService emailService,
+        IUserSessionService sessionService,
         TimeProvider time)
     {
         _vneidClient = vneidClient;
@@ -35,6 +40,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         _userRepository = userRepository;
         _authTokenIssuer = authTokenIssuer;
         _emailService = emailService;
+        _sessionService = sessionService;
         _time = time;
     }
 
@@ -50,7 +56,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
             if (request.EmailCode == null)
             {
                 await SendEmailCodeAsync(request.Ticket, pending, email, cancellationToken);
-                return new VneidLoginResult(null, request.Ticket, EmailCodeSent: true);
+                return new VneidLoginResult(null, request.Ticket, EmailCodeSent: true, TicketExpiresAt: _time.GetUtcNow() + VneidPendingLogin.Lifetime);
             }
 
             await VerifyEmailCodeAsync(request.Ticket, pending, email, request.EmailCode, cancellationToken);
@@ -62,20 +68,14 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
             var info = await _vneidClient.ExchangeCodeAsync(
                 request.Code!, request.CodeVerifier!, request.RedirectUri!, request.Nonce!, cancellationToken);
 
-            user = await _userRepository.GetByVneidSubjectAsync(info.Subject, cancellationToken)
-                ?? await LinkByVouchedContactAsync(info, cancellationToken);
+            user = await _userRepository.GetByVneidSubjectAsync(info.Subject, cancellationToken);
 
             if (user == null)
             {
-                var vneidEmail = Normalize(info.Email);
-                if (vneidEmail == null)
-                {
-                    // VNeID gives no email: the user sets one up and proves it with a mailed code
-                    var ticket = await _pendingStore.CreateAsync(info, cancellationToken);
-                    return new VneidLoginResult(null, ticket);
-                }
-
-                user = await CreateUserAsync(info, vneidEmail, cancellationToken);
+                // Never match accounts by phone or by an IdP email: profile phones are unverified,
+                // so a new citizen always proves an email with a mailed code (or links from the profile page)
+                var ticket = await _pendingStore.CreateAsync(info, cancellationToken);
+                return new VneidLoginResult(null, ticket, TicketExpiresAt: _time.GetUtcNow() + VneidPendingLogin.Lifetime);
             }
         }
 
@@ -88,48 +88,46 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         return new VneidLoginResult(login, null);
     }
 
-    /// <summary>Links an existing account on contact data VNeID itself vouches for (email or phone).</summary>
-    private async Task<User?> LinkByVouchedContactAsync(VneidUserInfo info, CancellationToken cancellationToken)
-    {
-        var vneidEmail = Normalize(info.Email);
-        var phone = Phone(info);
-
-        var user = vneidEmail != null ? await _userRepository.GetByEmailAsync(vneidEmail, cancellationToken) : null;
-        if (user == null && phone != null)
-        {
-            user = await _userRepository.GetByPhoneNumberAsync(phone, cancellationToken);
-        }
-
-        if (user != null)
-        {
-            await LinkAsync(user, info, cancellationToken);
-        }
-        return user;
-    }
-
     private async Task SendEmailCodeAsync(string ticket, VneidPendingLogin pending, string email, CancellationToken cancellationToken)
     {
+        // Limits are per ticket, whatever the email, and checked atomically so parallel requests cannot share one slot
         var now = _time.GetUtcNow();
-        if (pending.Email == email && pending.CodeSentAt is { } sentAt && now - sentAt < EmailCodeResendCooldown)
+        if (!await _pendingStore.TryStartCooldownAsync(ticket, EmailCodeResendCooldown, cancellationToken))
         {
-            var wait = (int)Math.Ceiling((EmailCodeResendCooldown - (now - sentAt)).TotalSeconds);
+            var left = pending.CodeSentAt is { } sentAt ? EmailCodeResendCooldown - (now - sentAt) : EmailCodeResendCooldown;
+            var wait = Math.Max(1, (int)Math.Ceiling(left.TotalSeconds));
             throw new InvalidOperationException(string.Format(AuthMessages.VneidEmailCodeResendWait, wait));
+        }
+
+        if (await _pendingStore.IncrementAsync(ticket, SendsCounter, cancellationToken) > MaxEmailCodeSends)
+        {
+            await _pendingStore.RemoveAsync(ticket, cancellationToken);
+            throw new InvalidOperationException(AuthMessages.VneidEmailCodeTooManySends);
         }
 
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         await _emailService.SendVerificationEmailAsync(email, pending.Info.FullName, code, cancellationToken);
-        await _pendingStore.UpdateAsync(ticket, pending with
+        // Each code restarts the ticket so a user acting in time is never cut off (WCAG 2.2.1)
+        await _pendingStore.ExtendAsync(ticket, pending with
         {
             Email = email,
             EmailCode = code,
             CodeExpiresAt = now + EmailCodeLifetime,
-            CodeSentAt = now,
-            FailedAttempts = 0
+            CodeSentAt = now
         }, cancellationToken);
     }
 
     private async Task VerifyEmailCodeAsync(string ticket, VneidPendingLogin pending, string email, string code, CancellationToken cancellationToken)
     {
+        // Count the attempt before comparing: a verified email can take over the account that owns it,
+        // and a read-then-write counter would let parallel guesses through
+        var attempts = await _pendingStore.IncrementAsync(ticket, AttemptsCounter, cancellationToken);
+        if (attempts > MaxEmailCodeAttempts)
+        {
+            await _pendingStore.RemoveAsync(ticket, cancellationToken);
+            throw new InvalidOperationException(AuthMessages.VneidEmailCodeTooManyAttempts);
+        }
+
         var valid = pending.Email == email
             && pending.EmailCode != null
             && pending.CodeExpiresAt > _time.GetUtcNow()
@@ -137,15 +135,11 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
                 System.Text.Encoding.ASCII.GetBytes(pending.EmailCode), System.Text.Encoding.ASCII.GetBytes(code));
         if (valid) return;
 
-        // Limit guesses: a verified email can take over the account that owns it
-        var attempts = pending.FailedAttempts + 1;
-        if (attempts >= MaxEmailCodeAttempts)
+        if (attempts == MaxEmailCodeAttempts)
         {
             await _pendingStore.RemoveAsync(ticket, cancellationToken);
             throw new InvalidOperationException(AuthMessages.VneidEmailCodeTooManyAttempts);
         }
-
-        await _pendingStore.UpdateAsync(ticket, pending with { FailedAttempts = attempts }, cancellationToken);
         throw new InvalidOperationException(AuthMessages.VneidEmailCodeInvalid);
     }
 
@@ -162,12 +156,18 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
             return await CreateUserAsync(info, email, cancellationToken);
         }
 
-        await LinkAsync(user, info, cancellationToken);
-        if (!user.IsEmailVerified)
+        var takenOverUnverified = !user.IsEmailVerified;
+        if (takenOverUnverified)
         {
+            // Whoever registered this email first never proved it: drop their password so they cannot sign in to the citizen's account
+            user.RemovePassword();
             user.MarkEmailAsVerified();
-            _userRepository.Update(user);
-            await _userRepository.SaveChangesAsync(cancellationToken);
+        }
+
+        await LinkAsync(user, info, cancellationToken);
+        if (takenOverUnverified)
+        {
+            await _sessionService.RevokeSessionAsync(user.UserId, cancellationToken);
         }
         return user;
     }

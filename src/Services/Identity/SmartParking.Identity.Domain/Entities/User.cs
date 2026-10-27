@@ -129,6 +129,12 @@ public class User
         VneidVerifiedAt = DateTime.UtcNow;
     }
 
+    public void RemovePassword()
+    {
+        Password = null;
+        PasswordLastChanged = null;
+    }
+
     public void MarkEmailAsVerified()
     {
         IsEmailVerified = true;

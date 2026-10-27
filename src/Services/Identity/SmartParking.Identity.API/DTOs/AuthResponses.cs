@@ -21,7 +21,8 @@ public record VneidLoginResponse(
     bool RequiresEmail,
     string? Ticket,
     LoginResponse? Login,
-    bool EmailCodeSent = false
+    bool EmailCodeSent = false,
+    DateTimeOffset? TicketExpiresAt = null
 );
 
 public record LoginResponse(

@@ -78,6 +78,8 @@ public static class AuthMessages
     public const string VneidEmailCodeInvalid = "Mã xác minh không đúng hoặc đã hết hạn.";
     public const string VneidEmailCodeTooManyAttempts = "Nhập sai mã quá 5 lần. Vui lòng đăng nhập VNeID lại.";
     public const string VneidEmailCodeResendWait = "Vui lòng chờ {0} giây rồi gửi lại mã.";
+    public const string VneidEmailCodeTooManySends = "Đã gửi mã quá 5 lần. Vui lòng đăng nhập VNeID lại.";
+    public const string TooManyRequests = "Thao tác quá nhanh. Vui lòng thử lại sau ít phút.";
     public const string VneidAlreadyLinked = "Tài khoản VNeID này đã liên kết với một tài khoản khác.";
 
     // Success Messages

@@ -33,15 +33,23 @@ public record VneidPendingLogin(
     string? Email = null,
     string? EmailCode = null,
     DateTimeOffset? CodeExpiresAt = null,
-    DateTimeOffset? CodeSentAt = null,
-    int FailedAttempts = 0
-);
+    DateTimeOffset? CodeSentAt = null
+)
+{
+    /// <summary>A ticket lives this long from creation or from the latest code sent.</summary>
+    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
+}
 
 public interface IVneidPendingStore
 {
     /// <summary>Stores a pending login for a few minutes and returns its random ticket.</summary>
     Task<string> CreateAsync(VneidUserInfo info, CancellationToken cancellationToken = default);
     Task<VneidPendingLogin?> GetAsync(string ticket, CancellationToken cancellationToken = default);
-    Task UpdateAsync(string ticket, VneidPendingLogin pending, CancellationToken cancellationToken = default);
+    /// <summary>Saves the pending login and restarts its lifetime.</summary>
+    Task ExtendAsync(string ticket, VneidPendingLogin pending, CancellationToken cancellationToken = default);
+    /// <summary>Atomically adds one to a per-ticket counter and returns the new value (parallel calls never share a value).</summary>
+    Task<long> IncrementAsync(string ticket, string counter, CancellationToken cancellationToken = default);
+    /// <summary>Atomically starts a per-ticket wait; false while one is still running.</summary>
+    Task<bool> TryStartCooldownAsync(string ticket, TimeSpan cooldown, CancellationToken cancellationToken = default);
     Task RemoveAsync(string ticket, CancellationToken cancellationToken = default);
 }
