@@ -1,5 +1,8 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using SmartParking.Parking.API.Authorization;
 
 namespace SmartParking.Parking.API.Controllers.Base
 {
@@ -19,6 +22,28 @@ namespace SmartParking.Parking.API.Controllers.Base
         protected ApiControllerBase(ISender sender)
         {
             _sender = sender;
+        }
+
+        protected bool IsAdmin() =>
+            User.Identity?.IsAuthenticated == true && User.IsInRole(AuthorizationPolicies.AdminRole);
+
+        /// <summary>
+        /// True on /api/v1/manager/... routes. The ManagerOnly policy and <see cref="ManagedLotAccessFilter"/> have
+        /// then already checked that the caller manages the lot, so it may see deactivated lots and audit ids.
+        /// </summary>
+        protected bool IsLotManagerRoute() =>
+            Request.Path.StartsWithSegments(AuthorizationPolicies.ManagerRoutePrefix);
+
+        /// <summary>Admin, or the lot's manager on a manager route: may see deactivated lots and audit ids.</summary>
+        protected bool CanSeeLotInternals() => IsAdmin() || IsLotManagerRoute();
+
+        /// <summary>Id of the signed-in user; only called on [Authorize] actions, where the token always carries it.</summary>
+        protected Guid GetUserId()
+        {
+            var value = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+            return Guid.TryParse(value, out var userId)
+                ? userId
+                : throw new UnauthorizedAccessException("The access token does not contain a valid user id.");
         }
     }
 }

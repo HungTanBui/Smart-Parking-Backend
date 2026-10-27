@@ -20,8 +20,8 @@ public class PricingApiTests : ParkingApiTestBase
 {
     public PricingApiTests(ParkingApiFactory factory) : base(factory) { }
 
-    private static string PricingUrl(Guid lotId) => $"{Base}/{lotId}/pricing";
-    private static string HistoryUrl(Guid lotId) => $"{Base}/{lotId}/pricing/history";
+    private static string PricingUrl(Guid lotId) => $"{ManagerBase}/{lotId}/pricing";
+    private static string HistoryUrl(Guid lotId) => $"{ManagerBase}/{lotId}/pricing/history";
 
     private static Dictionary<string, object?> Tariff(long hourlyPrice = 12_000, DateTime? effectiveFrom = null) => new()
     {
@@ -50,8 +50,8 @@ public class PricingApiTests : ParkingApiTestBase
     [Fact]
     public async Task NewLot_GetsDefaultTariffOfSrs()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
 
         var result = await GetAsync<PricingData>(PricingUrl(lot.Id));
 
@@ -68,7 +68,8 @@ public class PricingApiTests : ParkingApiTestBase
         p.CreatedBy.Should().BeNull("audit ids are only shown to admins");
         result.Body.Should().MatchRegex("\"effectiveFrom\":\"[^\"]+Z\"");
 
-        (await GetAsync<PricingData>(PricingUrl(lot.Id), admin)).Data!.CreatedBy.Should().Be(admin.UserId);
+        // The default version is created by the admin who created the lot; the lot's manager sees audit ids
+        (await GetAsync<PricingData>(PricingUrl(lot.Id), manager)).Data!.CreatedBy.Should().NotBeNull();
     }
 
     [Fact]
@@ -85,21 +86,21 @@ public class PricingApiTests : ParkingApiTestBase
     [Fact]
     public async Task Put_CreatesNewVersion_KeepsHistory_NewestFirst()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
 
-        var put = await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(hourlyPrice: 12_000), admin);
+        var put = await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(hourlyPrice: 12_000), manager);
         put.Status.Should().Be(HttpStatusCode.OK, put.Body);
         put.Message.Should().Be("Đã tạo phiên bản bảng giá mới.");
         put.Data!.Version.Should().Be(2);
         put.Data.IsCurrent.Should().BeTrue();
         put.Data.OvernightStart.Should().Be("23:00");
         put.Data.MaxDynamicMultiplier.Should().Be(1.2m);
-        put.Data.CreatedBy.Should().Be(admin.UserId);
+        put.Data.CreatedBy.Should().Be(manager.UserId);
 
         (await GetAsync<PricingData>(PricingUrl(lot.Id))).Data!.HourlyPrice.Should().Be(12_000);
 
-        var history = await GetAsync<List<PricingData>>(HistoryUrl(lot.Id), admin);
+        var history = await GetAsync<List<PricingData>>(HistoryUrl(lot.Id), manager);
         history.Status.Should().Be(HttpStatusCode.OK);
         history.Data!.Select(v => v.Version).Should().Equal(2, 1);
         history.Data!.Select(v => v.IsCurrent).Should().Equal(true, false);
@@ -111,8 +112,8 @@ public class PricingApiTests : ParkingApiTestBase
     [Fact]
     public async Task Put_PartialPayloadFromLayoutEditor_PreservesExistingFields()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
 
         var put = await PutAsync<PricingData>(
             PricingUrl(lot.Id),
@@ -122,7 +123,7 @@ public class PricingApiTests : ParkingApiTestBase
                 overnightFee = 60_000L,
                 maxDynamicMultiplier = 1.3m
             },
-            admin);
+            manager);
 
         put.Status.Should().Be(HttpStatusCode.OK, put.Body);
         put.Data!.Version.Should().Be(2);
@@ -135,14 +136,14 @@ public class PricingApiTests : ParkingApiTestBase
     [Fact]
     public async Task FutureVersion_IsScheduled_EffectiveAtT_PicksTheRightVersion()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
         var beforeV2 = DateTime.UtcNow;
         await Task.Delay(20);
-        (await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(hourlyPrice: 12_000), admin)).Status.Should().Be(HttpStatusCode.OK);
+        (await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(hourlyPrice: 12_000), manager)).Status.Should().Be(HttpStatusCode.OK);
 
         var future = DateTime.UtcNow.AddDays(7);
-        var scheduled = await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(hourlyPrice: 15_000, effectiveFrom: future), admin);
+        var scheduled = await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(hourlyPrice: 15_000, effectiveFrom: future), manager);
         scheduled.Status.Should().Be(HttpStatusCode.OK, scheduled.Body);
         scheduled.Data!.Version.Should().Be(3);
         scheduled.Data.IsScheduled.Should().BeTrue();
@@ -151,7 +152,7 @@ public class PricingApiTests : ParkingApiTestBase
 
         (await GetAsync<PricingData>(PricingUrl(lot.Id))).Data!.Version.Should().Be(2, "the scheduled version is not in force yet");
 
-        var history = (await GetAsync<List<PricingData>>(HistoryUrl(lot.Id), admin)).Data!;
+        var history = (await GetAsync<List<PricingData>>(HistoryUrl(lot.Id), manager)).Data!;
         history.Select(v => v.Version).Should().Equal(3, 2, 1);
         history.Select(v => v.IsCurrent).Should().Equal(false, true, false);
 
@@ -164,15 +165,15 @@ public class PricingApiTests : ParkingApiTestBase
     [Fact]
     public async Task EffectiveFrom_InThePast_IsRejected_EmptyMeansNow()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
 
-        var past = await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(effectiveFrom: DateTime.UtcNow.AddHours(-1)), admin);
+        var past = await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(effectiveFrom: DateTime.UtcNow.AddHours(-1)), manager);
         past.Status.Should().Be(HttpStatusCode.BadRequest);
         past.Errors.Should().ContainKey("effectiveFrom");
         past.Errors!["effectiveFrom"].Should().Contain("Thời điểm áp dụng không được ở quá khứ. Bỏ trống để áp dụng ngay.");
 
-        var now = await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(), admin);
+        var now = await PutAsync<PricingData>(PricingUrl(lot.Id), Tariff(), manager);
         now.Data!.EffectiveFrom.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
         now.Data.IsCurrent.Should().BeTrue();
     }
@@ -198,12 +199,12 @@ public class PricingApiTests : ParkingApiTestBase
     [MemberData(nameof(InvalidTariffs))]
     public async Task InvalidTariff_Returns400(string field, object? value, string errorField)
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
 
         var body = Tariff();
         body[field] = value;
-        var result = await PutAsync<PricingData>(PricingUrl(lot.Id), body, admin);
+        var result = await PutAsync<PricingData>(PricingUrl(lot.Id), body, manager);
 
         result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
         result.Errors.Should().ContainKey(errorField);
@@ -213,33 +214,34 @@ public class PricingApiTests : ParkingApiTestBase
     [Fact]
     public async Task Prices_Zero_AndMultiplierBounds_AreAccepted()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
         var body = Tariff();
         body["hourlyPrice"] = 0L;
         body["maxDynamicMultiplier"] = 1.5m;
 
-        (await PutAsync<PricingData>(PricingUrl(lot.Id), body, admin)).Status.Should().Be(HttpStatusCode.OK);
+        (await PutAsync<PricingData>(PricingUrl(lot.Id), body, manager)).Status.Should().Be(HttpStatusCode.OK);
         body["maxDynamicMultiplier"] = 1.0m;
-        (await PutAsync<PricingData>(PricingUrl(lot.Id), body, admin)).Status.Should().Be(HttpStatusCode.OK);
+        (await PutAsync<PricingData>(PricingUrl(lot.Id), body, manager)).Status.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
     public async Task Permissions_And_Visibility()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
 
         (await GetAsync<PricingData>(PricingUrl(lot.Id))).Status.Should().Be(HttpStatusCode.OK);
-        (await GetAsync<object>(HistoryUrl(lot.Id))).Status.Should().Be(HttpStatusCode.Unauthorized);
+        (await Client.GetAsync(HistoryUrl(lot.Id))).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the history is not public");
         (await GetAsync<object>(HistoryUrl(lot.Id), NewUser())).Status.Should().Be(HttpStatusCode.Forbidden);
         (await PutAsync<object>(PricingUrl(lot.Id), Tariff(), null)).Status.Should().Be(HttpStatusCode.Unauthorized);
-        (await PutAsync<object>(PricingUrl(lot.Id), Tariff(), NewUser("Manager"))).Status.Should().Be(HttpStatusCode.Forbidden);
+        (await PutAsync<object>(PricingUrl(lot.Id), Tariff(), NewManager())).Status.Should().Be(HttpStatusCode.NotFound, "another manager's lot");
+        (await PutAsync<object>(PricingUrl(lot.Id), Tariff(), NewAdmin())).Status.Should().Be(HttpStatusCode.Forbidden);
         (await GetAsync<PricingData>(PricingUrl(Guid.NewGuid()))).Status.Should().Be(HttpStatusCode.NotFound);
-        (await PutAsync<PricingData>(PricingUrl(Guid.NewGuid()), Tariff(), admin)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await PutAsync<PricingData>(PricingUrl(Guid.NewGuid()), Tariff(), manager)).Status.Should().Be(HttpStatusCode.NotFound);
 
-        await PostAsync<object>(DeactivateUrl(lot.Id), null, admin);
+        await PostAsync<object>(DeactivateUrl(lot.Id), null, NewAdmin());
         (await GetAsync<PricingData>(PricingUrl(lot.Id))).Status.Should().Be(HttpStatusCode.NotFound);
-        (await GetAsync<PricingData>(PricingUrl(lot.Id), admin)).Status.Should().Be(HttpStatusCode.OK);
+        (await GetAsync<PricingData>(PricingUrl(lot.Id), manager)).Status.Should().Be(HttpStatusCode.OK);
     }
 }

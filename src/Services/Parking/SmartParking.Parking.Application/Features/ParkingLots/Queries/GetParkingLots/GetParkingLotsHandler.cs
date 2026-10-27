@@ -44,7 +44,8 @@ public class GetParkingLotsHandler : IRequestHandler<GetParkingLotsQuery, PagedR
             HasAvailableSlots: request.HasAvailableSlots,
             HasEvCharging: request.HasEvCharging,
             SortBy: request.SortBy,
-            SortOrder: request.SortOrder);
+            SortOrder: request.SortOrder,
+            ManagerId: request.ManagerId);
 
         var now = DateTime.UtcNow;
 

@@ -33,7 +33,7 @@ public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, 
 
         var code = await ResolveCodeAsync(request.Code, details.Name, cancellationToken);
 
-        var lot = ParkingLot.Create(code, details, request.AdminId);
+        var lot = ParkingLot.Create(code, details, request.AdminId, managerId: request.ManagerId);
         await _lotRepository.AddAsync(lot, cancellationToken);
 
         // Every lot starts with the default tariff of SRS 3.5.1 (version 1)

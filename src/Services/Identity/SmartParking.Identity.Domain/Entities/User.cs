@@ -60,6 +60,25 @@ public class User
         };
     }
 
+    public static User CreateByAdmin(string email, string? passwordHash, string fullName, string? phoneNumber, int roleId, bool isActive = true)
+    {
+        var now = DateTime.UtcNow;
+        return new User
+        {
+            UserId = Guid.NewGuid(),
+            Email = email.Trim().ToLowerInvariant(),
+            Password = passwordHash,
+            FullName = fullName.Trim(),
+            PhoneNumber = string.IsNullOrWhiteSpace(phoneNumber) ? null : phoneNumber.Trim(),
+            RoleId = roleId,
+            Status = isActive,
+            CreatedAt = now,
+            AvatarUrl = null,
+            IsEmailVerified = true,
+            PasswordLastChanged = passwordHash != null ? now : null
+        };
+    }
+
     public void UpdateProfile(string? fullName, string? phoneNumber, string? avatarUrl = null, bool removeAvatar = false)
     {
         if (!string.IsNullOrWhiteSpace(fullName))
@@ -117,4 +136,5 @@ public class User
 
     public void Deactivate() => Status = false;
     public void Activate() => Status = true;
+    public void SetStatus(bool isActive) => Status = isActive;
 }

@@ -156,6 +156,21 @@ public class ParkingSlotRepository : IParkingSlotRepository
         return await query.OrderBy(x => x.SlotCode).ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<SlotStatusHistory>> GetStatusHistoryOfLotAsync(
+        Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
+    {
+        var lotSlotIds = _context.ParkingSlots.IgnoreQueryFilters()
+            .Where(s => s.ParkingLotId == lotId)
+            .Select(s => s.Id);
+
+        return await _context.SlotStatusHistories
+            .AsNoTracking()
+            .Where(h => h.ChangedAt >= fromUtc && h.ChangedAt < toUtc && lotSlotIds.Contains(h.SlotId))
+            .OrderBy(h => h.ChangedAt)
+            .ThenBy(h => h.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<ParkingSlot>> GetByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingSlots

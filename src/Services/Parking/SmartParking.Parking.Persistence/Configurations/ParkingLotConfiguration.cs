@@ -59,6 +59,10 @@ public class ParkingLotConfiguration : IEntityTypeConfiguration<ParkingLot>
         builder.HasIndex(x => new { x.IsActive, x.Status })
             .HasDatabaseName("IX_ParkingLots_IsActive_Status");
 
+        // "My lots" of a manager
+        builder.HasIndex(x => x.ManagerId)
+            .HasDatabaseName("IX_ParkingLots_ManagerId");
+
         builder.HasMany(x => x.Floors)
             .WithOne(x => x.ParkingLot)
             .HasForeignKey(x => x.ParkingLotId)

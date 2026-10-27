@@ -28,36 +28,36 @@ public class ParkingStructureApiTests : ParkingApiTestBase
 {
     public ParkingStructureApiTests(ParkingApiFactory factory) : base(factory) { }
 
-    private static string Floors(Guid lotId) => $"{Base}/{lotId}/floors";
-    private static string Floor(Guid lotId, Guid floorId) => $"{Base}/{lotId}/floors/{floorId}";
-    private static string FloorLayout(Guid lotId, Guid floorId) => $"{Base}/{lotId}/floors/{floorId}/layout";
-    private static string Zones(Guid lotId, Guid floorId) => $"{Base}/{lotId}/floors/{floorId}/zones";
-    private static string Zone(Guid lotId, Guid zoneId) => $"{Base}/{lotId}/zones/{zoneId}";
-    private static string ZoneSlots(Guid lotId, Guid zoneId) => $"{Base}/{lotId}/zones/{zoneId}/slots";
-    private static string Bulk(Guid lotId, Guid zoneId) => $"{Base}/{lotId}/zones/{zoneId}/slots/bulk";
-    private static string Slot(Guid lotId, Guid slotId) => $"{Base}/{lotId}/slots/{slotId}";
-    private static string SlotsBatch(Guid lotId) => $"{Base}/{lotId}/slots/batch";
+    private static string Floors(Guid lotId) => $"{ManagerBase}/{lotId}/floors";
+    private static string Floor(Guid lotId, Guid floorId) => $"{ManagerBase}/{lotId}/floors/{floorId}";
+    private static string FloorLayout(Guid lotId, Guid floorId) => $"{ManagerBase}/{lotId}/floors/{floorId}/layout";
+    private static string Zones(Guid lotId, Guid floorId) => $"{ManagerBase}/{lotId}/floors/{floorId}/zones";
+    private static string Zone(Guid lotId, Guid zoneId) => $"{ManagerBase}/{lotId}/zones/{zoneId}";
+    private static string ZoneSlots(Guid lotId, Guid zoneId) => $"{ManagerBase}/{lotId}/zones/{zoneId}/slots";
+    private static string Bulk(Guid lotId, Guid zoneId) => $"{ManagerBase}/{lotId}/zones/{zoneId}/slots/bulk";
+    private static string Slot(Guid lotId, Guid slotId) => $"{ManagerBase}/{lotId}/slots/{slotId}";
+    private static string SlotsBatch(Guid lotId) => $"{ManagerBase}/{lotId}/slots/batch";
 
     private Task<Guid> SeedLotIdAsync() =>
         Factory.WithDbAsync(db => db.ParkingLots.Where(l => l.Code == ParkingDataSeeder.SeedLotCode).Select(l => l.Id).SingleAsync());
 
-    private async Task<FloorData> CreateFloorOkAsync(TestUser admin, Guid lotId, int number, string? slotPrefix = null)
+    private async Task<FloorData> CreateFloorOkAsync(TestUser manager, Guid lotId, int number, string? slotPrefix = null)
     {
-        var r = await PostAsync<FloorData>(Floors(lotId), new { floorNumber = number, name = $"Tầng {number}", slotPrefix }, admin);
+        var r = await PostAsync<FloorData>(Floors(lotId), new { floorNumber = number, name = $"Tầng {number}", slotPrefix }, manager);
         Assert.True(r.Status == HttpStatusCode.Created, r.Body);
         return r.Data!;
     }
 
-    private async Task<ZoneData> CreateZoneOkAsync(TestUser admin, Guid lotId, Guid floorId, string code)
+    private async Task<ZoneData> CreateZoneOkAsync(TestUser manager, Guid lotId, Guid floorId, string code)
     {
-        var r = await PostAsync<ZoneData>(Zones(lotId, floorId), new { zoneCode = code, zoneName = $"Khu {code}" }, admin);
+        var r = await PostAsync<ZoneData>(Zones(lotId, floorId), new { zoneCode = code, zoneName = $"Khu {code}" }, manager);
         Assert.True(r.Status == HttpStatusCode.Created, r.Body);
         return r.Data!;
     }
 
-    private async Task<BulkData> BulkOkAsync(TestUser admin, Guid lotId, Guid zoneId, int count, int? startNumber = null, string? slotType = null)
+    private async Task<BulkData> BulkOkAsync(TestUser manager, Guid lotId, Guid zoneId, int count, int? startNumber = null, string? slotType = null)
     {
-        var r = await PostAsync<BulkData>(Bulk(lotId, zoneId), new { count, startNumber, slotType }, admin);
+        var r = await PostAsync<BulkData>(Bulk(lotId, zoneId), new { count, startNumber, slotType }, manager);
         Assert.True(r.Status == HttpStatusCode.Created, r.Body);
         return r.Data!;
     }
@@ -68,7 +68,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     // ── Permissions ─────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Permissions_ReadIsPublic_WriteNeedsAdmin()
+    public async Task Permissions_ReadIsPublic_WriteNeedsTheLotManager()
     {
         var seedId = await SeedLotIdAsync();
 
@@ -82,22 +82,24 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         (await GetAsync<List<SlotData>>(ZoneSlots(seedId, anyZone.Id))).Data!.Should().OnlyContain(s => s.SlotCode.StartsWith("G-"));
 
         (await PostAsync<object>(Floors(seedId), new { floorNumber = 9, name = "x" }, null)).Status.Should().Be(HttpStatusCode.Unauthorized);
-        (await PostAsync<object>(Floors(seedId), new { floorNumber = 9, name = "x" }, NewUser("Manager"))).Status.Should().Be(HttpStatusCode.Forbidden);
+        // A manager who does not run this lot does not even see it
+        (await PostAsync<object>(Floors(seedId), new { floorNumber = 9, name = "x" }, NewManager())).Status.Should().Be(HttpStatusCode.NotFound);
+        (await PostAsync<object>(Floors(seedId), new { floorNumber = 9, name = "x" }, NewAdmin())).Status.Should().Be(HttpStatusCode.Forbidden);
         (await PostAsync<object>(Bulk(seedId, anyZone.Id), new { count = 1 }, NewUser())).Status.Should().Be(HttpStatusCode.Forbidden);
         (await DeleteAsync<object>(Zone(seedId, anyZone.Id), null)).Status.Should().Be(HttpStatusCode.Unauthorized);
         (await PutAsync<object>(Slot(seedId, Guid.NewGuid()), new { slotType = "EV" }, NewUser("Staff"))).Status.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
-    public async Task DeactivatedLot_StructureHiddenFromPublic_VisibleToAdmin()
+    public async Task DeactivatedLot_StructureHiddenFromPublic_VisibleToItsManager()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
-        await CreateFloorOkAsync(admin, lot.Id, 0);
-        await PostAsync<object>(DeactivateUrl(lot.Id), null, admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        await CreateFloorOkAsync(manager, lot.Id, 0);
+        await PostAsync<object>(DeactivateUrl(lot.Id), null, NewAdmin());
 
         (await GetAsync<List<FloorData>>(Floors(lot.Id))).Status.Should().Be(HttpStatusCode.NotFound);
-        (await GetAsync<List<FloorData>>(Floors(lot.Id), admin)).Data!.Should().HaveCount(1);
+        (await GetAsync<List<FloorData>>(Floors(lot.Id), manager)).Data!.Should().HaveCount(1);
     }
 
     // ── Floors ──────────────────────────────────────────────────────────
@@ -105,36 +107,36 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     [Fact]
     public async Task Floors_Crud_DefaultsLikeSeed_UniqueNumber_TotalFloors()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
 
-        var ground = await CreateFloorOkAsync(admin, lot.Id, 0);
+        var ground = await CreateFloorOkAsync(manager, lot.Id, 0);
         ground.SlotPrefix.Should().Be("G");
         ground.ShortName.Should().Be("G");
         ground.Elevation.Should().Be(0f);
 
-        var basement = await CreateFloorOkAsync(admin, lot.Id, -1);
+        var basement = await CreateFloorOkAsync(manager, lot.Id, -1);
         basement.SlotPrefix.Should().Be("B1");
         basement.Elevation.Should().BeApproximately(-3.8f, 0.001f);
 
-        var first = await CreateFloorOkAsync(admin, lot.Id, 1);
+        var first = await CreateFloorOkAsync(manager, lot.Id, 1);
         first.SlotPrefix.Should().Be("1");
         first.ShortName.Should().Be("F1");
 
-        var dup = await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 1, name = "Trùng" }, admin);
+        var dup = await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 1, name = "Trùng" }, manager);
         dup.Status.Should().Be(HttpStatusCode.Conflict);
         dup.Message.Should().Be("Bãi đỗ đã có tầng số này.");
 
-        (await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 300, name = "Cao" }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
-        (await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 5, name = "" }, admin)).Errors.Should().ContainKey("name");
-        (await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 5, name = "T5", slotPrefix = "tầng" }, admin)).Errors.Should().ContainKey("slotPrefix");
+        (await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 300, name = "Cao" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 5, name = "" }, manager)).Errors.Should().ContainKey("name");
+        (await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 5, name = "T5", slotPrefix = "tầng" }, manager)).Errors.Should().ContainKey("slotPrefix");
 
-        var put = await PutAsync<FloorData>(Floor(lot.Id, first.Id), new { floorNumber = 2, name = "Tầng hai", isRooftop = true }, admin);
+        var put = await PutAsync<FloorData>(Floor(lot.Id, first.Id), new { floorNumber = 2, name = "Tầng hai", isRooftop = true }, manager);
         put.Status.Should().Be(HttpStatusCode.OK, put.Body);
         put.Data!.FloorNumber.Should().Be(2);
         put.Data.SlotPrefix.Should().Be("1", "the slot prefix never changes");
         put.Data.IsRooftop.Should().BeTrue();
-        (await PutAsync<FloorData>(Floor(lot.Id, first.Id), new { floorNumber = 0, name = "x" }, admin)).Status.Should().Be(HttpStatusCode.Conflict);
+        (await PutAsync<FloorData>(Floor(lot.Id, first.Id), new { floorNumber = 0, name = "x" }, manager)).Status.Should().Be(HttpStatusCode.Conflict);
 
         var detail = (await GetLotAsync(lot.Id)).Data!;
         detail.TotalFloors.Should().Be(3);
@@ -149,23 +151,23 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     [Fact]
     public async Task Zones_Crud_CodeUniqueInLot()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
-        var g = await CreateFloorOkAsync(admin, lot.Id, 0);
-        var f1 = await CreateFloorOkAsync(admin, lot.Id, 1);
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        var g = await CreateFloorOkAsync(manager, lot.Id, 0);
+        var f1 = await CreateFloorOkAsync(manager, lot.Id, 1);
 
-        var a = await CreateZoneOkAsync(admin, lot.Id, g.Id, "a");
+        var a = await CreateZoneOkAsync(manager, lot.Id, g.Id, "a");
         a.ZoneCode.Should().Be("A");
 
-        var dup = await PostAsync<ZoneData>(Zones(lot.Id, f1.Id), new { zoneCode = "A", zoneName = "Khu A tầng 1" }, admin);
+        var dup = await PostAsync<ZoneData>(Zones(lot.Id, f1.Id), new { zoneCode = "A", zoneName = "Khu A tầng 1" }, manager);
         dup.Status.Should().Be(HttpStatusCode.Conflict, "zone codes are unique in the whole lot");
         dup.Message.Should().Be("Mã khu đã tồn tại trong bãi đỗ.");
 
-        (await PostAsync<ZoneData>(Zones(lot.Id, g.Id), new { zoneCode = "Á", zoneName = "x" }, admin)).Errors.Should().ContainKey("zoneCode");
-        (await PostAsync<ZoneData>(Zones(lot.Id, g.Id), new { zoneCode = "TOOLONG", zoneName = "x" }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
-        (await PostAsync<ZoneData>(Zones(lot.Id, Guid.NewGuid()), new { zoneCode = "B", zoneName = "x" }, admin)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await PostAsync<ZoneData>(Zones(lot.Id, g.Id), new { zoneCode = "Á", zoneName = "x" }, manager)).Errors.Should().ContainKey("zoneCode");
+        (await PostAsync<ZoneData>(Zones(lot.Id, g.Id), new { zoneCode = "TOOLONG", zoneName = "x" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PostAsync<ZoneData>(Zones(lot.Id, Guid.NewGuid()), new { zoneCode = "B", zoneName = "x" }, manager)).Status.Should().Be(HttpStatusCode.NotFound);
 
-        var put = await PutAsync<ZoneData>(Zone(lot.Id, a.Id), new { zoneName = "Khu A mới", description = "Gần cửa" }, admin);
+        var put = await PutAsync<ZoneData>(Zone(lot.Id, a.Id), new { zoneName = "Khu A mới", description = "Gần cửa" }, manager);
         put.Status.Should().Be(HttpStatusCode.OK);
         put.Data!.ZoneName.Should().Be("Khu A mới");
         put.Data.ZoneCode.Should().Be("A");
@@ -179,34 +181,34 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     [Fact]
     public async Task Bulk_GeneratesSeedFormatCodes_Continues_RejectsTaken_UpdatesCapacity()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
-        var g = await CreateFloorOkAsync(admin, lot.Id, 0);
-        var a = await CreateZoneOkAsync(admin, lot.Id, g.Id, "A");
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        var g = await CreateFloorOkAsync(manager, lot.Id, 0);
+        var a = await CreateZoneOkAsync(manager, lot.Id, g.Id, "A");
 
-        var first = await BulkOkAsync(admin, lot.Id, a.Id, 12);
+        var first = await BulkOkAsync(manager, lot.Id, a.Id, 12);
         first.Slots.Select(s => s.SlotCode).Should().Equal(Enumerable.Range(1, 12).Select(n => $"G-A{n:D2}"));
         first.Slots.Select(s => s.SlotNumber).Should().Equal(Enumerable.Range(1, 12));
         first.Slots.Should().OnlyContain(s => s.Status == "Available" && s.SlotType == "Standard");
         first.TotalCapacity.Should().Be(12);
 
-        var ev = await BulkOkAsync(admin, lot.Id, a.Id, 3, slotType: "ev");
+        var ev = await BulkOkAsync(manager, lot.Id, a.Id, 3, slotType: "ev");
         ev.Slots.Select(s => s.SlotCode).Should().Equal("G-A13", "G-A14", "G-A15");
         ev.Slots.Should().OnlyContain(s => s.SlotType == "EV");
         ev.TotalCapacity.Should().Be(15);
 
-        var taken = await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 3, startNumber = 14 }, admin);
+        var taken = await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 3, startNumber = 14 }, manager);
         taken.Status.Should().Be(HttpStatusCode.Conflict);
         taken.Message.Should().Contain("G-A14").And.Contain("G-A15");
 
-        var later = await BulkOkAsync(admin, lot.Id, a.Id, 2, startNumber: 100);
+        var later = await BulkOkAsync(manager, lot.Id, a.Id, 2, startNumber: 100);
         later.Slots.Select(s => s.SlotCode).Should().Equal("G-A100", "G-A101");
 
-        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 201 }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
-        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 0 }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
-        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 5, startNumber = 998 }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
-        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 1, slotType = "Truck" }, admin)).Errors.Should().ContainKey("slotType");
-        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 1, slotType = "3" }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 201 }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 0 }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 5, startNumber = 998 }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 1, slotType = "Truck" }, manager)).Errors.Should().ContainKey("slotType");
+        (await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 1, slotType = "3" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
 
         var detail = (await GetLotAsync(lot.Id)).Data!;
         detail.Slots.Total.Should().Be(17);
@@ -221,26 +223,26 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     [Fact]
     public async Task UpdateSlot_ChangesTypeElevatorAndOptionalPosition()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
-        var g = await CreateFloorOkAsync(admin, lot.Id, 0);
-        var a = await CreateZoneOkAsync(admin, lot.Id, g.Id, "A");
-        var slot = (await BulkOkAsync(admin, lot.Id, a.Id, 1)).Slots[0];
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        var g = await CreateFloorOkAsync(manager, lot.Id, 0);
+        var a = await CreateZoneOkAsync(manager, lot.Id, g.Id, "A");
+        var slot = (await BulkOkAsync(manager, lot.Id, a.Id, 1)).Slots[0];
 
-        var put = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "SubscriptionOnly", isNearElevator = true, positionX = 12.5f, rotationY = 3.14f }, admin);
+        var put = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "SubscriptionOnly", isNearElevator = true, positionX = 12.5f, rotationY = 3.14f }, manager);
         put.Status.Should().Be(HttpStatusCode.OK, put.Body);
         put.Data!.SlotType.Should().Be("SubscriptionOnly");
         put.Data.IsNearElevator.Should().BeTrue();
         put.Data.PositionX.Should().Be(12.5f);
         put.Data.PositionZ.Should().Be(0f, "omitted coordinates keep their value");
 
-        var again = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "Handicap", isNearElevator = false }, admin);
+        var again = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "Handicap", isNearElevator = false }, manager);
         again.Data!.PositionX.Should().Be(12.5f);
         again.Data.SlotType.Should().Be("Handicap");
 
-        (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "", isNearElevator = false }, admin)).Status.Should().Be(HttpStatusCode.BadRequest);
-        (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "EV", positionX = 1e9f }, admin)).Errors.Should().ContainKey("positionX");
-        (await PutAsync<SlotData>(Slot(lot.Id, Guid.NewGuid()), new { slotType = "EV" }, admin)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "", isNearElevator = false }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "EV", positionX = 1e9f }, manager)).Errors.Should().ContainKey("positionX");
+        (await PutAsync<SlotData>(Slot(lot.Id, Guid.NewGuid()), new { slotType = "EV" }, manager)).Status.Should().Be(HttpStatusCode.NotFound);
 
         // The numeric value stays what the 3D viewer reads
         var stored = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == slot.Id).Select(s => s.SlotType).SingleAsync());
@@ -251,11 +253,11 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     [Fact]
     public async Task BatchUpdateSlots_ArmsSafetySwitchForOccupied_AndAutoTransitionsWhenReleased()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
-        var g = await CreateFloorOkAsync(admin, lot.Id, 0);
-        var a = await CreateZoneOkAsync(admin, lot.Id, g.Id, "A");
-        var slots = (await BulkOkAsync(admin, lot.Id, a.Id, 3)).Slots;
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        var g = await CreateFloorOkAsync(manager, lot.Id, 0);
+        var a = await CreateZoneOkAsync(manager, lot.Id, g.Id, "A");
+        var slots = (await BulkOkAsync(manager, lot.Id, a.Id, 3)).Slots;
 
         var occupiedSlot = slots[0];
         var availableSlot = slots[1];
@@ -274,7 +276,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
                 status = "Maintenance",
                 applySafetySwitch = true
             },
-            admin);
+            manager);
 
         batch.Status.Should().Be(HttpStatusCode.OK, batch.Body);
         batch.Data!.UpdatedCount.Should().Be(3);
@@ -306,11 +308,11 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     [Fact]
     public async Task SaveFloorLayout_Updates2DAnd3DCoordinates_SupportsSlotsAndSpotsPayloads()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
-        var g = await CreateFloorOkAsync(admin, lot.Id, 0);
-        var a = await CreateZoneOkAsync(admin, lot.Id, g.Id, "A");
-        var slots = (await BulkOkAsync(admin, lot.Id, a.Id, 2)).Slots;
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        var g = await CreateFloorOkAsync(manager, lot.Id, 0);
+        var a = await CreateZoneOkAsync(manager, lot.Id, g.Id, "A");
+        var slots = (await BulkOkAsync(manager, lot.Id, a.Id, 2)).Slots;
 
         // 1. PUT with "slots" (API spec format)
         var putLayout = await PutAsync<FloorLayoutSaveData>(
@@ -336,7 +338,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
                     }
                 }
             },
-            admin);
+            manager);
 
         putLayout.Status.Should().Be(HttpStatusCode.OK, putLayout.Body);
         putLayout.Data!.FloorId.Should().Be(g.Id);
@@ -365,7 +367,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
                     }
                 }
             },
-            admin);
+            manager);
 
         postLayout.Status.Should().Be(HttpStatusCode.OK, postLayout.Body);
         postLayout.Data!.SyncedSlotCount.Should().Be(1);
@@ -394,23 +396,23 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     [Fact]
     public async Task DeleteSlot_IsSoft_BlockedWhenOccupiedOrReserved_KeepsHistory_CodeNotReused()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
-        var g = await CreateFloorOkAsync(admin, lot.Id, 0, slotPrefix: "X9");
-        var z = await CreateZoneOkAsync(admin, lot.Id, g.Id, "Q" + Random.Shared.Next(1000, 9999));
-        var slots = (await BulkOkAsync(admin, lot.Id, z.Id, 3)).Slots;
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        var g = await CreateFloorOkAsync(manager, lot.Id, 0, slotPrefix: "X9");
+        var z = await CreateZoneOkAsync(manager, lot.Id, g.Id, "Q" + Random.Shared.Next(1000, 9999));
+        var slots = (await BulkOkAsync(manager, lot.Id, z.Id, 3)).Slots;
         var target = slots[2];
 
         (await PatchSlotStatusAsync(target.SlotCode, (int)SlotStatus.Occupied, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
-        var occupied = await DeleteAsync<object>(Slot(lot.Id, target.Id), admin);
+        var occupied = await DeleteAsync<object>(Slot(lot.Id, target.Id), manager);
         occupied.Status.Should().Be(HttpStatusCode.Conflict);
         occupied.Message.Should().Be("Không thể xóa ô đang có xe đỗ hoặc đã được đặt trước.");
 
         (await PatchSlotStatusAsync(target.SlotCode, (int)SlotStatus.Reserved, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
-        (await DeleteAsync<object>(Slot(lot.Id, target.Id), admin)).Status.Should().Be(HttpStatusCode.Conflict);
+        (await DeleteAsync<object>(Slot(lot.Id, target.Id), manager)).Status.Should().Be(HttpStatusCode.Conflict);
 
         (await PatchSlotStatusAsync(target.SlotCode, (int)SlotStatus.Available, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
-        (await DeleteAsync<object>(Slot(lot.Id, target.Id), admin)).Status.Should().Be(HttpStatusCode.OK);
+        (await DeleteAsync<object>(Slot(lot.Id, target.Id), manager)).Status.Should().Be(HttpStatusCode.OK);
 
         // Hidden everywhere
         (await GetAsync<SlotData>(Slot(lot.Id, target.Id))).Status.Should().Be(HttpStatusCode.NotFound);
@@ -427,48 +429,48 @@ public class ParkingStructureApiTests : ParkingApiTestBase
             return (s.IsActive, s.DeletedBy, await db.SlotStatusHistories.CountAsync(h => h.SlotId == target.Id));
         });
         isActive.Should().BeFalse();
-        deletedBy.Should().Be(admin.UserId);
+        deletedBy.Should().Be(manager.UserId);
         history.Should().Be(3);
 
         // Numbering continues after the deleted code instead of reusing it
-        var next = await BulkOkAsync(admin, lot.Id, z.Id, 1);
+        var next = await BulkOkAsync(manager, lot.Id, z.Id, 1);
         next.Slots[0].SlotNumber.Should().Be(4);
-        (await DeleteAsync<object>(Slot(lot.Id, target.Id), admin)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await DeleteAsync<object>(Slot(lot.Id, target.Id), manager)).Status.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
     public async Task DeleteZoneAndFloor_OnlyWithoutActiveSlots_ThenCodesCanBeReusedForNewZones()
     {
-        var admin = NewAdmin();
-        var lot = await CreateOkAsync(admin);
-        var g = await CreateFloorOkAsync(admin, lot.Id, 0);
-        var a = await CreateZoneOkAsync(admin, lot.Id, g.Id, "A");
-        var slots = (await BulkOkAsync(admin, lot.Id, a.Id, 2)).Slots;
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        var g = await CreateFloorOkAsync(manager, lot.Id, 0);
+        var a = await CreateZoneOkAsync(manager, lot.Id, g.Id, "A");
+        var slots = (await BulkOkAsync(manager, lot.Id, a.Id, 2)).Slots;
 
-        var zoneBlocked = await DeleteAsync<object>(Zone(lot.Id, a.Id), admin);
+        var zoneBlocked = await DeleteAsync<object>(Zone(lot.Id, a.Id), manager);
         zoneBlocked.Status.Should().Be(HttpStatusCode.Conflict);
         zoneBlocked.Message.Should().Be("Không thể xóa khu còn ô đỗ đang hoạt động. Hãy xóa các ô trong khu trước.");
-        var floorBlocked = await DeleteAsync<object>(Floor(lot.Id, g.Id), admin);
+        var floorBlocked = await DeleteAsync<object>(Floor(lot.Id, g.Id), manager);
         floorBlocked.Status.Should().Be(HttpStatusCode.Conflict);
         floorBlocked.Message.Should().Be("Không thể xóa tầng còn ô đỗ đang hoạt động. Hãy xóa các ô trong tầng trước.");
 
         foreach (var s in slots)
         {
-            (await DeleteAsync<object>(Slot(lot.Id, s.Id), admin)).Status.Should().Be(HttpStatusCode.OK);
+            (await DeleteAsync<object>(Slot(lot.Id, s.Id), manager)).Status.Should().Be(HttpStatusCode.OK);
         }
 
-        (await DeleteAsync<object>(Floor(lot.Id, g.Id), admin)).Status.Should().Be(HttpStatusCode.OK, "a floor without active slots can be deleted with its zones");
+        (await DeleteAsync<object>(Floor(lot.Id, g.Id), manager)).Status.Should().Be(HttpStatusCode.OK, "a floor without active slots can be deleted with its zones");
         (await GetAsync<ZoneData>(Zone(lot.Id, a.Id))).Status.Should().Be(HttpStatusCode.NotFound);
         (await GetAsync<List<FloorData>>(Floors(lot.Id))).Data!.Should().BeEmpty();
         (await GetLotAsync(lot.Id)).Data!.TotalFloors.Should().Be(0);
 
         // Number 0 and code A are free again; new slots skip the codes kept by deleted slots
-        var g2 = await CreateFloorOkAsync(admin, lot.Id, 0);
-        var a2 = await CreateZoneOkAsync(admin, lot.Id, g2.Id, "A");
-        (await BulkOkAsync(admin, lot.Id, a2.Id, 1)).Slots[0].SlotCode.Should().Be("G-A03");
+        var g2 = await CreateFloorOkAsync(manager, lot.Id, 0);
+        var a2 = await CreateZoneOkAsync(manager, lot.Id, g2.Id, "A");
+        (await BulkOkAsync(manager, lot.Id, a2.Id, 1)).Slots[0].SlotCode.Should().Be("G-A03");
 
-        var b = await CreateZoneOkAsync(admin, lot.Id, g2.Id, "B");
-        (await DeleteAsync<object>(Zone(lot.Id, b.Id), admin)).Status.Should().Be(HttpStatusCode.OK);
+        var b = await CreateZoneOkAsync(manager, lot.Id, g2.Id, "B");
+        (await DeleteAsync<object>(Zone(lot.Id, b.Id), manager)).Status.Should().Be(HttpStatusCode.OK);
         (await GetAsync<List<ZoneData>>(Zones(lot.Id, g2.Id))).Data!.Select(z => z.ZoneCode).Should().Equal("A");
     }
 
@@ -477,13 +479,13 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     [Fact]
     public async Task OldSlotsApi_DefaultsToSeedLot_LotIdSelectsLot_AmbiguousCodeNeedsLotId()
     {
-        var admin = NewAdmin();
+        var manager = NewManager();
         var seedId = await SeedLotIdAsync();
-        var lot = await CreateOkAsync(admin);
-        var g = await CreateFloorOkAsync(admin, lot.Id, 0);
+        var lot = await CreateOkAsync(manager);
+        var g = await CreateFloorOkAsync(manager, lot.Id, 0);
         var zoneCode = "Z" + Random.Shared.Next(100, 999);
-        var z = await CreateZoneOkAsync(admin, lot.Id, g.Id, zoneCode);
-        await BulkOkAsync(admin, lot.Id, z.Id, 4);
+        var z = await CreateZoneOkAsync(manager, lot.Id, g.Id, zoneCode);
+        await BulkOkAsync(manager, lot.Id, z.Id, 4);
 
         // Without lotId: still only the seeded 3D lot
         using (var doc = JsonDocument.Parse(await Client.GetStringAsync("/api/v1/slots")))
@@ -517,8 +519,8 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         (await Client.GetAsync($"/api/v1/slots/facility-info?lotId={Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         // A code that exists in two lots needs lotId
-        var shared = await CreateZoneOkAsync(admin, lot.Id, g.Id, "A");
-        var copy = (await BulkOkAsync(admin, lot.Id, shared.Id, 1)).Slots.Single();
+        var shared = await CreateZoneOkAsync(manager, lot.Id, g.Id, "A");
+        var copy = (await BulkOkAsync(manager, lot.Id, shared.Id, 1)).Slots.Single();
         copy.SlotCode.Should().Be("G-A01", "the seed lot also has G-A01");
         try
         {
@@ -537,7 +539,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         {
             // Leave the copy deleted (soft) and Available
             await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Available, lot.Id);
-            (await DeleteAsync<object>(Slot(lot.Id, copy.Id), admin)).Status.Should().Be(HttpStatusCode.OK);
+            (await DeleteAsync<object>(Slot(lot.Id, copy.Id), manager)).Status.Should().Be(HttpStatusCode.OK);
         }
 
         (await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Available, seedId)).Status.Should().Be(HttpStatusCode.OK, "with lotId the seed slot is always reachable");

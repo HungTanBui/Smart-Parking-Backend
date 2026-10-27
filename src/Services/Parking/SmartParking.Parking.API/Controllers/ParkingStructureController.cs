@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,12 +16,13 @@ using SmartParking.Parking.Application.Features.ParkingStructure.Zones;
 namespace SmartParking.Parking.API.Controllers;
 
 /// <summary>
-/// Floors, zones and slots of a parking lot (US-2.1, đợt 2). Anyone can read the structure of an active lot;
-/// only Admin can change it. Deleting is a soft delete and is refused while active slots / occupied or reserved slots remain.
+/// Floors, zones and slots of a parking lot (US-2.1, đợt 2). Anyone can read the structure of an active lot
+/// (GET /api/v1/parking-lots/{lotId}/...); only the lot's manager can change it (/api/v1/manager/parking-lots/{lotId}/...). Deleting is a soft delete and is refused while active slots / occupied or reserved slots remain.
 /// </summary>
 [ApiController]
-[Route("api/v1/parking-lots/{lotId:guid}")]
-[Authorize(Policy = AuthorizationPolicies.AdminOnly)]
+[Route("api/v1/manager/parking-lots/{lotId:guid}")]
+[Authorize(Policy = AuthorizationPolicies.ManagerOnly)]
+[ServiceFilter(typeof(ManagedLotAccessFilter))]
 public class ParkingStructureController : ApiControllerBase
 {
     private readonly IHubContext<ParkingHub, IParkingHubClient> _hubContext;
@@ -37,16 +36,18 @@ public class ParkingStructureController : ApiControllerBase
 
     /// <summary>Danh sách tầng (kèm số khu, số ô).</summary>
     [HttpGet("floors")]
+    [HttpGet("/api/v1/parking-lots/{lotId:guid}/floors")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<FloorDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetFloors(Guid lotId, CancellationToken cancellationToken) =>
-        Ok(ApiResponse<IReadOnlyList<FloorDto>>.Ok(await Sender.Send(new GetFloorsQuery(lotId, IsAdmin()), cancellationToken)));
+        Ok(ApiResponse<IReadOnlyList<FloorDto>>.Ok(await Sender.Send(new GetFloorsQuery(lotId, CanSeeLotInternals()), cancellationToken)));
 
     [HttpGet("floors/{floorId:guid}")]
+    [HttpGet("/api/v1/parking-lots/{lotId:guid}/floors/{floorId:guid}")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<FloorDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetFloor(Guid lotId, Guid floorId, CancellationToken cancellationToken) =>
-        Ok(ApiResponse<FloorDto>.Ok(await Sender.Send(new GetFloorByIdQuery(lotId, floorId, IsAdmin()), cancellationToken)));
+        Ok(ApiResponse<FloorDto>.Ok(await Sender.Send(new GetFloorByIdQuery(lotId, floorId, CanSeeLotInternals()), cancellationToken)));
 
     /// <summary>Thêm tầng (Admin). Số tầng là duy nhất trong bãi.</summary>
     [HttpPost("floors")]
@@ -151,16 +152,18 @@ public class ParkingStructureController : ApiControllerBase
 
     /// <summary>Danh sách khu của một tầng.</summary>
     [HttpGet("floors/{floorId:guid}/zones")]
+    [HttpGet("/api/v1/parking-lots/{lotId:guid}/floors/{floorId:guid}/zones")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ZoneDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetZones(Guid lotId, Guid floorId, CancellationToken cancellationToken) =>
-        Ok(ApiResponse<IReadOnlyList<ZoneDto>>.Ok(await Sender.Send(new GetZonesQuery(lotId, floorId, IsAdmin()), cancellationToken)));
+        Ok(ApiResponse<IReadOnlyList<ZoneDto>>.Ok(await Sender.Send(new GetZonesQuery(lotId, floorId, CanSeeLotInternals()), cancellationToken)));
 
     [HttpGet("zones/{zoneId:guid}")]
+    [HttpGet("/api/v1/parking-lots/{lotId:guid}/zones/{zoneId:guid}")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<ZoneDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetZone(Guid lotId, Guid zoneId, CancellationToken cancellationToken) =>
-        Ok(ApiResponse<ZoneDto>.Ok(await Sender.Send(new GetZoneByIdQuery(lotId, zoneId, IsAdmin()), cancellationToken)));
+        Ok(ApiResponse<ZoneDto>.Ok(await Sender.Send(new GetZoneByIdQuery(lotId, zoneId, CanSeeLotInternals()), cancellationToken)));
 
     /// <summary>Thêm khu vào tầng (Admin). Mã khu là duy nhất trong bãi.</summary>
     [HttpPost("floors/{floorId:guid}/zones")]
@@ -192,16 +195,18 @@ public class ParkingStructureController : ApiControllerBase
 
     /// <summary>Danh sách ô của một khu (enum dạng chuỗi).</summary>
     [HttpGet("zones/{zoneId:guid}/slots")]
+    [HttpGet("/api/v1/parking-lots/{lotId:guid}/zones/{zoneId:guid}/slots")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ManagedSlotDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetZoneSlots(Guid lotId, Guid zoneId, CancellationToken cancellationToken) =>
-        Ok(ApiResponse<IReadOnlyList<ManagedSlotDto>>.Ok(await Sender.Send(new GetZoneSlotsQuery(lotId, zoneId, IsAdmin()), cancellationToken)));
+        Ok(ApiResponse<IReadOnlyList<ManagedSlotDto>>.Ok(await Sender.Send(new GetZoneSlotsQuery(lotId, zoneId, CanSeeLotInternals()), cancellationToken)));
 
     [HttpGet("slots/{slotId:guid}")]
+    [HttpGet("/api/v1/parking-lots/{lotId:guid}/slots/{slotId:guid}")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<ManagedSlotDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSlot(Guid lotId, Guid slotId, CancellationToken cancellationToken) =>
-        Ok(ApiResponse<ManagedSlotDto>.Ok(await Sender.Send(new GetSlotByIdQuery(lotId, slotId, IsAdmin()), cancellationToken)));
+        Ok(ApiResponse<ManagedSlotDto>.Ok(await Sender.Send(new GetSlotByIdQuery(lotId, slotId, CanSeeLotInternals()), cancellationToken)));
 
     /// <summary>Tạo hàng loạt ô trong khu (Admin), mã tự sinh dạng "{tiền tố tầng}-{mã khu}{số}" như seed.</summary>
     [HttpPost("zones/{zoneId:guid}/slots/bulk")]
@@ -268,17 +273,5 @@ public class ParkingStructureController : ApiControllerBase
     {
         await Sender.Send(new DeleteSlotCommand(lotId, slotId, GetUserId()), cancellationToken);
         return Ok(ApiResponse<object>.Ok(null!, ParkingStructureMessages.SlotDeleted));
-    }
-
-    private bool IsAdmin() =>
-        User.Identity?.IsAuthenticated == true && User.IsInRole(AuthorizationPolicies.AdminRole);
-
-    // Only called on [Authorize] actions, where the token always carries the user id
-    private Guid GetUserId()
-    {
-        var value = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-        return Guid.TryParse(value, out var userId)
-            ? userId
-            : throw new UnauthorizedAccessException("The access token does not contain a valid user id.");
     }
 }
