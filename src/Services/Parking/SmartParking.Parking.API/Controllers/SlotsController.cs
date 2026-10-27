@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Hubs;
@@ -78,6 +79,7 @@ public class SlotsController : ApiControllerBase
     /// Mã ô là duy nhất trong một bãi: mã có ở nhiều bãi thì phải truyền lotId (nếu không: 409).
     /// </summary>
     [HttpPatch("{slotCode}/status")]
+    [Authorize(Roles = "Staff,Admin,Manager")]
     public async Task<IActionResult> UpdateSlotStatus(
         string slotCode,
         [FromBody] UpdateSlotStatusRequest request,

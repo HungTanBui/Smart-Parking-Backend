@@ -13,6 +13,7 @@ using SmartParking.Identity.API.Controllers.Base;
 namespace SmartParking.Identity.API.Controllers;
 
 [ApiController]
+[Route("api/v1/user")]
 [Route("api/user")]
 [Authorize]
 public class UserController : ApiControllerBase

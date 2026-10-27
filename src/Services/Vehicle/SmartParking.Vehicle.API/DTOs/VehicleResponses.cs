@@ -49,7 +49,7 @@ public record VehicleResponse(
     DateTime? CreatedAt,
     DateTime? UpdatedAt)
 {
-    public const string RoutePrefix = "/api/vehicles";
+    public const string RoutePrefix = "/api/v1/vehicles";
 
     public static VehicleResponse From(VehicleDto dto) => new(
         dto.Id ?? Guid.Empty,

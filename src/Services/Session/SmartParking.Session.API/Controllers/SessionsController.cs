@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Session.API.Models;
 using SmartParking.Session.Application.Common.Interfaces;
@@ -16,6 +17,7 @@ namespace SmartParking.Session.API.Controllers;
 
 [ApiController]
 [Route("api/v1/sessions")]
+[Authorize]
 public class SessionsController : ControllerBase
 {
     private readonly ISender _sender;
@@ -30,27 +32,25 @@ public class SessionsController : ControllerBase
     /// <summary>
     /// Scans a vehicle image via AI Vision Service to recognize the license plate and match against existing parking sessions.
     /// </summary>
-    /// <param name="image">The vehicle image file uploaded from camera or file picker.</param>
-    /// <param name="mode">The operation mode: 'checkin' or 'checkout'.</param>
-    /// <param name="lotId">Optional parking lot ID for staff authorization and slot resolution.</param>
+    /// <param name="request">Vehicle recognition request with uploaded image file, mode ('checkin' or 'checkout'), and optional lotId.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing recognition details and matching active session.</returns>
     [HttpPost("recognize")]
+    [Consumes("multipart/form-data")]
     [RequestSizeLimit(10 * 1024 * 1024)]
     public async Task<IActionResult> RecognizeVehicle(
-        [FromForm] IFormFile image,
-        [FromForm] string mode = "checkin",
-        [FromForm] Guid? lotId = null,
+        [FromForm] RecognizeVehicleFormRequest request,
         CancellationToken cancellationToken = default)
     {
+        var image = request.Image ?? Request.Form.Files.FirstOrDefault();
         if (image == null || image.Length == 0)
         {
             return BadRequest(ApiResponse<object>.Fail("Vui lòng tải lên tệp ảnh hợp lệ."));
         }
 
-        if (lotId.HasValue)
+        if (request.LotId.HasValue)
         {
-            var authError = await ValidateStaffLotAssignmentAsync(lotId, cancellationToken);
+            var authError = await ValidateStaffLotAssignmentAsync(request.LotId, cancellationToken);
             if (authError != null) return authError;
         }
 
@@ -61,8 +61,8 @@ public class SessionsController : ControllerBase
             new RecognizeVehicleCommand(
                 ms.ToArray(),
                 image.ContentType ?? "image/jpeg",
-                mode,
-                lotId),
+                request.Mode,
+                request.LotId),
             cancellationToken);
 
         return Ok(ApiResponse<RecognitionResponseDto>.Ok(result, "Xử lý nhận diện ảnh hoàn tất."));
@@ -250,12 +250,14 @@ public class SessionsController : ControllerBase
 
     /// <summary>
     /// Streams a stored image associated with a parking session (e.g., entry-full, entry-plate, exit-full, exit-plate).
+    /// Allowed anonymously so that standard HTML img tags can render session photos via secure unguessable session GUID.
     /// </summary>
     /// <param name="sessionId">The unique identifier of the parking session.</param>
     /// <param name="imageType">The image type descriptor.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>A file stream result containing the image binary and MIME type.</returns>
     [HttpGet("{sessionId:guid}/images/{imageType}")]
+    [AllowAnonymous]
     public async Task<IActionResult> GetSessionImage(
         Guid sessionId,
         string imageType,
@@ -299,19 +301,25 @@ public class SessionsController : ControllerBase
     }
 
     /// <summary>
-    /// Validates whether the authenticated staff user has an active assignment to operate at the specified parking lot.
+    /// Validates whether the authenticated user has appropriate permissions and whether a staff member has an active assignment to operate at the specified parking lot.
     /// </summary>
     /// <param name="lotId">The parking lot ID to validate against.</param>
     /// <param name="ct">Cancellation token for the asynchronous operation.</param>
-    /// <returns>A 403 Forbidden IActionResult if unauthorized, or null if authorized.</returns>
+    /// <returns>A 401 Unauthorized or 403 Forbidden IActionResult if unauthorized, or null if authorized.</returns>
     private async Task<IActionResult?> ValidateStaffLotAssignmentAsync(Guid? lotId, CancellationToken ct)
     {
+        var userId = GetCurrentUserId();
         var role = GetCurrentUserRole();
+
+        if (!userId.HasValue || string.IsNullOrEmpty(role))
+        {
+            return StatusCode(StatusCodes.Status401Unauthorized, ApiResponse<object>.Fail("Người dùng chưa được xác thực danh tính."));
+        }
+
         var isStaff = string.Equals(role, "Staff", StringComparison.OrdinalIgnoreCase);
         if (!isStaff) return null;
 
-        var userId = GetCurrentUserId();
-        if (!userId.HasValue || !lotId.HasValue || lotId.Value == Guid.Empty)
+        if (!lotId.HasValue || lotId.Value == Guid.Empty)
         {
             return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("Nhân viên không có quyền trực ca hoặc chưa chỉ định bãi đỗ xe hợp lệ (STAFF_NOT_ASSIGNED_TO_LOT)."));
         }
@@ -324,6 +332,27 @@ public class SessionsController : ControllerBase
 
         return null;
     }
+}
+
+/// <summary>
+/// Form request payload for vehicle image recognition.
+/// </summary>
+public class RecognizeVehicleFormRequest
+{
+    /// <summary>
+    /// The uploaded vehicle image file.
+    /// </summary>
+    public IFormFile? Image { get; set; }
+
+    /// <summary>
+    /// The recognition mode ('checkin' or 'checkout').
+    /// </summary>
+    public string Mode { get; set; } = "checkin";
+
+    /// <summary>
+    /// Optional parking lot ID to scope recognition and staff authorization.
+    /// </summary>
+    public Guid? LotId { get; set; }
 }
 
 public class CheckInFormRequest

@@ -62,8 +62,8 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         return r.Data!;
     }
 
-    private Task<ApiResult<object>> PatchSlotStatusAsync(string code, int status, Guid? lotId = null) =>
-        PatchAsync<object>($"/api/v1/slots/{code}/status" + (lotId.HasValue ? $"?lotId={lotId}" : ""), new { status, plateNumber = "51K99999" }, null);
+    private Task<ApiResult<object>> PatchSlotStatusAsync(string code, int status, Guid? lotId = null, TestUser? user = null) =>
+        PatchAsync<object>($"/api/v1/slots/{code}/status" + (lotId.HasValue ? $"?lotId={lotId}" : ""), new { status, plateNumber = "51K99999" }, user ?? NewAdmin());
 
     // ── Permissions ─────────────────────────────────────────────────────
 
@@ -294,7 +294,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var exitResponse = await PatchAsync<object>(
             $"/api/v1/slots/{occupiedSlot.Id}/status?lotId={lot.Id}",
             new { status = (int)SlotStatus.Available },
-            null);
+            admin);
         exitResponse.Status.Should().Be(HttpStatusCode.OK, exitResponse.Body);
 
         // Verify Safety Switch automatically transitioned the slot to Maintenance and cleared PendingStatus

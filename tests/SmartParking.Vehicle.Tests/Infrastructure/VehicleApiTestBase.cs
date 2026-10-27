@@ -42,7 +42,8 @@ public class TestUser
 /// <summary>Helpers bound to the REST routes under /api/vehicles.</summary>
 public abstract class VehicleApiTestBase
 {
-    protected const string Base = "/api/vehicles";
+    protected const string Base = "/api/v1/vehicles";
+    protected const string LegacyBase = "/api/vehicles";
     protected const string ListUrl = Base;
     protected const string AddUrl = Base;
     protected const string OcrUrl = Base + "/certificate/ocr";

@@ -24,6 +24,7 @@ namespace SmartParking.Vehicle.API.Controllers;
 /// Vehicles are identified by their Guid "id"; "vehicleCode" is for display only.
 /// </summary>
 [ApiController]
+[Route("api/v1/vehicles")]
 [Route("api/vehicles")]
 [Authorize]
 public class VehiclesController : ApiControllerBase
