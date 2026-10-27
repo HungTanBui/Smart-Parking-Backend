@@ -1,19 +1,9 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using MediatR;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Controllers.Base;
-using SmartParking.Parking.API.DTOs;
 using SmartParking.Parking.API.Models;
-using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.DTOs;
-using SmartParking.Parking.Application.Features.ParkingLots.Commands.ChangeParkingLotStatus;
-using SmartParking.Parking.Application.Features.ParkingLots.Commands.CreateParkingLot;
-using SmartParking.Parking.Application.Features.ParkingLots.Commands.SetParkingLotActive;
-using SmartParking.Parking.Application.Features.ParkingLots.Commands.UpdateParkingLot;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLotById;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLots;
 using SmartParking.Parking.Application.Features.Navigation.Queries.GetParkingLotEta;
@@ -21,12 +11,11 @@ using SmartParking.Parking.Application.Features.Navigation.Queries.GetParkingLot
 namespace SmartParking.Parking.API.Controllers;
 
 /// <summary>
-/// Parking lot management (US-2.1, đợt 1). Anyone can read; only Admin can create, edit, change status
-/// and deactivate. There is no DELETE: lots with history are only deactivated (OR-LOT-08).
+/// Public parking lot reads (list, detail, ETA). Writes moved to /api/v1/admin/parking-lots (create, assign a
+/// manager, deactivate) and /api/v1/manager/parking-lots (the lot owner edits its lot).
 /// </summary>
 [ApiController]
 [Route("api/v1/parking-lots")]
-[Authorize(Policy = AuthorizationPolicies.AdminOnly)]
 public class ParkingLotsController : ApiControllerBase
 {
     public ParkingLotsController(ISender sender) : base(sender)
@@ -39,7 +28,6 @@ public class ParkingLotsController : ApiControllerBase
     /// Admin gửi includeInactive=true để thấy cả bãi đã ngừng hoạt động.
     /// </summary>
     [HttpGet]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PagedResult<ParkingLotDto>>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetParkingLots(
@@ -91,105 +79,12 @@ public class ParkingLotsController : ApiControllerBase
 
     /// <summary>Chi tiết bãi + thống kê chỗ. Bãi đã ngừng hoạt động chỉ Admin xem được (người khác nhận 404).</summary>
     [HttpGet("{id:guid}")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetParkingLotById(Guid id, CancellationToken cancellationToken)
     {
         var result = await Sender.Send(new GetParkingLotByIdQuery(id, IsAdmin()), cancellationToken);
         return Ok(ApiResponse<ParkingLotDto>.Ok(result));
-    }
-
-    /// <summary>Tạo bãi đỗ (Admin). Không gửi code thì mã được tạo từ tên.</summary>
-    [HttpPost]
-    [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> CreateParkingLot([FromBody] CreateParkingLotRequest request, CancellationToken cancellationToken)
-    {
-        var command = new CreateParkingLotCommand(
-            GetUserId(),
-            request.Code,
-            request.Name,
-            request.Address,
-            request.Description,
-            request.Latitude,
-            request.Longitude,
-            request.EntranceLatitude,
-            request.EntranceLongitude,
-            request.Is24Hours,
-            request.OpenTime,
-            request.CloseTime,
-            request.ContactPhone,
-            request.HeightLimitMeters,
-            request.IsCovered,
-            request.Amenities,
-            request.SearchRadiusMeters,
-            request.SupportedVehicleTypes);
-
-        var result = await Sender.Send(command, cancellationToken);
-        return CreatedAtAction(
-            nameof(GetParkingLotById),
-            new { id = result.Id },
-            ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Created));
-    }
-
-    /// <summary>Sửa thông tin bãi (Admin, gửi đủ trường). Mã bãi không đổi được.</summary>
-    [HttpPut("{id:guid}")]
-    [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> UpdateParkingLot(Guid id, [FromBody] UpdateParkingLotRequest request, CancellationToken cancellationToken)
-    {
-        var command = new UpdateParkingLotCommand(
-            id,
-            GetUserId(),
-            request.Name,
-            request.Address,
-            request.Description,
-            request.Latitude,
-            request.Longitude,
-            request.EntranceLatitude,
-            request.EntranceLongitude,
-            request.Is24Hours,
-            request.OpenTime,
-            request.CloseTime,
-            request.ContactPhone,
-            request.HeightLimitMeters,
-            request.IsCovered,
-            request.Amenities,
-            request.SearchRadiusMeters,
-            request.SupportedVehicleTypes);
-
-        var result = await Sender.Send(command, cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Updated));
-    }
-
-    /// <summary>Đổi trạng thái Open / Closed / Maintenance (Admin), kèm lý do tùy chọn.</summary>
-    [HttpPatch("{id:guid}/status")]
-    [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> ChangeStatus(Guid id, [FromBody] ChangeParkingLotStatusRequest request, CancellationToken cancellationToken)
-    {
-        var result = await Sender.Send(
-            new ChangeParkingLotStatusCommand(id, GetUserId(), request.Status, request.Reason),
-            cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.StatusChanged));
-    }
-
-    /// <summary>Ngừng hoạt động bãi (Admin): ẩn khỏi danh sách công khai, giữ nguyên dữ liệu.</summary>
-    [HttpPost("{id:guid}/deactivate")]
-    [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> Deactivate(Guid id, CancellationToken cancellationToken)
-    {
-        var result = await Sender.Send(new SetParkingLotActiveCommand(id, GetUserId(), Active: false), cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Deactivated));
-    }
-
-    /// <summary>Cho bãi hoạt động lại (Admin).</summary>
-    [HttpPost("{id:guid}/activate")]
-    [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> Activate(Guid id, CancellationToken cancellationToken)
-    {
-        var result = await Sender.Send(new SetParkingLotActiveCommand(id, GetUserId(), Active: true), cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Activated));
     }
 
     /// <summary>
@@ -201,7 +96,6 @@ public class ParkingLotsController : ApiControllerBase
     /// <param name="mode">Phương thức di chuyển (mặc định: driving. Hỗ trợ: driving, motorcycle, walking, bicycling, transit)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("{id:guid}/eta")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotEtaResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
@@ -215,17 +109,5 @@ public class ParkingLotsController : ApiControllerBase
         var query = new GetParkingLotEtaQuery(id, originLat, originLng, mode);
         var result = await Sender.Send(query, cancellationToken);
         return Ok(ApiResponse<ParkingLotEtaResponseDto>.Ok(result, "Ước tính thời gian di chuyển đến bãi đỗ xe thành công"));
-    }
-
-    private bool IsAdmin() =>
-        User.Identity?.IsAuthenticated == true && User.IsInRole(AuthorizationPolicies.AdminRole);
-
-    // Only called on [Authorize] actions, where the token always carries the user id
-    private Guid GetUserId()
-    {
-        var value = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-        return Guid.TryParse(value, out var userId)
-            ? userId
-            : throw new UnauthorizedAccessException("The access token does not contain a valid user id.");
     }
 }

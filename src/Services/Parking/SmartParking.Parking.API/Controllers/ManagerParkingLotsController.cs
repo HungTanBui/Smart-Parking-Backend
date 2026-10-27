@@ -1,0 +1,111 @@
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using SmartParking.Parking.API.Authorization;
+using SmartParking.Parking.API.Controllers.Base;
+using SmartParking.Parking.API.DTOs;
+using SmartParking.Parking.API.Models;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Models;
+using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Dashboard;
+using SmartParking.Parking.Application.Features.ParkingLots.Commands.ChangeParkingLotStatus;
+using SmartParking.Parking.Application.Features.ParkingLots.Commands.UpdateParkingLot;
+using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLotById;
+using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLots;
+
+namespace SmartParking.Parking.API.Controllers;
+
+/// <summary>
+/// Lot owner (Manager) side: the lots assigned to the signed-in manager, their information, status and dashboard.
+/// Floors / zones / slots and pricing of a lot are under the same prefix (ParkingStructureController,
+/// ParkingLotPricingController). A lot of another manager answers 404 (<see cref="ManagedLotAccessFilter"/>).
+/// </summary>
+[ApiController]
+[Route("api/v1/manager/parking-lots")]
+[Authorize(Policy = AuthorizationPolicies.ManagerOnly)]
+[ServiceFilter(typeof(ManagedLotAccessFilter))]
+public class ManagerParkingLotsController : ApiControllerBase
+{
+    public ManagerParkingLotsController(ISender sender) : base(sender)
+    {
+    }
+
+    /// <summary>Bãi của tôi (kể cả bãi Admin đã ngừng hoạt động).</summary>
+    [HttpGet]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<ParkingLotDto>>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMyLots(
+        [FromQuery] string? search,
+        [FromQuery] string? status,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Sender.Send(
+            new GetParkingLotsQuery(search, status, IncludeInactive: true, page, pageSize, CallerIsAdmin: true, ManagerId: GetUserId()),
+            cancellationToken);
+        return Ok(ApiResponse<PagedResult<ParkingLotDto>>.Ok(result));
+    }
+
+    /// <summary>Chi tiết bãi của tôi + thống kê chỗ.</summary>
+    [HttpGet("{lotId:guid}")]
+    [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetMyLot(Guid lotId, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetParkingLotByIdQuery(lotId, CallerIsAdmin: true), cancellationToken);
+        return Ok(ApiResponse<ParkingLotDto>.Ok(result));
+    }
+
+    /// <summary>Sửa thông tin bãi (gửi đủ trường). Mã bãi không đổi được.</summary>
+    [HttpPut("{lotId:guid}")]
+    [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateParkingLot(Guid lotId, [FromBody] UpdateParkingLotRequest request, CancellationToken cancellationToken)
+    {
+        var command = new UpdateParkingLotCommand(
+            lotId,
+            GetUserId(),
+            request.Name,
+            request.Address,
+            request.Description,
+            request.Latitude,
+            request.Longitude,
+            request.EntranceLatitude,
+            request.EntranceLongitude,
+            request.Is24Hours,
+            request.OpenTime,
+            request.CloseTime,
+            request.ContactPhone,
+            request.HeightLimitMeters,
+            request.IsCovered,
+            request.Amenities,
+            request.SearchRadiusMeters,
+            request.SupportedVehicleTypes);
+
+        var result = await Sender.Send(command, cancellationToken);
+        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Updated));
+    }
+
+    /// <summary>Đổi trạng thái Open / Closed / Maintenance, kèm lý do tùy chọn.</summary>
+    [HttpPatch("{lotId:guid}/status")]
+    [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ChangeStatus(Guid lotId, [FromBody] ChangeParkingLotStatusRequest request, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(
+            new ChangeParkingLotStatusCommand(lotId, GetUserId(), request.Status, request.Reason),
+            cancellationToken);
+        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.StatusChanged));
+    }
+
+    /// <summary>
+    /// Dashboard của bãi trong khoảng ngày (giờ Việt Nam, mặc định 7 ngày gần nhất, tối đa 92 ngày):
+    /// lấp đầy, lượt vào / ra theo giờ và theo ngày, giờ cao điểm, theo tầng, theo loại ô, bảng giá.
+    /// </summary>
+    [HttpGet("{lotId:guid}/dashboard")]
+    [ProducesResponseType(typeof(ApiResponse<LotDashboardDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetDashboard(Guid lotId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetLotDashboardQuery(lotId, from, to), cancellationToken);
+        return Ok(ApiResponse<LotDashboardDto>.Ok(result));
+    }
+}

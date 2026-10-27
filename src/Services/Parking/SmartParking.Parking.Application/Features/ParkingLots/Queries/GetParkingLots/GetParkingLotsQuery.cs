@@ -16,6 +16,7 @@ namespace SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParki
 /// <param name="HasEvCharging">Filter lots with EV charging stations (amenity or EV slots).</param>
 /// <param name="SortBy">Sort by: "distance", "price", "available", "name".</param>
 /// <param name="SortOrder">Sort order: "asc" or "desc".</param>
+/// <param name="ManagerId">Only the lots of this manager ("my lots", inactive ones included).</param>
 public record GetParkingLotsQuery(
     string? Search = null,
     string? Status = null,
@@ -31,7 +32,8 @@ public record GetParkingLotsQuery(
     bool? HasAvailableSlots = null,
     bool? HasEvCharging = null,
     string? SortBy = null,
-    string? SortOrder = null
+    string? SortOrder = null,
+    Guid? ManagerId = null
 ) : IRequest<PagedResult<ParkingLotDto>>
 {
     public bool HasAdvancedFiltersOrSort =>

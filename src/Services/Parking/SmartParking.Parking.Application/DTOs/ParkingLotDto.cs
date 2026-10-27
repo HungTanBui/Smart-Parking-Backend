@@ -6,7 +6,8 @@ namespace SmartParking.Parking.Application.DTOs;
 
 /// <summary>
 /// Parking lot returned by /api/v1/parking-lots. Enums are strings; times are UTC (with "Z");
-/// opening hours are local "HH:mm". Audit ids (createdBy/updatedBy) are only filled for admins.
+/// opening hours are local "HH:mm". Audit ids (createdBy/updatedBy) and the manager id are only filled for
+/// admins and the lot's manager.
 /// </summary>
 public sealed record ParkingLotDto(
     Guid Id,
@@ -40,7 +41,8 @@ public sealed record ParkingLotDto(
     long? HourlyPrice = null,
     double? DistanceMeters = null,
     string? DistanceText = null,
-    bool HasEvCharging = false)
+    bool HasEvCharging = false,
+    Guid? ManagerId = null)
 {
     public static ParkingLotDto From(
         ParkingLot lot,
@@ -87,7 +89,8 @@ public sealed record ParkingLotDto(
             hourlyPrice,
             distanceMeters,
             distanceText,
-            isEv);
+            isEv,
+            includeAudit ? lot.ManagerId : null);
     }
 
     // SQL Server datetime2 comes back as Unspecified; the values are stored in UTC

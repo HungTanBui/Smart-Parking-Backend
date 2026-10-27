@@ -37,6 +37,9 @@ public interface IParkingLotRepository
     /// <summary>Whether another active lot has the same name and address (case-insensitive).</summary>
     Task<bool> ActiveNameAddressExistsAsync(string name, string address, Guid? excludeLotId, CancellationToken cancellationToken = default);
 
+    /// <summary>True when the lot exists (active or not) and is assigned to this manager.</summary>
+    Task<bool> IsManagedByAsync(Guid lotId, Guid managerId, CancellationToken cancellationToken = default);
+
     Task<(IReadOnlyList<ParkingLot> Items, int TotalCount)> SearchAsync(ParkingLotSearchCriteria criteria, CancellationToken cancellationToken = default);
 
     /// <summary>Tất cả bãi đỗ xe thoả mãn tiêu chí tìm kiếm cơ bản (không phân trang), phục vụ lọc và sắp xếp nâng cao.</summary>
@@ -60,4 +63,5 @@ public sealed record ParkingLotSearchCriteria(
     bool? HasAvailableSlots = null,
     bool? HasEvCharging = null,
     string? SortBy = null,
-    string? SortOrder = null);
+    string? SortOrder = null,
+    Guid? ManagerId = null);

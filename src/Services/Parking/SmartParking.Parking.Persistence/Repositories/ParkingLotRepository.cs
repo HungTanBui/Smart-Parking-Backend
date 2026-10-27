@@ -107,6 +107,9 @@ public class ParkingLotRepository : IParkingLotRepository
             cancellationToken);
     }
 
+    public Task<bool> IsManagedByAsync(Guid lotId, Guid managerId, CancellationToken cancellationToken = default) =>
+        _context.ParkingLots.AnyAsync(x => x.Id == lotId && x.ManagerId == managerId, cancellationToken);
+
     public async Task<(IReadOnlyList<ParkingLot> Items, int TotalCount)> SearchAsync(
         ParkingLotSearchCriteria criteria, CancellationToken cancellationToken = default)
     {
@@ -115,6 +118,11 @@ public class ParkingLotRepository : IParkingLotRepository
         if (!criteria.IncludeInactive)
         {
             query = query.Where(x => x.IsActive);
+        }
+
+        if (criteria.ManagerId.HasValue)
+        {
+            query = query.Where(x => x.ManagerId == criteria.ManagerId.Value);
         }
 
         if (criteria.Status.HasValue)
@@ -150,6 +158,11 @@ public class ParkingLotRepository : IParkingLotRepository
         if (!criteria.IncludeInactive)
         {
             query = query.Where(x => x.IsActive);
+        }
+
+        if (criteria.ManagerId.HasValue)
+        {
+            query = query.Where(x => x.ManagerId == criteria.ManagerId.Value);
         }
 
         if (criteria.Status.HasValue)

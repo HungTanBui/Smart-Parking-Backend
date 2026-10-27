@@ -18,6 +18,12 @@ public static class ParkingLotMessages
     public const string StatusChanged = "Đổi trạng thái bãi đỗ thành công.";
     public const string Deactivated = "Đã ngừng hoạt động bãi đỗ.";
     public const string Activated = "Đã cho bãi đỗ hoạt động lại.";
+    public const string ManagerAssigned = "Đã giao bãi đỗ cho quản lý.";
+    public const string ManagerRemoved = "Đã bỏ quản lý của bãi đỗ.";
+    public const string ManagerIdInvalid = "Mã quản lý không hợp lệ.";
+    public const string DashboardRangeInvalid = "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.";
+    public const string DashboardRangeTooLong = "Khoảng thống kê tối đa 92 ngày.";
+    public const string RevenuePending = "Doanh thu và kênh thanh toán sẽ có khi module thanh toán hoàn thành.";
 
     // Field validation
     public const string CodeInvalid = "Mã bãi đỗ chỉ gồm chữ thường không dấu, số và dấu gạch nối, dài 3–50 ký tự (ví dụ: bai-xe-nguyen-hue).";
