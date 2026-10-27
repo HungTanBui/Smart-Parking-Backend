@@ -33,5 +33,12 @@ public class UpdateProfileCommandValidator : AbstractValidator<UpdateProfileComm
                 .LessThanOrEqualTo(MaxAvatarSizeInBytes)
                 .WithMessage("Avatar image size must not exceed 5 MB.");
         });
+
+        When(x => !string.IsNullOrEmpty(x.Email), () =>
+        {
+            RuleFor(x => x.Email)
+                .EmailAddress().WithMessage("Email format is invalid.")
+                .MaximumLength(256).WithMessage("Email cannot exceed 256 characters.");
+        });
     }
 }

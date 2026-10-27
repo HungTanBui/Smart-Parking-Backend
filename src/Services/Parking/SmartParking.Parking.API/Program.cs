@@ -65,8 +65,12 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-// SignalR
+// SignalR & gRPC
 builder.Services.AddSignalR();
+builder.Services.AddGrpc(options =>
+{
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+});
 
 // Authentication: JWT issued by Identity + single-session check in Redis (shared with Vehicle).
 // Registered before Infrastructure so its Redis connection (short timeouts) is the one used.
@@ -146,6 +150,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapGrpcService<SmartParking.Parking.API.Grpc.ParkingLotGrpcService>();
 app.MapHub<ParkingHub>("/hubs/parking");
 
 app.Run();

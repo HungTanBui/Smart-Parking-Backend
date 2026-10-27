@@ -20,6 +20,20 @@ public static class ParkingDataSeeder
 
     public static async Task SeedAsync(ParkingDbContext context)
     {
+        // 0. Đưa toàn bộ các ô đỗ về Available và xóa sạch biển số xe giả/mock
+        var mockOccupiedSlots = await context.ParkingSlots
+            .Where(s => s.Status != SlotStatus.Available || s.CurrentPlateNumber != null)
+            .ToListAsync();
+        if (mockOccupiedSlots.Count > 0)
+        {
+            foreach (var s in mockOccupiedSlots)
+            {
+                s.UpdateStatus(SlotStatus.Available);
+            }
+            context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories);
+            await context.SaveChangesAsync();
+        }
+
         // Chỉ xét bãi seed: bãi do admin tạo không bao giờ bị xóa ở đây
         var seedLot = await context.ParkingLots.FirstOrDefaultAsync(l => l.Code == SeedLotCode);
         if (seedLot != null)
@@ -208,9 +222,7 @@ public static class ParkingDataSeeder
                 float x = -30.0f + (i - 1) * 2.7f;
                 var slotCode = $"{floor.SlotPrefix}-{zRamp.ZoneCode}{i:D2}";
                 var isVip = (i <= 2);
-                var status = GetSimulatedStatus(slotCode, out var plate);
-                var slot = ParkingSlot.Create(lot.Id, floor.Id, zRamp.Id, slotCode, i, x, 0.02f, 16.0f, MathF.PI, isVip ? SlotType.VIP : SlotType.Standard, false, status);
-                if (status == SlotStatus.Occupied && plate != null) slot.MarkAsOccupied(plate);
+                var slot = ParkingSlot.Create(lot.Id, floor.Id, zRamp.Id, slotCode, i, x, 0.02f, 16.0f, MathF.PI, isVip ? SlotType.VIP : SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
 
@@ -221,9 +233,7 @@ public static class ParkingDataSeeder
                 float z = -9.6f + (i - 1) * 2.7f;
                 var slotCode = $"{floor.SlotPrefix}-{zWest.ZoneCode}{i:D2}";
                 var isHandicap = (i <= 2);
-                var status = GetSimulatedStatus(slotCode, out var plate);
-                var slot = ParkingSlot.Create(lot.Id, floor.Id, zWest.Id, slotCode, i, -38.5f, 0.02f, z, MathF.PI / 2f, isHandicap ? SlotType.Handicap : SlotType.Standard, false, status);
-                if (status == SlotStatus.Occupied && plate != null) slot.MarkAsOccupied(plate);
+                var slot = ParkingSlot.Create(lot.Id, floor.Id, zWest.Id, slotCode, i, -38.5f, 0.02f, z, MathF.PI / 2f, isHandicap ? SlotType.Handicap : SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
 
@@ -234,9 +244,7 @@ public static class ParkingDataSeeder
             {
                 float z = -12.4f + (i - 1) * 2.7f;
                 var slotCode = $"{floor.SlotPrefix}-{zEast.ZoneCode}{i:D2}";
-                var status = GetSimulatedStatus(slotCode, out var plate);
-                var slot = ParkingSlot.Create(lot.Id, floor.Id, zEast.Id, slotCode, i, 38.5f, 0.02f, z, -MathF.PI / 2f, SlotType.Standard, false, status);
-                if (status == SlotStatus.Occupied && plate != null) slot.MarkAsOccupied(plate);
+                var slot = ParkingSlot.Create(lot.Id, floor.Id, zEast.Id, slotCode, i, 38.5f, 0.02f, z, -MathF.PI / 2f, SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
 
@@ -253,9 +261,7 @@ public static class ParkingDataSeeder
                 float x = -35.0f + (i - 1) * 2.7f;
                 var slotCode = $"{floor.SlotPrefix}-{zNorth.ZoneCode}{i:D2}";
                 var isNearElevator = (x >= -20.0f && x <= -10.0f);
-                var status = GetSimulatedStatus(slotCode, out var plate);
-                var slot = ParkingSlot.Create(lot.Id, floor.Id, zNorth.Id, slotCode, i, x, 0.02f, -17.8f, 0f, SlotType.Standard, isNearElevator, status);
-                if (status == SlotStatus.Occupied && plate != null) slot.MarkAsOccupied(plate);
+                var slot = ParkingSlot.Create(lot.Id, floor.Id, zNorth.Id, slotCode, i, x, 0.02f, -17.8f, 0f, SlotType.Standard, isNearElevator, SlotStatus.Available);
                 slots.Add(slot);
             }
 
@@ -265,9 +271,7 @@ public static class ParkingDataSeeder
                 float x = -24.0f + (i - 1) * 2.7f;
                 var slotCode = $"{floor.SlotPrefix}-{zCenterNorth.ZoneCode}{i:D2}";
                 var isVip = (i <= 2);
-                var status = GetSimulatedStatus(slotCode, out var plate);
-                var slot = ParkingSlot.Create(lot.Id, floor.Id, zCenterNorth.Id, slotCode, i, x, 0.02f, -2.8f, MathF.PI, isVip ? SlotType.VIP : SlotType.Standard, false, status);
-                if (status == SlotStatus.Occupied && plate != null) slot.MarkAsOccupied(plate);
+                var slot = ParkingSlot.Create(lot.Id, floor.Id, zCenterNorth.Id, slotCode, i, x, 0.02f, -2.8f, MathF.PI, isVip ? SlotType.VIP : SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
 
@@ -276,9 +280,7 @@ public static class ParkingDataSeeder
             {
                 float x = -24.0f + (i - 1) * 2.7f;
                 var slotCode = $"{floor.SlotPrefix}-{zCenterSouth.ZoneCode}{i:D2}";
-                var status = GetSimulatedStatus(slotCode, out var plate);
-                var slot = ParkingSlot.Create(lot.Id, floor.Id, zCenterSouth.Id, slotCode, i, x, 0.02f, 2.8f, 0f, SlotType.Standard, false, status);
-                if (status == SlotStatus.Occupied && plate != null) slot.MarkAsOccupied(plate);
+                var slot = ParkingSlot.Create(lot.Id, floor.Id, zCenterSouth.Id, slotCode, i, x, 0.02f, 2.8f, 0f, SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
         }
@@ -372,21 +374,17 @@ public static class ParkingDataSeeder
 
                 // West row (01..10)
                 var codeW = $"{c.Code}{colW:D2}";
-                var statusW = GetSimulatedStatus(codeW, out var plateW);
                 var slotWObj = ParkingSlot.Create(
                     outdoorLot.Id, outdoorFloor.Id, c.Zone.Id, codeW, slotIndex++,
-                    c.X - 2.8f, 0.02f, z, -MathF.PI / 2, SlotType.Standard, false, statusW);
-                if (statusW == SlotStatus.Occupied && plateW != null) slotWObj.MarkAsOccupied(plateW);
+                    c.X - 2.8f, 0.02f, z, -MathF.PI / 2, SlotType.Standard, false, SlotStatus.Available);
                 outdoorSlots.Add(slotWObj);
 
                 // East row (11..20)
                 int colE = i + 11;
                 var codeE = $"{c.Code}{colE:D2}";
-                var statusE = GetSimulatedStatus(codeE, out var plateE);
                 var slotEObj = ParkingSlot.Create(
                     outdoorLot.Id, outdoorFloor.Id, c.Zone.Id, codeE, slotIndex++,
-                    c.X + 2.8f, 0.02f, z, MathF.PI / 2, SlotType.Standard, false, statusE);
-                if (statusE == SlotStatus.Occupied && plateE != null) slotEObj.MarkAsOccupied(plateE);
+                    c.X + 2.8f, 0.02f, z, MathF.PI / 2, SlotType.Standard, false, SlotStatus.Available);
                 outdoorSlots.Add(slotEObj);
             }
         }
@@ -401,10 +399,8 @@ public static class ParkingDataSeeder
             int col = i + 1;
             float z = startZNorth + i * slotW;
             var code = $"K{col:D2}";
-            var status = GetSimulatedStatus(code, out var plate);
             var type = col <= 2 ? SlotType.Handicap : SlotType.Standard;
-            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneK.Id, code, slotIndex++, -44.5f, 0.02f, z, MathF.PI / 2, type, false, status);
-            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneK.Id, code, slotIndex++, -44.5f, 0.02f, z, MathF.PI / 2, type, false, SlotStatus.Available);
             outdoorSlots.Add(s);
         }
 
@@ -414,9 +410,7 @@ public static class ParkingDataSeeder
             int col = i + 1;
             float z = startZSouth + i * slotW;
             var code = $"EV{col:D2}";
-            var status = GetSimulatedStatus(code, out var plate);
-            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneEV.Id, code, slotIndex++, -44.5f, 0.02f, z, MathF.PI / 2, SlotType.EV, false, status);
-            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneEV.Id, code, slotIndex++, -44.5f, 0.02f, z, MathF.PI / 2, SlotType.EV, false, SlotStatus.Available);
             outdoorSlots.Add(s);
         }
 
@@ -426,9 +420,7 @@ public static class ParkingDataSeeder
             int col = i + 1;
             float z = startZNorth + i * slotW;
             var code = $"F{col:D2}";
-            var status = GetSimulatedStatus(code, out var plate);
-            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneF.Id, code, slotIndex++, 44.5f, 0.02f, z, -MathF.PI / 2, SlotType.Standard, false, status);
-            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneF.Id, code, slotIndex++, 44.5f, 0.02f, z, -MathF.PI / 2, SlotType.Standard, false, SlotStatus.Available);
             outdoorSlots.Add(s);
         }
 
@@ -438,10 +430,8 @@ public static class ParkingDataSeeder
             int col = i + 1;
             float z = startZSouth + i * slotW;
             var code = $"E{col:D2}";
-            var status = GetSimulatedStatus(code, out var plate);
             var type = col <= 2 ? SlotType.VIP : SlotType.Standard;
-            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneE.Id, code, slotIndex++, 44.5f, 0.02f, z, -MathF.PI / 2, type, false, status);
-            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneE.Id, code, slotIndex++, 44.5f, 0.02f, z, -MathF.PI / 2, type, false, SlotStatus.Available);
             outdoorSlots.Add(s);
         }
 
@@ -453,10 +443,8 @@ public static class ParkingDataSeeder
             int col = i + 1;
             float x = startXNorth + i * slotW;
             var code = $"L{col:D2}";
-            var status = GetSimulatedStatus(code, out var plate);
             var type = (col <= 2 || col >= numNorth - 1) ? SlotType.Handicap : (col >= 15 && col <= 18 ? SlotType.VIP : SlotType.Standard);
-            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneL.Id, code, slotIndex++, x, 0.02f, -48.4f, 0f, type, false, status);
-            if (status == SlotStatus.Occupied && plate != null) s.MarkAsOccupied(plate);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneL.Id, code, slotIndex++, x, 0.02f, -48.4f, 0f, type, false, SlotStatus.Available);
             outdoorSlots.Add(s);
         }
 
@@ -465,34 +453,4 @@ public static class ParkingDataSeeder
         await context.SaveChangesAsync();
     }
 }
-
-    private static SlotStatus GetSimulatedStatus(string slotCode, out string? plate)
-    {
-        // Ô 1-J02 luôn là Available theo yêu cầu người dùng
-        if (slotCode.EndsWith("J02"))
-        {
-            plate = null;
-            return SlotStatus.Available;
-        }
-
-        var hash = Math.Abs(slotCode.GetHashCode()) % 100;
-        if (hash < 50)
-        {
-            plate = $"30A-{(800 + hash):D3}.{(hash * 7) % 99:D2}";
-            return SlotStatus.Occupied;
-        }
-        if (hash < 75)
-        {
-            plate = null;
-            return SlotStatus.Reserved;
-        }
-        if (hash < 80)
-        {
-            plate = null;
-            return SlotStatus.Maintenance;
-        }
-
-        plate = null;
-        return SlotStatus.Available;
-    }
 }

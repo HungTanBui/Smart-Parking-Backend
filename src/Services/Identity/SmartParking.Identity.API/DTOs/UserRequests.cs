@@ -20,6 +20,12 @@ public record ChangePasswordRequest(
     string NewPassword
 );
 
+public record UpdateStaffProfileRequest(
+    string? FullName,
+    string? PhoneNumber,
+    string? Email
+);
+
 /// <summary>
 /// Custom Model Binder that allows PATCH /api/user/profile to accept BOTH:
 /// 1. multipart/form-data (FormData with binary Blob / File or string fields)
