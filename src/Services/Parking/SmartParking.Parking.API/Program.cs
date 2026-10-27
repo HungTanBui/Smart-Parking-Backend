@@ -1,0 +1,161 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using SmartParking.Parking.API.Authorization;
+using SmartParking.Parking.API.Hubs;
+using SmartParking.Parking.Application;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Enums;
+using SmartParking.Parking.Application.Common.Models.Exceptions;
+using SmartParking.Parking.Infrastructure;
+using SmartParking.Parking.Infrastructure.Persistence.Context;
+using SmartParking.Parking.Infrastructure.Persistence.Seed;
+using SmartParking.Parking.Persistence;
+using SmartParking.Shared.Infrastructure.Authentication;
+using SmartParking.Shared.Infrastructure.Configuration;
+
+// Load local environment variables from .env if present
+DotEnv.Load();
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Add Services
+builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        // Model binding errors (bad JSON, wrong types) use the same error format as validation errors
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var errors = context.ModelState
+                .Where(e => e.Value?.Errors.Count > 0)
+                .GroupBy(e => FieldName(e.Key))
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.SelectMany(e => e.Value!.Errors)
+                          .Select(x => string.IsNullOrEmpty(x.ErrorMessage) ? ParkingLotMessages.ValidationFailed : x.ErrorMessage)
+                          .ToArray());
+
+            return new BadRequestObjectResult(new ErrorMessage
+            {
+                Success = false,
+                Message = ParkingLotMessages.ValidationFailed,
+                ErrorCode = ErrorCode.ValidationError.ToString(),
+                Errors = errors
+            });
+        };
+    });
+builder.Services.AddTransient<SmartParking.Parking.API.Middlewares.ExceptionHandlingMiddleware>();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(c =>
+{
+    c.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
+    {
+        Description = "JWT Authorization header using the Bearer scheme. Example: \"Bearer {token}\"",
+        Name = "Authorization",
+        In = Microsoft.OpenApi.ParameterLocation.Header,
+        Type = Microsoft.OpenApi.SecuritySchemeType.ApiKey,
+        Scheme = "Bearer"
+    });
+
+    c.AddSecurityRequirement(_ => new Microsoft.OpenApi.OpenApiSecurityRequirement
+    {
+        {
+            new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer"),
+            new List<string>()
+        }
+    });
+});
+
+// SignalR & gRPC
+builder.Services.AddSignalR();
+builder.Services.AddGrpc(options =>
+{
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+});
+
+// Authentication: JWT issued by Identity + single-session check in Redis (shared with Vehicle).
+// Registered before Infrastructure so its Redis connection (short timeouts) is the one used.
+builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(AuthorizationPolicies.AdminOnly, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireRole(AuthorizationPolicies.AdminRole));
+});
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthorizationResultHandler>();
+
+// Application & Infrastructure Layers
+builder.Services.AddParkingApplication();
+builder.Services.AddParkingInfrastructure(builder.Configuration);
+
+// CORS for Frontend & SignalR
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowAll", policy =>
+    {
+        policy.SetIsOriginAllowed(_ => true)
+              .AllowAnyMethod()
+              .AllowAnyHeader()
+              .AllowCredentials();
+    });
+});
+
+builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+{
+    // XForwardedHost: links built by the API (e.g. Location on 201) point to the gateway, not to :5002
+    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
+                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
+                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+var app = builder.Build();
+
+// Apply migrations (a failure stops startup), then seed the 3D sample lot
+using (var scope = app.Services.CreateScope())
+{
+    var context = scope.ServiceProvider.GetRequiredService<ParkingDbContext>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+
+    await ParkingDatabaseInitializer.MigrateAsync(context, app.Environment.IsDevelopment(), logger);
+
+    try
+    {
+        await ParkingDataSeeder.SeedAsync(context);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "An error occurred while seeding the parking database.");
+    }
+}
+
+app.UseForwardedHeaders();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+// Global exception handling
+app.UseExceptionHandler("/Error");
+app.UseMiddleware<SmartParking.Parking.API.Middlewares.ExceptionHandlingMiddleware>();
+
+app.UseCors("AllowAll");
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllers();
+app.MapGrpcService<SmartParking.Parking.API.Grpc.ParkingLotGrpcService>();
+app.MapHub<ParkingHub>("/hubs/parking");
+
+app.Run();
+
+// "$.latitude" / "request.Name" / "" -> "latitude" / "name" / "request"
+static string FieldName(string key)
+{
+    var name = key.TrimStart('$', '.');
+    var dot = name.LastIndexOf('.');
+    if (dot >= 0) name = name[(dot + 1)..];
+    return string.IsNullOrEmpty(name) ? "request" : char.ToLowerInvariant(name[0]) + name[1..];
+}
