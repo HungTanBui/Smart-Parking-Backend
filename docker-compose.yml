@@ -12,6 +12,7 @@ services:
       - ReverseProxy__Clusters__identity-cluster__Destinations__identity__Address=http://identity-service:5001
       - ReverseProxy__Clusters__parking-cluster__Destinations__parking__Address=http://parking-service:5002
       - ReverseProxy__Clusters__vehicle-cluster__Destinations__vehicle__Address=http://vehicle-service:5003
+      - ReverseProxy__Clusters__session-cluster__Destinations__session__Address=http://session-service:5004
       - ReverseProxy__Clusters__assistant-cluster__Destinations__assistant__Address=${ASSISTANT_URL:-http://host.docker.internal:5006}
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -19,6 +20,7 @@ services:
       - identity-service
       - parking-service
       - vehicle-service
+      - session-service
     networks:
       - smartparking-net
 
@@ -59,11 +61,12 @@ services:
       context: .
       dockerfile: src/Services/Parking/SmartParking.Parking.API/Dockerfile
     ports:
-      - "5002:5002"
+      - "5002:5002"   # REST
+      - "5102:5102"   # gRPC
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
-      # the .NET image listens on 8080 by default, but the port mapping and the Gateway use 5002
-      - ASPNETCORE_HTTP_PORTS=5002
+      - Kestrel__Endpoints__Http__Url=http://+:5002
+      - Kestrel__Endpoints__gRpc__Url=http://+:5102
       - ConnectionStrings__ParkingDb=Server=sqlserver;Database=SmartParking_Parking;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
       - JwtSettings__Secret=${JWT_SECRET}
@@ -107,6 +110,37 @@ services:
     networks:
       - smartparking-net
 
+  session-service:
+    build:
+      context: .
+      dockerfile: src/Services/Session/SmartParking.Session.API/Dockerfile
+    ports:
+      - "5004:5004"   # REST
+      - "5104:5104"   # gRPC
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - Kestrel__Endpoints__Http__Url=http://+:5004
+      - Kestrel__Endpoints__gRpc__Url=http://+:5104
+      - ConnectionStrings__SessionDb=Server=sqlserver;Database=SmartParking_Session;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379
+      - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__VehicleUrl=http://vehicle-service:5103
+      - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
+      - VisionService__ApiKey=${VISION_API_KEY:-}
+      - SupabaseSettings__Url=${SUPABASE_URL:-}
+      - SupabaseSettings__ServiceRoleKey=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - SupabaseSettings__SessionBucket=${SUPABASE_SESSION_BUCKET:-vehicle-images}
+    volumes:
+      - session_storage:/app/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - sqlserver
+      - redis
+      - parking-service
+    networks:
+      - smartparking-net
+
   # ============ SQL SERVER ============
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
@@ -137,3 +171,4 @@ networks:
 
 volumes:
   sqlserver_data:
+  session_storage:

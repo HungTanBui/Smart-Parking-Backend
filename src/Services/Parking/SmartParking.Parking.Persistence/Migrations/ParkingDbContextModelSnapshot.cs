@@ -463,6 +463,47 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.ToTable("SlotStatusHistories", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.StaffAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AssignedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AssignedFrom")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("AssignedTo")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParkingLotId", "IsActive")
+                        .HasDatabaseName("IX_StaffAssignments_ParkingLotId_IsActive");
+
+                    b.HasIndex("StaffUserId", "IsActive")
+                        .HasDatabaseName("IX_StaffAssignments_StaffUserId_IsActive");
+
+                    b.ToTable("StaffAssignments", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.LotPricingPolicy", b =>
                 {
                     b.HasOne("SmartParking.Parking.Domain.Entities.ParkingLot", "ParkingLot")
@@ -540,6 +581,17 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Slot");
+                });
+
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.StaffAssignment", b =>
+                {
+                    b.HasOne("SmartParking.Parking.Domain.Entities.ParkingLot", "ParkingLot")
+                        .WithMany()
+                        .HasForeignKey("ParkingLotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ParkingLot");
                 });
 
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ParkingFloor", b =>

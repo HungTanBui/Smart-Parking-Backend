@@ -114,4 +114,64 @@ public class UserController : ApiControllerBase
 
         return Ok(ApiResponse.SuccessResult("Mật khẩu đã được thay đổi thành công."));
     }
+
+    /// <summary>
+    /// Retrieves a list of users with the 'Staff' role for personnel administration and lot assignment.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the read-only list of staff users.</returns>
+    [HttpGet("staff")]
+    [Authorize(Roles = "Admin,Manager")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.StaffUserResult>>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetStaffUsers(CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.GetStaffUsersQuery(),
+            cancellationToken);
+
+        return Ok(ApiResponse<IReadOnlyList<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.StaffUserResult>>.Ok(
+            result,
+            "Danh sách nhân viên vận hành"));
+    }
+
+    /// <summary>
+    /// Update a specific staff member's profile information (full name, phone number, email) by an administrator or manager.
+    /// </summary>
+    /// <param name="userId">The unique identifier of the staff member to update.</param>
+    /// <param name="request">The update profile request containing modified staff details.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the updated user profile.</returns>
+    [HttpPatch("staff/{userId:guid}")]
+    [Authorize(Roles = "Admin,Manager")]
+    [ProducesResponseType(typeof(ApiResponse<UserProfileResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateStaffProfile(
+        Guid userId,
+        [FromBody] UpdateStaffProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new UpdateProfileCommand(
+            userId,
+            request.FullName,
+            request.PhoneNumber,
+            null,
+            false,
+            null,
+            request.Email);
+
+        var result = await _sender.Send(command, cancellationToken);
+
+        var response = new UserProfileResponse(
+            result.Email,
+            result.FullName,
+            result.PhoneNumber,
+            result.RoleName,
+            result.AvatarUrl,
+            result.PasswordLastChanged
+        );
+
+        return Ok(ApiResponse<UserProfileResponse>.Ok(response, "Cập nhật thông tin nhân viên thành công."));
+    }
 }

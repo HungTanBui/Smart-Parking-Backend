@@ -5,10 +5,12 @@
     <ProjectReference Include="..\SmartParking.Parking.Infrastructure\SmartParking.Parking.Infrastructure.csproj" />
     <ProjectReference Include="..\SmartParking.Parking.Persistence\SmartParking.Parking.Persistence.csproj" />
     <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Grpc\SmartParking.Shared.Grpc.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="AutoMapper" />
+    <PackageReference Include="Grpc.AspNetCore" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">

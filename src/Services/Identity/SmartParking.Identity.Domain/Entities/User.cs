@@ -82,6 +82,18 @@ public class User
         }
     }
 
+    /// <summary>
+    /// Updates the user's email address if a valid non-empty string is provided.
+    /// </summary>
+    /// <param name="email">The new email address to assign to this user.</param>
+    public void UpdateEmail(string email)
+    {
+        if (!string.IsNullOrWhiteSpace(email))
+        {
+            Email = email.Trim().ToLowerInvariant();
+        }
+    }
+
     public void ChangePassword(string newPassword)
     {
         Password = newPassword;

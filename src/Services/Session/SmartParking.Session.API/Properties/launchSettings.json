@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "SmartParking.Session.API": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:63712;http://localhost:63713"
+    }
+  }
+}

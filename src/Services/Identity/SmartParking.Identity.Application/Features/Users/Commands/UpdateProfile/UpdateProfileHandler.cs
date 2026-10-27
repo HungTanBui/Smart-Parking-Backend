@@ -70,6 +70,17 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserPr
         }
 
         // 3. Cập nhật thông tin và URL ảnh mới vào Database
+        if (!string.IsNullOrWhiteSpace(request.Email) &&
+            !string.Equals(user.Email, request.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            var existingWithEmail = await _userRepository.GetByEmailAsync(request.Email.Trim().ToLowerInvariant(), cancellationToken);
+            if (existingWithEmail != null && existingWithEmail.UserId != user.UserId)
+            {
+                throw new InvalidOperationException("Email này đã được sử dụng bởi người dùng khác trong hệ thống.");
+            }
+            user.UpdateEmail(request.Email);
+        }
+
         user.UpdateProfile(request.FullName, request.PhoneNumber, newAvatarUrl, shouldRemoveAvatar);
 
         _userRepository.Update(user);

@@ -22,6 +22,14 @@ Before designing or changing any controller, endpoint, DTO, entity, or handler:
 - Endpoints: lowercase RESTful `/api/v1/{resource}`.
 - Errors: RFC 7807 ProblemDetails or the `ApiResponse` wrapper `{ success, message, data, errors }`.
 - All I/O (database, network, files) is `async/await` and accepts a `CancellationToken`.
+- **Method Documentation (XML Comments)**: Every method/function created or modified in the backend MUST include standard XML documentation comments in English:
+  ```csharp
+  /// <summary>
+  /// Explains what the method does.
+  /// </summary>
+  /// <param name="paramName">Description of parameter.</param>
+  /// <returns>Description of return value.</returns>
+  ```
 - Anything unrelated to the service you are working on: leave a `//TODO` comment and handle it only when the user asks.
 
 ## Gateway and messaging
