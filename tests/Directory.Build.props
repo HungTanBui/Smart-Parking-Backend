@@ -1,6 +1,0 @@
-<Project>
-  <PropertyGroup>
-    <!-- Exclude all test projects from SonarQube analysis -->
-    <SonarQubeExclude>true</SonarQubeExclude>
-  </PropertyGroup>
-</Project>
