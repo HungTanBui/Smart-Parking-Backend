@@ -38,11 +38,24 @@ public static class ParkingLotMessages
     public const string HeightLimitInvalid = "Giới hạn chiều cao phải từ 1,5 đến 5,0 mét.";
     public const string AmenityInvalid = "Tiện ích không hợp lệ. Chỉ chấp nhận: EvCharging, AccessibleSlots, Security24h, Camera.";
     public const string SearchRadiusInvalid = "Bán kính tìm kiếm phải từ 100 đến 10.000 mét.";
-    public const string VehicleTypeUnsupported = "Loại phương tiện không hợp lệ. Chỉ chấp nhận: Car, Motorbike.";
+    public const string VehicleTypeUnsupported = "Loại phương tiện không hợp lệ. Hệ thống chỉ hỗ trợ ô tô (Car).";
     public const string StatusRequired = "Vui lòng chọn trạng thái.";
     public const string StatusInvalid = "Trạng thái phải là Open, Closed hoặc Maintenance.";
     public const string ReasonTooLong = "Lý do tối đa 500 ký tự.";
     public const string PageInvalid = "Số trang phải lớn hơn hoặc bằng 1.";
     public const string PageSizeInvalid = "Số bản ghi mỗi trang phải từ 1 đến 50.";
     public const string SearchTooLong = "Từ khóa tìm kiếm tối đa 100 ký tự.";
+
+    // US-3.2: Filter & Sort validation messages
+    public const string MinPriceNegative = "Giá tối thiểu không được âm.";
+    public const string MaxPriceNegative = "Giá tối đa không được âm.";
+    public const string MaxPriceLessThanMin = "Giá tối đa phải lớn hơn hoặc bằng giá tối thiểu.";
+    public const string RadiusMetersInvalid = "Bán kính tìm kiếm phải lớn hơn 0 và tối đa 50.000 mét.";
+    public const string UserCoordinatesIncomplete = "Tọa độ người dùng cần có đủ cả vĩ độ và kinh độ.";
+    public const string UserCoordinatesRequiredForRadius = "Cần cung cấp toạ độ người dùng (userLat, userLng) khi lọc theo bán kính.";
+    public const string UserCoordinatesRequiredForDistanceSort = "Cần cung cấp toạ độ người dùng (userLat, userLng) khi sắp xếp theo khoảng cách.";
+    public const string UserLatitudeInvalid = "Vĩ độ người dùng phải nằm trong khoảng -90 đến 90.";
+    public const string UserLongitudeInvalid = "Kinh độ người dùng phải nằm trong khoảng -180 đến 180.";
+    public const string SortByInvalid = "Tiêu chí sắp xếp không hợp lệ. Chỉ chấp nhận: distance, price, available, name.";
+    public const string SortOrderInvalid = "Thứ tự sắp xếp không hợp lệ. Chỉ chấp nhận: asc, desc.";
 }

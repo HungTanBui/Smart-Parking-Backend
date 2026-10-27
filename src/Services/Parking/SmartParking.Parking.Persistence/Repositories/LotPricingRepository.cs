@@ -41,6 +41,23 @@ public class LotPricingRepository : ILotPricingRepository
             .MaxAsync(cancellationToken) ?? 0;
     }
 
+    public async Task<IReadOnlyDictionary<Guid, LotPricingPolicy>> GetEffectivePoliciesByLotsAsync(
+        IReadOnlyCollection<Guid> lotIds, DateTime atUtc, CancellationToken cancellationToken = default)
+    {
+        if (lotIds.Count == 0) return new Dictionary<Guid, LotPricingPolicy>();
+
+        var policies = await _context.LotPricingPolicies
+            .AsNoTracking()
+            .Where(x => lotIds.Contains(x.ParkingLotId) && x.EffectiveFrom <= atUtc)
+            .OrderByDescending(x => x.EffectiveFrom)
+            .ThenByDescending(x => x.Version)
+            .ToListAsync(cancellationToken);
+
+        return policies
+            .GroupBy(x => x.ParkingLotId)
+            .ToDictionary(g => g.Key, g => g.First());
+    }
+
     public async Task AddAsync(LotPricingPolicy policy, CancellationToken cancellationToken = default)
     {
         await _context.LotPricingPolicies.AddAsync(policy, cancellationToken);

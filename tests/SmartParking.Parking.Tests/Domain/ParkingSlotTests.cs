@@ -174,4 +174,19 @@ public class ParkingSlotTests
         slot.ReservedUntil.Should().BeNull();
         slot.LastStatusChangedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(2));
     }
+
+    [Theory]
+    [InlineData(SlotStatus.Available, FloorStatus.Open, SlotStatus.Available)]
+    [InlineData(SlotStatus.Available, FloorStatus.Maintenance, SlotStatus.Maintenance)]
+    [InlineData(SlotStatus.Occupied, FloorStatus.Maintenance, SlotStatus.Occupied)]
+    [InlineData(SlotStatus.Reserved, FloorStatus.Maintenance, SlotStatus.Reserved)]
+    [InlineData(SlotStatus.Maintenance, FloorStatus.Open, SlotStatus.Maintenance)]
+    public void EffectiveStatus_FreeSlotOfFloorUnderMaintenance_IsMaintenance(SlotStatus status, FloorStatus floorStatus, SlotStatus expected)
+    {
+        // Act
+        var effective = ParkingSlot.EffectiveStatus(status, floorStatus);
+
+        // Assert
+        effective.Should().Be(expected);
+    }
 }

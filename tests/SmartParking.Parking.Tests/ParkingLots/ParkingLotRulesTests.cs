@@ -103,7 +103,7 @@ public class ParkingLotRulesTests
             CloseTime = "06:00",
             ContactPhone = "+84 28 3812 3456",
             Amenities = ["camera", "EvCharging", "Camera"],
-            SupportedVehicleTypes = ["car", "motorbike"]
+            SupportedVehicleTypes = ["car"]
         };
 
         var details = ParkingLotInputMapper.ToDetails(command);
@@ -114,7 +114,7 @@ public class ParkingLotRulesTests
         details.ContactPhone.Should().Be("02838123456");
         details.Amenities.Should().Be(LotAmenities.Camera | LotAmenities.EvCharging);
         details.SearchRadiusMeters.Should().Be(1000);
-        details.SupportedVehicleTypes.Should().Be(SupportedVehicleTypes.Car | SupportedVehicleTypes.Motorbike);
+        details.SupportedVehicleTypes.Should().Be(SupportedVehicleTypes.Car);
     }
 
     [Theory]

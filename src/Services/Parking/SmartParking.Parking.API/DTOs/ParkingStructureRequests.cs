@@ -1,3 +1,5 @@
+using SmartParking.Parking.Application.DTOs;
+
 namespace SmartParking.Parking.API.DTOs;
 
 /// <summary>POST /api/v1/parking-lots/{lotId}/floors.</summary>
@@ -25,6 +27,18 @@ public class UpdateFloorRequest
     public bool IsRooftop { get; init; }
 }
 
+/// <summary>PATCH /api/v1/parking-lots/{lotId}/floors/{floorId}/status.</summary>
+public class ChangeFloorStatusRequest
+{
+    /// <summary>"Open" or "Maintenance".</summary>
+    public string? Status { get; init; }
+
+    public string? Reason { get; init; }
+}
+
+/// <summary>Response of a floor status change: the floor and the cars still parked / reserved on it.</summary>
+public sealed record FloorStatusChangeResponse(FloorDto Floor, int OccupiedCount, int ReservedCount);
+
 /// <summary>POST /api/v1/parking-lots/{lotId}/floors/{floorId}/zones.</summary>
 public class CreateZoneRequest
 {
@@ -50,7 +64,7 @@ public class BulkCreateSlotsRequest
     /// <summary>Optional (1–999); by default numbering continues after the highest number used in the zone.</summary>
     public int? StartNumber { get; init; }
 
-    /// <summary>Standard (default), VIP, Handicap, EV, SubscriptionOnly or Motorbike.</summary>
+    /// <summary>Standard (default), VIP, Handicap, EV or SubscriptionOnly.</summary>
     public string? SlotType { get; init; }
 }
 

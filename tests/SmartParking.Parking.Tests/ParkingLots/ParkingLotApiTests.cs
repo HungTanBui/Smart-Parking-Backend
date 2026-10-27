@@ -105,15 +105,20 @@ public class ParkingLotApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task S03c_SupportsCarAndMotorbikeVehicleTypes()
+    public async Task S03c_OnlyCarsAreSupported()
     {
+        // The system supports cars only (OR-LOT-10): motorbikes are rejected
         var admin = NewAdmin();
         var body = With(LotBody($"Bãi hỗn hợp {Tag()}"), "supportedVehicleTypes", new[] { "Car", "Motorbike" });
 
         var result = await CreateAsync(body, admin);
 
-        result.Status.Should().Be(HttpStatusCode.Created, result.Body);
-        result.Data!.SupportedVehicleTypes.Should().Equal("Car", "Motorbike");
+        result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
+        result.Errors!.Values.SelectMany(v => v).Should().Contain("Loại phương tiện không hợp lệ. Hệ thống chỉ hỗ trợ ô tô (Car).");
+
+        var car = await CreateAsync(With(LotBody($"Bãi ô tô {Tag()}"), "supportedVehicleTypes", new[] { "car" }), admin);
+        car.Status.Should().Be(HttpStatusCode.Created, car.Body);
+        car.Data!.SupportedVehicleTypes.Should().Equal("Car");
     }
 
     // ── 4. Validation ───────────────────────────────────────────────────
@@ -465,4 +470,140 @@ public class ParkingLotApiTests : ParkingApiTestBase
             Factory.Sessions.Unavailable = false;
         }
     }
+
+    // ── 13. Filter & Sort (US-3.2) ──────────────────────────────────────
+
+    [Fact]
+    public async Task S13a_FilterByDistance_ReturnsLotsWithinRadius_AndCalculatesDistance()
+    {
+        var admin = NewAdmin();
+        var tag = Tag();
+
+        // Lot A near user location (District 1, HCM: 10.772123, 106.698765)
+        var bodyA = With(LotBody($"Bãi Gần {tag}"), "latitude", 10.772123m);
+        bodyA = With(bodyA, "longitude", 106.698765m);
+        var lotA = (await CreateAsync(bodyA, admin)).Data!;
+
+        // Lot B far from user location (Thu Duc: ~11km away: 10.850000, 106.770000)
+        var bodyB = With(LotBody($"Bãi Xa {tag}"), "latitude", 10.850000m);
+        bodyB = With(bodyB, "longitude", 106.770000m);
+        var lotB = (await CreateAsync(bodyB, admin)).Data!;
+
+        // Query with user location at Lot A and radius 3000m
+        var result = await ListAsync($"?search={tag}&userLat=10.772123&userLng=106.698765&radiusMeters=3000");
+
+        result.Status.Should().Be(HttpStatusCode.OK);
+        result.Data!.Items.Should().ContainSingle(x => x.Id == lotA.Id);
+        result.Data.Items.Should().NotContain(x => x.Id == lotB.Id);
+
+        var item = result.Data.Items.Single(x => x.Id == lotA.Id);
+        item.DistanceMeters.Should().BeLessThan(50);
+        item.DistanceText.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task S13b_FilterByPrice_ReturnsLotsWithinRange()
+    {
+        var admin = NewAdmin();
+        var tag = Tag();
+
+        // Lot A has default tariff with HourlyPrice = 10,000
+        var lotA = await CreateOkAsync(admin, $"Bãi Giá Thấp {tag}");
+
+        // Lot B has custom tariff with HourlyPrice = 30,000
+        var lotB = await CreateOkAsync(admin, $"Bãi Giá Cao {tag}");
+        var tariffB = new Dictionary<string, object?>
+        {
+            ["graceMinutes"] = 10,
+            ["roundingMinutes"] = 15,
+            ["firstBlockMinutes"] = 60,
+            ["firstBlockPrice"] = 40_000L,
+            ["hourlyPrice"] = 30_000L,
+            ["extendedBlockMinutes"] = 720,
+            ["extendedBlockPrice"] = 120_000L,
+            ["overnightFee"] = 60_000L,
+            ["overnightStart"] = "23:00",
+            ["overnightEnd"] = "05:30",
+            ["monthlyFee"] = 2_000_000L,
+            ["maxDynamicMultiplier"] = 1.2m
+        };
+        (await PutAsync<object>($"{Base}/{lotB.Id}/pricing", tariffB, admin)).Status.Should().Be(HttpStatusCode.OK);
+
+        // Filter minPrice=20,000 -> only lotB
+        var resHigh = await ListAsync($"?search={tag}&minPrice=20000");
+        resHigh.Status.Should().Be(HttpStatusCode.OK);
+        resHigh.Data!.Items.Should().ContainSingle(x => x.Id == lotB.Id);
+        resHigh.Data.Items.Should().NotContain(x => x.Id == lotA.Id);
+
+        // Filter maxPrice=15,000 -> only lotA
+        var resLow = await ListAsync($"?search={tag}&maxPrice=15000");
+        resLow.Status.Should().Be(HttpStatusCode.OK);
+        resLow.Data!.Items.Should().ContainSingle(x => x.Id == lotA.Id);
+        resLow.Data.Items.Should().NotContain(x => x.Id == lotB.Id);
+    }
+
+    [Fact]
+    public async Task S13c_FilterByEvCharging_ReturnsOnlyLotsWithEv()
+    {
+        var admin = NewAdmin();
+        var tag = Tag();
+
+        // Lot A has EV charging
+        var bodyA = With(LotBody($"Bãi Có EV {tag}"), "amenities", new[] { "EvCharging" });
+        var lotA = (await CreateAsync(bodyA, admin)).Data!;
+
+        // Lot B has NO EV charging
+        var bodyB = With(LotBody($"Bãi Không EV {tag}"), "amenities", new string[] { });
+        var lotB = (await CreateAsync(bodyB, admin)).Data!;
+
+        var result = await ListAsync($"?search={tag}&hasEvCharging=true");
+
+        result.Status.Should().Be(HttpStatusCode.OK);
+        result.Data!.Items.Should().ContainSingle(x => x.Id == lotA.Id);
+        result.Data.Items.Should().NotContain(x => x.Id == lotB.Id);
+        result.Data.Items.Single(x => x.Id == lotA.Id).HasEvCharging.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task S13d_SortByDistance_OrdersCorrectly()
+    {
+        var admin = NewAdmin();
+        var tag = Tag();
+
+        // User at 10.770000, 106.690000
+        // Near lot: 10.771000, 106.691000 (~150m)
+        var nearBody = With(With(LotBody($"Bãi Gần Nhất {tag}"), "latitude", 10.771000m), "longitude", 106.691000m);
+        var nearLot = (await CreateAsync(nearBody, admin)).Data!;
+
+        // Far lot: 10.785000, 106.705000 (~2.3km)
+        var farBody = With(With(LotBody($"Bãi Xa Hơn {tag}"), "latitude", 10.785000m), "longitude", 106.705000m);
+        var farLot = (await CreateAsync(farBody, admin)).Data!;
+
+        // Ascending distance: nearLot must come before farLot
+        var ascRes = await ListAsync($"?search={tag}&userLat=10.770000&userLng=106.690000&sortBy=distance&sortOrder=asc");
+        ascRes.Status.Should().Be(HttpStatusCode.OK);
+        var ascIds = ascRes.Data!.Items.Select(x => x.Id).ToList();
+        ascIds.IndexOf(nearLot.Id).Should().BeLessThan(ascIds.IndexOf(farLot.Id));
+
+        // Descending distance: farLot must come before nearLot
+        var descRes = await ListAsync($"?search={tag}&userLat=10.770000&userLng=106.690000&sortBy=distance&sortOrder=desc");
+        descRes.Status.Should().Be(HttpStatusCode.OK);
+        var descIds = descRes.Data!.Items.Select(x => x.Id).ToList();
+        descIds.IndexOf(farLot.Id).Should().BeLessThan(descIds.IndexOf(nearLot.Id));
+    }
+
+    [Theory]
+    [InlineData("?minPrice=-10")]
+    [InlineData("?maxPrice=-20")]
+    [InlineData("?minPrice=50000&maxPrice=30000")]
+    [InlineData("?radiusMeters=1000")]
+    [InlineData("?sortBy=distance")]
+    [InlineData("?sortBy=invalid_sort")]
+    [InlineData("?sortOrder=invalid_order")]
+    public async Task S13e_InvalidFilterOrSortParameters_Return400BadRequest(string invalidQuery)
+    {
+        var result = await ListAsync(invalidQuery);
+        result.Status.Should().Be(HttpStatusCode.BadRequest);
+    }
 }
+

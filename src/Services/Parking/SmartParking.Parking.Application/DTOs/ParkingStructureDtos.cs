@@ -3,7 +3,7 @@ using SmartParking.Parking.Domain.Entities;
 
 namespace SmartParking.Parking.Application.DTOs;
 
-/// <summary>Floor returned by /api/v1/parking-lots/{lotId}/floors.</summary>
+/// <summary>Floor returned by /api/v1/parking-lots/{lotId}/floors. <c>Status</c> is "Open" or "Maintenance".</summary>
 public sealed record FloorDto(
     Guid Id,
     Guid ParkingLotId,
@@ -14,11 +14,27 @@ public sealed record FloorDto(
     float Elevation,
     bool IsRooftop,
     int ZoneCount,
-    int SlotCount)
+    int SlotCount,
+    string Status,
+    string? StatusReason,
+    DateTime? StatusChangedAt)
 {
     public static FloorDto From(ParkingFloor f, int zoneCount, int slotCount) => new(
-        f.Id, f.ParkingLotId, f.FloorNumber, f.Name, f.ShortName, f.SlotPrefix, f.Elevation, f.IsRooftop, zoneCount, slotCount);
+        f.Id, f.ParkingLotId, f.FloorNumber, f.Name, f.ShortName, f.SlotPrefix, f.Elevation, f.IsRooftop, zoneCount, slotCount,
+        f.Status.ToString(), f.StatusReason,
+        f.StatusChangedAt.HasValue ? DateTime.SpecifyKind(f.StatusChangedAt.Value, DateTimeKind.Utc) : null);
 }
+
+/// <summary>
+/// Result of a floor status change: the floor, the cars still parked / reserved on it (an admin warning), and the
+/// slots whose status as seen by the maps changed (pushed to the realtime clients, not returned by the API).
+/// </summary>
+public sealed record FloorStatusChangeResult(
+    FloorDto Floor,
+    bool IsUnderMaintenance,
+    int OccupiedCount,
+    int ReservedCount,
+    IReadOnlyList<ParkingSlotDto> ChangedSlots);
 
 /// <summary>Zone returned by the zone endpoints.</summary>
 public sealed record ZoneDto(

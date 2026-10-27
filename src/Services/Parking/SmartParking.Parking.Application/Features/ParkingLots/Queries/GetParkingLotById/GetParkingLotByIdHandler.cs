@@ -9,11 +9,16 @@ public class GetParkingLotByIdHandler : IRequestHandler<GetParkingLotByIdQuery, 
 {
     private readonly IParkingLotRepository _lotRepository;
     private readonly IParkingSlotRepository _slotRepository;
+    private readonly ILotPricingRepository _pricingRepository;
 
-    public GetParkingLotByIdHandler(IParkingLotRepository lotRepository, IParkingSlotRepository slotRepository)
+    public GetParkingLotByIdHandler(
+        IParkingLotRepository lotRepository,
+        IParkingSlotRepository slotRepository,
+        ILotPricingRepository pricingRepository)
     {
         _lotRepository = lotRepository;
         _slotRepository = slotRepository;
+        _pricingRepository = pricingRepository;
     }
 
     public async Task<ParkingLotDto> Handle(GetParkingLotByIdQuery request, CancellationToken cancellationToken)
@@ -26,6 +31,15 @@ public class GetParkingLotByIdHandler : IRequestHandler<GetParkingLotByIdQuery, 
         }
 
         var counts = await _slotRepository.GetStatusCountsByLotsAsync([lot.Id], cancellationToken);
-        return ParkingLotDto.From(lot, counts.GetValueOrDefault(lot.Id), request.CallerIsAdmin);
+        var effectivePolicy = await _pricingRepository.GetEffectiveAsync(lot.Id, DateTime.UtcNow, cancellationToken);
+        var evSlots = await _slotRepository.GetLotIdsWithEvSlotsAsync([lot.Id], cancellationToken);
+        var isEv = lot.Amenities.HasFlag(SmartParking.Parking.Domain.Enums.LotAmenities.EvCharging) || evSlots.Contains(lot.Id);
+
+        return ParkingLotDto.From(
+            lot,
+            counts.GetValueOrDefault(lot.Id),
+            request.CallerIsAdmin,
+            hourlyPrice: effectivePolicy?.HourlyPrice,
+            hasEvCharging: isEv);
     }
 }

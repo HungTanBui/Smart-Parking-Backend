@@ -95,9 +95,7 @@ public record UpdatePricingCommand(
     string? OvernightStart,
     string? OvernightEnd,
     long? MonthlyFee,
-    decimal? MaxDynamicMultiplier,
-    long? HourlyMotorbikePrice = null,
-    long? OvernightMotorbikeFee = null
+    decimal? MaxDynamicMultiplier
 ) : IRequest<PricingPolicyDto>;
 
 public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingCommand>
@@ -129,10 +127,8 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
             .InclusiveBetween(0, MaxPrice).WithMessage(PricingMessages.PriceInvalid);
 
         OptionalPrice(x => x.FirstBlockPrice);
-        OptionalPrice(x => x.HourlyMotorbikePrice);
         OptionalPrice(x => x.ExtendedBlockPrice);
         OptionalPrice(x => x.OvernightFee);
-        OptionalPrice(x => x.OvernightMotorbikeFee);
         OptionalPrice(x => x.MonthlyFee);
 
         RuleFor(x => x.MaxDynamicMultiplier)
@@ -227,9 +223,7 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
             OvernightStart: overnightStart,
             OvernightEnd: overnightEnd,
             MonthlyFee: request.MonthlyFee ?? fallback.MonthlyFee,
-            MaxDynamicMultiplier: request.MaxDynamicMultiplier ?? fallback.MaxDynamicMultiplier,
-            HourlyMotorbikePrice: request.HourlyMotorbikePrice ?? fallback.HourlyMotorbikePrice,
-            OvernightMotorbikeFee: request.OvernightMotorbikeFee ?? fallback.OvernightMotorbikeFee);
+            MaxDynamicMultiplier: request.MaxDynamicMultiplier ?? fallback.MaxDynamicMultiplier);
 
         var version = await _pricing.GetLatestVersionAsync(lot.Id, cancellationToken) + 1;
         var policy = LotPricingPolicy.Create(lot.Id, version, effectiveFrom, request.AdminId, terms);

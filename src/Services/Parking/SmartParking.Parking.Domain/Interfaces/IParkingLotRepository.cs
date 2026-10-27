@@ -38,6 +38,9 @@ public interface IParkingLotRepository
     Task<bool> ActiveNameAddressExistsAsync(string name, string address, Guid? excludeLotId, CancellationToken cancellationToken = default);
 
     Task<(IReadOnlyList<ParkingLot> Items, int TotalCount)> SearchAsync(ParkingLotSearchCriteria criteria, CancellationToken cancellationToken = default);
+
+    /// <summary>Tất cả bãi đỗ xe thoả mãn tiêu chí tìm kiếm cơ bản (không phân trang), phục vụ lọc và sắp xếp nâng cao.</summary>
+    Task<IReadOnlyList<ParkingLot>> SearchMatchingAsync(ParkingLotSearchCriteria criteria, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -48,4 +51,13 @@ public sealed record ParkingLotSearchCriteria(
     ParkingLotStatus? Status,
     bool IncludeInactive,
     int Page,
-    int PageSize);
+    int PageSize,
+    double? UserLatitude = null,
+    double? UserLongitude = null,
+    double? RadiusMeters = null,
+    long? MinPrice = null,
+    long? MaxPrice = null,
+    bool? HasAvailableSlots = null,
+    bool? HasEvCharging = null,
+    string? SortBy = null,
+    string? SortOrder = null);
