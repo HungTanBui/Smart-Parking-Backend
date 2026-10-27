@@ -10,7 +10,6 @@ using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Application.Common.Settings;
 using SmartParking.Vehicle.Infrastructure;
 using SmartParking.Vehicle.Infrastructure.Persistence.Context;
-using SmartParking.Vehicle.Infrastructure.Persistence.Seed;
 
 // Load local environment variables from .env if present
 DotEnv.Load();
@@ -121,15 +120,6 @@ using (var scope = app.Services.CreateScope())
     {
         var context = services.GetRequiredService<VehicleDbContext>();
         await context.Database.MigrateAsync();
-
-        if (app.Environment.IsDevelopment())
-        {
-            var seedOwner = services.GetRequiredService<VehicleSettings>().SeedOwnerUserId;
-            if (Guid.TryParse(seedOwner, out var seedOwnerUserId))
-            {
-                await VehicleDataSeeder.SeedAsync(context, seedOwnerUserId);
-            }
-        }
 
         logger.LogInformation("Vehicle database migrated successfully.");
     }

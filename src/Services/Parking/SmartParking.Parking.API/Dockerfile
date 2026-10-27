@@ -1,6 +1,7 @@
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 WORKDIR /app
 EXPOSE 5002
+EXPOSE 5102
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
@@ -13,6 +14,7 @@ COPY ["src/Services/Parking/SmartParking.Parking.Domain/SmartParking.Parking.Dom
 COPY ["src/Services/Parking/SmartParking.Parking.Persistence/SmartParking.Parking.Persistence.csproj", "src/Services/Parking/SmartParking.Parking.Persistence/"]
 COPY ["src/Services/Parking/SmartParking.Parking.Infrastructure/SmartParking.Parking.Infrastructure.csproj", "src/Services/Parking/SmartParking.Parking.Infrastructure/"]
 COPY ["src/Shared/SmartParking.Shared.Contracts/SmartParking.Shared.Contracts.csproj", "src/Shared/SmartParking.Shared.Contracts/"]
+COPY ["src/Shared/SmartParking.Shared.Grpc/SmartParking.Shared.Grpc.csproj", "src/Shared/SmartParking.Shared.Grpc/"]
 COPY ["src/Shared/SmartParking.Shared.Infrastructure/SmartParking.Shared.Infrastructure.csproj", "src/Shared/SmartParking.Shared.Infrastructure/"]
 
 RUN dotnet restore "src/Services/Parking/SmartParking.Parking.API/SmartParking.Parking.API.csproj"

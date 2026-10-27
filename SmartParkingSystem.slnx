@@ -25,6 +25,13 @@
     <Project Path="src/Services/Vehicle/SmartParking.Vehicle.Persistence/SmartParking.Vehicle.Persistence.csproj" />
     <Project Path="src/Services/Vehicle/SmartParking.Vehicle.Infrastructure/SmartParking.Vehicle.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Services/Session/">
+    <Project Path="src/Services/Session/SmartParking.Session.API/SmartParking.Session.API.csproj" />
+    <Project Path="src/Services/Session/SmartParking.Session.Application/SmartParking.Session.Application.csproj" />
+    <Project Path="src/Services/Session/SmartParking.Session.Domain/SmartParking.Session.Domain.csproj" />
+    <Project Path="src/Services/Session/SmartParking.Session.Persistence/SmartParking.Session.Persistence.csproj" />
+    <Project Path="src/Services/Session/SmartParking.Session.Infrastructure/SmartParking.Session.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/SmartParking.Shared.Contracts/SmartParking.Shared.Contracts.csproj" />
     <Project Path="src/Shared/SmartParking.Shared.Grpc/SmartParking.Shared.Grpc.csproj" />
@@ -34,5 +41,6 @@
     <Project Path="tests/SmartParking.Identity.Tests/SmartParking.Identity.Tests.csproj" />
     <Project Path="tests/SmartParking.Parking.Tests/SmartParking.Parking.Tests.csproj" />
     <Project Path="tests/SmartParking.Vehicle.Tests/SmartParking.Vehicle.Tests.csproj" />
+    <Project Path="tests/SmartParking.Session.Tests/SmartParking.Session.Tests.csproj" />
   </Folder>
 </Solution>
