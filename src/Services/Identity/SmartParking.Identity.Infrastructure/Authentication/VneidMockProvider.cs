@@ -70,6 +70,11 @@ public class VneidMockProvider
     private readonly ConcurrentDictionary<string, Session> _sessions = new();
     private readonly ConcurrentDictionary<string, IssuedCode> _codes = new();
 
+    /// <summary>
+    /// Creates the fake provider with a new RSA signing key for this process.
+    /// </summary>
+    /// <param name="settings">VNeID settings (authority, client and redirect URIs).</param>
+    /// <param name="time">Clock used for session, code and token expiry.</param>
     public VneidMockProvider(IOptions<VneidSettings> settings, TimeProvider time)
     {
         _settings = settings.Value;
@@ -80,6 +85,10 @@ public class VneidMockProvider
 
     public string Issuer => _settings.Authority.TrimEnd('/');
 
+    /// <summary>
+    /// Builds the OpenID Connect discovery document.
+    /// </summary>
+    /// <returns>Issuer, endpoints and supported algorithms.</returns>
     public object Discovery() => new Dictionary<string, object>
     {
         ["issuer"] = Issuer,
@@ -93,6 +102,10 @@ public class VneidMockProvider
         ["scopes_supported"] = new[] { "openid", "profile", "phone", "email" }
     };
 
+    /// <summary>
+    /// Builds the JSON Web Key Set with the public signing key.
+    /// </summary>
+    /// <returns>The JWKS JSON.</returns>
     public string JwksJson()
     {
         var jwk = JsonWebKeyConverter.ConvertFromRSASecurityKey(_signingKey);
@@ -104,6 +117,17 @@ public class VneidMockProvider
         });
     }
 
+    /// <summary>
+    /// Validates an authorization request and opens a login session.
+    /// </summary>
+    /// <param name="clientId">Client ID; must match the settings.</param>
+    /// <param name="redirectUri">Callback URL; must be registered.</param>
+    /// <param name="state">Opaque value echoed back to the callback.</param>
+    /// <param name="nonce">Value copied into the ID token.</param>
+    /// <param name="codeChallenge">PKCE S256 challenge.</param>
+    /// <param name="codeChallengeMethod">PKCE method; must be "S256".</param>
+    /// <param name="responseType">OAuth response_type; must be "code".</param>
+    /// <returns>The new session ID.</returns>
     public string StartSession(string? clientId, string? redirectUri, string? state, string? nonce,
         string? codeChallenge, string? codeChallengeMethod, string? responseType)
     {
@@ -128,12 +152,24 @@ public class VneidMockProvider
         return sessionId;
     }
 
+    /// <summary>
+    /// Ends the session and builds the callback URL that reports the cancel.
+    /// </summary>
+    /// <param name="sessionId">Login session ID.</param>
+    /// <returns>The callback URL with error=access_denied and the state.</returns>
     public string CancelUrl(string sessionId)
     {
         var session = TakeSession(sessionId);
         return AppendQuery(session.RedirectUri, ("error", "access_denied"), ("state", session.State));
     }
 
+    /// <summary>
+    /// Checks a test citizen's ID number and password, then sends a code to the simulated app.
+    /// </summary>
+    /// <param name="sessionId">Login session ID.</param>
+    /// <param name="idNumber">Citizen ID number typed by the user.</param>
+    /// <param name="password">Password typed by the user.</param>
+    /// <returns>The code sent, its channel and the resend wait.</returns>
     public OtpSent SubmitPassword(string sessionId, string? idNumber, string? password)
     {
         var session = GetSession(sessionId);
@@ -145,6 +181,12 @@ public class VneidMockProvider
         return SendOtp(session, "app");
     }
 
+    /// <summary>
+    /// Sends a new code; the app channel is throttled, SMS is not (like the real page).
+    /// </summary>
+    /// <param name="sessionId">Login session ID.</param>
+    /// <param name="viaSms">True to send by SMS, false to send to the app.</param>
+    /// <returns>The code sent, its channel and the resend wait.</returns>
     public OtpSent ResendOtp(string sessionId, bool viaSms)
     {
         var session = GetSession(sessionId);
@@ -160,6 +202,12 @@ public class VneidMockProvider
         return SendOtp(session, viaSms ? "sms" : "app");
     }
 
+    /// <summary>
+    /// Checks the code; ends the session after too many wrong codes.
+    /// </summary>
+    /// <param name="sessionId">Login session ID.</param>
+    /// <param name="otp">Code typed by the user.</param>
+    /// <returns>The callback URL carrying the authorization code.</returns>
     public string VerifyOtp(string sessionId, string? otp)
     {
         var session = GetSession(sessionId);
@@ -185,6 +233,12 @@ public class VneidMockProvider
         return IssueCode(sessionId, session.Citizen);
     }
 
+    /// <summary>
+    /// Simulates a QR scan by a test citizen and issues an authorization code.
+    /// </summary>
+    /// <param name="sessionId">Login session ID.</param>
+    /// <param name="citizenIndex">Index of the test citizen in Citizens.</param>
+    /// <returns>The callback URL carrying the authorization code.</returns>
     public string ScanQr(string sessionId, int citizenIndex)
     {
         GetSession(sessionId);
@@ -192,7 +246,16 @@ public class VneidMockProvider
         return IssueCode(sessionId, Citizens[citizenIndex]);
     }
 
-    /// <summary>Token endpoint. Returns the signed ID token, or null for any invalid grant (OAuth "invalid_grant").</summary>
+    /// <summary>
+    /// Token endpoint. Returns the signed ID token, or null for any invalid grant (OAuth "invalid_grant").
+    /// </summary>
+    /// <param name="grantType">Must be "authorization_code".</param>
+    /// <param name="code">Single-use authorization code.</param>
+    /// <param name="redirectUri">Must match the authorization request.</param>
+    /// <param name="clientId">Client ID; must match the settings.</param>
+    /// <param name="clientSecret">Client secret; must match the settings.</param>
+    /// <param name="codeVerifier">PKCE verifier; its S256 hash must match the challenge.</param>
+    /// <returns>The signed ID token, or null when the grant is invalid.</returns>
     public string? ExchangeCode(string? grantType, string? code, string? redirectUri, string? clientId,
         string? clientSecret, string? codeVerifier)
     {
@@ -231,6 +294,12 @@ public class VneidMockProvider
         });
     }
 
+    /// <summary>
+    /// Generates a new 6-digit code for the session and starts its expiry and resend wait.
+    /// </summary>
+    /// <param name="session">Login session.</param>
+    /// <param name="channel">"app" or "sms".</param>
+    /// <returns>The code sent, its channel and the resend wait.</returns>
     private OtpSent SendOtp(Session session, string channel)
     {
         session.Otp = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
@@ -239,6 +308,12 @@ public class VneidMockProvider
         return new OtpSent(session.Otp, channel, (int)ResendCooldown.TotalSeconds);
     }
 
+    /// <summary>
+    /// Ends the session and issues a short-lived authorization code for the citizen.
+    /// </summary>
+    /// <param name="sessionId">Login session ID.</param>
+    /// <param name="citizen">Citizen who signed in.</param>
+    /// <returns>The callback URL carrying the code and the state.</returns>
     private string IssueCode(string sessionId, Citizen citizen)
     {
         var session = TakeSession(sessionId);
@@ -247,6 +322,11 @@ public class VneidMockProvider
         return AppendQuery(session.RedirectUri, ("code", code), ("state", session.State));
     }
 
+    /// <summary>
+    /// Gets a live session, dropping it when expired.
+    /// </summary>
+    /// <param name="sessionId">Login session ID.</param>
+    /// <returns>The session.</returns>
     private Session GetSession(string sessionId)
     {
         if (_sessions.TryGetValue(sessionId, out var session) && Now <= session.ExpiresAt) return session;
@@ -254,6 +334,11 @@ public class VneidMockProvider
         throw new VneidMockException("Phiên đăng nhập đã hết hạn. Vui lòng quay lại SPACEIN và thử lại.");
     }
 
+    /// <summary>
+    /// Gets a live session and removes it so it cannot be used again.
+    /// </summary>
+    /// <param name="sessionId">Login session ID.</param>
+    /// <returns>The session.</returns>
     private Session TakeSession(string sessionId)
     {
         var session = GetSession(sessionId);
@@ -263,8 +348,18 @@ public class VneidMockProvider
 
     private DateTimeOffset Now => _time.GetUtcNow();
 
+    /// <summary>
+    /// Creates a random URL-safe token (256 bits).
+    /// </summary>
+    /// <returns>The token.</returns>
     private static string NewToken() => Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
 
+    /// <summary>
+    /// Appends query parameters to a URL, skipping null values.
+    /// </summary>
+    /// <param name="url">Base URL, with or without a query.</param>
+    /// <param name="items">Parameters to add.</param>
+    /// <returns>The URL with the parameters.</returns>
     private static string AppendQuery(string url, params (string Key, string? Value)[] items)
     {
         var query = string.Join("&", items.Where(i => i.Value != null)

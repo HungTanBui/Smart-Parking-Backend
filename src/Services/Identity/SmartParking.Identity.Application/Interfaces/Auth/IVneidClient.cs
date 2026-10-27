@@ -17,6 +17,12 @@ public interface IVneidClient
     /// Exchanges an OpenID Connect authorization code (with PKCE) for a verified ID token.
     /// Throws InvalidOperationException with a user-facing message when the exchange or the token is invalid.
     /// </summary>
+    /// <param name="code">Authorization code from the VNeID callback.</param>
+    /// <param name="codeVerifier">PKCE verifier matching the challenge sent to VNeID.</param>
+    /// <param name="redirectUri">Redirect URI used in the authorization request.</param>
+    /// <param name="nonce">Nonce sent in the authorization request; must match the ID token.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The verified VNeID identity.</returns>
     Task<VneidUserInfo> ExchangeCodeAsync(
         string code,
         string codeVerifier,
@@ -42,14 +48,49 @@ public record VneidPendingLogin(
 
 public interface IVneidPendingStore
 {
-    /// <summary>Stores a pending login for a few minutes and returns its random ticket.</summary>
+    /// <summary>
+    /// Stores a pending login for a few minutes and returns its random ticket.
+    /// </summary>
+    /// <param name="info">Verified VNeID identity waiting for an email.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The random ticket.</returns>
     Task<string> CreateAsync(VneidUserInfo info, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Reads a pending login.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The pending login, or null when the ticket is unknown or expired.</returns>
     Task<VneidPendingLogin?> GetAsync(string ticket, CancellationToken cancellationToken = default);
-    /// <summary>Saves the pending login and restarts its lifetime.</summary>
+    /// <summary>
+    /// Saves the pending login and restarts its lifetime.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="pending">Updated pending login data.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A task that completes when the login is saved.</returns>
     Task ExtendAsync(string ticket, VneidPendingLogin pending, CancellationToken cancellationToken = default);
-    /// <summary>Atomically adds one to a per-ticket counter and returns the new value (parallel calls never share a value).</summary>
+    /// <summary>
+    /// Atomically adds one to a per-ticket counter and returns the new value (parallel calls never share a value).
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="counter">Counter name, for example "attempts" or "sends".</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The counter value after the increment.</returns>
     Task<long> IncrementAsync(string ticket, string counter, CancellationToken cancellationToken = default);
-    /// <summary>Atomically starts a per-ticket wait; false while one is still running.</summary>
+    /// <summary>
+    /// Atomically starts a per-ticket wait; false while one is still running.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="cooldown">Length of the wait.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>True when the wait was started, false when one is still running.</returns>
     Task<bool> TryStartCooldownAsync(string ticket, TimeSpan cooldown, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Deletes a pending login with its counters and wait.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A task that completes when the login is removed.</returns>
     Task RemoveAsync(string ticket, CancellationToken cancellationToken = default);
 }

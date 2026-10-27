@@ -26,6 +26,16 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
     private readonly IUserSessionService _sessionService;
     private readonly TimeProvider _time;
 
+    /// <summary>
+    /// Creates the VNeID login handler.
+    /// </summary>
+    /// <param name="vneidClient">OpenID Connect client that exchanges the code for a verified identity.</param>
+    /// <param name="pendingStore">Store of tickets for citizens who still have to verify an email.</param>
+    /// <param name="userRepository">User repository.</param>
+    /// <param name="authTokenIssuer">Issues the system access and refresh tokens.</param>
+    /// <param name="emailService">Sends the 6-digit email verification code.</param>
+    /// <param name="sessionService">Revokes sessions of a taken-over account.</param>
+    /// <param name="time">Clock used for code and ticket expiry.</param>
     public VneidLoginHandler(
         IVneidClient vneidClient,
         IVneidPendingStore pendingStore,
@@ -44,6 +54,13 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         _time = time;
     }
 
+    /// <summary>
+    /// Signs a citizen in with VNeID. A known citizen gets tokens at once; a new citizen gets a ticket,
+    /// then proves an email with a mailed code before the account is created or linked.
+    /// </summary>
+    /// <param name="request">The VNeID authorization code data, or a ticket with an email and optional code.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Tokens when signed in, otherwise the ticket, whether a code was sent and when the ticket expires.</returns>
     public async Task<VneidLoginResult> Handle(VneidLoginCommand request, CancellationToken cancellationToken)
     {
         User? user;
@@ -88,6 +105,13 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         return new VneidLoginResult(login, null);
     }
 
+    /// <summary>
+    /// Mails a new 6-digit code for the ticket, enforcing the resend wait and the per-ticket send cap.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="pending">Pending login data.</param>
+    /// <param name="email">Normalized email that will receive the code.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     private async Task SendEmailCodeAsync(string ticket, VneidPendingLogin pending, string email, CancellationToken cancellationToken)
     {
         // Limits are per ticket, whatever the email, and checked atomically so parallel requests cannot share one slot
@@ -117,6 +141,14 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// Checks the mailed code; the attempt is counted before comparing, and the ticket is dropped after too many wrong codes.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="pending">Pending login data holding the expected code.</param>
+    /// <param name="email">Normalized email the code was sent to.</param>
+    /// <param name="code">Code typed by the user.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     private async Task VerifyEmailCodeAsync(string ticket, VneidPendingLogin pending, string email, string code, CancellationToken cancellationToken)
     {
         // Count the attempt before comparing: a verified email can take over the account that owns it,
@@ -143,6 +175,14 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         throw new InvalidOperationException(AuthMessages.VneidEmailCodeInvalid);
     }
 
+    /// <summary>
+    /// Finishes a first VNeID login once the email is verified: reuses the citizen's account, links the account
+    /// that owns the email, or creates a new one.
+    /// </summary>
+    /// <param name="info">Verified VNeID identity.</param>
+    /// <param name="email">Email proven by the mailed code.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The user to sign in.</returns>
     private async Task<User> SignUpWithVerifiedEmailAsync(VneidUserInfo info, string email, CancellationToken cancellationToken)
     {
         // The same citizen may have finished in another tab meanwhile
@@ -172,6 +212,12 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         return user;
     }
 
+    /// <summary>
+    /// Links the VNeID identity to an existing account and fills its phone number when empty.
+    /// </summary>
+    /// <param name="user">Account to link.</param>
+    /// <param name="info">Verified VNeID identity.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     private async Task LinkAsync(User user, VneidUserInfo info, CancellationToken cancellationToken)
     {
         if (!user.Status)
@@ -190,6 +236,13 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         await _userRepository.SaveChangesAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Creates a customer account from a VNeID identity and a verified email.
+    /// </summary>
+    /// <param name="info">Verified VNeID identity.</param>
+    /// <param name="email">Verified email of the new account.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The new user, reloaded with its role.</returns>
     private async Task<User> CreateUserAsync(VneidUserInfo info, string email, CancellationToken cancellationToken)
     {
         var user = User.CreateFromVneid(
@@ -207,9 +260,19 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         return await _userRepository.GetByIdAsync(user.UserId, cancellationToken) ?? user;
     }
 
+    /// <summary>
+    /// Gets the trimmed phone number from a VNeID identity.
+    /// </summary>
+    /// <param name="info">Verified VNeID identity.</param>
+    /// <returns>The phone number, or null when VNeID gave none.</returns>
     private static string? Phone(VneidUserInfo info) =>
         string.IsNullOrWhiteSpace(info.PhoneNumber) ? null : info.PhoneNumber.Trim();
 
+    /// <summary>
+    /// Trims and lower-cases an email.
+    /// </summary>
+    /// <param name="email">Email typed by the user.</param>
+    /// <returns>The normalized email, or null when it is empty.</returns>
     private static string? Normalize(string? email) =>
         string.IsNullOrWhiteSpace(email) ? null : email.Trim().ToLowerInvariant();
 }

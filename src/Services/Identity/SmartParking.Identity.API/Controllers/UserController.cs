@@ -99,6 +99,9 @@ public class UserController : ApiControllerBase
     /// <summary>
     /// Link VNeID to the current account using the code from the VNeID callback (PKCE).
     /// </summary>
+    /// <param name="request">Authorization code, PKCE verifier, redirect URI and nonce from the VNeID callback.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A success message, or 401 when the user is not authenticated.</returns>
     [HttpPost("profile/vneid")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]

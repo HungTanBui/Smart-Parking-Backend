@@ -17,6 +17,12 @@ public class VneidOidcClient : IVneidClient
     private readonly VneidSettings _settings;
     private readonly ILogger<VneidOidcClient> _logger;
 
+    /// <summary>
+    /// Creates the OpenID Connect client.
+    /// </summary>
+    /// <param name="httpClient">HTTP client for discovery, JWKS and token calls.</param>
+    /// <param name="settings">VNeID authority and client settings.</param>
+    /// <param name="logger">Logger for rejected logins.</param>
     public VneidOidcClient(HttpClient httpClient, IOptions<VneidSettings> settings, ILogger<VneidOidcClient> logger)
     {
         _httpClient = httpClient;
@@ -24,6 +30,15 @@ public class VneidOidcClient : IVneidClient
         _logger = logger;
     }
 
+    /// <summary>
+    /// Exchanges an authorization code (with PKCE) for a verified ID token and checks its nonce.
+    /// </summary>
+    /// <param name="code">Authorization code from the VNeID callback.</param>
+    /// <param name="codeVerifier">PKCE verifier matching the challenge.</param>
+    /// <param name="redirectUri">Redirect URI used in the authorization request.</param>
+    /// <param name="nonce">Nonce sent in the authorization request.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The verified VNeID identity.</returns>
     public async Task<VneidUserInfo> ExchangeCodeAsync(
         string code, string codeVerifier, string redirectUri, string nonce, CancellationToken cancellationToken = default)
     {
@@ -67,6 +82,14 @@ public class VneidOidcClient : IVneidClient
             Birthdate: Claim(claims, "birthdate"));
     }
 
+    /// <summary>
+    /// Reads the discovery document and JWKS, calls the token endpoint and validates the ID token signature, issuer and audience.
+    /// </summary>
+    /// <param name="code">Authorization code.</param>
+    /// <param name="codeVerifier">PKCE verifier.</param>
+    /// <param name="redirectUri">Redirect URI used in the authorization request.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The claims of the validated ID token.</returns>
     private async Task<IDictionary<string, object>> ExchangeAndValidateAsync(
         string code, string codeVerifier, string redirectUri, CancellationToken cancellationToken)
     {
@@ -116,6 +139,12 @@ public class VneidOidcClient : IVneidClient
         return result.Claims;
     }
 
+    /// <summary>
+    /// Reads a non-empty claim value.
+    /// </summary>
+    /// <param name="claims">Claims of the ID token.</param>
+    /// <param name="name">Claim name.</param>
+    /// <returns>The claim value, or null when it is missing or empty.</returns>
     private static string? Claim(IDictionary<string, object> claims, string name) =>
         claims.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value?.ToString()) ? value.ToString() : null;
 }

@@ -46,6 +46,11 @@ internal static class VneidMockPage
         </svg>
         """;
 
+    /// <summary>
+    /// Renders the provider error page shown instead of redirecting to an unverified redirect_uri.
+    /// </summary>
+    /// <param name="message">Error message; HTML-encoded before rendering.</param>
+    /// <returns>The complete HTML page.</returns>
     public static string Error(string message) =>
         Shell($"""
             <main class="hero"><div class="card narrow">
@@ -55,9 +60,21 @@ internal static class VneidMockPage
             </div></main>
             """, "");
 
+    /// <summary>
+    /// Renders the fake VNeID login page for one login session.
+    /// </summary>
+    /// <param name="sessionId">Mock login session ID used by the page script.</param>
+    /// <param name="citizensJson">JSON list of test citizens shown on the page.</param>
+    /// <returns>The complete HTML page.</returns>
     public static string Render(string sessionId, string citizensJson) =>
         Shell(Body.Replace("__QR__", QrDataUri).Replace("__LOGO__", LogoSvg), Script.Replace("__SESSION__", sessionId).Replace("__CITIZENS__", citizensJson));
 
+    /// <summary>
+    /// Wraps a page body and script in the shared HTML document (head, styles, header and footer).
+    /// </summary>
+    /// <param name="body">HTML of the main content.</param>
+    /// <param name="script">JavaScript placed at the end of the page.</param>
+    /// <returns>The complete HTML document.</returns>
     private static string Shell(string body, string script) => $$"""
         <!doctype html>
         <html lang="vi">

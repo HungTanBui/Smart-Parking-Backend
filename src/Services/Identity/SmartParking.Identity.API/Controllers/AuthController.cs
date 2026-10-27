@@ -198,7 +198,11 @@ public class AuthController : ApiControllerBase
 
     /// <summary>
     /// Sign in with VNeID (OpenID Connect authorization code + PKCE) and receive the system's JWT access token.
+    /// A citizen without an account first gets a ticket, then sets up an email verified by a mailed 6-digit code.
     /// </summary>
+    /// <param name="request">Authorization code, PKCE verifier, redirect URI and nonce; or a ticket with an email and, optionally, the mailed code.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Tokens and the user when signed in, or the ticket state when an email still has to be set up or verified.</returns>
     [HttpPost("vneid")]
     [EnableRateLimiting(VneidRateLimit.Policy)]
     [ProducesResponseType(typeof(ApiResponse<VneidLoginResponse>), StatusCodes.Status200OK)]

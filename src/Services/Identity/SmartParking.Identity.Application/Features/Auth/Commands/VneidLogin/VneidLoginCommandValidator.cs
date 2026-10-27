@@ -5,6 +5,10 @@ namespace SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin;
 
 public class VneidLoginCommandValidator : AbstractValidator<VneidLoginCommand>
 {
+    /// <summary>
+    /// Defines the rules: code, PKCE verifier, redirect URI and nonce are required without a ticket;
+    /// with a ticket, a valid email is required and the mailed code, when sent, must be 6 digits.
+    /// </summary>
     public VneidLoginCommandValidator()
     {
         When(x => string.IsNullOrWhiteSpace(x.Ticket), () =>

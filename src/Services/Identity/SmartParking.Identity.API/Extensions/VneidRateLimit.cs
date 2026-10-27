@@ -9,7 +9,11 @@ public static class VneidRateLimit
     public const string Policy = "vneid";
     private const int PermitPerMinute = 10;
 
-    /// <summary>Caps VNeID sign-in calls per client IP so mailed codes cannot be flooded or guessed in parallel.</summary>
+    /// <summary>
+    /// Caps VNeID sign-in calls per client IP so mailed codes cannot be flooded or guessed in parallel.
+    /// </summary>
+    /// <param name="services">The service collection to configure.</param>
+    /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddVneidRateLimit(this IServiceCollection services) =>
         services.AddRateLimiter(options =>
         {

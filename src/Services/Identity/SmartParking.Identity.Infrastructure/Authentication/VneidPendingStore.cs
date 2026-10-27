@@ -22,12 +22,23 @@ public class VneidPendingStore : IVneidPendingStore
     private readonly IConnectionMultiplexer _redis;
     private readonly ILogger<VneidPendingStore> _logger;
 
+    /// <summary>
+    /// Creates the store, backed by Redis with an in-memory fallback.
+    /// </summary>
+    /// <param name="redis">Redis connection.</param>
+    /// <param name="logger">Logger for Redis failures.</param>
     public VneidPendingStore(IConnectionMultiplexer redis, ILogger<VneidPendingStore> logger)
     {
         _redis = redis;
         _logger = logger;
     }
 
+    /// <summary>
+    /// Stores a pending login and returns its random ticket.
+    /// </summary>
+    /// <param name="info">Verified VNeID identity waiting for an email.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The random ticket.</returns>
     public async Task<string> CreateAsync(VneidUserInfo info, CancellationToken cancellationToken = default)
     {
         var ticket = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
@@ -35,6 +46,12 @@ public class VneidPendingStore : IVneidPendingStore
         return ticket;
     }
 
+    /// <summary>
+    /// Reads a pending login from Redis, or from memory when Redis is offline.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The pending login, or null when unknown or expired.</returns>
     public async Task<VneidPendingLogin?> GetAsync(string ticket, CancellationToken cancellationToken = default)
     {
         string? json = null;
@@ -59,9 +76,23 @@ public class VneidPendingStore : IVneidPendingStore
         return json == null ? null : JsonSerializer.Deserialize<VneidPendingLogin>(json);
     }
 
+    /// <summary>
+    /// Saves the pending login and restarts its lifetime.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="pending">Updated pending login data.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A task that completes when the login is saved.</returns>
     public Task ExtendAsync(string ticket, VneidPendingLogin pending, CancellationToken cancellationToken = default) =>
         WriteAsync(ticket, pending, VneidPendingLogin.Lifetime, cancellationToken);
 
+    /// <summary>
+    /// Atomically adds one to a per-ticket counter (Redis INCR, or a lock in memory).
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="counter">Counter name.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The counter value after the increment.</returns>
     public async Task<long> IncrementAsync(string ticket, string counter, CancellationToken cancellationToken = default)
     {
         var key = $"{KeyPrefix}{ticket}:{counter}";
@@ -89,6 +120,13 @@ public class VneidPendingStore : IVneidPendingStore
         }
     }
 
+    /// <summary>
+    /// Atomically starts a per-ticket wait (Redis SET NX, or a lock in memory).
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="cooldown">Length of the wait.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>True when the wait was started, false when one is still running.</returns>
     public async Task<bool> TryStartCooldownAsync(string ticket, TimeSpan cooldown, CancellationToken cancellationToken = default)
     {
         var key = $"{KeyPrefix}{ticket}:cooldown";
@@ -113,6 +151,12 @@ public class VneidPendingStore : IVneidPendingStore
         }
     }
 
+    /// <summary>
+    /// Deletes a pending login with its counters and wait, in memory and in Redis.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A task that completes when the login is removed.</returns>
     public async Task RemoveAsync(string ticket, CancellationToken cancellationToken = default)
     {
         _inMemoryStore.TryRemove(ticket, out _);
@@ -135,6 +179,14 @@ public class VneidPendingStore : IVneidPendingStore
         }
     }
 
+    /// <summary>
+    /// Writes a pending login with an expiry to Redis, or to memory when Redis is offline.
+    /// </summary>
+    /// <param name="ticket">Pending login ticket.</param>
+    /// <param name="pending">Pending login data.</param>
+    /// <param name="expiry">Time to live.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A task that completes when the login is written.</returns>
     private async Task WriteAsync(string ticket, VneidPendingLogin pending, TimeSpan expiry, CancellationToken cancellationToken)
     {
         var json = JsonSerializer.Serialize(pending);
