@@ -117,20 +117,30 @@ public class UserController : ApiControllerBase
     }
 
     /// <summary>
-    /// Retrieves a list of users with the 'Staff' role for personnel administration and lot assignment.
+    /// Retrieves a paginated list of users with the 'Staff' role for personnel administration and lot assignment.
+    /// Supports pagination (default pageSize: 6), search, and filtering by assignment status or parking lot.
     /// </summary>
-    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>An action result containing an ApiResponse with the read-only list of staff users.</returns>
     [HttpGet("staff")]
     [Authorize(Roles = "Admin,Manager")]
-    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.StaffUserResult>>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetStaffUsers(CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(ApiResponse<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.PagedStaffResultDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetStaffUsers(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 6,
+        [FromQuery] string? search = null,
+        [FromQuery] string? parkingLotId = null,
+        [FromQuery] bool? isAssigned = null,
+        CancellationToken cancellationToken = default)
     {
         var result = await _sender.Send(
-            new SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.GetStaffUsersQuery(),
+            new SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.GetStaffUsersQuery(
+                page,
+                pageSize,
+                search,
+                parkingLotId,
+                isAssigned),
             cancellationToken);
 
-        return Ok(ApiResponse<IReadOnlyList<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.StaffUserResult>>.Ok(
+        return Ok(ApiResponse<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.PagedStaffResultDto>.Ok(
             result,
             "Danh sách nhân viên vận hành"));
     }

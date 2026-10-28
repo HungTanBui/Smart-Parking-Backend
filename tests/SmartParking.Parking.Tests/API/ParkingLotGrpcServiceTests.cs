@@ -95,6 +95,31 @@ public class ParkingLotGrpcServiceTests
         Assert.False(response.IsAssigned);
         Assert.Contains("not assigned", response.Message);
     }
+
+    [Fact]
+    public async Task GetActiveStaffAssignments_ReturnsMappedAssignments()
+    {
+        // Arrange
+        var staffId = Guid.NewGuid();
+        var lot = ParkingLot.Create("LOT-01", "Bãi xe Trung tâm", "123 Đường A", 100);
+        var assignment = StaffAssignment.Create(staffId, lot.Id);
+        assignment.SetParkingLot(lot);
+
+        _staffAssignmentRepoMock.Setup(r => r.GetAllAssignmentsAsync(null, null, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<StaffAssignment> { assignment });
+
+        var request = new GetActiveStaffAssignmentsRequest();
+        var context = new TestServerCallContext();
+
+        // Act
+        var response = await _service.GetActiveStaffAssignments(request, context);
+
+        // Assert
+        Assert.Single(response.Assignments);
+        Assert.Equal(staffId.ToString(), response.Assignments[0].StaffUserId);
+        Assert.Equal("Bãi xe Trung tâm", response.Assignments[0].LotName);
+        Assert.Equal("LOT-01", response.Assignments[0].LotCode);
+    }
 }
 
 public class TestServerCallContext : ServerCallContext

@@ -293,6 +293,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         updatedAvailable.SlotType.Should().Be("EV");
 
         // Now when the vehicle exits (status updated to Available = 0, tested using slot ID Guid as frontend does)
+        var admin = NewAdmin();
         var exitResponse = await PatchAsync<object>(
             $"/api/v1/slots/{occupiedSlot.Id}/status?lotId={lot.Id}",
             new { status = (int)SlotStatus.Available },

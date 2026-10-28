@@ -22,6 +22,8 @@ namespace SmartParking.Parking.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/admin/parking-lots")]
+[Route("api/admin/parking-lots")]
+[Route("admin/parking-lots")]
 [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
 public class AdminParkingLotsController : ApiControllerBase
 {
@@ -37,7 +39,7 @@ public class AdminParkingLotsController : ApiControllerBase
         [FromQuery] string? status,
         [FromQuery] bool includeInactive = true,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20,
+        [FromQuery] int pageSize = 6,
         CancellationToken cancellationToken = default)
     {
         var result = await Sender.Send(

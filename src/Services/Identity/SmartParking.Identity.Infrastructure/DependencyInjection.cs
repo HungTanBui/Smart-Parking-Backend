@@ -54,6 +54,15 @@ public static class DependencyInjection
         // Background Services
         services.AddHostedService<SmartParking.Identity.Infrastructure.BackgroundServices.UnverifiedUserCleanupBackgroundService>();
 
+        // Parking Service gRPC Client (:5102) & Staff Assignment Gateway
+        var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5102";
+        services.AddSingleton(_ =>
+        {
+            var channel = Grpc.Net.Client.GrpcChannel.ForAddress(parkingGrpcUrl);
+            return new SmartParking.Shared.Grpc.ParkingLot.ParkingLotGrpc.ParkingLotGrpcClient(channel);
+        });
+        services.AddScoped<SmartParking.Identity.Application.Common.Interfaces.IStaffAssignmentGrpcGateway, SmartParking.Identity.Infrastructure.GrpcClients.StaffAssignmentGrpcGateway>();
+
         return services;
     }
 
