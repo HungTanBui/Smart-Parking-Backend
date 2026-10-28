@@ -15,7 +15,8 @@ public sealed record LicensePlate
     // Motorbike plates have a digit in the series ("59-X1 123.45") and are rejected for now.
     private static readonly Regex PlatePattern = new(
         @"^(\d{2})([A-Z]{1,2})(\d{4,5})$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        RegexOptions.Compiled | RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(2));
 
     // Special plates (diplomatic NG, foreign organizations NN, international QT) are out of scope
     private static readonly HashSet<string> SpecialSeries = new(StringComparer.Ordinal) { "NG", "NN", "QT" };

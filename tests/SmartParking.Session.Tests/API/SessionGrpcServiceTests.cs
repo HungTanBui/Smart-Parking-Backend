@@ -1,0 +1,190 @@
+using FluentAssertions;
+using Grpc.Core;
+using Moq;
+using SmartParking.Session.API.Grpc;
+using SmartParking.Session.Domain.Entities;
+using SmartParking.Session.Domain.Interfaces;
+using SmartParking.Session.Domain.ValueObjects;
+using SmartParking.Shared.Grpc.Booking;
+using Xunit;
+
+namespace SmartParking.Session.Tests.API;
+
+/// <summary>
+/// Unit tests for <see cref="SessionGrpcService"/>.
+/// </summary>
+public class SessionGrpcServiceTests
+{
+    private readonly Mock<IParkingSessionRepository> _sessionRepositoryMock = new();
+    private readonly SessionGrpcService _service;
+
+    /// <summary>
+    /// Initializes test dependencies and service under test.
+    /// </summary>
+    public SessionGrpcServiceTests()
+    {
+        _service = new SessionGrpcService(_sessionRepositoryMock.Object);
+    }
+
+    /// <summary>
+    /// Helper method to create a test parking session.
+    /// </summary>
+    private static ParkingSession CreateTestSession(Guid? ownerId = null)
+    {
+        return ParkingSession.CreateCheckIn(
+            id: Guid.NewGuid(),
+            parkingLotId: Guid.NewGuid(),
+            slotId: Guid.NewGuid(),
+            slotCode: "G-A01",
+            entryLicensePlate: "51K-882.99",
+            entryFullImagePath: "entry.jpg",
+            entryCroppedPlatePath: null,
+            entryConfidence: 95.0,
+            entryAutoAccepted: true,
+            pricing: SessionPricingSnapshot.Default,
+            ownerUserId: ownerId);
+    }
+
+    /// <summary>
+    /// Tests that GetBookingById maps session details to proto response when found.
+    /// </summary>
+    [Fact]
+    public async Task GetBookingById_WhenSessionExists_ReturnsMappedProto()
+    {
+        // Arrange
+        var session = CreateTestSession();
+        _sessionRepositoryMock
+            .Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var request = new GetBookingByIdRequest { BookingId = session.Id.ToString() };
+        var context = new TestServerCallContext();
+
+        // Act
+        var response = await _service.GetBookingById(request, context);
+
+        // Assert
+        response.Should().NotBeNull();
+        response.BookingId.Should().Be(session.Id.ToString());
+        response.SlotId.Should().Be("G-A01");
+        response.VehicleId.Should().Be("51K-882.99");
+    }
+
+    /// <summary>
+    /// Tests that GetBookingById throws RpcException with InvalidArgument for invalid Guid.
+    /// </summary>
+    [Fact]
+    public async Task GetBookingById_InvalidGuid_ThrowsRpcException()
+    {
+        // Arrange
+        var request = new GetBookingByIdRequest { BookingId = "not-a-guid" };
+        var context = new TestServerCallContext();
+
+        // Act & Assert
+        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetBookingById(request, context));
+        ex.StatusCode.Should().Be(StatusCode.InvalidArgument);
+    }
+
+    /// <summary>
+    /// Tests that GetBookingById throws RpcException with NotFound when session does not exist.
+    /// </summary>
+    [Fact]
+    public async Task GetBookingById_SessionNotFound_ThrowsRpcException()
+    {
+        // Arrange
+        var sessionId = Guid.NewGuid();
+        _sessionRepositoryMock
+            .Setup(r => r.GetByIdAsync(sessionId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ParkingSession?)null);
+
+        var request = new GetBookingByIdRequest { BookingId = sessionId.ToString() };
+        var context = new TestServerCallContext();
+
+        // Act & Assert
+        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetBookingById(request, context));
+        ex.StatusCode.Should().Be(StatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// Tests that GetActiveBookingByUser returns active session for user.
+    /// </summary>
+    [Fact]
+    public async Task GetActiveBookingByUser_WithActiveSession_ReturnsActiveSession()
+    {
+        // Arrange
+        var userId = Guid.NewGuid();
+        var session = CreateTestSession(userId);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetByOwnerUserIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ParkingSession> { session });
+
+        var request = new GetActiveBookingByUserRequest { UserId = userId.ToString() };
+        var context = new TestServerCallContext();
+
+        // Act
+        var response = await _service.GetActiveBookingByUser(request, context);
+
+        // Assert
+        response.Should().NotBeNull();
+        response.BookingId.Should().Be(session.Id.ToString());
+    }
+
+    /// <summary>
+    /// Tests that GetActiveBookingByUser throws InvalidArgument for non-Guid user ID.
+    /// </summary>
+    [Fact]
+    public async Task GetActiveBookingByUser_InvalidUserId_ThrowsRpcException()
+    {
+        // Arrange
+        var request = new GetActiveBookingByUserRequest { UserId = "invalid-user" };
+        var context = new TestServerCallContext();
+
+        // Act & Assert
+        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetActiveBookingByUser(request, context));
+        ex.StatusCode.Should().Be(StatusCode.InvalidArgument);
+    }
+
+    /// <summary>
+    /// Tests that GetActiveBookingByUser throws NotFound when user has no parking sessions.
+    /// </summary>
+    [Fact]
+    public async Task GetActiveBookingByUser_NoSessions_ThrowsRpcException()
+    {
+        // Arrange
+        var userId = Guid.NewGuid();
+        _sessionRepositoryMock
+            .Setup(r => r.GetByOwnerUserIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ParkingSession>());
+
+        var request = new GetActiveBookingByUserRequest { UserId = userId.ToString() };
+        var context = new TestServerCallContext();
+
+        // Act & Assert
+        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetActiveBookingByUser(request, context));
+        ex.StatusCode.Should().Be(StatusCode.NotFound);
+    }
+}
+
+/// <summary>
+/// Minimal test implementation of <see cref="ServerCallContext"/> for unit testing gRPC services.
+/// </summary>
+public class TestServerCallContext : ServerCallContext
+{
+    private readonly Metadata _requestHeaders = new();
+    private readonly CancellationToken _cancellationToken = CancellationToken.None;
+
+    protected override string MethodCore => "TestMethod";
+    protected override string HostCore => "localhost";
+    protected override string PeerCore => "127.0.0.1";
+    protected override DateTime DeadlineCore => DateTime.MaxValue;
+    protected override Metadata RequestHeadersCore => _requestHeaders;
+    protected override CancellationToken CancellationTokenCore => _cancellationToken;
+    protected override Metadata ResponseTrailersCore => new();
+    protected override Status StatusCore { get; set; }
+    protected override WriteOptions? WriteOptionsCore { get; set; }
+    protected override AuthContext AuthContextCore => new(null, new Dictionary<string, List<AuthProperty>>());
+
+    protected override ContextPropagationToken CreatePropagationTokenCore(ContextPropagationOptions? options) => null!;
+    protected override Task WriteResponseHeadersAsyncCore(Metadata responseHeaders) => Task.CompletedTask;
+}

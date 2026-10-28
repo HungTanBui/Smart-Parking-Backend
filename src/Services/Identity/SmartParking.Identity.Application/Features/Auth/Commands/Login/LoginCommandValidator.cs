@@ -4,11 +4,10 @@ using SmartParking.Identity.Application.Common.Constants;
 
 namespace SmartParking.Identity.Application.Features.Auth.Commands.Login;
 
-public class LoginCommandValidator : AbstractValidator<LoginCommand>
+public partial class LoginCommandValidator : AbstractValidator<LoginCommand>
 {
-    private static readonly Regex GoogleOrMicrosoftEmailRegex = new(
-        @"^[a-zA-Z0-9._%+-]+@(gmail\.com|googlemail\.com|outlook\.com|hotmail\.com|live\.com|msn\.com)$",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    [GeneratedRegex(@"^[a-zA-Z0-9._%+-]+@(gmail\.com|googlemail\.com|outlook\.com|hotmail\.com|live\.com|msn\.com)$", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex GoogleOrMicrosoftEmailRegex();
 
     public LoginCommandValidator()
     {
@@ -29,6 +28,6 @@ public class LoginCommandValidator : AbstractValidator<LoginCommand>
         if (string.IsNullOrWhiteSpace(email))
             return false;
 
-        return GoogleOrMicrosoftEmailRegex.IsMatch(email.Trim());
+        return GoogleOrMicrosoftEmailRegex().IsMatch(email.Trim());
     }
 }

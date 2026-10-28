@@ -153,7 +153,7 @@ app.MapControllers();
 app.MapGrpcService<SmartParking.Parking.API.Grpc.ParkingLotGrpcService>();
 app.MapHub<ParkingHub>("/hubs/parking");
 
-app.Run();
+await app.RunAsync();
 
 // "$.latitude" / "request.Name" / "" -> "latitude" / "name" / "request"
 static string FieldName(string key)

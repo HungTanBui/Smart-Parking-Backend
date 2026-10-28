@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using SmartParking.Session.API.Controllers;
+using SmartParking.Session.API.DTOs;
 using SmartParking.Session.API.Models;
 using SmartParking.Session.Application.Common.Interfaces;
 using Xunit;

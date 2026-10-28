@@ -1,8 +1,10 @@
-using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SmartParking.Session.API.Controllers.Base;
+using SmartParking.Session.API.DTOs;
 using SmartParking.Session.API.Models;
+using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
@@ -15,37 +17,40 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage
 
 namespace SmartParking.Session.API.Controllers;
 
+/// <summary>
+/// Manages vehicle parking sessions including AI plate recognition, check-in, check-out, and history tracking.
+/// </summary>
+[Authorize]
 [ApiController]
 [Route("api/v1/sessions")]
-[Authorize]
-public class SessionsController : ControllerBase
+public class SessionsController : ApiControllerBase
 {
-    private readonly ISender _sender;
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
 
-    public SessionsController(ISender sender, IParkingLotGrpcGateway parkingLotGateway)
+    public SessionsController(ISender sender, IParkingLotGrpcGateway parkingLotGateway) : base(sender)
     {
-        _sender = sender;
         _parkingLotGateway = parkingLotGateway;
     }
 
     /// <summary>
     /// Scans a vehicle image via AI Vision Service to recognize the license plate and match against existing parking sessions.
     /// </summary>
-    /// <param name="request">Vehicle recognition request with uploaded image file, mode ('checkin' or 'checkout'), and optional lotId.</param>
+    /// <param name="request">The vehicle recognition form request containing image, mode, and optional lot ID.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing recognition details and matching active session.</returns>
     [HttpPost("recognize")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(10 * 1024 * 1024)]
+    [ProducesResponseType(typeof(ApiResponse<RecognitionResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> RecognizeVehicle(
-        [FromForm] RecognizeVehicleFormRequest request,
+        [FromForm] RecognizeVehicleRequest request,
         CancellationToken cancellationToken = default)
     {
-        var image = request.Image ?? Request.Form.Files.FirstOrDefault();
-        if (image == null || image.Length == 0)
+        if (request?.Image == null || request.Image.Length == 0)
         {
-            return BadRequest(ApiResponse<object>.Fail("Vui lòng tải lên tệp ảnh hợp lệ."));
+            return BadRequest(ApiResponse<object>.Fail(SessionMessages.InvalidImageUpload));
         }
 
         if (request.LotId.HasValue)
@@ -55,17 +60,17 @@ public class SessionsController : ControllerBase
         }
 
         await using var ms = new MemoryStream();
-        await image.CopyToAsync(ms, cancellationToken);
+        await request.Image.CopyToAsync(ms, cancellationToken);
 
-        var result = await _sender.Send(
+        var result = await Sender.Send(
             new RecognizeVehicleCommand(
                 ms.ToArray(),
-                image.ContentType ?? "image/jpeg",
-                request.Mode,
+                request.Image.ContentType ?? "image/jpeg",
+                request.Mode ?? "checkin",
                 request.LotId),
             cancellationToken);
 
-        return Ok(ApiResponse<RecognitionResponseDto>.Ok(result, "Xử lý nhận diện ảnh hoàn tất."));
+        return Ok(ApiResponse<RecognitionResponseDto>.Ok(result, SessionMessages.RecognitionSuccess));
     }
 
     /// <summary>
@@ -77,19 +82,21 @@ public class SessionsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing the active parking session if found.</returns>
     [HttpGet("active-lookup")]
+    [ProducesResponseType(typeof(ApiResponse<ParkingSessionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> LookupActiveSession(
         [FromQuery] string? plate,
         [FromQuery] string? slotCode = null,
         [FromQuery] Guid? lotId = null,
         CancellationToken cancellationToken = default)
     {
-        var session = await _sender.Send(
+        var session = await Sender.Send(
             new GetActiveSessionByPlateQuery(plate, slotCode, lotId),
             cancellationToken);
 
         if (session == null)
         {
-            return NotFound(ApiResponse<object>.Fail("Không tìm thấy phiên đỗ xe đang hoạt động."));
+            return NotFound(ApiResponse<object>.Fail(SessionMessages.SessionNotFound));
         }
 
         return Ok(ApiResponse<ParkingSessionDto>.Ok(session));
@@ -102,7 +109,11 @@ public class SessionsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing the created ParkingSessionDto with 201 Created status.</returns>
     [HttpPost("check-in")]
+    [Consumes("multipart/form-data")]
     [RequestSizeLimit(12 * 1024 * 1024)]
+    [ProducesResponseType(typeof(ApiResponse<ParkingSessionDto>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> ConfirmCheckIn(
         [FromForm] CheckInFormRequest request,
         CancellationToken cancellationToken = default)
@@ -126,7 +137,7 @@ public class SessionsController : ControllerBase
             contentType = parsedMime;
         }
 
-        var session = await _sender.Send(
+        var session = await Sender.Send(
             new ConfirmCheckInCommand(
                 LicensePlate: request.LicensePlate,
                 AssignedSlot: request.AssignedSlot,
@@ -137,8 +148,8 @@ public class SessionsController : ControllerBase
                 CroppedPlateDataUrl: request.CroppedPlateDataUrl,
                 BodyType: request.BodyType,
                 ParkingLotId: request.LotId,
-                StaffUserId: GetCurrentUserId(),
-                StaffName: request.StaffName ?? GetCurrentUserName()),
+                StaffUserId: GetUserId(),
+                StaffName: request.StaffName ?? GetUserName()),
             cancellationToken);
 
         return StatusCode(
@@ -153,7 +164,11 @@ public class SessionsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing the finalized ParkingSessionDto.</returns>
     [HttpPost("check-out")]
+    [Consumes("multipart/form-data")]
     [RequestSizeLimit(12 * 1024 * 1024)]
+    [ProducesResponseType(typeof(ApiResponse<ParkingSessionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> ConfirmCheckOut(
         [FromForm] CheckOutFormRequest request,
         CancellationToken cancellationToken = default)
@@ -177,7 +192,7 @@ public class SessionsController : ControllerBase
             contentType = parsedMime;
         }
 
-        var session = await _sender.Send(
+        var session = await Sender.Send(
             new ConfirmCheckOutCommand(
                 SessionId: request.SessionId,
                 EntryLicensePlate: request.EntryLicensePlate ?? string.Empty,
@@ -189,8 +204,8 @@ public class SessionsController : ControllerBase
                 FullImageContentType: contentType,
                 CroppedPlateDataUrl: request.CroppedPlateDataUrl,
                 ParkingLotId: request.LotId,
-                StaffUserId: GetCurrentUserId(),
-                StaffName: request.StaffName ?? GetCurrentUserName()),
+                StaffUserId: GetUserId(),
+                StaffName: request.StaffName ?? GetUserName()),
             cancellationToken);
 
         return Ok(ApiResponse<ParkingSessionDto>.Ok(
@@ -209,6 +224,8 @@ public class SessionsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing a paged collection of parking sessions.</returns>
     [HttpGet("history")]
+    [ProducesResponseType(typeof(ApiResponse<PagedSessionHistoryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetSessionHistory(
         [FromQuery] string? search,
         [FromQuery] string? status,
@@ -223,7 +240,7 @@ public class SessionsController : ControllerBase
             if (authError != null) return authError;
         }
 
-        var result = await _sender.Send(
+        var result = await Sender.Send(
             new GetSessionHistoryQuery(search, status, lotId, page, pageSize),
             cancellationToken);
 
@@ -237,11 +254,13 @@ public class SessionsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing detailed session information.</returns>
     [HttpGet("{sessionId:guid}")]
+    [ProducesResponseType(typeof(ApiResponse<ParkingSessionDetailDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetSessionDetail(
         Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(
+        var result = await Sender.Send(
             new GetSessionDetailByIdQuery(sessionId),
             cancellationToken);
 
@@ -258,46 +277,18 @@ public class SessionsController : ControllerBase
     /// <returns>A file stream result containing the image binary and MIME type.</returns>
     [HttpGet("{sessionId:guid}/images/{imageType}")]
     [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetSessionImage(
         Guid sessionId,
         string imageType,
         CancellationToken cancellationToken = default)
     {
-        var storedImage = await _sender.Send(
+        var storedImage = await Sender.Send(
             new GetSessionImageQuery(sessionId, imageType),
             cancellationToken);
 
         return File(storedImage.Bytes, storedImage.ContentType);
-    }
-
-    /// <summary>
-    /// Extracts the authenticated user's unique identifier from claims.
-    /// </summary>
-    /// <returns>The user's Guid if present, otherwise null.</returns>
-    private Guid? GetCurrentUserId()
-    {
-        var raw = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        return Guid.TryParse(raw, out var guid) ? guid : null;
-    }
-
-    /// <summary>
-    /// Extracts the display name of the authenticated user from claims.
-    /// </summary>
-    /// <returns>The user's display name or fallback identifier.</returns>
-    private string? GetCurrentUserName()
-    {
-        return User.FindFirstValue(ClaimTypes.Name) ??
-               User.FindFirstValue("name") ??
-               User.FindFirstValue(ClaimTypes.GivenName);
-    }
-
-    /// <summary>
-    /// Extracts the security role of the authenticated user from claims.
-    /// </summary>
-    /// <returns>The user's role string or null.</returns>
-    private string? GetCurrentUserRole()
-    {
-        return User.FindFirstValue(ClaimTypes.Role) ?? User.FindFirstValue("role");
     }
 
     /// <summary>
@@ -308,8 +299,8 @@ public class SessionsController : ControllerBase
     /// <returns>A 401 Unauthorized or 403 Forbidden IActionResult if unauthorized, or null if authorized.</returns>
     private async Task<IActionResult?> ValidateStaffLotAssignmentAsync(Guid? lotId, CancellationToken ct)
     {
-        var userId = GetCurrentUserId();
-        var role = GetCurrentUserRole();
+        var userId = GetUserId();
+        var role = GetUserRole();
 
         if (!userId.HasValue || string.IsNullOrEmpty(role))
         {
@@ -321,64 +312,15 @@ public class SessionsController : ControllerBase
 
         if (!lotId.HasValue || lotId.Value == Guid.Empty)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("Nhân viên không có quyền trực ca hoặc chưa chỉ định bãi đỗ xe hợp lệ (STAFF_NOT_ASSIGNED_TO_LOT)."));
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(SessionMessages.StaffNotAssignedToLot));
         }
 
         var check = await _parkingLotGateway.CheckStaffLotAssignmentAsync(userId.Value, lotId.Value, ct);
         if (!check.IsAssigned)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(check.Message ?? "Nhân viên không được phân công trực tại bãi đỗ xe này (STAFF_NOT_ASSIGNED_TO_LOT)."));
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(check.Message ?? SessionMessages.StaffNotAssignedToLot));
         }
 
         return null;
     }
-}
-
-/// <summary>
-/// Form request payload for vehicle image recognition.
-/// </summary>
-public class RecognizeVehicleFormRequest
-{
-    /// <summary>
-    /// The uploaded vehicle image file.
-    /// </summary>
-    public IFormFile? Image { get; set; }
-
-    /// <summary>
-    /// The recognition mode ('checkin' or 'checkout').
-    /// </summary>
-    public string Mode { get; set; } = "checkin";
-
-    /// <summary>
-    /// Optional parking lot ID to scope recognition and staff authorization.
-    /// </summary>
-    public Guid? LotId { get; set; }
-}
-
-public class CheckInFormRequest
-{
-    public string LicensePlate { get; set; } = string.Empty;
-    public string AssignedSlot { get; set; } = string.Empty;
-    public double Confidence { get; set; }
-    public IFormFile? FullImage { get; set; }
-    public string? FullImageDataUrl { get; set; }
-    public string? CroppedPlateDataUrl { get; set; }
-    public string? BodyType { get; set; }
-    public Guid? LotId { get; set; }
-    public string? StaffName { get; set; }
-}
-
-public class CheckOutFormRequest
-{
-    public Guid? SessionId { get; set; }
-    public Guid? LotId { get; set; }
-    public string? EntryLicensePlate { get; set; }
-    public string ExitLicensePlate { get; set; } = string.Empty;
-    public string? AssignedSlot { get; set; }
-    public double Confidence { get; set; }
-    public long? TotalFee { get; set; }
-    public IFormFile? FullImage { get; set; }
-    public string? FullImageDataUrl { get; set; }
-    public string? CroppedPlateDataUrl { get; set; }
-    public string? StaffName { get; set; }
 }

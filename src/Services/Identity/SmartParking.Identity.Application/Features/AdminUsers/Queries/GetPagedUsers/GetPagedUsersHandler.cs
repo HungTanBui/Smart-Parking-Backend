@@ -38,7 +38,7 @@ public class GetPagedUsersHandler : IRequestHandler<GetPagedUsersQuery, PagedUse
 
         var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / safePageSize);
 
-        var dtos = items.Select(u => new ManagedUserDto(
+        var dtos = (items ?? []).Select(u => new ManagedUserDto(
             u.UserId.ToString(),
             u.Email,
             u.FullName,
