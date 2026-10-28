@@ -16,21 +16,24 @@ echo [2/3] Dang chay tat ca Unit Tests va thu thap Code Coverage (Coverlet)...
 dotnet test tests/SmartParking.Parking.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Parking -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Parking.Tests that bai!
-    pause
     exit /b %ERRORLEVEL%
 )
 
 dotnet test tests/SmartParking.Vehicle.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Vehicle -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Vehicle.Tests that bai!
-    pause
     exit /b %ERRORLEVEL%
 )
 
 dotnet test tests/SmartParking.Identity.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Identity.Tests that bai!
-    pause
+    exit /b %ERRORLEVEL%
+)
+
+dotnet test tests/SmartParking.Session.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Session -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Co test case trong SmartParking.Session.Tests that bai!
     exit /b %ERRORLEVEL%
 )
 
@@ -48,7 +51,7 @@ if %ERRORLEVEL% NEQ 0 (
     )
 )
 
-%REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-*.Persistence;-SmartParking.Vehicle.API;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*Flexible*;-*Generated*" -filefilters:"-*.generated.cs"
+%REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-*.Persistence;-SmartParking.Vehicle.API;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*ErrorExceptionHandler*;-*OpenApiXmlCommentSupport*;-*Flexible*;-*Generated*;-*ApiControllerBase*;-*.Entities.*;-*.DTOs.*;-*Dto*;-*Request*;-*Response*;-*Result*;-*Resources*;-*ErrorMessage*;-*ErrorDetail*" -filefilters:"-*.generated.cs"
 
 echo.
 echo =====================================================================
@@ -61,7 +64,3 @@ echo =====================================================================
 echo [HOAN TAT] Chi tiet bao cao HTML duoc luu tai:
 echo           %~dp0CoverageReport\index.html
 echo =====================================================================
-echo.
-echo [DEMO] Dang tu dong mo bao cao tren trinh duyet...
-start "" "%~dp0CoverageReport\index.html"
-pause

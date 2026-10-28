@@ -144,7 +144,8 @@ public class VisionServiceClient : IVisionPlateRecognizer
             var match = Regex.Match(
                 sb.ToString(),
                 @"\b(\d{2}[A-Z]{1,2}[- ]?\d{3,5}(\.\d{2})?)\b",
-                RegexOptions.IgnoreCase);
+                RegexOptions.IgnoreCase,
+                TimeSpan.FromSeconds(2));
 
             return match.Success ? match.Value.Trim() : null;
         }

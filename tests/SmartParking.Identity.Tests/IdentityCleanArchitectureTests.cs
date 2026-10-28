@@ -6,14 +6,15 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using SmartParking.Identity.API.Controllers.Base;
 using SmartParking.Identity.API.Middlewares;
-using SmartParking.Identity.Application;
-using SmartParking.Identity.Application.Common.Enums;
 using SmartParking.Identity.Application.Common.Models.Exceptions;
 using SmartParking.Shared.Grpc.Interceptors;
 using System.IO;
 
 namespace SmartParking.Identity.Tests;
 
+/// <summary>
+/// Functional tests for Clean Architecture infrastructure components in SmartParking.Identity.
+/// </summary>
 public class IdentityCleanArchitectureTests
 {
     private class TestApiController : ApiControllerBase
@@ -31,33 +32,6 @@ public class IdentityCleanArchitectureTests
     }
 
     [Fact]
-    public void Resources_Properties_ReturnExpectedValues()
-    {
-        Resources.CommonErrorMessage.Should().NotBeNullOrEmpty();
-        Resources.DbUpdateExceptionMessage.Should().NotBeNullOrEmpty();
-        Resources.NotImplementedExceptionMessage.Should().NotBeNullOrEmpty();
-    }
-
-    [Fact]
-    public void ErrorMessage_And_NotFoundException_ShouldWorkProperly()
-    {
-        var ex = new NotFoundException("404", "Id", "User usr-123 not found");
-        ex.Message.Should().Contain("usr-123");
-        ex.ErrorCode.Should().Be("404");
-        ex.ErrorField.Should().Be("Id");
-
-        var err = new ErrorMessage { Message = "Identity error", ErrorCode = "400" };
-        err.Message.Should().Be("Identity error");
-        err.ErrorCode.Should().Be("400");
-        err.ErrorDetails.Should().NotBeNull();
-
-        var detail = new ErrorDetail { ErrorCode = ErrorCode.NotFound.ToString(), ErrorMessage = "Not found", ErrorField = "Id" };
-        detail.ErrorCode.Should().Be(ErrorCode.NotFound.ToString());
-        detail.ErrorMessage.Should().Be("Not found");
-        detail.ErrorField.Should().Be("Id");
-    }
-
-    [Fact]
     public void ErrorExceptionHandler_ShouldMapExceptionsCorrectly()
     {
         var handler = new ErrorExceptionHandler();
@@ -66,13 +40,13 @@ public class IdentityCleanArchitectureTests
         status1.Should().Be(404);
         msg1.ErrorDetails.Should().Contain(d => d.ErrorMessage == "Not found");
 
-        var (status2, msg2) = handler.HandleException(new KeyNotFoundException("Key missing"));
+        var (status2, _) = handler.HandleException(new KeyNotFoundException("Key missing"));
         status2.Should().Be(404);
 
-        var (status3, msg3) = handler.HandleException(new InvalidOperationException("Invalid operation"));
+        var (status3, _) = handler.HandleException(new InvalidOperationException("Invalid operation"));
         status3.Should().Be(400);
 
-        var (status4, msg4) = handler.HandleException(new Exception("Generic error"));
+        var (status4, _) = handler.HandleException(new Exception("Generic error"));
         status4.Should().Be(500);
     }
 

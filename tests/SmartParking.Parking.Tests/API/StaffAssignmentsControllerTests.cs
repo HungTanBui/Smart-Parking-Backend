@@ -186,4 +186,209 @@ public class StaffAssignmentsControllerTests
         _clientProxyMock.Verify(c => c.StaffAssignmentChanged(It.Is<StaffAssignmentNotificationDto>(n =>
             n.StaffUserId == staffId && n.ParkingLotId == targetLot.Id)), Times.AtLeastOnce);
     }
+
+    [Fact]
+    public async Task GetMyAssignedLots_WhenUserIdMissing_ReturnsUnauthorized()
+    {
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) }
+        };
+
+        var result = await _controller.GetMyAssignedLots(CancellationToken.None);
+
+        Assert.IsType<UnauthorizedObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task GetMyAssignedLots_WhenAssignmentHasNullLot_SkipsAssignment()
+    {
+        var staffId = Guid.NewGuid();
+        SetUserContext(staffId, "Staff");
+
+        var assignment = StaffAssignment.Create(staffId, Guid.NewGuid()); // no lot set
+
+        _assignmentRepoMock.Setup(r => r.GetActiveAssignmentsByStaffIdAsync(staffId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<StaffAssignment> { assignment });
+
+        var result = await _controller.GetMyAssignedLots(CancellationToken.None);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<ApiResponse<StaffMyLotsResponse>>(okResult.Value);
+        Assert.Empty(response.Data!.AssignedLots);
+    }
+
+    [Fact]
+    public async Task AssignStaff_WhenEmptyIds_ReturnsBadRequest()
+    {
+        var request = new AssignStaffRequest { StaffUserId = Guid.Empty, ParkingLotId = Guid.Empty };
+
+        var result = await _controller.AssignStaff(request, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task AssignStaff_WhenLotNotFound_ReturnsNotFound()
+    {
+        var lotId = Guid.NewGuid();
+        _lotRepoMock.Setup(r => r.GetByIdAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ParkingLot?)null);
+
+        var request = new AssignStaffRequest { StaffUserId = Guid.NewGuid(), ParkingLotId = lotId };
+
+        var result = await _controller.AssignStaff(request, CancellationToken.None);
+
+        Assert.IsType<NotFoundObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task AssignStaff_WhenAlreadyAssigned_ReturnsBadRequest()
+    {
+        var lot = ParkingLot.Create("LOT-01", "Bãi xe Khu A", "123 Đường A", 100);
+        var staffId = Guid.NewGuid();
+        var assignment = StaffAssignment.Create(staffId, lot.Id);
+
+        _lotRepoMock.Setup(r => r.GetByIdAsync(lot.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lot);
+        _assignmentRepoMock.Setup(r => r.GetActiveAssignmentsByStaffIdAsync(staffId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<StaffAssignment> { assignment });
+
+        var request = new AssignStaffRequest { StaffUserId = staffId, ParkingLotId = lot.Id };
+
+        var result = await _controller.AssignStaff(request, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task TransferStaff_WhenEmptyIds_ReturnsBadRequest()
+    {
+        var request = new TransferStaffRequest { StaffUserId = Guid.Empty, TargetLotId = Guid.Empty };
+
+        var result = await _controller.TransferStaff(request, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task TransferStaff_WhenTargetLotNotFound_ReturnsNotFound()
+    {
+        var targetLotId = Guid.NewGuid();
+        _lotRepoMock.Setup(r => r.GetByIdAsync(targetLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ParkingLot?)null);
+
+        var request = new TransferStaffRequest { StaffUserId = Guid.NewGuid(), TargetLotId = targetLotId };
+
+        var result = await _controller.TransferStaff(request, CancellationToken.None);
+
+        Assert.IsType<NotFoundObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task RevokeAssignment_WhenNotFound_ReturnsNotFound()
+    {
+        var id = Guid.NewGuid();
+        _assignmentRepoMock.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StaffAssignment?)null);
+
+        var result = await _controller.RevokeAssignment(id, null, CancellationToken.None);
+
+        Assert.IsType<NotFoundObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task RevokeAssignment_WhenValid_DeactivatesAndBroadcasts()
+    {
+        var staffId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var assignment = StaffAssignment.Create(staffId, lotId);
+
+        _assignmentRepoMock.Setup(r => r.GetByIdAsync(assignment.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(assignment);
+
+        var request = new RevokeAssignmentRequest { Note = "Hết ca trực" };
+
+        var result = await _controller.RevokeAssignment(assignment.Id, request, CancellationToken.None);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<ApiResponse<bool>>(okResult.Value);
+        Assert.True(response.Data);
+        Assert.False(assignment.IsActive);
+        _assignmentRepoMock.Verify(r => r.UpdateAsync(assignment, It.IsAny<CancellationToken>()), Times.Once);
+        _clientProxyMock.Verify(c => c.StaffAssignmentChanged(It.Is<StaffAssignmentNotificationDto>(n =>
+            n.StaffUserId == staffId && n.Note == "Hết ca trực")), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task RevokeAssignment_WithNullRequest_UsesDefaultNote()
+    {
+        var staffId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var assignment = StaffAssignment.Create(staffId, lotId);
+
+        _assignmentRepoMock.Setup(r => r.GetByIdAsync(assignment.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(assignment);
+
+        var result = await _controller.RevokeAssignment(assignment.Id, null, CancellationToken.None);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<ApiResponse<bool>>(okResult.Value);
+        Assert.True(response.Data);
+        Assert.False(assignment.IsActive);
+    }
+
+    [Fact]
+    public async Task TransferStaff_WhenValid_ClosesPreviousAndAssignsNew()
+    {
+        var adminId = Guid.NewGuid();
+        SetUserContext(adminId, "Admin");
+
+        var staffId = Guid.NewGuid();
+        var currentLotId = Guid.NewGuid();
+        var targetLot = ParkingLot.Create("LOT-TARGET", "Bãi xe mới", "456 Đường B", 150);
+        var prevAssignment = StaffAssignment.Create(staffId, currentLotId);
+
+        _lotRepoMock.Setup(r => r.GetByIdAsync(targetLot.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(targetLot);
+
+        _assignmentRepoMock.Setup(r => r.GetActiveAssignmentsByStaffIdAsync(staffId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<StaffAssignment> { prevAssignment });
+
+        var request = new TransferStaffRequest
+        {
+            StaffUserId = staffId,
+            TargetLotId = targetLot.Id,
+            Note = "Chuyển ca tối"
+        };
+
+        var result = await _controller.TransferStaff(request, CancellationToken.None);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<ApiResponse<StaffAssignmentDto>>(okResult.Value);
+        Assert.True(response.Success);
+        Assert.False(prevAssignment.IsActive);
+        _assignmentRepoMock.Verify(r => r.UpdateAsync(prevAssignment, It.IsAny<CancellationToken>()), Times.Once);
+        _assignmentRepoMock.Verify(r => r.AddAsync(It.Is<StaffAssignment>(a => a.ParkingLotId == targetLot.Id && a.StaffUserId == staffId), It.IsAny<CancellationToken>()), Times.Once);
+        _clientProxyMock.Verify(c => c.StaffAssignmentChanged(It.Is<StaffAssignmentNotificationDto>(n =>
+            n.StaffUserId == staffId && n.ParkingLotId == targetLot.Id)), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task GetMyAssignedLots_WhenManager_ReturnsFullAccess()
+    {
+        var managerId = Guid.NewGuid();
+        SetUserContext(managerId, "Manager");
+
+        var lot = ParkingLot.Create("LOT-01", "Bãi xe Khu A", "123 Đường A", 100);
+        _lotRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ParkingLot> { lot });
+
+        var result = await _controller.GetMyAssignedLots(CancellationToken.None);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<ApiResponse<StaffMyLotsResponse>>(okResult.Value);
+        Assert.True(response.Data!.IsFullAccess);
+    }
 }
+

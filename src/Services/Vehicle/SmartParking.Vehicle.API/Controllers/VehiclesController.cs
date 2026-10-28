@@ -167,7 +167,7 @@ public class VehiclesController : ApiControllerBase
     {
         if (User.GetUserId() is not { } userId) return Unauthenticated();
 
-        var file = request.File ?? Request.Form.Files.FirstOrDefault();
+        var file = request.File;
         if (file == null || file.Length == 0)
         {
             return BadRequest(ApiResponse.FailureResult(VehicleMessages.CertificateRequired));
