@@ -27,6 +27,15 @@ public static class DependencyInjection
             configuration.GetSection(SmartParking.Identity.Infrastructure.Authentication.GoogleSettings.SectionName));
         services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IGoogleTokenValidator, SmartParking.Identity.Infrastructure.Authentication.GoogleTokenValidator>();
 
+        // VNeID Sign-In (OpenID Connect; the mock provider is only exposed in Development, see VneidMockController)
+        services.Configure<SmartParking.Identity.Infrastructure.Authentication.VneidSettings>(
+            configuration.GetSection(SmartParking.Identity.Infrastructure.Authentication.VneidSettings.SectionName));
+        services.AddHttpClient<SmartParking.Identity.Application.Interfaces.Auth.IVneidClient, SmartParking.Identity.Infrastructure.Authentication.VneidOidcClient>(
+            client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IVneidPendingStore, SmartParking.Identity.Infrastructure.Authentication.VneidPendingStore>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<SmartParking.Identity.Infrastructure.Authentication.VneidMockProvider>();
+
         // Redis & Session Management
         var redisConnectionString = configuration.GetConnectionString("Redis") ?? "localhost:6379";
         var redisOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisConnectionString);
@@ -53,6 +62,15 @@ public static class DependencyInjection
 
         // Background Services
         services.AddHostedService<SmartParking.Identity.Infrastructure.BackgroundServices.UnverifiedUserCleanupBackgroundService>();
+
+        // Parking Service gRPC Client (:5102) & Staff Assignment Gateway
+        var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5102";
+        services.AddSingleton(_ =>
+        {
+            var channel = Grpc.Net.Client.GrpcChannel.ForAddress(parkingGrpcUrl);
+            return new SmartParking.Shared.Grpc.ParkingLot.ParkingLotGrpc.ParkingLotGrpcClient(channel);
+        });
+        services.AddScoped<SmartParking.Identity.Application.Common.Interfaces.IStaffAssignmentGrpcGateway, SmartParking.Identity.Infrastructure.GrpcClients.StaffAssignmentGrpcGateway>();
 
         return services;
     }

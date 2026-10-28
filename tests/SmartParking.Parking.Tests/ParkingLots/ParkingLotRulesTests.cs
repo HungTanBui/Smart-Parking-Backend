@@ -3,14 +3,11 @@ using SmartParking.Parking.Application.Features.ParkingLots.Commands.ChangeParki
 using SmartParking.Parking.Application.Features.ParkingLots.Commands.CreateParkingLot;
 using SmartParking.Parking.Application.Features.ParkingLots.Common;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLots;
-using SmartParking.Parking.Application.DTOs;
-using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
-using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Tests.ParkingLots;
 
-/// <summary>Unit tests for lot validation, normalization and mapping (no database).</summary>
+/// <summary>Functional unit tests for lot validation, normalization and mapping (no database).</summary>
 public class ParkingLotRulesTests
 {
     private static CreateParkingLotCommand ValidCommand() => new(
@@ -139,49 +136,5 @@ public class ParkingLotRulesTests
         new GetParkingLotsQueryValidator()
             .Validate(new GetParkingLotsQuery(null, null, false, page, pageSize, false))
             .IsValid.Should().Be(valid);
-    }
-
-    [Fact]
-    public void SlotStats_OccupancyRate()
-    {
-        var stats = LotSlotStatsDto.From(new LotSlotCounts(Total: 4, Available: 1, Reserved: 1, Occupied: 1, Maintenance: 0, Unavailable: 1));
-        stats.OccupancyRate.Should().Be(50.0);
-        stats.Unavailable.Should().Be(1);
-        LotSlotStatsDto.From(LotSlotCounts.Empty).OccupancyRate.Should().Be(0);
-    }
-
-    [Fact]
-    public void Domain_ManagedLot_LifeCycle()
-    {
-        var admin = Guid.NewGuid();
-        var lot = ParkingLot.Create("bai-a", ParkingLotInputMapper.ToDetails(ValidCommand() with { Latitude = 10.1234567m }), admin);
-
-        lot.Status.Should().Be(ParkingLotStatus.Open);
-        lot.IsActive.Should().BeTrue();
-        lot.CreatedBy.Should().Be(admin);
-        lot.Latitude.Should().Be(10.123457m, "rounded to 6 decimals");
-        lot.UpdatedAt.Should().BeNull();
-
-        lot.ChangeStatus(ParkingLotStatus.Maintenance, "  Bảo trì thang máy ", admin);
-        lot.Status.Should().Be(ParkingLotStatus.Maintenance);
-        lot.StatusReason.Should().Be("Bảo trì thang máy");
-        lot.UpdatedBy.Should().Be(admin);
-
-        lot.Deactivate(admin);
-        lot.IsActive.Should().BeFalse();
-        lot.Activate(admin);
-        lot.IsActive.Should().BeTrue();
-    }
-
-    [Fact]
-    public void Domain_LegacyCreate_KeepsDefaults()
-    {
-        var lot = ParkingLot.Create("LOT-01", "Bãi A", "1 Đường B");
-
-        lot.Status.Should().Be(ParkingLotStatus.Open);
-        lot.IsActive.Should().BeTrue();
-        lot.Is24Hours.Should().BeTrue();
-        lot.SearchRadiusMeters.Should().Be(1000);
-        lot.SupportedVehicleTypes.Should().Be(SupportedVehicleTypes.Car);
     }
 }

@@ -31,7 +31,8 @@ public class GetProfileHandler : IRequestHandler<GetProfileQuery, UserProfileRes
             user.PhoneNumber,
             roleName,
             user.AvatarUrl,
-            user.PasswordLastChanged
+            user.PasswordLastChanged,
+            user.IsVneidVerified
         );
     }
 }

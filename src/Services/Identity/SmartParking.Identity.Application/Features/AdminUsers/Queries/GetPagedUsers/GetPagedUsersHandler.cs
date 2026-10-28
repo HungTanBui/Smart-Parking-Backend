@@ -26,7 +26,7 @@ public class GetPagedUsersHandler : IRequestHandler<GetPagedUsersQuery, PagedUse
     public async Task<PagedUsersResultDto> Handle(GetPagedUsersQuery request, CancellationToken cancellationToken)
     {
         var safePage = request.Page < 1 ? 1 : request.Page;
-        var safePageSize = request.PageSize < 1 ? 7 : request.PageSize;
+        var safePageSize = request.PageSize < 1 ? 6 : request.PageSize;
 
         var (items, totalCount) = await _userRepository.GetPagedAsync(
             safePage,
@@ -38,7 +38,7 @@ public class GetPagedUsersHandler : IRequestHandler<GetPagedUsersQuery, PagedUse
 
         var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / safePageSize);
 
-        var dtos = items.Select(u => new ManagedUserDto(
+        var dtos = (items ?? []).Select(u => new ManagedUserDto(
             u.UserId.ToString(),
             u.Email,
             u.FullName,

@@ -7,5 +7,6 @@ public record UserProfileResult(
     string? PhoneNumber,
     string RoleName,
     string? AvatarUrl,
-    DateTime? PasswordLastChanged = null
+    DateTime? PasswordLastChanged = null,
+    bool IsVneidVerified = false
 );

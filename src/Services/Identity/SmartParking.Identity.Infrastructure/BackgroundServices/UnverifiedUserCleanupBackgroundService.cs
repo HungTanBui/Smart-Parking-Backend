@@ -70,7 +70,8 @@ public class UnverifiedUserCleanupBackgroundService : BackgroundService
         var cutoffTime = DateTime.UtcNow.AddHours(-24);
 
         var deletedCount = await dbContext.Users
-            .Where(u => !u.IsEmailVerified && u.CreatedAt < cutoffTime)
+            // VNeID accounts are identity-verified even when the typed email is not
+            .Where(u => !u.IsEmailVerified && u.VneidSubject == null && u.CreatedAt < cutoffTime)
             .ExecuteDeleteAsync(cancellationToken);
 
         if (deletedCount > 0)

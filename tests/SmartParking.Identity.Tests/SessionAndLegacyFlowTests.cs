@@ -1,6 +1,8 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Interfaces.Auth;
+using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Tests.Infrastructure;
 
 namespace SmartParking.Identity.Tests;
@@ -142,5 +144,56 @@ public class SessionAndLegacyFlowTests : ApiTestBase
 
         Assert.Equal(HttpStatusCode.BadRequest, result.Status);
         Assert.Contains(AuthMessages.EmailDomainNotSupported, result.Errors!["email"]);
+    }
+
+    // 15 - Admin create user email domain validation is synchronized with Login
+    [Fact]
+    public async Task S15_AdminCreateUser_SyncsEmailDomainWithLogin_AndCreatedUserCanLogin()
+    {
+        var adminEmail = NewEmail("admin");
+        await RegisterAsync(adminEmail, "System Admin");
+        await Factory.WithDbAsync(async db =>
+        {
+            var u = await db.Users.FirstAsync(x => x.Email == adminEmail);
+            u.AssignRole(Roles.AdminId);
+            await db.SaveChangesAsync();
+        });
+
+        var adminLogin = await PasswordLoginAsync(adminEmail);
+        Assert.Equal(HttpStatusCode.OK, adminLogin.Status);
+        var adminToken = adminLogin.Data!.AccessToken;
+
+        // 1. Unsupported domain (@spacein.vn) is rejected at Admin creation time
+        var unsupportedEmail = $"staff{Guid.NewGuid():N}"[..14] + "@spacein.vn";
+        var rejectedCreate = await PostAsync<object>("/api/admin/users", new
+        {
+            fullName = "Invalid Domain Staff",
+            email = unsupportedEmail,
+            phoneNumber = "0901234567",
+            role = "Staff",
+            password = DefaultPassword
+        }, adminToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedCreate.Status);
+        Assert.NotNull(rejectedCreate.Errors);
+        Assert.Contains(AuthMessages.EmailDomainNotSupported, rejectedCreate.Errors!["email"]);
+
+        // 2. Supported domain (@outlook.com) succeeds and can immediately log in via /api/auth/login
+        var supportedEmail = $"staff{Guid.NewGuid():N}"[..14] + "@outlook.com";
+        var validCreate = await PostAsync<object>("/api/admin/users", new
+        {
+            fullName = "Valid Outlook Staff",
+            email = supportedEmail,
+            phoneNumber = "0901234567",
+            role = "Staff",
+            password = DefaultPassword
+        }, adminToken);
+
+        Assert.Equal(HttpStatusCode.Created, validCreate.Status);
+
+        var staffLogin = await PasswordLoginAsync(supportedEmail, DefaultPassword);
+        Assert.Equal(HttpStatusCode.OK, staffLogin.Status);
+        Assert.Equal("Staff", staffLogin.Data!.User.Role);
+        Assert.Equal(supportedEmail.ToLowerInvariant(), staffLogin.Data.User.Email);
     }
 }

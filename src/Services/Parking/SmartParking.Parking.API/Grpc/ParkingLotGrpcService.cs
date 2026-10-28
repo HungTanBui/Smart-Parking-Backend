@@ -387,5 +387,46 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             LotName = lot.Name
         };
     }
+
+    /// <summary>
+    /// Retrieves active staff assignments for the specified staff users (or all active if empty).
+    /// </summary>
+    public override async Task<GetActiveStaffAssignmentsResponse> GetActiveStaffAssignments(
+        GetActiveStaffAssignmentsRequest request,
+        ServerCallContext context)
+    {
+        var assignments = await _staffAssignmentRepository.GetAllAssignmentsAsync(
+            parkingLotId: null,
+            staffUserId: null,
+            activeOnly: true,
+            ct: context.CancellationToken);
+
+        var response = new GetActiveStaffAssignmentsResponse();
+
+        var requestedIds = request.StaffUserIds
+            .Where(id => Guid.TryParse(id, out _))
+            .Select(Guid.Parse)
+            .ToHashSet();
+
+        foreach (var a in assignments)
+        {
+            if (requestedIds.Count > 0 && !requestedIds.Contains(a.StaffUserId))
+            {
+                continue;
+            }
+
+            response.Assignments.Add(new StaffAssignmentInfo
+            {
+                AssignmentId = a.Id.ToString(),
+                StaffUserId = a.StaffUserId.ToString(),
+                ParkingLotId = a.ParkingLotId.ToString(),
+                LotName = a.ParkingLot?.Name ?? string.Empty,
+                LotCode = a.ParkingLot?.Code ?? string.Empty,
+                AssignedFrom = a.AssignedFrom.ToString("o")
+            });
+        }
+
+        return response;
+    }
 }
 

@@ -53,7 +53,7 @@ builder.Services.AddRateLimiter(options =>
 var jwtSecret = builder.Configuration["JwtSettings:Secret"];
 if (string.IsNullOrWhiteSpace(jwtSecret) || System.Text.Encoding.UTF8.GetByteCount(jwtSecret) < 32)
 {
-    throw new InvalidOperationException("JwtSettings:Secret must be configured with a minimum of 32 bytes.");
+    throw new InvalidOperationException("JwtSettings:Secret must be configured with a minimum of 32 bytes (JWT_SECRET in .env).");
 }
 
 var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? "SmartParking.Identity";
@@ -126,4 +126,4 @@ app.MapReverseProxy();
 
 app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "ApiGateway" }));
 
-app.Run();
+await app.RunAsync();

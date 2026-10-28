@@ -1,12 +1,15 @@
 {
   "profiles": {
-    "SmartParking.Session.API": {
+    "http": {
       "commandName": "Project",
       "launchBrowser": true,
+      "launchUrl": "swagger",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
-      "applicationUrl": "https://localhost:63712;http://localhost:63713"
+      "dotnetRunMessages": true,
+      "applicationUrl": "http://localhost:5004"
     }
-  }
+  },
+  "$schema": "https://json.schemastore.org/launchsettings.json"
 }

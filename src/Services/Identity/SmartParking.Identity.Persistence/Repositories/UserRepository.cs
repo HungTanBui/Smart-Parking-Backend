@@ -38,6 +38,32 @@ public class UserRepository : IUserRepository
             .FirstOrDefaultAsync(u => u.GoogleSubject == googleSubject, cancellationToken);
     }
 
+    /// <summary>
+    /// Finds the user linked to a VNeID identity.
+    /// </summary>
+    /// <param name="vneidSubject">Pseudonymous VNeID subject identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The user with its role, or null when none is linked.</returns>
+    public async Task<User?> GetByVneidSubjectAsync(string vneidSubject, CancellationToken cancellationToken = default)
+    {
+        return await _context.Users
+            .Include(u => u.Role)
+            .FirstOrDefaultAsync(u => u.VneidSubject == vneidSubject, cancellationToken);
+    }
+
+    /// <summary>
+    /// Finds a user by phone number.
+    /// </summary>
+    /// <param name="phoneNumber">Phone number to look up.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The user with its role, or null when none matches.</returns>
+    public async Task<User?> GetByPhoneNumberAsync(string phoneNumber, CancellationToken cancellationToken = default)
+    {
+        return await _context.Users
+            .Include(u => u.Role)
+            .FirstOrDefaultAsync(u => u.PhoneNumber == phoneNumber, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<User>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         return await _context.Users

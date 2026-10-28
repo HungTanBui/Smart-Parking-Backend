@@ -175,3 +175,10 @@ public class FlexibleBlobJsonConverter : JsonConverter<byte[]?>
         return Convert.FromBase64String(str);
     }
 }
+
+public record LinkVneidRequest(
+    string Code,
+    string CodeVerifier,
+    string RedirectUri,
+    string Nonce
+);
