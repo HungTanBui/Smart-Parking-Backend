@@ -56,7 +56,7 @@ public class AdminUsersHandlerTests
         var userWithNullRoleName = User.CreateByAdmin("nullrolename@gmail.com", "hash", "Null RoleName", null, Roles.UserId);
         typeof(User).GetProperty("Role")!.SetValue(userWithNullRoleName, roleNullName);
 
-        _userRepoMock.Setup(r => r.GetPagedAsync(1, 7, null, null, null, It.IsAny<CancellationToken>()))
+        _userRepoMock.Setup(r => r.GetPagedAsync(1, 6, null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<User> { userWithoutRole, userWithNullRoleName }, 0));
 
         var handler = new GetPagedUsersHandler(_userRepoMock.Object);
@@ -64,7 +64,7 @@ public class AdminUsersHandlerTests
         var result = await handler.Handle(query, CancellationToken.None);
 
         result.Page.Should().Be(1);
-        result.PageSize.Should().Be(7);
+        result.PageSize.Should().Be(6);
         result.TotalPages.Should().Be(0);
         result.Items[0].Role.Should().Be("user");
         result.Items[1].Role.Should().Be("user");
@@ -484,8 +484,8 @@ public class AdminUsersHandlerTests
         var handler = new GetStaffUsersHandler(_userRepoMock.Object);
         var result = await handler.Handle(new GetStaffUsersQuery(), CancellationToken.None);
 
-        result.Should().HaveCount(2);
-        result.Should().Contain(x => x.Email == "s1@gmail.com");
-        result.Should().Contain(x => x.Email == "s2@gmail.com");
+        result.Items.Should().HaveCount(2);
+        result.Items.Should().Contain(x => x.Email == "s1@gmail.com");
+        result.Items.Should().Contain(x => x.Email == "s2@gmail.com");
     }
 }

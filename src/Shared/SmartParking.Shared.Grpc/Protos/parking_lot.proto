@@ -11,6 +11,7 @@ service ParkingLotGrpc {
   rpc OccupySlot (OccupySlotRequest) returns (OccupySlotResponse);
   rpc ReleaseSlot (ReleaseSlotRequest) returns (ReleaseSlotResponse);
   rpc CheckStaffLotAssignment (CheckStaffLotAssignmentRequest) returns (CheckStaffLotAssignmentResponse);
+  rpc GetActiveStaffAssignments (GetActiveStaffAssignmentsRequest) returns (GetActiveStaffAssignmentsResponse);
 }
 
 message GetParkingLotByIdRequest {
@@ -100,3 +101,19 @@ message CheckStaffLotAssignmentResponse {
   string lot_name = 3;
 }
 
+message StaffAssignmentInfo {
+  string assignment_id = 1;
+  string staff_user_id = 2;
+  string parking_lot_id = 3;
+  string lot_name = 4;
+  string lot_code = 5;
+  string assigned_from = 6;
+}
+
+message GetActiveStaffAssignmentsRequest {
+  repeated string staff_user_ids = 1;
+}
+
+message GetActiveStaffAssignmentsResponse {
+  repeated StaffAssignmentInfo assignments = 1;
+}
