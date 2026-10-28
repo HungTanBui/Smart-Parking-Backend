@@ -51,12 +51,12 @@ Before designing or changing any controller, endpoint, DTO, entity, or handler:
 - Databases: `SmartParking_Identity`, `SmartParking_Parking`, `SmartParking_Vehicle`.
 
 ## Docker and Deployment
-- Khi sửa xong bất kỳ code, migration hoặc seeder nào trong Backend (sau khi `dotnet build` và `dotnet test` pass), **bắt buộc phải tự động rebuild và khởi động lại container Docker tương ứng** để áp dụng thay đổi ngay lập tức:
-  ```bash
-  # Rebuild và khởi động lại service bị ảnh hưởng
-  docker compose up -d --build <service-name>
-  # Hoặc nếu ảnh hưởng nhiều service / gateway:
-  docker compose up -d --build
-  ```
-- Kiểm tra logs của container sau khi khởi động (`docker logs --tail 30 <container-name>`) để đảm bảo service khởi động thành công và đang lắng nghe cổng.
+- Whenever any code, migrations, or seeders in the backend are modified (and after `dotnet build` and `dotnet test` have passed), you **must** rebuild and restart the corresponding Docker container to ensure the changes take effect immediately:
+```bash
+# Rebuild and restart the affected service
+docker compose up -d --build <service-name>
+# Or, if multiple services/gateways are affected:
+docker compose up -d --build
+```
+- Check the container logs after startup (`docker logs --tail 30 <container-name>`) to verify that the service has started successfully and is listening on the appropriate port.
 

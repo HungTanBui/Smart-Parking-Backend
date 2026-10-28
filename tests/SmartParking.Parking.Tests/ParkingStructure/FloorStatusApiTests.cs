@@ -26,8 +26,8 @@ public class FloorStatusApiTests : ParkingApiTestBase
     private Task<ApiResult<FloorStatusChangeData>> ChangeFloorStatusAsync(Guid lotId, Guid floorId, object body, TestUser? user) =>
         PatchAsync<FloorStatusChangeData>(FloorStatus(lotId, floorId), body, user);
 
-    private Task<ApiResult<LegacySlotData>> PatchSlotStatusAsync(Guid lotId, string code, int status) =>
-        PatchAsync<LegacySlotData>($"/api/v1/slots/{code}/status?lotId={lotId}", new { status, plateNumber = "51K99999" }, null);
+    private Task<ApiResult<LegacySlotData>> PatchSlotStatusAsync(Guid lotId, string code, int status, TestUser? user = null) =>
+        PatchAsync<LegacySlotData>($"/api/v1/slots/{code}/status?lotId={lotId}", new { status, plateNumber = "51K99999" }, user ?? NewAdmin());
 
     /// <summary>A new lot with ground floor "G", zone A and 5 free slots G-A01..G-A05.</summary>
     private async Task<(ParkingLotData Lot, FloorData Floor, ZoneData Zone)> CreateLotWithSlotsAsync(TestUser manager)

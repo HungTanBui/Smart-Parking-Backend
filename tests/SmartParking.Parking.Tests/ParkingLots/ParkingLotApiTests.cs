@@ -362,7 +362,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
             .OrderBy(s => s.SlotCode).Select(s => s.SlotCode).FirstAsync());
         var before = (await GetLotAsync(seedId)).Data!.Slots;
 
-        (await PatchAsync<object>($"/api/v1/slots/{slotCode}/status?lotId={seedId}", new { status = 2, plateNumber = "51K12345" }, null))
+        (await PatchAsync<object>($"/api/v1/slots/{slotCode}/status?lotId={seedId}", new { status = 2, plateNumber = "51K12345" }, NewAdmin()))
             .Status.Should().Be(HttpStatusCode.OK);
 
         var after = (await GetLotAsync(seedId)).Data!.Slots;

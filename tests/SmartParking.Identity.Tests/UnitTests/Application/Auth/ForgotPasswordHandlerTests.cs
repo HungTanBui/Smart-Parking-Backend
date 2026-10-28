@@ -37,14 +37,23 @@ public class ForgotPasswordHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenUserNotFound_ShouldThrowInvalidOperationException()
+    public async Task Handle_WhenUserNotFound_ShouldReturnTrueWithoutSendingCode()
     {
         _userRepoMock.Setup(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                      .ReturnsAsync((User?)null);
 
-        Func<Task> act = async () => await _handler.Handle(new ForgotPasswordCommand("notfound@gmail.com"), CancellationToken.None);
+        var result = await _handler.Handle(new ForgotPasswordCommand("notfound@gmail.com"), CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*Không tìm thấy tài khoản*");
+        result.Should().BeTrue();
+        _codeMock.Verify(c => c.SaveVerificationCodeAsync(
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<TimeSpan>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _emailMock.Verify(e => e.SendPasswordResetEmailAsync(
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 }

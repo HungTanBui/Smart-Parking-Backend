@@ -1,3 +1,5 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using SmartParking.Shared.Infrastructure.Configuration;
 using Yarp.ReverseProxy.Configuration;
 
@@ -14,9 +16,46 @@ builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
 
 // =============================================
+// Rate Limiter (Protection against DDoS & Brute-force)
+// =============================================
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    // Strict policy for authentication endpoints: 10 requests / 1 minute per IP
+    options.AddPolicy("AuthPolicy", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+    });
+
+    // General policy for other endpoints: 100 requests / 1 minute per IP
+    options.AddPolicy("GeneralPolicy", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 100,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+    });
+});
+
+// =============================================
 // JWT Authentication (validate token at gateway)
 // =============================================
-var jwtSecret = builder.Configuration["JwtSettings:Secret"] ?? "SuperSecretKeyForSmartParkingSystem_MakeItAtLeast32BytesLong!";
+var jwtSecret = builder.Configuration["JwtSettings:Secret"];
+if (string.IsNullOrWhiteSpace(jwtSecret) || System.Text.Encoding.UTF8.GetByteCount(jwtSecret) < 32)
+{
+    throw new InvalidOperationException("JwtSettings:Secret must be configured with a minimum of 32 bytes.");
+}
+
 var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? "SmartParking.Identity";
 var jwtAudience = builder.Configuration["JwtSettings:Audience"] ?? "SmartParking.Clients";
 
@@ -40,12 +79,30 @@ builder.Services.AddAuthentication("Bearer")
 builder.Services.AddAuthorization();
 
 // =============================================
-// CORS (allow frontend)
+// CORS (Whitelisted frontend origins)
 // =============================================
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? new[] { "http://localhost:5173", "http://localhost:3000", "http://localhost:5174" };
+
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
-        policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
+    options.AddPolicy("DefaultCors", policy =>
+    {
+        if (builder.Environment.IsDevelopment())
+        {
+            policy.SetIsOriginAllowed(_ => true)
+                  .AllowAnyHeader()
+                  .AllowAnyMethod()
+                  .AllowCredentials();
+        }
+        else
+        {
+            policy.WithOrigins(allowedOrigins)
+                  .AllowAnyHeader()
+                  .AllowAnyMethod()
+                  .AllowCredentials();
+        }
+    });
 });
 
 builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
@@ -59,7 +116,8 @@ builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>
 var app = builder.Build();
 
 app.UseForwardedHeaders();
-app.UseCors("AllowAll");
+app.UseCors("DefaultCors");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

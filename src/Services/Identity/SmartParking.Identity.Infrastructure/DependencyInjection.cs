@@ -39,6 +39,7 @@ public static class DependencyInjection
             StackExchange.Redis.ConnectionMultiplexer.Connect(redisOptions));
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IUserSessionService, SmartParking.Identity.Infrastructure.Authentication.UserSessionService>();
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IVerificationCodeService, SmartParking.Identity.Infrastructure.Authentication.VerificationCodeService>();
+        services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IAccountLockoutService, SmartParking.Identity.Infrastructure.Authentication.AccountLockoutService>();
 
         // Mail
         services.Configure<SmartParking.Identity.Infrastructure.Mail.MailSettings>(

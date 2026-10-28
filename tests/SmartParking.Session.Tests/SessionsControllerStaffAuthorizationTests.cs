@@ -145,4 +145,58 @@ public class SessionsControllerStaffAuthorizationTests
         // Verify gRPC was NOT called for Admin
         _parkingLotGatewayMock.Verify(g => g.CheckStaffLotAssignmentAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task ConfirmCheckIn_WhenUnauthenticated_Returns401Unauthorized()
+    {
+        // Arrange - No user context set on controller
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+
+        var request = new CheckInFormRequest
+        {
+            LicensePlate = "51K-882.99",
+            AssignedSlot = "G-A01",
+            Confidence = 95.0,
+            LotId = Guid.NewGuid()
+        };
+
+        // Act
+        var result = await _controller.ConfirmCheckIn(request, CancellationToken.None);
+
+        // Assert
+        var objectResult = Assert.IsType<ObjectResult>(result);
+        objectResult.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+
+        var apiResponse = Assert.IsType<ApiResponse<object>>(objectResult.Value);
+        apiResponse.Success.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ConfirmCheckOut_WhenUnauthenticated_Returns401Unauthorized()
+    {
+        // Arrange - No user context set on controller
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+
+        var request = new CheckOutFormRequest
+        {
+            ExitLicensePlate = "51K-882.99",
+            LotId = Guid.NewGuid()
+        };
+
+        // Act
+        var result = await _controller.ConfirmCheckOut(request, CancellationToken.None);
+
+        // Assert
+        var objectResult = Assert.IsType<ObjectResult>(result);
+        objectResult.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+
+        var apiResponse = Assert.IsType<ApiResponse<object>>(objectResult.Value);
+        apiResponse.Success.Should().BeFalse();
+    }
 }
