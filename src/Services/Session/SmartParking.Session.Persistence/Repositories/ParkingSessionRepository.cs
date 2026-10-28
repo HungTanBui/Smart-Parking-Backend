@@ -67,7 +67,7 @@ public class ParkingSessionRepository : IParkingSessionRepository
     {
         var code = slotCode.Trim().ToUpperInvariant();
         var query = _context.ParkingSessions
-            .Where(x => x.Status == ParkingSessionStatus.Active && x.SlotCode == code);
+            .Where(x => x.Status == ParkingSessionStatus.Active && (x.SlotCode == code || x.SlotCode.EndsWith(code) || code.EndsWith(x.SlotCode)));
 
         if (parkingLotId.HasValue && parkingLotId.Value != Guid.Empty)
         {

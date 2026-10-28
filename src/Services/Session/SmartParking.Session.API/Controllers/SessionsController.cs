@@ -217,7 +217,13 @@ public class SessionsController : ControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
-        if (lotId.HasValue)
+        var isStaff = string.Equals(GetCurrentUserRole(), "Staff", StringComparison.OrdinalIgnoreCase);
+        if (isStaff)
+        {
+            var authError = await ValidateStaffLotAssignmentAsync(lotId, cancellationToken);
+            if (authError != null) return authError;
+        }
+        else if (lotId.HasValue)
         {
             var authError = await ValidateStaffLotAssignmentAsync(lotId, cancellationToken);
             if (authError != null) return authError;

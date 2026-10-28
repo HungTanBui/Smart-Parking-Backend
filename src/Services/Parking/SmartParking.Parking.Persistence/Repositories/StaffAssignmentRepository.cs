@@ -87,9 +87,9 @@ public class StaffAssignmentRepository : IStaffAssignmentRepository
             query = query.Where(x => x.StaffUserId == staffUserId.Value);
         }
 
-        if (activeOnly.HasValue)
+        if (activeOnly == true)
         {
-            query = query.Where(x => x.IsActive == activeOnly.Value);
+            query = query.Where(x => x.IsActive);
         }
 
         return await query

@@ -20,20 +20,6 @@ public static class ParkingDataSeeder
 
     public static async Task SeedAsync(ParkingDbContext context)
     {
-        // 0. Đưa toàn bộ các ô đỗ về Available và xóa sạch biển số xe giả/mock
-        var mockOccupiedSlots = await context.ParkingSlots
-            .Where(s => s.Status != SlotStatus.Available || s.CurrentPlateNumber != null)
-            .ToListAsync();
-        if (mockOccupiedSlots.Count > 0)
-        {
-            foreach (var s in mockOccupiedSlots)
-            {
-                s.UpdateStatus(SlotStatus.Available);
-            }
-            context.SlotStatusHistories.RemoveRange(context.SlotStatusHistories);
-            await context.SaveChangesAsync();
-        }
-
         // Chỉ xét bãi seed: bãi do admin tạo không bao giờ bị xóa ở đây
         var seedLot = await context.ParkingLots.FirstOrDefaultAsync(l => l.Code == SeedLotCode);
         if (seedLot != null)
@@ -147,10 +133,10 @@ public static class ParkingDataSeeder
         await context.SaveChangesAsync();
 
         // 2. Tạo 4 Tầng
-        var floorG = ParkingFloor.Create(lot.Id, 0, "Tầng G (Tầng trệt)", "G", "G", 0.0f, false);
-        var floor1 = ParkingFloor.Create(lot.Id, 1, "Tầng 1 (Tầng F1)", "F1", "1", 3.8f, false);
-        var floor2 = ParkingFloor.Create(lot.Id, 2, "Tầng 2 (Tầng F2)", "F2", "2", 7.6f, false);
-        var floor3 = ParkingFloor.Create(lot.Id, 3, "Tầng 3 (Sân thượng)", "Rooftop", "3", 11.4f, true);
+        var floorG = ParkingFloor.Create(lot.Id, 0, "Tầng G", "G", "", 0.0f, false);
+        var floor1 = ParkingFloor.Create(lot.Id, 1, "Tầng 1", "F1", "", 3.8f, false);
+        var floor2 = ParkingFloor.Create(lot.Id, 2, "Tầng 2", "F2", "", 7.6f, false);
+        var floor3 = ParkingFloor.Create(lot.Id, 3, "Tầng 3", "Rooftop", "", 11.4f, true);
 
         var floors = new[] { floorG, floor1, floor2, floor3 };
         await context.ParkingFloors.AddRangeAsync(floors);
@@ -220,7 +206,7 @@ public static class ParkingDataSeeder
             for (int i = 1; i <= numRampSlots; i++)
             {
                 float x = -30.0f + (i - 1) * 2.7f;
-                var slotCode = $"{floor.SlotPrefix}-{zRamp.ZoneCode}{i:D2}";
+                var slotCode = $"{zRamp.ZoneCode}{i:D2}";
                 var isVip = (i <= 2);
                 var slot = ParkingSlot.Create(lot.Id, floor.Id, zRamp.Id, slotCode, i, x, 0.02f, 16.0f, MathF.PI, isVip ? SlotType.VIP : SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
@@ -231,7 +217,7 @@ public static class ParkingDataSeeder
             for (int i = 1; i <= numWestSlots; i++)
             {
                 float z = -9.6f + (i - 1) * 2.7f;
-                var slotCode = $"{floor.SlotPrefix}-{zWest.ZoneCode}{i:D2}";
+                var slotCode = $"{zWest.ZoneCode}{i:D2}";
                 var isHandicap = (i <= 2);
                 var slot = ParkingSlot.Create(lot.Id, floor.Id, zWest.Id, slotCode, i, -38.5f, 0.02f, z, MathF.PI / 2f, isHandicap ? SlotType.Handicap : SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
@@ -243,7 +229,7 @@ public static class ParkingDataSeeder
             for (int i = 1; i <= numEastSlots; i++)
             {
                 float z = -12.4f + (i - 1) * 2.7f;
-                var slotCode = $"{floor.SlotPrefix}-{zEast.ZoneCode}{i:D2}";
+                var slotCode = $"{zEast.ZoneCode}{i:D2}";
                 var slot = ParkingSlot.Create(lot.Id, floor.Id, zEast.Id, slotCode, i, 38.5f, 0.02f, z, -MathF.PI / 2f, SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
@@ -259,7 +245,7 @@ public static class ParkingDataSeeder
             for (int i = 1; i <= numNorthSlots; i++)
             {
                 float x = -35.0f + (i - 1) * 2.7f;
-                var slotCode = $"{floor.SlotPrefix}-{zNorth.ZoneCode}{i:D2}";
+                var slotCode = $"{zNorth.ZoneCode}{i:D2}";
                 var isNearElevator = (x >= -20.0f && x <= -10.0f);
                 var slot = ParkingSlot.Create(lot.Id, floor.Id, zNorth.Id, slotCode, i, x, 0.02f, -17.8f, 0f, SlotType.Standard, isNearElevator, SlotStatus.Available);
                 slots.Add(slot);
@@ -269,7 +255,7 @@ public static class ParkingDataSeeder
             for (int i = 1; i <= 20; i++)
             {
                 float x = -24.0f + (i - 1) * 2.7f;
-                var slotCode = $"{floor.SlotPrefix}-{zCenterNorth.ZoneCode}{i:D2}";
+                var slotCode = $"{zCenterNorth.ZoneCode}{i:D2}";
                 var isVip = (i <= 2);
                 var slot = ParkingSlot.Create(lot.Id, floor.Id, zCenterNorth.Id, slotCode, i, x, 0.02f, -2.8f, MathF.PI, isVip ? SlotType.VIP : SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
@@ -279,7 +265,7 @@ public static class ParkingDataSeeder
             for (int i = 1; i <= 20; i++)
             {
                 float x = -24.0f + (i - 1) * 2.7f;
-                var slotCode = $"{floor.SlotPrefix}-{zCenterSouth.ZoneCode}{i:D2}";
+                var slotCode = $"{zCenterSouth.ZoneCode}{i:D2}";
                 var slot = ParkingSlot.Create(lot.Id, floor.Id, zCenterSouth.Id, slotCode, i, x, 0.02f, 2.8f, 0f, SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
@@ -329,19 +315,19 @@ public static class ParkingDataSeeder
         await context.SaveChangesAsync();
 
         // 13 Zones
-        var zoneA = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "A", "Khu A", "Zone A (Mái Che Tây Nam Ngoài)");
-        var zoneB = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "B", "Khu B", "Zone B (Mái Che Tây Nam Trong)");
-        var zoneC = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "C", "Khu C", "Zone C (Mái Che Đông Nam Trong)");
-        var zoneD = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "D", "Khu D", "Zone D (Mái Che Đông Nam Ngoài)");
-        var zoneG = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "G", "Khu G", "Zone G (Mái Che Đông Bắc Ngoài)");
-        var zoneH = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "H", "Khu H", "Zone H (Mái Che Đông Bắc Trong)");
-        var zoneI = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "I", "Khu I", "Zone I (Mái Che Tây Bắc Trong)");
-        var zoneJ = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "J", "Khu J", "Zone J (Mái Che Tây Bắc Ngoài)");
-        var zoneK = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "K", "Khu K", "Zone K (Dãy Viền Tây Bắc)");
-        var zoneEV = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "EV", "Khu EV", "Khu Vực Xe Điện (EV Charging)");
-        var zoneF = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "F", "Khu F", "Zone F (Dãy Viền Đông Bắc)");
-        var zoneE = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "E", "Khu E", "Zone E (Dãy Viền Đông Nam)");
-        var zoneL = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "L", "Khu L", "Zone L (Dãy Viền Bắc Trải Dài)");
+        var zoneA = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "A", "Khu A", "ngoài trời - zone A");
+        var zoneB = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "B", "Khu B", "ngoài trời - zone B");
+        var zoneC = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "C", "Khu C", "ngoài trời - zone C");
+        var zoneD = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "D", "Khu D", "ngoài trời - zone D");
+        var zoneG = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "G", "Khu G", "ngoài trời - zone G");
+        var zoneH = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "H", "Khu H", "ngoài trời - zone H");
+        var zoneI = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "I", "Khu I", "ngoài trời - zone I");
+        var zoneJ = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "J", "Khu J", "ngoài trời - zone J");
+        var zoneK = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "K", "Khu K", "ngoài trời - zone K");
+        var zoneEV = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "EV", "Khu EV", "ngoài trời - zone EV");
+        var zoneF = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "F", "Khu F", "ngoài trời - zone F");
+        var zoneE = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "E", "Khu E", "ngoài trời - zone E");
+        var zoneL = ParkingZone.Create(outdoorLot.Id, outdoorFloor.Id, "L", "Khu L", "ngoài trời - zone L");
 
         var outdoorZones = new[] { zoneA, zoneB, zoneC, zoneD, zoneG, zoneH, zoneI, zoneJ, zoneK, zoneEV, zoneF, zoneE, zoneL };
         await context.ParkingZones.AddRangeAsync(outdoorZones);
