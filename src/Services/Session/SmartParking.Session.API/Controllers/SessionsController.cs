@@ -234,7 +234,7 @@ public class SessionsController : ApiControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
-        var isStaff = string.Equals(GetCurrentUserRole(), "Staff", StringComparison.OrdinalIgnoreCase);
+        var isStaff = string.Equals(GetUserRole(), "Staff", StringComparison.OrdinalIgnoreCase);
         if (isStaff)
         {
             var authError = await ValidateStaffLotAssignmentAsync(lotId, cancellationToken);
