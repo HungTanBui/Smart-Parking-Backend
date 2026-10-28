@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using FluentAssertions;
 using MediatR;
@@ -15,6 +16,7 @@ using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetManagers;
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetPagedUsers;
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserById;
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserStats;
+using SmartParking.Identity.Application.Features.Auth.Commands.Logout;
 using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
@@ -219,10 +221,12 @@ public class AdminUsersControllerTests
     }
 
     /// <summary>
-    /// Tests that ToggleStatus toggles active state and returns 200 OK.
+    /// Tests that ToggleStatus toggles active state and returns 200 OK for both true and false.
     /// </summary>
-    [Fact]
-    public async Task ToggleStatus_ShouldReturnOkWithUpdatedStatus()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ToggleStatus_ShouldReturnOkWithUpdatedStatus(bool isActive)
     {
         // Arrange
         var targetUserId = Guid.NewGuid();
@@ -232,7 +236,7 @@ public class AdminUsersControllerTests
             .Setup(s => s.Send(It.IsAny<ToggleUserStatusCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(userDto);
 
-        var request = new ToggleUserStatusRequest { IsActive = true };
+        var request = new ToggleUserStatusRequest { IsActive = isActive };
 
         // Act
         var result = await _controller.ToggleStatus(targetUserId.ToString(), request, CancellationToken.None);
@@ -265,5 +269,32 @@ public class AdminUsersControllerTests
         okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
         var response = Assert.IsType<ApiResponse>(okResult.Value);
         response.Success.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Tests AuthController Logout claim resolution branches (Sub claim vs missing claim).
+    /// </summary>
+    [Fact]
+    public async Task AuthController_Logout_WithSubClaimOrNoClaim_ShouldCoverAllBranches()
+    {
+        var authController = new AuthController(_senderMock.Object);
+        var subId = Guid.NewGuid();
+
+        var subIdentity = new ClaimsIdentity(new[] { new Claim(JwtRegisteredClaimNames.Sub, subId.ToString()) }, "TestAuth");
+        authController.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(subIdentity) }
+        };
+
+        var res1 = await authController.Logout(CancellationToken.None);
+        res1.Should().BeOfType<OkObjectResult>();
+        _senderMock.Verify(s => s.Send(It.Is<LogoutCommand>(c => c.UserId == subId), It.IsAny<CancellationToken>()), Times.Once);
+
+        authController.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) }
+        };
+        var res2 = await authController.Logout(CancellationToken.None);
+        res2.Should().BeOfType<OkObjectResult>();
     }
 }

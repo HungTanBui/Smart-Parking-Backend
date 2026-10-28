@@ -73,6 +73,39 @@ public class SessionQueriesHandlerTests
         result.EntryFullImageUrl.Should().StartWith("data:image/jpeg;base64,");
     }
 
+    [Fact]
+    public async Task GetActiveSessionByPlate_CoversNullPathsAndMissingStoredPlateBranches()
+    {
+        var handler = new GetActiveSessionByPlateQueryHandler(_sessionRepositoryMock.Object, _imageStorageMock.Object);
+
+        // 1. Session with empty EntryFullImagePath and null EntryCroppedPlatePath
+        var sessionNoFull = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "G-A01", "51K-882.99",
+            string.Empty, null, 95.0, true, SessionPricingSnapshot.Default);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sessionNoFull);
+
+        var res1 = await handler.Handle(new GetActiveSessionByPlateQuery("51K-882.99"), CancellationToken.None);
+        res1.Should().NotBeNull();
+
+        // 2. Session with EntryFullImagePath present and EntryCroppedPlatePath present, but DownloadAsync for plate returns null
+        var sessionPlateMissing = CreateTestSession();
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sessionPlateMissing);
+        _imageStorageMock
+            .Setup(s => s.DownloadAsync(sessionPlateMissing.EntryFullImagePath, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StoredSessionImage(new byte[] { 0x1, 0x2 }, "image/jpeg"));
+        _imageStorageMock
+            .Setup(s => s.DownloadAsync(sessionPlateMissing.EntryCroppedPlatePath!, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StoredSessionImage?)null);
+
+        var res2 = await handler.Handle(new GetActiveSessionByPlateQuery("51K-882.99"), CancellationToken.None);
+        res2!.EntryCroppedPlateUrl.Should().StartWith("data:image/jpeg;base64,");
+    }
+
     /// <summary>
     /// Tests that GetActiveSessionByPlateQueryHandler finds session by slot code when plate is empty.
     /// </summary>

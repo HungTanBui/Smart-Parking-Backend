@@ -77,10 +77,11 @@ public class GetParkingLotsHandlerTests
     {
         var closeLot = CreateTestLot("LOT-CLOSE", "Bãi xe Gần", 10.7769m, 106.7009m); // ~100m
         var farLot = CreateTestLot("LOT-FAR", "Bãi xe Xa", 10.8500m, 106.7500m); // ~10km
+        var zeroCoordLot = CreateTestLot("LOT-ZERO", "Bãi xe Không tọa độ", 0m, 0m);
 
         _lotRepoMock
             .Setup(r => r.SearchMatchingAsync(It.IsAny<ParkingLotSearchCriteria>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ParkingLot> { closeLot, farLot });
+            .ReturnsAsync(new List<ParkingLot> { closeLot, farLot, zeroCoordLot });
 
         _slotRepoMock
             .Setup(r => r.GetStatusCountsByLotsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -111,13 +112,14 @@ public class GetParkingLotsHandlerTests
     {
         var lot1 = CreateTestLot("LOT-CHEAP", "Bãi xe Giá rẻ");
         var lot2 = CreateTestLot("LOT-EXPENSIVE", "Bãi xe Giá cao");
+        var lotNoPrice = CreateTestLot("LOT-NOPRICE", "Bãi xe Chưa giá");
 
         var policy1 = LotPricingPolicy.Create(lot1.Id, 1, DateTime.UtcNow.AddDays(-1), null, PricingTerms.Default with { HourlyPrice = 10_000 });
         var policy2 = LotPricingPolicy.Create(lot2.Id, 1, DateTime.UtcNow.AddDays(-1), null, PricingTerms.Default with { HourlyPrice = 50_000 });
 
         _lotRepoMock
             .Setup(r => r.SearchMatchingAsync(It.IsAny<ParkingLotSearchCriteria>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ParkingLot> { lot1, lot2 });
+            .ReturnsAsync(new List<ParkingLot> { lot1, lot2, lotNoPrice });
 
         _slotRepoMock
             .Setup(r => r.GetStatusCountsByLotsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -153,7 +155,7 @@ public class GetParkingLotsHandlerTests
     }
 
     [Fact]
-    public async Task Handle_AdvancedPath_WithEvChargingFilterAndDescSorting()
+    public async Task Handle_AdvancedPath_WithEvChargingFilterAndAvailableSortingAscAndDefaultDesc()
     {
         var evLot = CreateTestLot("LOT-EV", "Bãi xe có EV", amenities: LotAmenities.EvCharging);
         var normalLot = CreateTestLot("LOT-NORMAL", "Bãi xe thường");
@@ -178,17 +180,25 @@ public class GetParkingLotsHandlerTests
             .Setup(r => r.GetLotIdsWithEvSlotsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Guid> { evLot.Id });
 
-        // Filter: HasEvCharging = true, SortBy = "availableslots" desc
-        var query = new GetParkingLotsQuery(
+        // SortBy = "availableslots" with SortOrder = null (default desc)
+        var queryDefaultDesc = new GetParkingLotsQuery(
             HasEvCharging: true,
-            SortBy: "available",
-            SortOrder: "desc");
+            SortBy: "availableslots",
+            SortOrder: null);
 
-        var result = await _handler.Handle(query, CancellationToken.None);
+        var result = await _handler.Handle(queryDefaultDesc, CancellationToken.None);
 
         result.Items.Should().HaveCount(1);
         result.Items[0].Code.Should().Be("LOT-EV");
         result.Items[0].HasEvCharging.Should().BeTrue();
+
+        // SortBy = "available" with SortOrder = "asc"
+        var queryAsc = new GetParkingLotsQuery(
+            SortBy: "available",
+            SortOrder: "asc");
+
+        var resultAsc = await _handler.Handle(queryAsc, CancellationToken.None);
+        resultAsc.Items[0].Code.Should().Be("LOT-EV");
     }
 
     [Fact]
@@ -232,12 +242,13 @@ public class GetParkingLotsHandlerTests
     {
         var lot1 = CreateTestLot("LOT-1", "Bãi 1");
         var lot2 = CreateTestLot("LOT-2", "Bãi 2");
+        var lot3 = CreateTestLot("LOT-3", "Bãi 3");
         var policy1 = LotPricingPolicy.Create(lot1.Id, 1, DateTime.UtcNow.AddDays(-1), null, PricingTerms.Default with { HourlyPrice = 10_000 });
         var policy2 = LotPricingPolicy.Create(lot2.Id, 1, DateTime.UtcNow.AddDays(-1), null, PricingTerms.Default with { HourlyPrice = 30_000 });
 
         _lotRepoMock
             .Setup(r => r.SearchMatchingAsync(It.IsAny<ParkingLotSearchCriteria>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ParkingLot> { lot1, lot2 });
+            .ReturnsAsync(new List<ParkingLot> { lot1, lot2, lot3 });
 
         _slotRepoMock
             .Setup(r => r.GetStatusCountsByLotsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -332,4 +343,3 @@ public class GetParkingLotsHandlerTests
         resultDesc.Items[0].Code.Should().Be("LOT-B");
     }
 }
-

@@ -10,6 +10,7 @@ using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetManagers;
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetPagedUsers;
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserById;
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserStats;
+using SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
@@ -50,8 +51,13 @@ public class AdminUsersHandlerTests
     public async Task GetPagedUsersHandler_WithEdgeCases_CoversAllTernaryBranches()
     {
         var userWithoutRole = User.CreateByAdmin("norole@gmail.com", "hash", "No Role", null, Roles.UserId);
+        var roleNullName = Role.Create("temp", "desc", 99);
+        typeof(Role).GetProperty("RoleName")!.SetValue(roleNullName, null);
+        var userWithNullRoleName = User.CreateByAdmin("nullrolename@gmail.com", "hash", "Null RoleName", null, Roles.UserId);
+        typeof(User).GetProperty("Role")!.SetValue(userWithNullRoleName, roleNullName);
+
         _userRepoMock.Setup(r => r.GetPagedAsync(1, 7, null, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((new List<User> { userWithoutRole }, 0));
+            .ReturnsAsync((new List<User> { userWithoutRole, userWithNullRoleName }, 0));
 
         var handler = new GetPagedUsersHandler(_userRepoMock.Object);
         var query = new GetPagedUsersQuery(Page: 0, PageSize: 0, Search: null, Role: null, Status: null);
@@ -61,6 +67,7 @@ public class AdminUsersHandlerTests
         result.PageSize.Should().Be(7);
         result.TotalPages.Should().Be(0);
         result.Items[0].Role.Should().Be("user");
+        result.Items[1].Role.Should().Be("user");
     }
 
     [Fact]
@@ -71,20 +78,25 @@ public class AdminUsersHandlerTests
         typeof(User).GetProperty("Role")!.SetValue(manager1, role);
 
         var manager2 = User.CreateByAdmin("manager2@gmail.com", "hash", "Manager Two", "0902222222", Roles.ManagerId);
-        typeof(User).GetProperty("Role")!.SetValue(manager2, role);
+
+        var roleNullName = Role.Create("temp", "desc", Roles.ManagerId);
+        typeof(Role).GetProperty("RoleName")!.SetValue(roleNullName, null);
+        var manager3 = User.CreateByAdmin("manager3@gmail.com", "hash", "Manager Three", "0903333333", Roles.ManagerId);
+        typeof(User).GetProperty("Role")!.SetValue(manager3, roleNullName);
 
         _userRepoMock.Setup(r => r.GetByRoleNameAsync(Roles.Manager, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<User> { manager1, manager2 });
+            .ReturnsAsync(new List<User> { manager1, manager2, manager3 });
 
         var handler = new GetManagersHandler(_userRepoMock.Object);
         var result = await handler.Handle(new GetManagersQuery(), CancellationToken.None);
 
         result.Should().NotBeNull();
-        result.Should().HaveCount(2);
+        result.Should().HaveCount(3);
         result[0].Email.Should().Be("manager1@gmail.com");
         result[0].Role.Should().Be("manager");
         result[1].Email.Should().Be("manager2@gmail.com");
         result[1].Role.Should().Be("manager");
+        result[2].Role.Should().Be("manager");
     }
 
     [Fact]
@@ -103,6 +115,18 @@ public class AdminUsersHandlerTests
         result.Should().NotBeNull();
         result.Email.Should().Be("manager@gmail.com");
         result.Role.Should().Be("manager");
+
+        var userNoRole = User.CreateByAdmin("norole@gmail.com", "hash", "No Role", null, Roles.UserId);
+        _userRepoMock.Setup(r => r.GetByEmailAsync("norole@gmail.com", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(userNoRole);
+        var resNoRole = await handler.Handle(new GetUserByIdQuery("norole@gmail.com"), CancellationToken.None);
+        resNoRole.Role.Should().Be("user");
+
+        var roleNullName = Role.Create("temp", "desc", Roles.UserId);
+        typeof(Role).GetProperty("RoleName")!.SetValue(roleNullName, null);
+        typeof(User).GetProperty("Role")!.SetValue(userNoRole, roleNullName);
+        var resNullRoleName = await handler.Handle(new GetUserByIdQuery("norole@gmail.com"), CancellationToken.None);
+        resNullRoleName.Role.Should().Be("user");
     }
 
     [Fact]
@@ -294,6 +318,18 @@ public class AdminUsersHandlerTests
         _sessionServiceMock.Verify(s => s.RevokeSessionAsync(user.UserId, It.IsAny<CancellationToken>()), Times.Once);
         _userRepoMock.Verify(r => r.Update(user), Times.Once);
         _userRepoMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+
+        // Also test when Role is populated and when RoleName is null and found by email
+        var role = Role.Create(Roles.Staff, "Staff", Roles.StaffId);
+        typeof(User).GetProperty("Role")!.SetValue(user, role);
+        _userRepoMock.Setup(r => r.GetByEmailAsync("target@gmail.com", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        var resActive = await handler.Handle(new ToggleUserStatusCommand("target@gmail.com", true), CancellationToken.None);
+        resActive.Role.Should().Be("staff");
+
+        typeof(Role).GetProperty("RoleName")!.SetValue(role, null);
+        var resNullRoleName = await handler.Handle(new ToggleUserStatusCommand("target@gmail.com", true), CancellationToken.None);
+        resNullRoleName.Role.Should().Be("user");
     }
 
     [Fact]
@@ -330,6 +366,11 @@ public class AdminUsersHandlerTests
         _sessionServiceMock.Verify(s => s.RevokeSessionAsync(user.UserId, It.IsAny<CancellationToken>()), Times.Once);
         _userRepoMock.Verify(r => r.Delete(user), Times.Once);
         _userRepoMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+
+        // Also test DeleteUser by email
+        _userRepoMock.Setup(r => r.GetByEmailAsync("target@gmail.com", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        await handler.Handle(new DeleteUserCommand("target@gmail.com", Guid.NewGuid()), CancellationToken.None);
     }
 
     [Fact]
@@ -425,5 +466,26 @@ public class AdminUsersHandlerTests
 
         await act.Should().ThrowAsync<NotFoundException>();
     }
-}
 
+    [Fact]
+    public async Task GetStaffUsersHandler_ShouldCoverAllRoleAndNavigationBranches()
+    {
+        var staffRole = Role.Create(Roles.Staff, "Staff", Roles.StaffId);
+        var staffWithRoleObj = User.CreateByAdmin("s1@gmail.com", "hash", "Staff 1", null, 99);
+        typeof(User).GetProperty("Role")!.SetValue(staffWithRoleObj, staffRole);
+
+        var staffWithoutRoleObj = User.CreateByAdmin("s2@gmail.com", "hash", "Staff 2", null, Roles.StaffId);
+
+        var nonStaffWithoutRoleObj = User.CreateByAdmin("u1@gmail.com", "hash", "User 1", null, Roles.UserId);
+
+        _userRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<User> { staffWithRoleObj, staffWithoutRoleObj, nonStaffWithoutRoleObj });
+
+        var handler = new GetStaffUsersHandler(_userRepoMock.Object);
+        var result = await handler.Handle(new GetStaffUsersQuery(), CancellationToken.None);
+
+        result.Should().HaveCount(2);
+        result.Should().Contain(x => x.Email == "s1@gmail.com");
+        result.Should().Contain(x => x.Email == "s2@gmail.com");
+    }
+}

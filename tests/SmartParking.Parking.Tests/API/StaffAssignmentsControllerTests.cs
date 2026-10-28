@@ -35,13 +35,16 @@ public class StaffAssignmentsControllerTests
             _hubContextMock.Object);
     }
 
-    private void SetUserContext(Guid userId, string role)
+    private void SetUserContext(Guid userId, string? role)
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, userId.ToString()),
-            new(ClaimTypes.Role, role)
+            new(ClaimTypes.NameIdentifier, userId.ToString())
         };
+        if (role != null)
+        {
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        }
         var identity = new ClaimsIdentity(claims, "TestAuth");
         var claimsPrincipal = new ClaimsPrincipal(identity);
 
@@ -56,12 +59,13 @@ public class StaffAssignmentsControllerTests
     {
         // Arrange
         var staffId = Guid.NewGuid();
-        SetUserContext(staffId, "Staff");
+        SetUserContext(staffId, null);
 
         var lot = ParkingLot.Create("LOT-01", "Bãi xe Khu A", "123 Đường A", 100);
         var assignment = StaffAssignment.Create(staffId, lot.Id);
         assignment.SetParkingLot(lot);
 
+        _slotRepoMock.Setup(s => s.CountByLotAsync(lot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(50);
         _assignmentRepoMock.Setup(r => r.GetActiveAssignmentsByStaffIdAsync(staffId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<StaffAssignment> { assignment });
 
@@ -73,7 +77,9 @@ public class StaffAssignmentsControllerTests
         var response = Assert.IsType<ApiResponse<StaffMyLotsResponse>>(okResult.Value);
         Assert.True(response.Success);
         Assert.False(response.Data!.IsFullAccess);
+        Assert.Equal("Staff", response.Data.Role);
         Assert.Single(response.Data.AssignedLots);
+        Assert.Equal(50, response.Data.AssignedLots[0].TotalCapacity);
         Assert.Equal(lot.Id, response.Data.AssignedLots[0].LotId);
         Assert.Equal("Bãi xe Khu A", response.Data.AssignedLots[0].LotName);
     }
@@ -88,6 +94,8 @@ public class StaffAssignmentsControllerTests
         var lot1 = ParkingLot.Create("LOT-01", "Bãi xe Khu A", "123 Đường A", 100);
         var lot2 = ParkingLot.Create("LOT-02", "Bãi xe Khu B", "456 Đường B", 200);
 
+        _slotRepoMock.Setup(s => s.CountByLotAsync(lot1.Id, It.IsAny<CancellationToken>())).ReturnsAsync(80);
+        _slotRepoMock.Setup(s => s.CountByLotAsync(lot2.Id, It.IsAny<CancellationToken>())).ReturnsAsync(0);
         _lotRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ParkingLot> { lot1, lot2 });
 
@@ -100,6 +108,32 @@ public class StaffAssignmentsControllerTests
         Assert.True(response.Success);
         Assert.True(response.Data!.IsFullAccess);
         Assert.Equal(2, response.Data.AssignedLots.Count);
+        Assert.Equal(80, response.Data.AssignedLots[0].TotalCapacity);
+        Assert.Equal(lot2.TotalCapacity, response.Data.AssignedLots[1].TotalCapacity);
+    }
+
+    [Fact]
+    public async Task GetAssignments_ReturnsMappedDtosWithAndWithoutLotNavigation()
+    {
+        var adminId = Guid.NewGuid();
+        SetUserContext(adminId, "Admin");
+
+        var lot = ParkingLot.Create("LOT-01", "Bãi xe Khu A", "123 Đường A", 100);
+        var a1 = StaffAssignment.Create(Guid.NewGuid(), lot.Id);
+        a1.SetParkingLot(lot);
+        var a2 = StaffAssignment.Create(Guid.NewGuid(), Guid.NewGuid());
+
+        _assignmentRepoMock
+            .Setup(r => r.GetAllAssignmentsAsync(null, null, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<StaffAssignment> { a1, a2 });
+
+        var result = await _controller.GetAssignments(null, null, true, CancellationToken.None);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<ApiResponse<List<StaffAssignmentDto>>>(okResult.Value);
+        Assert.Equal(2, response.Data!.Count);
+        Assert.Equal("Bãi xe Khu A", response.Data[0].LotName);
+        Assert.Equal(string.Empty, response.Data[1].LotName);
     }
 
     [Fact]
@@ -381,14 +415,16 @@ public class StaffAssignmentsControllerTests
         SetUserContext(managerId, "Manager");
 
         var lot = ParkingLot.Create("LOT-01", "Bãi xe Khu A", "123 Đường A", 100);
+        var inactiveLot = ParkingLot.Create("LOT-02", "Bãi xe Ngưng", "456 Đường B", 100);
+        inactiveLot.Deactivate(managerId);
         _lotRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ParkingLot> { lot });
+            .ReturnsAsync(new List<ParkingLot> { lot, inactiveLot });
 
         var result = await _controller.GetMyAssignedLots(CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result);
         var response = Assert.IsType<ApiResponse<StaffMyLotsResponse>>(okResult.Value);
         Assert.True(response.Data!.IsFullAccess);
+        Assert.Single(response.Data.AssignedLots);
     }
 }
-

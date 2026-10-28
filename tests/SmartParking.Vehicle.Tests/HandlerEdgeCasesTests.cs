@@ -3,9 +3,17 @@ using Moq;
 using SmartParking.Vehicle.Application.Common.Access;
 using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Application.Common.Exceptions;
+using SmartParking.Vehicle.Application.Common.Images;
+using SmartParking.Vehicle.Application.Common.Settings;
+using SmartParking.Vehicle.Application.Common.Validation;
+using SmartParking.Vehicle.Application.Features.Vehicles.Commands.AddVehicle;
+using SmartParking.Vehicle.Application.Features.Vehicles.Commands.EditVehicle;
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.RemoveVehicle;
+using SmartParking.Vehicle.Application.Features.Vehicles.Commands.UploadVehicleImage;
 using SmartParking.Vehicle.Application.Interfaces;
+using SmartParking.Vehicle.Domain.Enums;
 using SmartParking.Vehicle.Domain.Interfaces;
+using SmartParking.Vehicle.Domain.ValueObjects;
 using VehicleEntity = SmartParking.Vehicle.Domain.Entities.Vehicle;
 using Xunit;
 
@@ -128,5 +136,133 @@ public class HandlerEdgeCasesTests
         _imageStorageMock.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _vehicleRepositoryMock.Verify(r => r.Update(vehicle), Times.Once);
         _vehicleRepositoryMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddVehicle_WhenPlateInvalid_ShouldThrowBusinessRuleException()
+    {
+        var handler = new AddVehicleHandler(_vehicleRepositoryMock.Object, new VehicleSettings());
+        var command = new AddVehicleCommand(Guid.NewGuid(), "INVALID", "Gasoline", "Honda", "Civic", null, "White", false, "Car");
+
+        var act = () => handler.Handle(command, CancellationToken.None);
+        await act.Should().ThrowAsync<BusinessRuleException>().WithMessage(VehicleMessages.PlateInvalid);
+    }
+
+    [Fact]
+    public async Task AddVehicle_WhenVehicleTypeUnsupported_ShouldThrowBusinessRuleException()
+    {
+        var handler = new AddVehicleHandler(_vehicleRepositoryMock.Object, new VehicleSettings());
+        var command = new AddVehicleCommand(Guid.NewGuid(), "51K-882.99", "Gasoline", "Honda", "Civic", null, "White", false, "Motorbike");
+
+        var act = () => handler.Handle(command, CancellationToken.None);
+        await act.Should().ThrowAsync<BusinessRuleException>().WithMessage(VehicleMessages.VehicleTypeUnsupported);
+    }
+
+    [Fact]
+    public async Task AddVehicle_WhenDuplicatePlateRaceOccurs_ShouldMapToConflictException()
+    {
+        var userId = Guid.NewGuid();
+        var handler = new AddVehicleHandler(_vehicleRepositoryMock.Object, new VehicleSettings());
+        var command = new AddVehicleCommand(userId, "51K-882.99", "Gasoline", "Honda", "Civic", null, "White", false, "1");
+
+        _vehicleRepositoryMock
+            .SetupSequence(r => r.GetByNormalizedLicensePlateAsync("51K88299", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((VehicleEntity?)null)
+            .ReturnsAsync(VehicleEntity.Create(userId, "51K-882.99", "51K88299", "veh-race"));
+
+        _vehicleRepositoryMock
+            .Setup(r => r.CountActiveVehiclesByUserIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(0);
+
+        _vehicleRepositoryMock
+            .Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DuplicatePlateNumberException(new Exception("dup")));
+
+        var act = () => handler.Handle(command, CancellationToken.None);
+        await act.Should().ThrowAsync<ConflictException>().WithMessage(VehicleMessages.PlateAlreadyRegisteredByYou);
+    }
+
+    [Fact]
+    public async Task EditVehicle_WhenPlateInvalidOrTypeUnsupportedOrRaceOccurs_ShouldThrowExpectedExceptions()
+    {
+        var userId = Guid.NewGuid();
+        var vehicle = VehicleEntity.Create(userId, "51K-882.99", "51K88299", "veh-1");
+        _vehicleRepositoryMock
+            .Setup(r => r.GetByIdAsync(vehicle.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(vehicle);
+
+        var handler = new EditVehicleHandler(_vehicleRepositoryMock.Object, _vehicleAccess);
+
+        var invalidPlateCmd = new EditVehicleCommand(userId, vehicle.Id, "BAD", "Car", "Gasoline", "Honda", "Civic", null, "White", false);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => handler.Handle(invalidPlateCmd, CancellationToken.None));
+
+        var invalidTypeCmd = new EditVehicleCommand(userId, vehicle.Id, "51K-882.99", "Truck", "Gasoline", "Honda", "Civic", null, "White", false);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => handler.Handle(invalidTypeCmd, CancellationToken.None));
+
+        _vehicleRepositoryMock
+            .Setup(r => r.GetByNormalizedLicensePlateAsync("51K88299", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((VehicleEntity?)null);
+        _vehicleRepositoryMock
+            .Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DuplicatePlateNumberException(new Exception("dup")));
+
+        var validCmd = new EditVehicleCommand(userId, vehicle.Id, "51K-882.99", "Car", "Gasoline", "Honda", "Civic", null, "White", false);
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => handler.Handle(validCmd, CancellationToken.None));
+        ex.Message.Should().Be(VehicleMessages.PlateRegisteredByAnotherAccount);
+    }
+
+    [Fact]
+    public async Task UploadVehicleImage_WhenSaveChangesFails_ShouldDeleteUploadedImageAndRethrow()
+    {
+        var userId = Guid.NewGuid();
+        var vehicle = VehicleEntity.Create(userId, "51K-882.99", "51K88299", "veh-1");
+        _vehicleRepositoryMock
+            .Setup(r => r.GetByIdAsync(vehicle.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(vehicle);
+
+        _imageStorageMock.Setup(s => s.IsConfigured).Returns(true);
+        _imageStorageMock
+            .Setup(s => s.UploadAsync(vehicle.Id, It.IsAny<byte[]>(), It.IsAny<ImageFormat>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("vehicles/new-upload.png");
+
+        _vehicleRepositoryMock
+            .Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("DB error"));
+
+        var handler = new UploadVehicleImageHandler(_vehicleRepositoryMock.Object, _vehicleAccess, _imageStorageMock.Object);
+        var pngHeader = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        var cmd = new UploadVehicleImageCommand(userId, vehicle.Id, pngHeader);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(cmd, CancellationToken.None));
+        _imageStorageMock.Verify(s => s.DeleteAsync("vehicles/new-upload.png", CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public void VehicleAccess_ImageFormatDetector_And_LicensePlate_EdgeBranches_ShouldWorkCorrectly()
+    {
+        var userId = Guid.NewGuid();
+        var vehicle = VehicleEntity.Create(userId, "51K-882.99", "51K88299", "veh-1");
+        vehicle.Deactivate();
+
+        VehicleAccess.CanView(vehicle, userId).Should().BeFalse();
+        VehicleAccess.CanManage(vehicle, userId).Should().BeFalse();
+        VehicleAccess.GetAccessRole(vehicle, userId).Should().Be(VehicleAccessRoles.Owner);
+
+        ImageFormatDetector.ToContentType(ImageFormat.Jpeg).Should().Be("image/jpeg");
+        ImageFormatDetector.ToContentType(ImageFormat.Png).Should().Be("image/png");
+        ImageFormatDetector.ToContentType(ImageFormat.Unknown).Should().Be("application/octet-stream");
+
+        ImageFormatDetector.ToExtension(ImageFormat.Jpeg).Should().Be("jpg");
+        ImageFormatDetector.ToExtension(ImageFormat.Png).Should().Be("png");
+        ImageFormatDetector.ToExtension(ImageFormat.Unknown).Should().Be("bin");
+
+        VehicleTypeParser.TryParseSupported("1", out var parsedType).Should().BeTrue();
+        parsedType.Should().Be(VehicleType.Car);
+
+        var validPlate = LicensePlate.FromNormalized("51K88299");
+        validPlate.ToString().Should().Be("51K88299");
+
+        var invalidFromNormalized = () => LicensePlate.FromNormalized("BAD-PLATE");
+        invalidFromNormalized.Should().Throw<ArgumentException>();
     }
 }
