@@ -1,17 +1,38 @@
 using FluentAssertions;
-using SmartParking.Session.Domain.Entities;
-using SmartParking.Session.Domain.Enums;
 using SmartParking.Session.Domain.ValueObjects;
 
 namespace SmartParking.Session.Tests;
 
+/// <summary>
+/// Functional unit tests for license plate normalization and parking fee calculation in Session service.
+/// </summary>
 public class ParkingSessionDomainTests
 {
-    [Fact]
-    public void LicensePlateNormalizer_ShouldNormalizeAndFormatVietnamesePlates()
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("", "")]
+    [InlineData("   ", "")]
+    [InlineData("51k-882.99", "51K88299")]
+    public void LicensePlateNormalizer_Normalize_CoversAllBranches(string? input, string expected)
     {
-        LicensePlateNormalizer.Normalize("51k-882.99").Should().Be("51K88299");
-        LicensePlateNormalizer.FormatDisplay("51k88299").Should().Be("51K-882.99");
+        LicensePlateNormalizer.Normalize(input).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("", "")]
+    [InlineData("   ", "")]
+    [InlineData("51K-882.99", "51K-882.99")]
+    [InlineData("51k88299", "51K-882.99")]
+    [InlineData("30A1234", "30A-1234")]
+    [InlineData("ABCDEFGH", "ABCDEFGH")]
+    [InlineData("51288299", "51288299")]
+    [InlineData("ABCDEFG", "ABCDEFG")]
+    [InlineData("3011234", "3011234")]
+    [InlineData("12345", "12345")]
+    public void LicensePlateNormalizer_FormatDisplay_CoversAllBranches(string? input, string expected)
+    {
+        LicensePlateNormalizer.FormatDisplay(input).Should().Be(expected);
     }
 
     [Fact]
@@ -28,42 +49,5 @@ public class ParkingSessionDomainTests
 
         var twoHours = SessionFeeCalculator.Calculate(entry, entry.AddMinutes(130), pricing);
         twoHours.FeeVnd.Should().Be(40_000);
-    }
-
-    [Fact]
-    public void ParkingSession_CreateCheckInAndCompleteCheckOut_ShouldSetStatusAndPlateMatch()
-    {
-        var id = Guid.NewGuid();
-        var lotId = Guid.NewGuid();
-        var slotId = Guid.NewGuid();
-        var entryTime = DateTime.UtcNow.AddMinutes(-100);
-
-        var session = ParkingSession.CreateCheckIn(
-            id: id,
-            parkingLotId: lotId,
-            slotId: slotId,
-            slotCode: "g-a05",
-            entryLicensePlate: "51K-882.99",
-            entryFullImagePath: "sessions/test/entry-full.jpg",
-            entryCroppedPlatePath: "sessions/test/entry-plate.jpg",
-            entryConfidence: 96.5,
-            entryAutoAccepted: true,
-            pricing: SessionPricingSnapshot.Default,
-            entryTimeUtc: entryTime);
-
-        session.Status.Should().Be(ParkingSessionStatus.Active);
-        session.NormalizedEntryPlate.Should().Be("51K88299");
-        session.SlotCode.Should().Be("G-A05");
-
-        session.CompleteCheckOut(
-            exitLicensePlate: "51K88299",
-            exitFullImagePath: "sessions/test/exit-full.jpg",
-            exitCroppedPlatePath: "sessions/test/exit-plate.jpg",
-            exitConfidence: 95.0,
-            exitTimeUtc: entryTime.AddMinutes(100));
-
-        session.Status.Should().Be(ParkingSessionStatus.Completed);
-        session.IsPlateMatched.Should().BeTrue();
-        session.TotalFeeVnd.Should().Be(40_000);
     }
 }

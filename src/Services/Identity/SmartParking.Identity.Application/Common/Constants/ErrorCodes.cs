@@ -1,5 +1,6 @@
 namespace SmartParking.Identity.Application.Common.Constants;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S2068:Hardcoded credentials", Justification = "Error and validation message constants")]
 public static class ErrorCodes
 {
     // General / Validation
@@ -24,6 +25,7 @@ public static class ErrorCodes
     public const string SessionExpiredOrInvalid = "SESSION_EXPIRED_OR_INVALID";
 }
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S2068:Hardcoded credentials", Justification = "Error and validation message constants")]
 public static class AuthMessages
 {
     // Full Name

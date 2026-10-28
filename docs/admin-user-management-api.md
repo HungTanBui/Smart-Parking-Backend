@@ -79,7 +79,7 @@ Authorization: Bearer <accessToken>
     "items": [
       {
         "id": "e9a0c8b2-3d4e-4f5a-8b6c-1d2e3f4a5b6c",
-        "email": "admin@spacein.vn",
+        "email": "admin@gmail.com",
         "fullName": "System Administrator",
         "phoneNumber": "0901234567",
         "role": "admin",
@@ -89,7 +89,7 @@ Authorization: Bearer <accessToken>
       },
       {
         "id": "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
-        "email": "manager.tran@spacein.vn",
+        "email": "manager.tran@gmail.com",
         "fullName": "Trần Văn Quản Lý",
         "phoneNumber": "0912345678",
         "role": "manager",
@@ -162,7 +162,7 @@ Authorization: Bearer <accessToken>
   "data": [
     {
       "id": "e9a0c8b2-3d4e-4f5a-8b6c-1d2e3f4a5b6c",
-      "email": "manager.tran@spacein.vn",
+      "email": "manager.tran@gmail.com",
       "fullName": "Trần Văn Quản Lý",
       "phoneNumber": "0912345678",
       "role": "manager",
@@ -172,7 +172,7 @@ Authorization: Bearer <accessToken>
     },
     {
       "id": "b4c5d6e7-f8a9-0123-4567-89abcdef0123",
-      "email": "manager.vu@spacein.vn",
+      "email": "manager.vu@gmail.com",
       "fullName": "Vũ Quốc Khánh",
       "phoneNumber": "0918889900",
       "role": "manager",
@@ -204,7 +204,7 @@ Authorization: Bearer <accessToken>
   "message": "Lấy thông tin hồ sơ tài khoản thành công",
   "data": {
     "id": "e9a0c8b2-3d4e-4f5a-8b6c-1d2e3f4a5b6c",
-    "email": "manager.tran@spacein.vn",
+    "email": "manager.tran@gmail.com",
     "fullName": "Trần Văn Quản Lý",
     "phoneNumber": "0912345678",
     "role": "manager",
@@ -235,7 +235,7 @@ Authorization: Bearer <accessToken>
 ```json
 {
   "fullName": "Nguyễn Văn An",
-  "email": "an.nguyen@spacein.vn",
+  "email": "an.nguyen@gmail.com",
   "phoneNumber": "0988776655",
   "password": "Password@123",
   "role": "staff",
@@ -251,7 +251,7 @@ Authorization: Bearer <accessToken>
   "message": "Tạo tài khoản mới thành công",
   "data": {
     "id": "f5e4d3c2-b1a0-9876-5432-10fedcba9876",
-    "email": "an.nguyen@spacein.vn",
+    "email": "an.nguyen@gmail.com",
     "fullName": "Nguyễn Văn An",
     "phoneNumber": "0988776655",
     "role": "staff",
@@ -292,7 +292,7 @@ Authorization: Bearer <accessToken>
   "message": "Cập nhật vai trò thành công",
   "data": {
     "id": "f5e4d3c2-b1a0-9876-5432-10fedcba9876",
-    "email": "staff.le@spacein.vn",
+    "email": "staff.le@gmail.com",
     "fullName": "Lê Hoàng Nhân Viên",
     "phoneNumber": "0923456789",
     "role": "manager",

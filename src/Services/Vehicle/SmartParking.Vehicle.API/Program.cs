@@ -155,4 +155,4 @@ app.MapGrpcService<VehicleGrpcService>();
 // Health check endpoint
 app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "Vehicle" }));
 
-app.Run();
+await app.RunAsync();

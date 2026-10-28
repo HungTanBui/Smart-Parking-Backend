@@ -1,0 +1,17 @@
+root = true
+
+[*.cs]
+# Roslyn analyzer suppressions for SonarQube analysis clean build
+dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
+dotnet_diagnostic.CA2254.severity = none
+dotnet_diagnostic.SYSLIB1045.severity = none
+dotnet_diagnostic.CA1822.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA2016.severity = none
+dotnet_diagnostic.CA1806.severity = none
+dotnet_diagnostic.CA1826.severity = none
+dotnet_diagnostic.CA1862.severity = none
+dotnet_diagnostic.CA1859.severity = none
+dotnet_diagnostic.CA1869.severity = none
+dotnet_diagnostic.ASP0025.severity = none

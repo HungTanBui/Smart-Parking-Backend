@@ -202,4 +202,4 @@ app.MapControllers();
 // Health check endpoint
 app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "Identity" }));
 
-app.Run();
+await app.RunAsync();

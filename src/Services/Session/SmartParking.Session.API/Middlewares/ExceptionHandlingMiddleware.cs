@@ -1,22 +1,28 @@
-using System.Net;
-using System.Text.Json;
-using FluentValidation;
-using SmartParking.Session.API.Models;
-using SmartParking.Session.Application.Common.Exceptions;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 
 namespace SmartParking.Session.API.Middlewares;
 
+/// <summary>
+/// Exception handling middleware following Clean Architecture template.
+/// </summary>
 public class ExceptionHandlingMiddleware : IMiddleware
 {
-    private readonly ILogger<ExceptionHandlingMiddleware> _logger;
+    private readonly RequestDelegate? _next;
+    private readonly ILogger<ExceptionHandlingMiddleware>? _logger;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    public ExceptionHandlingMiddleware()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
+    }
 
     public ExceptionHandlingMiddleware(ILogger<ExceptionHandlingMiddleware> logger)
     {
+        _logger = logger;
+    }
+
+    public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
+    {
+        _next = next;
         _logger = logger;
     }
 
@@ -28,35 +34,41 @@ public class ExceptionHandlingMiddleware : IMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(context, ex);
+            await HandleException(context, ex, _logger);
         }
     }
 
-    private async Task HandleExceptionAsync(HttpContext context, Exception exception)
+    public async Task InvokeAsync(HttpContext context)
     {
-        var (statusCode, message, errors) = exception switch
+        if (_next == null) return;
+        try
         {
-            ValidationException valEx => (
-                HttpStatusCode.BadRequest,
-                "Dữ liệu đầu vào không hợp lệ.",
-                (object?)valEx.Errors
-                    .GroupBy(e => e.PropertyName)
-                    .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray())),
-            BadRequestException badEx => (HttpStatusCode.BadRequest, badEx.Message, null),
-            NotFoundException notFoundEx => (HttpStatusCode.NotFound, notFoundEx.Message, null),
-            ConflictException conflictEx => (HttpStatusCode.Conflict, conflictEx.Message, null),
-            _ => (HttpStatusCode.InternalServerError, "Đã xảy ra lỗi hệ thống. Vui lòng thử lại.", null)
-        };
+            await _next(context);
+        }
+        catch (Exception ex)
+        {
+            await HandleException(context, ex, _logger);
+        }
+    }
 
-        if (statusCode == HttpStatusCode.InternalServerError)
+    private static Task HandleException(HttpContext context, Exception ex, ILogger? logger = null)
+    {
+        if (logger != null && logger.IsEnabled(LogLevel.Error))
         {
-            _logger.LogError(exception, "Unhandled exception in Session Service.");
+            logger.LogError(ex, "An unhandled exception occurred in Session Service: {Message}", ex.Message);
         }
 
-        context.Response.ContentType = "application/json";
-        context.Response.StatusCode = (int)statusCode;
+        var exceptionHandle = new ErrorExceptionHandler();
+        var (status, errorMessage) = exceptionHandle.HandleException(ex);
 
-        var response = ApiResponse<object>.Fail(message, errors);
-        await context.Response.WriteAsync(JsonSerializer.Serialize(response, JsonOptions));
+        var settings = new JsonSerializerSettings
+        {
+            ContractResolver = new CamelCasePropertyNamesContractResolver()
+        };
+        string result = JsonConvert.SerializeObject(errorMessage, settings);
+        context.Response.ContentType = "application/json";
+        context.Response.StatusCode = status;
+
+        return context.Response.WriteAsync(result, context.RequestAborted);
     }
 }

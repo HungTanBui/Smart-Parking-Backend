@@ -40,6 +40,13 @@ builder.Services.AddTransient<ExceptionHandlingMiddleware>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
+    c.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo
+    {
+        Title = "SmartParking Session API",
+        Version = "v1",
+        Description = "Microservice for Parking Session operations"
+    });
+
     c.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
     {
         Description = "JWT Authorization header using the Bearer scheme. Example: \"Bearer {token}\"",
@@ -99,13 +106,19 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseForwardedHeaders();
-app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "SmartParking Session API v1");
+        c.RoutePrefix = "swagger";
+    });
 }
+
+app.UseExceptionHandler("/Error");
+app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseCors("AllowAll");
 app.UseAuthentication();
@@ -115,4 +128,4 @@ app.MapControllers();
 app.MapGrpcService<SessionGrpcService>();
 app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "Session" }));
 
-app.Run();
+await app.RunAsync();

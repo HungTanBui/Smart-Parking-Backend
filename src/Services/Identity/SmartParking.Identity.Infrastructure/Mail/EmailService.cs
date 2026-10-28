@@ -56,7 +56,7 @@ public class EmailService : IEmailService
                 "  SenderEmail: {Sender}\n" +
                 "  Action: {Action}\n" +
                 "  Target: {Email} ({FullName})\n" +
-                "  >>> {Action} OTP CODE IS: [{Code}] <<<\n" +
+                "  >>> {ActionName} OTP CODE IS: [{Code}] <<<\n" +
                 "========================================================================================",
                 _mailSettings.SenderEmail, actionName, toEmail, fullName, actionName, code);
             return;
