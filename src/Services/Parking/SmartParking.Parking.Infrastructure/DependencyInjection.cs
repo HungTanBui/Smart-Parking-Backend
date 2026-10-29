@@ -1,9 +1,12 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Grpc.Net.Client;
 using SmartParking.Parking.Application.Interfaces;
+using SmartParking.Parking.Infrastructure.Identity;
 using SmartParking.Parking.Infrastructure.Notifications;
 using SmartParking.Parking.Persistence;
+using SmartParking.Shared.Grpc.Identity;
 
 namespace SmartParking.Parking.Infrastructure;
 
@@ -26,6 +29,11 @@ public static class DependencyInjection
         }
 
         services.AddScoped<ILotStatusChangedNotifier, NoOpLotStatusChangedNotifier>();
+
+        // Staff names come from Identity over gRPC (internal network, :5101). One channel for the app's lifetime.
+        var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
+        services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(GrpcChannel.ForAddress(identityGrpcUrl)));
+        services.AddScoped<IStaffDirectory, IdentityStaffDirectory>();
         // Memory Cache cho ETA Geo-bucket
         services.AddMemoryCache();
 

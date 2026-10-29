@@ -61,6 +61,15 @@ public class StaffAssignment
     }
 
     /// <summary>
+    /// Replaces the shift note of this assignment; blank clears it.
+    /// </summary>
+    /// <param name="note">The new note (max 500 characters, checked by the caller).</param>
+    public void UpdateNote(string? note)
+    {
+        Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+    }
+
+    /// <summary>
     /// Sets the associated parking lot navigation reference.
     /// </summary>
     /// <param name="lot">The parking lot entity instance.</param>

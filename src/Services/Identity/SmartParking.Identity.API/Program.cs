@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Identity.API.Grpc;
 using SmartParking.Identity.Application;
 using SmartParking.Identity.Infrastructure;
 using SmartParking.Identity.Persistence;
@@ -197,7 +198,7 @@ app.UseAuthorization();
 app.MapControllers();
 
 // Map gRPC services
-// app.MapGrpcService<IdentityGrpcService>();
+app.MapGrpcService<IdentityGrpcService>();
 
 // Health check endpoint
 app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "Identity" }));

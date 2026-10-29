@@ -27,6 +27,7 @@ namespace SmartParking.Parking.API.Middlewares
                 { typeof(NotImplementedException), HandleNotImplementedException },
                 { typeof(NotFoundException), HandleNotFoundException },
                 { typeof(ConflictException), HandleConflictException },
+                { typeof(ServiceUnavailableException), HandleServiceUnavailableException },
                 { typeof(UniqueConstraintViolationException), HandleUniqueConstraintViolationException },
                 { typeof(CommonBusinessRuleException), HandleBusinessRuleException },
                 { typeof(DetailedBusinessRuleException), HandleDetailedBusinessRuleException },
@@ -61,6 +62,7 @@ namespace SmartParking.Parking.API.Middlewares
                 NotImplementedException => StatusCodes.Status400BadRequest,
                 NotFoundException => StatusCodes.Status404NotFound,
                 ConflictException => StatusCodes.Status409Conflict,
+                ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
                 UniqueConstraintViolationException => StatusCodes.Status409Conflict,
                 CommonBusinessRuleException => StatusCodes.Status400BadRequest,
                 DetailedBusinessRuleException => StatusCodes.Status422UnprocessableEntity,
@@ -146,6 +148,9 @@ namespace SmartParking.Parking.API.Middlewares
 
         private static ErrorMessage HandleConflictException(Exception exception) =>
             SingleError(exception.Message, ErrorCode.Conflict.ToString());
+
+        private static ErrorMessage HandleServiceUnavailableException(Exception exception) =>
+            SingleError(exception.Message, "ServiceUnavailable");
 
         private static ErrorMessage HandleUniqueConstraintViolationException(Exception exception) =>
             SingleError(ParkingLotMessages.CodeExists, ErrorCode.Conflict.ToString());
