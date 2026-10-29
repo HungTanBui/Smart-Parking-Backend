@@ -1,9 +1,11 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.API.DTOs;
+using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.API.Models;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Models;
@@ -13,6 +15,7 @@ using SmartParking.Parking.Application.Features.ParkingLots.Commands.ChangeParki
 using SmartParking.Parking.Application.Features.ParkingLots.Commands.UpdateParkingLot;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLotById;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLots;
+using SmartParking.Parking.Application.Features.Staff;
 
 namespace SmartParking.Parking.API.Controllers;
 
@@ -108,4 +111,97 @@ public class ManagerParkingLotsController : ApiControllerBase
         var result = await Sender.Send(new GetLotDashboardQuery(lotId, from, to), cancellationToken);
         return Ok(ApiResponse<LotDashboardDto>.Ok(result));
     }
+
+    /// <summary>
+    /// Staff currently on duty at the lot (read-only): name, phone, on duty since (UTC), note. Names come from
+    /// Identity; when it cannot be reached the list is still returned with <c>directoryAvailable = false</c>.
+    /// </summary>
+    [HttpGet("{lotId:guid}/staff")]
+    [ProducesResponseType(typeof(ApiResponse<LotStaffDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetStaff(Guid lotId, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetLotStaffQuery(lotId), cancellationToken);
+        return Ok(ApiResponse<LotStaffDto>.Ok(result));
+    }
+
+    /// <summary>
+    /// Staff the signed-in manager can assign: active Staff accounts not on duty at any lot (name and phone, no email).
+    /// 503 when Identity cannot be reached.
+    /// </summary>
+    [HttpGet("~/api/v1/manager/staff/available")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<AvailableStaffDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> GetAvailableStaff(CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetAvailableStaffQuery(), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<AvailableStaffDto>>.Ok(result));
+    }
+
+    /// <summary>
+    /// Puts a staff member on duty at this lot. 422 when the account is not an active Staff, 409 when the person
+    /// is already on duty at any lot (one lot per staff member), 503 when Identity cannot be reached.
+    /// </summary>
+    [HttpPost("{lotId:guid}/staff")]
+    [ProducesResponseType(typeof(ApiResponse<LotStaffMemberDto>), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> AssignStaff(
+        Guid lotId,
+        [FromBody] AssignLotStaffRequest request,
+        [FromServices] IHubContext<ParkingHub, IParkingHubClient> hub,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(
+            new AssignLotStaffCommand(lotId, request.StaffUserId, request.Note, GetUserId()), cancellationToken);
+
+        await NotifyStaffAsync(hub, result.Member.StaffUserId, result.LotId, result.LotName, result.LotCode, result.Member.Note);
+        return StatusCode(StatusCodes.Status201Created, ApiResponse<LotStaffMemberDto>.Ok(result.Member, ManagerStaffMessages.Assigned));
+    }
+
+    /// <summary>Changes the shift note of a staff member on duty at this lot. 404 when the person is not on duty here.</summary>
+    [HttpPatch("{lotId:guid}/staff/{staffUserId:guid}")]
+    [ProducesResponseType(typeof(ApiResponse<LotStaffMemberDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateStaffNote(
+        Guid lotId, Guid staffUserId, [FromBody] UpdateLotStaffNoteRequest request, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new UpdateLotStaffNoteCommand(lotId, staffUserId, request.Note), cancellationToken);
+        return Ok(ApiResponse<LotStaffMemberDto>.Ok(result, ManagerStaffMessages.NoteUpdated));
+    }
+
+    /// <summary>
+    /// Takes a staff member off duty at this lot (the assignment is ended, history kept). 404 when the person is
+    /// not on duty here.
+    /// </summary>
+    [HttpDelete("{lotId:guid}/staff/{staffUserId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UnassignStaff(
+        Guid lotId,
+        Guid staffUserId,
+        [FromServices] IHubContext<ParkingHub, IParkingHubClient> hub,
+        CancellationToken cancellationToken)
+    {
+        await Sender.Send(new UnassignLotStaffCommand(lotId, staffUserId), cancellationToken);
+
+        // An empty lot id tells the staff app it has no lot any more (same convention as the admin revoke)
+        await NotifyStaffAsync(hub, staffUserId, Guid.Empty, string.Empty, string.Empty, null);
+        return NoContent();
+    }
+
+    // Only the staff member's own group is told, unlike the admin endpoints that broadcast to every client.
+    // The hub comes per action ([FromServices]) so the constructor stays the one the other actions need.
+    private static Task NotifyStaffAsync(IHubContext<ParkingHub, IParkingHubClient> hub, Guid staffUserId, Guid lotId, string lotName, string lotCode, string? note) =>
+        hub.Clients.Group($"staff_{staffUserId}").StaffAssignmentChanged(new StaffAssignmentNotificationDto
+        {
+            StaffUserId = staffUserId,
+            ParkingLotId = lotId,
+            LotName = lotName,
+            LotCode = lotCode,
+            Note = note,
+            EffectiveTime = DateTimeOffset.UtcNow
+        });
 }

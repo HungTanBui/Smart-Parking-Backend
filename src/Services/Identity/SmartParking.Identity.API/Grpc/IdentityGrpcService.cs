@@ -1,0 +1,75 @@
+using Grpc.Core;
+using MediatR;
+using SmartParking.Identity.Application.Features.Users.Queries.GetUserBasicInfo;
+using SmartParking.Shared.Grpc.Identity;
+
+namespace SmartParking.Identity.API.Grpc;
+
+/// <summary>
+/// Service-to-service Identity API (internal network only, port 5101). Other services use it to show
+/// who a user is (for example the staff on duty at a lot) without reading the Identity database.
+/// </summary>
+public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
+{
+    private readonly ISender _sender;
+    private readonly ILogger<IdentityGrpcService> _logger;
+
+    /// <summary>Creates the service with the MediatR sender used to run the queries.</summary>
+    public IdentityGrpcService(ISender sender, ILogger<IdentityGrpcService> logger)
+    {
+        _sender = sender;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Returns the name, phone number and active flag of one user. Email is never returned (empty string)
+    /// so callers cannot collect it. Unknown or malformed ids fail with NotFound / InvalidArgument.
+    /// </summary>
+    public override async Task<GetUserByIdResponse> GetUserById(GetUserByIdRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.UserId, out var userId) || userId == Guid.Empty)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "user_id must be a non-empty GUID."));
+        }
+
+        var user = await _sender.Send(new GetUserBasicInfoQuery(userId), context.CancellationToken);
+        if (user == null)
+        {
+            _logger.LogInformation("gRPC GetUserById: user {UserId} not found", userId);
+            throw new RpcException(new Status(StatusCode.NotFound, $"User '{userId}' not found."));
+        }
+
+        return new GetUserByIdResponse
+        {
+            UserId = user.UserId.ToString(),
+            Email = string.Empty,
+            FullName = user.FullName,
+            PhoneNumber = user.PhoneNumber ?? string.Empty,
+            IsActive = user.IsActive,
+            Role = user.Role
+        };
+    }
+
+    /// <summary>
+    /// Lists every Staff account that is not locked (name and phone only, no email), sorted by name.
+    /// Parking uses it to offer lot owners the staff they can assign.
+    /// </summary>
+    public override async Task<ListActiveStaffResponse> ListActiveStaff(ListActiveStaffRequest request, ServerCallContext context)
+    {
+        var staff = await _sender.Send(new ListActiveStaffQuery(), context.CancellationToken);
+
+        var response = new ListActiveStaffResponse();
+        response.Staff.AddRange(staff
+            .Select(s => new StaffSummary
+            {
+                UserId = s.UserId.ToString(),
+                FullName = s.FullName,
+                PhoneNumber = s.PhoneNumber ?? string.Empty
+            }));
+        return response;
+    }
+
+    /// <summary>Token validation stays with the shared JWT + session middleware; this RPC is not offered.</summary>
+    public override Task<ValidateTokenResponse> ValidateToken(ValidateTokenRequest request, ServerCallContext context) =>
+        throw new RpcException(new Status(StatusCode.Unimplemented, "ValidateToken is not available; validate JWTs locally."));
+}

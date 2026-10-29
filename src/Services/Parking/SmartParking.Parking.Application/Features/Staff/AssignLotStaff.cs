@@ -1,0 +1,68 @@
+using FluentValidation;
+using MediatR;
+using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Interfaces;
+using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Interfaces;
+using DetailedBusinessRuleException = SmartParking.Parking.Application.Common.Models.Exceptions.BusinessRuleException;
+
+namespace SmartParking.Parking.Application.Features.Staff;
+
+/// <summary>
+/// The lot owner puts a staff member on duty at one of their lots. The caller must own the lot (checked by
+/// the API). Only active Staff accounts can be assigned, and only if they are not on duty at any lot.
+/// </summary>
+public record AssignLotStaffCommand(Guid LotId, Guid StaffUserId, string? Note, Guid ManagerId) : IRequest<LotStaffChangeResult>;
+
+/// <summary>
+/// The member as the staff page shows it, plus the lot name / code for the real-time notice to the staff member.
+/// </summary>
+public sealed record LotStaffChangeResult(LotStaffMemberDto Member, Guid LotId, string LotName, string LotCode);
+
+public class AssignLotStaffCommandValidator : AbstractValidator<AssignLotStaffCommand>
+{
+    public AssignLotStaffCommandValidator()
+    {
+        RuleFor(x => x.StaffUserId).NotEmpty().WithMessage(ManagerStaffMessages.StaffRequired);
+        RuleFor(x => x.Note).MaximumLength(500).WithMessage(ManagerStaffMessages.NoteTooLong);
+    }
+}
+
+public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotStaffChangeResult>
+{
+    private readonly IStaffDirectory _directory;
+    private readonly IStaffAssignmentWriter _writer;
+    private readonly IParkingLotRepository _lots;
+
+    public AssignLotStaffHandler(IStaffDirectory directory, IStaffAssignmentWriter writer, IParkingLotRepository lots)
+    {
+        _directory = directory;
+        _writer = writer;
+        _lots = lots;
+    }
+
+    /// <summary>
+    /// Checks the account with Identity (422 when it is not an active Staff, 503 when Identity is down), then
+    /// saves the assignment unless the person is already on duty somewhere (409).
+    /// </summary>
+    public async Task<LotStaffChangeResult> Handle(AssignLotStaffCommand request, CancellationToken cancellationToken)
+    {
+        var person = await _directory.FindAsync(request.StaffUserId, cancellationToken);
+        if (person == null || !person.IsActive || !string.Equals(person.Role, "Staff", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DetailedBusinessRuleException(ManagerStaffMessages.NotEligibleCode, "staffUserId", ManagerStaffMessages.NotEligible);
+        }
+
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note;
+        var assignment = StaffAssignment.Create(request.StaffUserId, request.LotId, request.ManagerId, note);
+        if (!await _writer.TryAddIfStaffUnassignedAsync(assignment, cancellationToken))
+        {
+            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned);
+        }
+
+        var lot = await _lots.GetByIdAsync(request.LotId, cancellationToken);
+        var member = new LotStaffMemberDto(
+            person.UserId, person.FullName, person.PhoneNumber, person.IsActive, assignment.AssignedFrom.UtcDateTime, assignment.Note);
+        return new LotStaffChangeResult(member, request.LotId, lot?.Name ?? string.Empty, lot?.Code ?? string.Empty);
+    }
+}
