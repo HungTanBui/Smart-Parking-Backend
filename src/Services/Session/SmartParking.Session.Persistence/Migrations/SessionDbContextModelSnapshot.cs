@@ -87,6 +87,16 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.Property<DateTime?>("ExitTimeUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<int>("ExtendedBlockMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(720);
+
+                    b.Property<long>("ExtendedBlockPriceVnd")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(75000L);
+
                     b.Property<int>("FirstBlockMinutes")
                         .HasColumnType("int");
 
@@ -115,8 +125,22 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("OvernightEnd")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasDefaultValue("06:00");
+
                     b.Property<long>("OvernightFeeVnd")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("OvernightStart")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasDefaultValue("22:00");
 
                     b.Property<Guid?>("OwnerUserId")
                         .HasColumnType("uniqueidentifier");

@@ -83,6 +83,24 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
         builder.Property(x => x.Notes)
             .HasMaxLength(500);
 
+        builder.Property(x => x.OvernightStart)
+            .HasMaxLength(5)
+            .HasDefaultValue("22:00")
+            .IsRequired();
+
+        builder.Property(x => x.OvernightEnd)
+            .HasMaxLength(5)
+            .HasDefaultValue("06:00")
+            .IsRequired();
+
+        builder.Property(x => x.ExtendedBlockMinutes)
+            .HasDefaultValue(720)
+            .IsRequired();
+
+        builder.Property(x => x.ExtendedBlockPriceVnd)
+            .HasDefaultValue(75000L)
+            .IsRequired();
+
         builder.Property(x => x.RowVersion)
             .IsRowVersion();
 

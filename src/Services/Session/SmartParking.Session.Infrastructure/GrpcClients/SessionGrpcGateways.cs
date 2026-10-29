@@ -49,7 +49,11 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
                 FirstBlockMinutes: response.FirstBlockMinutes > 0 ? response.FirstBlockMinutes : 90,
                 FirstBlockPriceVnd: response.FirstBlockPriceVnd > 0 ? response.FirstBlockPriceVnd : 30_000,
                 HourlyPriceVnd: response.HourlyPriceVnd > 0 ? response.HourlyPriceVnd : 10_000,
-                OvernightFeeVnd: response.OvernightFeeVnd > 0 ? response.OvernightFeeVnd : 50_000);
+                OvernightFeeVnd: response.OvernightFeeVnd >= 0 ? response.OvernightFeeVnd : 50_000,
+                ExtendedBlockMinutes: response.ExtendedBlockMinutes > 0 ? response.ExtendedBlockMinutes : 720,
+                ExtendedBlockPriceVnd: response.ExtendedBlockPriceVnd > 0 ? response.ExtendedBlockPriceVnd : 75_000,
+                OvernightStart: !string.IsNullOrWhiteSpace(response.OvernightStart) ? response.OvernightStart : "22:00",
+                OvernightEnd: !string.IsNullOrWhiteSpace(response.OvernightEnd) ? response.OvernightEnd : "06:00");
 
             return new SlotAvailabilityResult(
                 IsAvailable: response.IsAvailable,
@@ -106,7 +110,11 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
                 FirstBlockMinutes: response.FirstBlockMinutes > 0 ? response.FirstBlockMinutes : 90,
                 FirstBlockPriceVnd: response.FirstBlockPriceVnd > 0 ? response.FirstBlockPriceVnd : 30_000,
                 HourlyPriceVnd: response.HourlyPriceVnd > 0 ? response.HourlyPriceVnd : 10_000,
-                OvernightFeeVnd: response.OvernightFeeVnd > 0 ? response.OvernightFeeVnd : 50_000);
+                OvernightFeeVnd: response.OvernightFeeVnd >= 0 ? response.OvernightFeeVnd : 50_000,
+                ExtendedBlockMinutes: response.ExtendedBlockMinutes > 0 ? response.ExtendedBlockMinutes : 720,
+                ExtendedBlockPriceVnd: response.ExtendedBlockPriceVnd > 0 ? response.ExtendedBlockPriceVnd : 75_000,
+                OvernightStart: !string.IsNullOrWhiteSpace(response.OvernightStart) ? response.OvernightStart : "22:00",
+                OvernightEnd: !string.IsNullOrWhiteSpace(response.OvernightEnd) ? response.OvernightEnd : "06:00");
 
             return new OccupySlotResult(
                 Success: response.Success,
