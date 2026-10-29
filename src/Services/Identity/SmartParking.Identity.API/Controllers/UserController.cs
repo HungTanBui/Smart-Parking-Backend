@@ -7,6 +7,7 @@ using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
+using SmartParking.Identity.Application.Features.Users.Commands.LinkVneid;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 
@@ -42,7 +43,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            return Unauthorized(ApiResponse.FailureResult("User is not authenticated."));
+            return Unauthorized(ApiResponse.FailureResult(AuthMessages.UnauthorizedAccess));
         }
 
         var query = new GetProfileQuery(currentUserId.Value);
@@ -54,7 +55,8 @@ public class UserController : ApiControllerBase
             result.PhoneNumber,
             result.RoleName,
             result.AvatarUrl,
-            result.PasswordLastChanged
+            result.PasswordLastChanged,
+            result.IsVneidVerified
         );
 
         return Ok(ApiResponse<UserProfileResponse>.Ok(response, UserMessages.ProfileRetrievedSuccess));
@@ -80,7 +82,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            return Unauthorized(ApiResponse.FailureResult("User is not authenticated."));
+            return Unauthorized(ApiResponse.FailureResult(AuthMessages.UnauthorizedAccess));
         }
 
         var command = new UpdateProfileCommand(
@@ -99,10 +101,35 @@ public class UserController : ApiControllerBase
             result.PhoneNumber,
             result.RoleName,
             result.AvatarUrl,
-            result.PasswordLastChanged
+            result.PasswordLastChanged,
+            result.IsVneidVerified
         );
 
         return Ok(ApiResponse<UserProfileResponse>.Ok(response, UserMessages.ProfileUpdatedSuccess));
+    }
+
+    /// <summary>
+    /// Link VNeID to the current account using the code from the VNeID callback (PKCE).
+    /// </summary>
+    /// <param name="request">Authorization code, PKCE verifier, redirect URI and nonce from the VNeID callback.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A success message, or 401 when the user is not authenticated.</returns>
+    [HttpPost("profile/vneid")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> LinkVneid([FromBody] LinkVneidRequest request, CancellationToken cancellationToken)
+    {
+        var currentUserId = User.GetUserId();
+        if (!currentUserId.HasValue)
+        {
+            return Unauthorized(ApiResponse.FailureResult(AuthMessages.UnauthorizedAccess));
+        }
+
+        await _sender.Send(new LinkVneidCommand(
+            currentUserId.Value, request.Code, request.CodeVerifier, request.RedirectUri, request.Nonce), cancellationToken);
+
+        return Ok(ApiResponse.SuccessResult("VNeID account successfully linked."));
     }
 
     /// <summary>
@@ -121,7 +148,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            return Unauthorized(ApiResponse.FailureResult("User is not authenticated."));
+            return Unauthorized(ApiResponse.FailureResult(AuthMessages.UnauthorizedAccess));
         }
 
         var command = new ChangePasswordCommand(currentUserId.Value, request.OldPassword, request.NewPassword);
@@ -131,20 +158,30 @@ public class UserController : ApiControllerBase
     }
 
     /// <summary>
-    /// Retrieves a list of users with the 'Staff' role for personnel administration and lot assignment.
+    /// Retrieves a paginated list of users with the 'Staff' role for personnel administration and lot assignment.
+    /// Supports pagination (default pageSize: 6), search, and filtering by assignment status or parking lot.
     /// </summary>
-    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>An action result containing an ApiResponse with the read-only list of staff users.</returns>
     [HttpGet("staff")]
     [Authorize(Roles = "Admin,Manager")]
-    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.StaffUserResult>>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetStaffUsers(CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(ApiResponse<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.PagedStaffResultDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetStaffUsers(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 6,
+        [FromQuery] string? search = null,
+        [FromQuery] string? parkingLotId = null,
+        [FromQuery] bool? isAssigned = null,
+        CancellationToken cancellationToken = default)
     {
         var result = await _sender.Send(
-            new SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.GetStaffUsersQuery(),
+            new SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.GetStaffUsersQuery(
+                page,
+                pageSize,
+                search,
+                parkingLotId,
+                isAssigned),
             cancellationToken);
 
-        return Ok(ApiResponse<IReadOnlyList<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.StaffUserResult>>.Ok(
+        return Ok(ApiResponse<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.PagedStaffResultDto>.Ok(
             result,
             UserMessages.StaffListRetrievedSuccess));
     }

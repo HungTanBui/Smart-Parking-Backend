@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Identity.API.Extensions;
+using SmartParking.Identity.API.Grpc;
 using SmartParking.Identity.Application;
 using SmartParking.Identity.Infrastructure;
 using SmartParking.Identity.Persistence;
@@ -223,6 +225,7 @@ if (jwtSettings != null && !string.IsNullOrEmpty(jwtSettings.Secret))
 }
 
 builder.Services.AddAuthorization();
+builder.Services.AddVneidRateLimit();
 
 // =============================================
 // Build & Configure Pipeline
@@ -270,9 +273,13 @@ app.UseHttpsRedirection();
 app.UseCors("AllowAll");
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // Map REST Controllers
 app.MapControllers();
+
+// Map gRPC services
+app.MapGrpcService<IdentityGrpcService>();
 
 // Health check endpoint
 app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "Identity" }));

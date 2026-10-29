@@ -159,6 +159,11 @@ public static class DotEnv
                     if (!string.IsNullOrWhiteSpace(val))
                         Environment.SetEnvironmentVariable("ConnectionStrings__ParkingDb", val);
                     break;
+                case "IDENTITY_GRPC_URL":
+                    // Where other services reach Identity gRPC (staff names for the lot owner's staff page)
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("GrpcServices__IdentityUrl", val);
+                    break;
                 case "VEHICLE_MAX_PER_USER":
                     Environment.SetEnvironmentVariable("VehicleSettings__MaxVehiclesPerUser", val);
                     break;
