@@ -118,13 +118,14 @@ public class UserControllerTests
     {
         var staffList = new List<StaffUserResult>
         {
-            new(Guid.NewGuid(), "staff1@gmail.com", "Staff One", "0901234567", null, true, "Staff", DateTime.UtcNow)
+            new(Guid.NewGuid(), "staff1@gmail.com", "Staff One", "0901234567", null, true, "Staff", DateTime.UtcNow, null)
         };
+        var pagedResult = new PagedStaffResultDto(staffList, 1, 6, 1, 1);
 
         _senderMock.Setup(s => s.Send(It.IsAny<GetStaffUsersQuery>(), It.IsAny<CancellationToken>()))
-                   .ReturnsAsync(staffList);
+                   .ReturnsAsync(pagedResult);
 
-        var response = await _controller.GetStaffUsers(CancellationToken.None);
+        var response = await _controller.GetStaffUsers(cancellationToken: CancellationToken.None);
 
         var okResult = response as OkObjectResult;
         okResult.Should().NotBeNull();
