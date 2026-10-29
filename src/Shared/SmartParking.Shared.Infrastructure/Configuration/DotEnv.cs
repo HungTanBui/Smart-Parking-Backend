@@ -133,6 +133,10 @@ public static class DotEnv
                 case "ADMIN_PHONE":
                     Environment.SetEnvironmentVariable("DefaultAdmin__PhoneNumber", val);
                     break;
+                case "STAFF_PASSWORD":
+                    Environment.SetEnvironmentVariable("DefaultStaff__Password", val);
+                    Environment.SetEnvironmentVariable("DefaultStaff2__Password", val);
+                    break;
 
                 case "SUPABASE_URL":
                     Environment.SetEnvironmentVariable("SupabaseSettings__Url", val);

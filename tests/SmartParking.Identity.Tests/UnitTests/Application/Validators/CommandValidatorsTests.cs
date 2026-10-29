@@ -1,5 +1,6 @@
 using FluentAssertions;
 using FluentValidation.TestHelper;
+using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Auth.Commands.GoogleLogin;
 using SmartParking.Identity.Application.Features.Auth.Commands.ResendCode;
 using SmartParking.Identity.Application.Features.Auth.Commands.VerifyEmail;
@@ -9,6 +10,9 @@ using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.Application.Validators;
 
+/// <summary>
+/// Functional unit tests for identity command validators.
+/// </summary>
 public class CommandValidatorsTests
 {
     [Fact]
@@ -17,7 +21,7 @@ public class CommandValidatorsTests
         var validator = new VerifyEmailCommandValidator();
 
         // Valid
-        var valid = new VerifyEmailCommand("user@test.com", "123456");
+        var valid = new VerifyEmailCommand("user@gmail.com", "123456");
         validator.TestValidate(valid).ShouldNotHaveAnyValidationErrors();
 
         // Invalid Email
@@ -27,11 +31,11 @@ public class CommandValidatorsTests
             .ShouldHaveValidationErrorFor(x => x.Email);
 
         // Invalid Code
-        validator.TestValidate(new VerifyEmailCommand("user@test.com", ""))
+        validator.TestValidate(new VerifyEmailCommand("user@gmail.com", ""))
             .ShouldHaveValidationErrorFor(x => x.Code);
-        validator.TestValidate(new VerifyEmailCommand("user@test.com", "123"))
+        validator.TestValidate(new VerifyEmailCommand("user@gmail.com", "123"))
             .ShouldHaveValidationErrorFor(x => x.Code);
-        validator.TestValidate(new VerifyEmailCommand("user@test.com", "12345a"))
+        validator.TestValidate(new VerifyEmailCommand("user@gmail.com", "12345a"))
             .ShouldHaveValidationErrorFor(x => x.Code);
     }
 
@@ -40,7 +44,7 @@ public class CommandValidatorsTests
     {
         var validator = new ResendCodeCommandValidator();
 
-        validator.TestValidate(new ResendCodeCommand("user@test.com"))
+        validator.TestValidate(new ResendCodeCommand("user@gmail.com"))
             .ShouldNotHaveAnyValidationErrors();
 
         validator.TestValidate(new ResendCodeCommand(""))
@@ -101,9 +105,14 @@ public class CommandValidatorsTests
     {
         var validator = new UpdateProfileCommandValidator();
 
-        // Valid
-        var valid = new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", null);
+        // Valid with supported email domain
+        var valid = new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", null, Email: "john.doe@gmail.com");
         validator.TestValidate(valid).ShouldNotHaveAnyValidationErrors();
+
+        // Unsupported email domain rejected
+        validator.TestValidate(new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", null, Email: "john.doe@yahoo.com"))
+            .ShouldHaveValidationErrorFor(x => x.Email)
+            .WithErrorMessage(AuthMessages.EmailDomainNotSupported);
 
         // Empty UserId
         validator.TestValidate(new UpdateProfileCommand(Guid.Empty, "John Doe", "0987654321", null))

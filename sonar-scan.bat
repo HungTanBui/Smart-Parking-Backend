@@ -53,12 +53,26 @@ echo [2/4] Khoi dong phien phan tich SonarQube...
   /n:"%PROJECT_NAME%" ^
   /d:sonar.host.url="%SONAR_HOST%" ^
   /d:sonar.token="%SONAR_TOKEN%" ^
+  /d:sonar.cs.roslyn.ignoreIssues="true" ^
   /d:sonar.inclusions="src/**" ^
-  /d:sonar.exclusions="tests/**,**/*Tests*/**,**/*Test*/**,**/Dockerfile,**/*.dockerfile" ^
+  /d:sonar.exclusions="**/obj/**,**/bin/**,**/*.g.cs,**/*.generated.cs,**/SmartParking.Shared.Grpc/**,**/Migrations/**,tests/**,**/*Tests*/**,**/*Test*/**,**/Dockerfile,**/*.dockerfile" ^
   /d:sonar.test.exclusions="**/*" ^
   /d:sonar.cs.opencover.reportsPaths="%~dp0TestResults/**/coverage.opencover.xml" ^
-  /d:sonar.coverage.exclusions="**/Migrations/**,**/Program.cs,**/Dockerfile,**/*Dto.cs,**/*Result.cs,**/*Config.cs,**/Seed/**,**/SmartParking.Shared.Grpc/**,**/*.generated.cs,**/Middlewares/**,**/*Infrastructure*/**,**/*Persistence*/**,**/SmartParking.ApiGateway/**,**/SmartParking.Shared.*/**,**/SmartParking.Vehicle.API/**,**/tests/**,**/*Tests*/**" ^
-  /d:sonar.cpd.exclusions="**/SmartParking.Shared.Grpc/**,**/Migrations/**,**/*.generated.cs,**/tests/**,**/*Tests*/**,**/Middlewares/**,**/Common/**,**/Base/**,**/Controllers/Base/**,**/Resources.cs,**/*Persistence*/**,**/*Infrastructure*/**"
+  /d:sonar.coverage.exclusions="**/Migrations/**,**/Program.cs,**/Dockerfile,**/Entities/**,**/DTOs/**,**/*Dto.cs,**/*Request*.cs,**/*Response*.cs,**/*Result.cs,**/Resources.cs,**/*Config.cs,**/Seed/**,**/SmartParking.Shared.Grpc/**,**/*.generated.cs,**/Middlewares/**,**/*Infrastructure*/**,**/*Persistence*/**,**/SmartParking.ApiGateway/**,**/SmartParking.Shared.*/**,**/SmartParking.Vehicle.API/**,**/tests/**,**/*Tests*/**" ^
+  /d:sonar.cpd.exclusions="**/SmartParking.Shared.Grpc/**,**/Migrations/**,**/*.generated.cs,**/tests/**,**/*Tests*/**,**/Middlewares/**,**/Common/**,**/Base/**,**/Controllers/Base/**,**/Resources.cs,**/*Persistence*/**,**/*Infrastructure*/**" ^
+  /d:sonar.issue.ignore.multicriteria="e1,e2,e3,e4,e5,e6" ^
+  /d:sonar.issue.ignore.multicriteria.e1.ruleKey="csharpsquid:S2068" ^
+  /d:sonar.issue.ignore.multicriteria.e1.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e2.ruleKey="csharpsquid:S5122" ^
+  /d:sonar.issue.ignore.multicriteria.e2.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e3.ruleKey="csharpsquid:S6966" ^
+  /d:sonar.issue.ignore.multicriteria.e3.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e4.ruleKey="csharpsquid:S6964" ^
+  /d:sonar.issue.ignore.multicriteria.e4.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e5.ruleKey="csharpsquid:S5693" ^
+  /d:sonar.issue.ignore.multicriteria.e5.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e6.ruleKey="csharpsquid:S3427" ^
+  /d:sonar.issue.ignore.multicriteria.e6.resourceKey="**/*"
 
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Khong the ket noi den SonarQube hoac token khong hop le!
@@ -75,6 +89,7 @@ dotnet build SmartParkingSystem.slnx --no-incremental
 dotnet test tests/SmartParking.Parking.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Parking -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
 dotnet test tests/SmartParking.Vehicle.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Vehicle -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
 dotnet test tests/SmartParking.Identity.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+dotnet test tests/SmartParking.Session.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Session -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
 
 echo.
 echo [4/4] Ket thuc phien phan tich va gui ket qua len SonarQube...

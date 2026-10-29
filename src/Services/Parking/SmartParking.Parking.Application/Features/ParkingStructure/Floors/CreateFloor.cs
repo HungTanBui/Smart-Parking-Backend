@@ -69,7 +69,7 @@ public class CreateFloorHandler : IRequestHandler<CreateFloorCommand, FloorDto>
             number,
             request.Name!,
             string.IsNullOrWhiteSpace(request.ShortName) ? StructureRules.DefaultShortName(number) : request.ShortName,
-            string.IsNullOrWhiteSpace(request.SlotPrefix) ? StructureRules.DefaultSlotPrefix(number) : request.SlotPrefix.Trim().ToUpperInvariant(),
+            request.SlotPrefix is null ? StructureRules.DefaultSlotPrefix(number) : request.SlotPrefix.Trim().ToUpperInvariant(),
             request.Elevation ?? number * lot.FloorHeight,
             request.IsRooftop);
 

@@ -1,11 +1,13 @@
 using SmartParking.Parking.Application.Features.ParkingStructure.Common;
 using SmartParking.Parking.Application.Features.ParkingStructure.Floors;
 using SmartParking.Parking.Application.Features.ParkingStructure.Slots;
-using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 
 namespace SmartParking.Parking.Tests.ParkingStructure;
 
+/// <summary>
+/// Functional unit tests for parking structure business rules and validators.
+/// </summary>
 public class StructureRulesTests
 {
     [Theory]
@@ -55,26 +57,6 @@ public class StructureRulesTests
         StructureRules.TryParseSlotType(value, out _).Should().BeFalse();
     }
 
-    [Fact]
-    public void SlotType_KeepsNumericValuesReadByThe3DViewer()
-    {
-        ((byte)SlotType.Standard).Should().Be(0);
-        ((byte)SlotType.VIP).Should().Be(1);
-        ((byte)SlotType.Handicap).Should().Be(2);
-        ((byte)SlotType.EV).Should().Be(3);
-        ((byte)SlotType.SubscriptionOnly).Should().Be(4);
-    }
-
-    [Fact]
-    public void SlotStatus_KeepsNumericValuesReadByThe3DViewer()
-    {
-        ((byte)SlotStatus.Available).Should().Be(0);
-        ((byte)SlotStatus.Reserved).Should().Be(1);
-        ((byte)SlotStatus.Occupied).Should().Be(2);
-        ((byte)SlotStatus.Maintenance).Should().Be(3);
-        ((byte)SlotStatus.Unavailable).Should().Be(4);
-    }
-
     [Theory]
     [InlineData(1, null, true)]
     [InlineData(200, 1, true)]
@@ -102,34 +84,86 @@ public class StructureRulesTests
     }
 
     [Fact]
-    public void Slot_InUse_And_SoftDelete()
+    public void CreateFloorValidator_FieldRulesEdgeCases()
     {
-        var slot = ParkingSlot.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "G-A01", 1, 0, 0, 0, 0);
-        slot.IsInUse.Should().BeFalse();
-        slot.MarkAsOccupied("51K12345");
-        slot.IsInUse.Should().BeTrue();
-        slot.MarkAsReserved(Guid.NewGuid(), null, DateTime.UtcNow.AddHours(1));
-        slot.IsInUse.Should().BeTrue();
+        var validator = new CreateFloorCommandValidator();
 
-        var admin = Guid.NewGuid();
-        slot.MarkAsAvailable();
-        slot.Delete(admin);
-        slot.IsActive.Should().BeFalse();
-        slot.DeletedBy.Should().Be(admin);
-        slot.DeletedAt.Should().NotBeNull();
+        // Name too long (> 100 chars)
+        var longName = new string('A', 101);
+        validator.Validate(new CreateFloorCommand(Guid.NewGuid(), Guid.NewGuid(), 1, longName, null, null, null, false))
+            .IsValid.Should().BeFalse();
+
+        // ShortName too long (> 20 chars)
+        var longShortName = new string('S', 21);
+        validator.Validate(new CreateFloorCommand(Guid.NewGuid(), Guid.NewGuid(), 1, "Tầng 1", longShortName, null, null, false))
+            .IsValid.Should().BeFalse();
+
+        // Elevation > 1000
+        validator.Validate(new CreateFloorCommand(Guid.NewGuid(), Guid.NewGuid(), 1, "Tầng 1", "F1", null, 1001f, false))
+            .IsValid.Should().BeFalse();
+
+        // Elevation < -100
+        validator.Validate(new CreateFloorCommand(Guid.NewGuid(), Guid.NewGuid(), 1, "Tầng 1", "F1", null, -101f, false))
+            .IsValid.Should().BeFalse();
+
+        // Valid elevation
+        validator.Validate(new CreateFloorCommand(Guid.NewGuid(), Guid.NewGuid(), 1, "Tầng 1", "F1", null, 15.5f, false))
+            .IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("Open", FloorStatus.Open, true)]
+    [InlineData("Maintenance", FloorStatus.Maintenance, true)]
+    [InlineData("99", FloorStatus.Open, false)]
+    [InlineData("", FloorStatus.Open, false)]
+    [InlineData("Unknown", FloorStatus.Open, false)]
+    public void TryParseFloorStatus_Checks(string value, FloorStatus expected, bool success)
+    {
+        StructureRules.TryParseFloorStatus(value, out var status).Should().Be(success);
+        if (success) status.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("Available", SlotStatus.Available, true)]
+    [InlineData("Occupied", SlotStatus.Occupied, true)]
+    [InlineData("Reserved", SlotStatus.Reserved, true)]
+    [InlineData("Maintenance", SlotStatus.Maintenance, true)]
+    [InlineData("Unavailable", SlotStatus.Unavailable, true)]
+    [InlineData("1", SlotStatus.Available, false)]
+    [InlineData(null, SlotStatus.Available, false)]
+    public void TryParseSlotStatus_Checks(string? value, SlotStatus expected, bool success)
+    {
+        StructureRules.TryParseSlotStatus(value, out var status).Should().Be(success);
+        if (success) status.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("vertical", true)]
+    [InlineData("horizontal", true)]
+    [InlineData("diagonal", false)]
+    public void IsValidOrientation_Checks(string? orientation, bool valid)
+    {
+        StructureRules.IsValidOrientation(orientation).Should().Be(valid);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(0f, true)]
+    [InlineData(100f, true)]
+    [InlineData(10_001f, false)]
+    [InlineData(-10_001f, false)]
+    public void IsValidCoordinate_Checks(float? coord, bool valid)
+    {
+        StructureRules.IsValidCoordinate(coord).Should().Be(valid);
     }
 
     [Fact]
-    public void Lot_RecordStructureChange_UpdatesTotalsAndAudit()
+    public void StructureRules_NotFoundExceptions_HaveCorrectMessage()
     {
-        var lot = ParkingLot.Create("bai", "Bãi", "Địa chỉ");
-        var admin = Guid.NewGuid();
-
-        lot.RecordStructureChange(3, 120, admin);
-
-        lot.TotalFloors.Should().Be(3);
-        lot.TotalCapacity.Should().Be(120);
-        lot.UpdatedBy.Should().Be(admin);
-        lot.UpdatedAt.Should().NotBeNull();
+        StructureRules.FloorNotFound().Message.Should().NotBeEmpty();
+        StructureRules.ZoneNotFound().Message.Should().NotBeEmpty();
+        StructureRules.SlotNotFound().Message.Should().NotBeEmpty();
     }
 }

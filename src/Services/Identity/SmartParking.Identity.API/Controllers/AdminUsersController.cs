@@ -21,6 +21,7 @@ namespace SmartParking.Identity.API.Controllers;
 /// Controller quản lý danh sách người dùng và phân quyền hệ thống dành riêng cho Quản trị viên (Admin).
 /// </summary>
 [ApiController]
+[Route("api/v1/admin/users")]
 [Route("api/admin/users")]
 [Authorize(Roles = Roles.Admin)]
 public class AdminUsersController : ApiControllerBase
@@ -47,7 +48,7 @@ public class AdminUsersController : ApiControllerBase
     [ProducesResponseType(typeof(ApiResponse<PagedUsersResultDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUsers(
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 7,
+        [FromQuery] int pageSize = 6,
         [FromQuery] string? search = null,
         [FromQuery] string? role = null,
         [FromQuery] string? status = null,

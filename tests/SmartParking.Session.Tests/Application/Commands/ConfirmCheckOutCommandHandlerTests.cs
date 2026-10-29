@@ -1,0 +1,329 @@
+using FluentAssertions;
+using Moq;
+using SmartParking.Session.Application.Common.Exceptions;
+using SmartParking.Session.Application.Common.Interfaces;
+using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
+using SmartParking.Session.Domain.Entities;
+using SmartParking.Session.Domain.Enums;
+using SmartParking.Session.Domain.Interfaces;
+using SmartParking.Session.Domain.ValueObjects;
+using Xunit;
+
+namespace SmartParking.Session.Tests.Application.Commands;
+
+/// <summary>
+/// Unit tests for <see cref="ConfirmCheckOutCommandHandler"/>.
+/// </summary>
+public class ConfirmCheckOutCommandHandlerTests
+{
+    private readonly Mock<IParkingSessionRepository> _sessionRepositoryMock = new();
+    private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
+    private readonly Mock<ISessionImageStorage> _imageStorageMock = new();
+    private readonly Mock<IParkingLotGrpcGateway> _parkingLotGatewayMock = new();
+    private readonly ConfirmCheckOutCommandHandler _handler;
+
+    /// <summary>
+    /// Initializes test dependencies and the handler under test.
+    /// </summary>
+    public ConfirmCheckOutCommandHandlerTests()
+    {
+        _handler = new ConfirmCheckOutCommandHandler(
+            _sessionRepositoryMock.Object,
+            _unitOfWorkMock.Object,
+            _imageStorageMock.Object,
+            _parkingLotGatewayMock.Object);
+    }
+
+    /// <summary>
+    /// Helper method to create an active test parking session.
+    /// </summary>
+    /// <param name="lotId">Optional lot ID.</param>
+    /// <returns>A new active parking session instance.</returns>
+    private static ParkingSession CreateActiveSession(Guid? lotId = null)
+    {
+        return ParkingSession.CreateCheckIn(
+            id: Guid.NewGuid(),
+            parkingLotId: lotId ?? Guid.NewGuid(),
+            slotId: Guid.NewGuid(),
+            slotCode: "G-A01",
+            entryLicensePlate: "51K-882.99",
+            entryFullImagePath: "sessions/test/entry-full.jpg",
+            entryCroppedPlatePath: "sessions/test/entry-plate.jpg",
+            entryConfidence: 95.0,
+            entryAutoAccepted: true,
+            pricing: SessionPricingSnapshot.Default,
+            entryTimeUtc: DateTime.UtcNow.AddMinutes(-60));
+    }
+
+    /// <summary>
+    /// Tests that checkout with a valid SessionId completes session and releases the slot.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WithSessionId_ShouldCompleteCheckOutAndReleaseSlot()
+    {
+        // Arrange
+        var lotId = Guid.NewGuid();
+        var session = CreateActiveSession(lotId);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        _imageStorageMock
+            .Setup(s => s.UploadAsync(session.Id, "exit-full", It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("sessions/test/exit-full.jpg");
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: session.Id,
+            EntryLicensePlate: "51K-882.99",
+            ExitLicensePlate: "51K-882.99",
+            AssignedSlot: "G-A01",
+            Confidence: 95.0,
+            TotalFeeVnd: 30_000,
+            FullImageBytes: new byte[] { 0x1, 0x2 },
+            FullImageContentType: "image/jpeg",
+            CroppedPlateDataUrl: null,
+            ParkingLotId: lotId,
+            StaffUserId: Guid.NewGuid(),
+            StaffName: "Staff User");
+
+        // Act
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.Should().NotBeNull();
+        result.Status.Should().Be(ParkingSessionStatus.Completed.ToString());
+        result.TotalFeeVnd.Should().Be(30_000);
+
+        _sessionRepositoryMock.Verify(r => r.UpdateAsync(session, It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _parkingLotGatewayMock.Verify(g => g.ReleaseSlotAsync(session.SlotId, session.SlotCode, session.ParkingLotId, session.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// Tests fallback lookup by EntryLicensePlate when SessionId is not provided.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WithFallbackToEntryPlate_ShouldFindSessionAndCheckOut()
+    {
+        // Arrange
+        var lotId = Guid.NewGuid();
+        var session = CreateActiveSession(lotId);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: null,
+            EntryLicensePlate: "51K-882.99",
+            ExitLicensePlate: "51K-882.99",
+            AssignedSlot: null,
+            Confidence: 90.0,
+            TotalFeeVnd: null,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: lotId);
+
+        // Act
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.Should().NotBeNull();
+        result.Id.Should().Be(session.Id);
+    }
+
+    /// <summary>
+    /// Tests fallback lookup by ExitLicensePlate when EntryLicensePlate is empty.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WithFallbackToExitPlate_ShouldFindSessionAndCheckOut()
+    {
+        // Arrange
+        var lotId = Guid.NewGuid();
+        var session = CreateActiveSession(lotId);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: null,
+            EntryLicensePlate: string.Empty,
+            ExitLicensePlate: "51K-882.99",
+            AssignedSlot: null,
+            Confidence: 90.0,
+            TotalFeeVnd: null,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: lotId);
+
+        // Act
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.Should().NotBeNull();
+        result.Id.Should().Be(session.Id);
+    }
+
+    /// <summary>
+    /// Tests fallback lookup by AssignedSlot when license plates fail to match.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WithFallbackToAssignedSlot_ShouldFindSessionAndCheckOut()
+    {
+        // Arrange
+        var lotId = Guid.NewGuid();
+        var session = CreateActiveSession(lotId);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveBySlotCodeAsync("G-A01", lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: null,
+            EntryLicensePlate: string.Empty,
+            ExitLicensePlate: "UNKNOWN",
+            AssignedSlot: "G-A01",
+            Confidence: 50.0,
+            TotalFeeVnd: null,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: lotId);
+
+        // Act
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.Should().NotBeNull();
+        result.Id.Should().Be(session.Id);
+    }
+
+    /// <summary>
+    /// Tests that NotFoundException is thrown if no active session is found.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenSessionNotFound_ShouldThrowNotFoundException()
+    {
+        // Arrange
+        var command = new ConfirmCheckOutCommand(
+            SessionId: Guid.NewGuid(),
+            EntryLicensePlate: "51K-999.99",
+            ExitLicensePlate: "51K-999.99",
+            AssignedSlot: null,
+            Confidence: 90.0,
+            TotalFeeVnd: null,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<NotFoundException>(() => _handler.Handle(command, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Tests that ConflictException is thrown if the session belongs to another parking lot.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenSessionBelongsToDifferentLot_ShouldThrowConflictException()
+    {
+        // Arrange
+        var actualLotId = Guid.NewGuid();
+        var differentLotId = Guid.NewGuid();
+        var session = CreateActiveSession(actualLotId);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: session.Id,
+            EntryLicensePlate: "51K-882.99",
+            ExitLicensePlate: "51K-882.99",
+            AssignedSlot: null,
+            Confidence: 90.0,
+            TotalFeeVnd: null,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: differentLotId);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<ConflictException>(() => _handler.Handle(command, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Tests that ConflictException is thrown if the session has already been completed.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenSessionAlreadyCompleted_ShouldThrowConflictException()
+    {
+        // Arrange
+        var lotId = Guid.NewGuid();
+        var session = CreateActiveSession(lotId);
+        session.CompleteCheckOut("51K-882.99", null, null, 95.0);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: session.Id,
+            EntryLicensePlate: "51K-882.99",
+            ExitLicensePlate: "51K-882.99",
+            AssignedSlot: null,
+            Confidence: 90.0,
+            TotalFeeVnd: null,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: lotId);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<ConflictException>(() => _handler.Handle(command, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Tests that cropped exit plate data URL is uploaded when present.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WithCroppedExitPlateDataUrl_ShouldUploadCroppedExitImage()
+    {
+        // Arrange
+        var lotId = Guid.NewGuid();
+        var session = CreateActiveSession(lotId);
+        var base64Data = Convert.ToBase64String(new byte[] { 0x5, 0x6 });
+        var dataUrl = $"data:image/png;base64,{base64Data}";
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        _imageStorageMock
+            .Setup(s => s.UploadAsync(session.Id, "exit-plate", It.IsAny<byte[]>(), "image/png", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("sessions/test/exit-plate.png");
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: session.Id,
+            EntryLicensePlate: "51K-882.99",
+            ExitLicensePlate: "51K-882.99",
+            AssignedSlot: null,
+            Confidence: 95.0,
+            TotalFeeVnd: null,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: dataUrl,
+            ParkingLotId: lotId);
+
+        // Act
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.Should().NotBeNull();
+        _imageStorageMock.Verify(s => s.UploadAsync(session.Id, "exit-plate", It.IsAny<byte[]>(), "image/png", It.IsAny<CancellationToken>()), Times.Once);
+    }
+}
+

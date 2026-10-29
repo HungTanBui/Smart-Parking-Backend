@@ -245,7 +245,7 @@ public class StaffAssignmentsController : ApiControllerBase
         var currentAssignments = await _assignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken);
         foreach (var prev in currentAssignments)
         {
-            prev.Deactivate(now, $"Điều chuyển sang bãi {targetLot.Name}: {request.Note}");
+            prev.Deactivate(now, $"Điều chuyển sang bãi {targetLot.Name}");
             await _assignmentRepository.UpdateAsync(prev, cancellationToken);
         }
 

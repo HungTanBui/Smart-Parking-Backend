@@ -32,9 +32,8 @@ public class ManagerRoleApiTests : ParkingApiTestBase
 
     private static string Dashboard(Guid lotId, string query = "") => $"{ManagerBase}/{lotId}/dashboard{query}";
 
-    // Slot status changes require a signed-in Staff / Admin / Manager since the staff check-in work.
-    private Task<ApiResult<object>> PatchSlotStatusAsync(Guid lotId, string code, int status) =>
-        PatchAsync<object>($"/api/v1/slots/{code}/status?lotId={lotId}", new { status, plateNumber = "51K12345" }, NewUser("Staff"));
+    private Task<ApiResult<object>> PatchSlotStatusAsync(Guid lotId, string code, int status, TestUser? user = null) =>
+        PatchAsync<object>($"/api/v1/slots/{code}/status?lotId={lotId}", new { status, plateNumber = "51K12345" }, user ?? NewAdmin());
 
     // ── Roles ───────────────────────────────────────────────────────────
 

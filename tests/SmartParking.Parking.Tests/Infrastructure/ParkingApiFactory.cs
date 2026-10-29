@@ -52,6 +52,8 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
             RemoveAll(services, typeof(ILotStatusChangedNotifier));
             services.AddSingleton<ILotStatusChangedNotifier>(Notifier);
 
+            services.PostConfigure<SessionValidationOptions>(o => o.AllowWhenRedisUnavailable = false);
+
             // Staff names: no Identity gRPC in tests
             RemoveAll(services, typeof(IStaffDirectory));
             services.AddSingleton<IStaffDirectory>(StaffDirectory);

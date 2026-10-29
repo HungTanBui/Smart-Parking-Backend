@@ -67,7 +67,7 @@ public class ParkingSessionRepository : IParkingSessionRepository
     {
         var code = slotCode.Trim().ToUpperInvariant();
         var query = _context.ParkingSessions
-            .Where(x => x.Status == ParkingSessionStatus.Active && x.SlotCode == code);
+            .Where(x => x.Status == ParkingSessionStatus.Active && (x.SlotCode == code || x.SlotCode.EndsWith(code) || code.EndsWith(x.SlotCode)));
 
         if (parkingLotId.HasValue && parkingLotId.Value != Guid.Empty)
         {
@@ -231,22 +231,4 @@ public class ParkingSessionRepository : IParkingSessionRepository
         _context.ParkingSessions.Update(session);
         return Task.CompletedTask;
     }
-}
-
-public class UnitOfWork : IUnitOfWork
-{
-    private readonly SessionDbContext _context;
-
-    public UnitOfWork(SessionDbContext context)
-    {
-        _context = context;
-    }
-
-    /// <summary>
-    /// Commits all pending entity changes to the database within a transaction.
-    /// </summary>
-    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>The number of state entries written to the database.</returns>
-    public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
-        _context.SaveChangesAsync(cancellationToken);
 }

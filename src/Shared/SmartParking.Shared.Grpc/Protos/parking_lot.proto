@@ -11,6 +11,7 @@ service ParkingLotGrpc {
   rpc OccupySlot (OccupySlotRequest) returns (OccupySlotResponse);
   rpc ReleaseSlot (ReleaseSlotRequest) returns (ReleaseSlotResponse);
   rpc CheckStaffLotAssignment (CheckStaffLotAssignmentRequest) returns (CheckStaffLotAssignmentResponse);
+  rpc GetActiveStaffAssignments (GetActiveStaffAssignmentsRequest) returns (GetActiveStaffAssignmentsResponse);
 }
 
 message GetParkingLotByIdRequest {
@@ -44,6 +45,10 @@ message CheckSlotAvailabilityResponse {
   int64 first_block_price_vnd = 9;
   int64 hourly_price_vnd = 10;
   int64 overnight_fee_vnd = 11;
+  int32 extended_block_minutes = 12;
+  int64 extended_block_price_vnd = 13;
+  string overnight_start = 14;
+  string overnight_end = 15;
 }
 
 message ReserveSlotRequest {
@@ -75,6 +80,10 @@ message OccupySlotResponse {
   int64 first_block_price_vnd = 9;
   int64 hourly_price_vnd = 10;
   int64 overnight_fee_vnd = 11;
+  int32 extended_block_minutes = 12;
+  int64 extended_block_price_vnd = 13;
+  string overnight_start = 14;
+  string overnight_end = 15;
 }
 
 message ReleaseSlotRequest {
@@ -100,3 +109,19 @@ message CheckStaffLotAssignmentResponse {
   string lot_name = 3;
 }
 
+message StaffAssignmentInfo {
+  string assignment_id = 1;
+  string staff_user_id = 2;
+  string parking_lot_id = 3;
+  string lot_name = 4;
+  string lot_code = 5;
+  string assigned_from = 6;
+}
+
+message GetActiveStaffAssignmentsRequest {
+  repeated string staff_user_ids = 1;
+}
+
+message GetActiveStaffAssignmentsResponse {
+  repeated StaffAssignmentInfo assignments = 1;
+}

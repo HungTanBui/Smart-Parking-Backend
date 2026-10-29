@@ -9,7 +9,11 @@ public sealed record SessionPricingSnapshot(
     int FirstBlockMinutes,
     long FirstBlockPriceVnd,
     long HourlyPriceVnd,
-    long OvernightFeeVnd)
+    long OvernightFeeVnd,
+    int ExtendedBlockMinutes = 720,
+    long ExtendedBlockPriceVnd = 75_000,
+    string OvernightStart = "22:00",
+    string OvernightEnd = "06:00")
 {
     public static readonly SessionPricingSnapshot Default = new(
         GraceMinutes: 15,
@@ -17,7 +21,11 @@ public sealed record SessionPricingSnapshot(
         FirstBlockMinutes: 90,
         FirstBlockPriceVnd: 30_000,
         HourlyPriceVnd: 10_000,
-        OvernightFeeVnd: 50_000);
+        OvernightFeeVnd: 50_000,
+        ExtendedBlockMinutes: 720,
+        ExtendedBlockPriceVnd: 75_000,
+        OvernightStart: "22:00",
+        OvernightEnd: "06:00");
 }
 
 /// <summary>
@@ -53,23 +61,96 @@ public static class SessionFeeCalculator
         var firstBlockMins = pricing.FirstBlockMinutes > 0 ? pricing.FirstBlockMinutes : 90;
         var firstBlockPrice = pricing.FirstBlockPriceVnd > 0 ? pricing.FirstBlockPriceVnd : 30_000;
         var hourlyPrice = pricing.HourlyPriceVnd > 0 ? pricing.HourlyPriceVnd : 10_000;
+        var extendedBlockMins = pricing.ExtendedBlockMinutes > 0 ? pricing.ExtendedBlockMinutes : 720;
+        var extendedBlockPrice = pricing.ExtendedBlockPriceVnd > 0 ? pricing.ExtendedBlockPriceVnd : 75_000;
+        var overnightFee = pricing.OvernightFeeVnd >= 0 ? pricing.OvernightFeeVnd : 50_000;
 
+        long baseDurationFee;
         if (roundedMinutes <= firstBlockMins)
         {
-            return (rawMinutes, firstBlockPrice, formattedDuration);
+            baseDurationFee = firstBlockPrice;
         }
-
-        if (roundedMinutes <= 1440)
+        else if (roundedMinutes <= 1440)
         {
             var extraHours = (long)Math.Ceiling((roundedMinutes - firstBlockMins) / 60.0);
-            var fee = firstBlockPrice + extraHours * hourlyPrice;
-            return (rawMinutes, fee, formattedDuration);
+            baseDurationFee = firstBlockPrice + extraHours * hourlyPrice;
+        }
+        else
+        {
+            // Beyond 24 hours: 24h fee + extendedBlockPrice per extendedBlockMins block
+            var fee24h = firstBlockPrice + (long)Math.Ceiling((1440 - firstBlockMins) / 60.0) * hourlyPrice;
+            var extraBlocks = (long)Math.Ceiling((roundedMinutes - 1440) / (double)extendedBlockMins);
+            baseDurationFee = fee24h + extraBlocks * extendedBlockPrice;
         }
 
-        // Beyond 24 hours: 24h fee + 75,000 VND per 12h (720 min) block
-        var fee24h = firstBlockPrice + (long)Math.Ceiling((1440 - firstBlockMins) / 60.0) * hourlyPrice;
-        var extra12hBlocks = (long)Math.Ceiling((roundedMinutes - 1440) / 720.0);
-        var totalFee = fee24h + extra12hBlocks * 75_000;
+        // Overnight surcharge for parking durations intersecting overnight windows (e.g. 22:00 to 06:00 Vietnam time)
+        var overnightCount = CountOvernightPeriods(entryTimeUtc, exitTimeUtc, pricing.OvernightStart, pricing.OvernightEnd);
+        var totalFee = baseDurationFee + (overnightCount * overnightFee);
+
         return (rawMinutes, totalFee, formattedDuration);
+    }
+
+    /// <summary>
+    /// Counts the number of overnight windows (local Vietnam time UTC+7) that the parking duration intersects.
+    /// </summary>
+    /// <param name="entryTimeUtc">The UTC timestamp when the vehicle entered.</param>
+    /// <param name="exitTimeUtc">The UTC timestamp when the vehicle exited.</param>
+    /// <param name="overnightStartStr">Overnight start time string in "HH:mm" format (e.g. "22:00").</param>
+    /// <param name="overnightEndStr">Overnight end time string in "HH:mm" format (e.g. "06:00").</param>
+    /// <returns>The number of distinct overnight periods that overlap with the parking duration.</returns>
+    public static int CountOvernightPeriods(
+        DateTime entryTimeUtc,
+        DateTime exitTimeUtc,
+        string? overnightStartStr,
+        string? overnightEndStr)
+    {
+        if (exitTimeUtc <= entryTimeUtc)
+        {
+            return 0;
+        }
+
+        if (!TimeOnly.TryParse(overnightStartStr, out var startTime))
+        {
+            startTime = new TimeOnly(22, 0);
+        }
+
+        if (!TimeOnly.TryParse(overnightEndStr, out var endTime))
+        {
+            endTime = new TimeOnly(6, 0);
+        }
+
+        var entryVn = entryTimeUtc.AddHours(7);
+        var exitVn = exitTimeUtc.AddHours(7);
+
+        var count = 0;
+        var minDate = DateOnly.FromDateTime(entryVn).AddDays(-1);
+        var maxDate = DateOnly.FromDateTime(exitVn);
+
+        for (var date = minDate; date <= maxDate; date = date.AddDays(1))
+        {
+            DateTime windowStart;
+            DateTime windowEnd;
+
+            if (startTime > endTime)
+            {
+                windowStart = date.ToDateTime(startTime);
+                windowEnd = date.AddDays(1).ToDateTime(endTime);
+            }
+            else
+            {
+                windowStart = date.ToDateTime(startTime);
+                windowEnd = date.ToDateTime(endTime);
+            }
+
+            var overlapStart = entryVn > windowStart ? entryVn : windowStart;
+            var overlapEnd = exitVn < windowEnd ? exitVn : windowEnd;
+
+            if (overlapEnd > overlapStart)
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 }

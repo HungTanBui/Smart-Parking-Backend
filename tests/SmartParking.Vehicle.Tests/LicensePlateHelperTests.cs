@@ -33,9 +33,23 @@ public class LicensePlateHelperTests
     [Theory]
     [InlineData("51H-123.45", "veh-51h-12345")]
     [InlineData("51K-889.92", "veh-51k-88992")]
+    [InlineData("51H", "veh-51h")]
+    [InlineData("ABCDEFG", "veh-abcdefg")]
     public void GenerateVehicleCode_ShouldGenerateValidCode(string plate, string expected)
     {
         var result = LicensePlateHelper.GenerateVehicleCode(plate);
         result.Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData("51H12345", "51H-123.45")]
+    [InlineData(null, "")]
+    [InlineData("   ", "")]
+    [InlineData("invalid-plate", "INVALID-PLATE")]
+    public void Format_ShouldFormatOrReturnTrimmed(string? plate, string expected)
+    {
+        var result = LicensePlateHelper.Format(plate);
+        result.Should().Be(expected);
+    }
 }
+
