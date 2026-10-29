@@ -5,28 +5,31 @@ using SmartParking.Identity.Domain.Interfaces;
 namespace SmartParking.Identity.Application.Features.AdminUsers.Queries.GetPagedUsers;
 
 /// <summary>
-/// Handler xử lý query lấy danh sách tài khoản phân trang.
+/// Handler querying paginated user accounts with role resolution and safe boundary clamps.
 /// </summary>
 public class GetPagedUsersHandler : IRequestHandler<GetPagedUsersQuery, PagedUsersResultDto>
 {
     private readonly IUserRepository _userRepository;
 
     /// <summary>
-    /// Khởi tạo handler với repository người dùng.
+    /// Initializes a new instance of the <see cref="GetPagedUsersHandler"/> class with the user repository.
     /// </summary>
-    /// <param name="userRepository">Repository người dùng</param>
+    /// <param name="userRepository">Repository for user data persistence and paged queries.</param>
     public GetPagedUsersHandler(IUserRepository userRepository)
     {
         _userRepository = userRepository;
     }
 
     /// <summary>
-    /// Thực thi truy vấn danh sách người dùng phân trang và ánh xạ sang DTO.
+    /// Handles retrieving a paginated list of user accounts based on filter and search parameters.
     /// </summary>
+    /// <param name="request">The get paged users query containing page number, page size, search terms, and filters.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A paged result DTO containing user accounts and pagination metadata.</returns>
     public async Task<PagedUsersResultDto> Handle(GetPagedUsersQuery request, CancellationToken cancellationToken)
     {
         var safePage = request.Page < 1 ? 1 : request.Page;
-        var safePageSize = request.PageSize < 1 ? 7 : request.PageSize;
+        var safePageSize = request.PageSize < 1 ? 7 : Math.Min(request.PageSize, 50);
 
         var (items, totalCount) = await _userRepository.GetPagedAsync(
             safePage,

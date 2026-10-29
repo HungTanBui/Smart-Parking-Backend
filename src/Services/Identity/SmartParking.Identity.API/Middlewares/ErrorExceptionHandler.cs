@@ -1,24 +1,35 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
-using SmartParking.Identity.Application;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Common.Models.Exceptions;
 
 namespace SmartParking.Identity.API.Middlewares
 {
     /// <summary>
-    /// Error exception handler following Project.CleanArchitecture template.
+    /// Centralized exception handler mapping domain and application exceptions to standard HTTP error responses.
     /// </summary>
     public class ErrorExceptionHandler
     {
         private readonly Dictionary<Type, Func<Exception, ErrorMessage>> ExceptionHandling;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ErrorExceptionHandler"/> class and registers exception mapping delegates.
+        /// </summary>
         public ErrorExceptionHandler()
         {
-            this.ExceptionHandling = new Dictionary<Type, Func<Exception, ErrorMessage>>
+            ExceptionHandling = new Dictionary<Type, Func<Exception, ErrorMessage>>
             {
                 { typeof(ValidationException), HandleValidationException },
                 { typeof(NotImplementedException), HandleNotImplementedException },
-                { typeof(NotFoundException), HandleNotFoundException },
+                { typeof(Application.Common.Exceptions.NotFoundException), HandleIdentityException },
+                { typeof(Application.Common.Models.Exceptions.NotFoundException), HandleLegacyNotFoundException },
+                { typeof(ConflictException), HandleIdentityException },
+                { typeof(UnauthorizedException), HandleIdentityException },
+                { typeof(ForbiddenException), HandleIdentityException },
+                { typeof(BusinessRuleException), HandleIdentityException },
+                { typeof(TooManyRequestsException), HandleIdentityException },
+                { typeof(ServiceUnavailableException), HandleIdentityException },
                 { typeof(KeyNotFoundException), HandleKeyNotFoundException },
                 { typeof(InvalidOperationException), HandleInvalidOperationException },
                 { typeof(DbUpdateException), HandleDbUpdateException },
@@ -26,11 +37,21 @@ namespace SmartParking.Identity.API.Middlewares
             };
         }
 
+        /// <summary>
+        /// Handles an exception and maps it to an HTTP status code and structured ErrorMessage payload.
+        /// </summary>
+        /// <param name="exception">The thrown exception to handle.</param>
+        /// <returns>A tuple of status code and ErrorMessage.</returns>
         public (int, ErrorMessage) HandleException(Exception exception)
         {
             var statusCode = GetStatusCode(exception);
-            var errorMessage = new ErrorMessage();
-            if (this.ExceptionHandling.TryGetValue(exception.GetType(), out var handler))
+            ErrorMessage errorMessage;
+
+            if (exception is IdentityException idEx)
+            {
+                errorMessage = HandleIdentityException(idEx);
+            }
+            else if (ExceptionHandling.TryGetValue(exception.GetType(), out var handler))
             {
                 errorMessage = handler(exception);
             }
@@ -42,14 +63,25 @@ namespace SmartParking.Identity.API.Middlewares
             return (statusCode, errorMessage);
         }
 
-        private static int GetStatusCode(Exception exception)
+        /// <summary>
+        /// Determines the appropriate HTTP status code for a given exception type.
+        /// </summary>
+        /// <param name="exception">The exception to inspect.</param>
+        /// <returns>The corresponding HTTP status code integer.</returns>
+        public static int GetStatusCode(Exception exception)
         {
             return exception switch
             {
                 ValidationException => StatusCodes.Status400BadRequest,
-                NotImplementedException => StatusCodes.Status400BadRequest,
-                NotFoundException => StatusCodes.Status404NotFound,
+                UnauthorizedException => StatusCodes.Status401Unauthorized,
+                ForbiddenException => StatusCodes.Status403Forbidden,
+                Application.Common.Models.Exceptions.NotFoundException => StatusCodes.Status404NotFound,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
+                ConflictException => StatusCodes.Status409Conflict,
+                TooManyRequestsException => StatusCodes.Status429TooManyRequests,
+                ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
+                BusinessRuleException => StatusCodes.Status400BadRequest,
+                NotImplementedException => StatusCodes.Status501NotImplemented,
                 DbUpdateException => StatusCodes.Status400BadRequest,
                 InvalidOperationException invEx => GetInvalidOperationStatusCode(invEx),
                 _ => StatusCodes.Status500InternalServerError
@@ -64,34 +96,58 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 return StatusCodes.Status409Conflict;
             }
-            if (msg.Equals(SmartParking.Identity.Application.Common.Constants.AuthMessages.InvalidCredentials, StringComparison.OrdinalIgnoreCase))
+            if (msg.Equals(AuthMessages.InvalidCredentials, StringComparison.OrdinalIgnoreCase))
             {
                 return StatusCodes.Status401Unauthorized;
             }
-            if (msg.Equals(SmartParking.Identity.Application.Common.Constants.AuthMessages.EmailNotVerified, StringComparison.OrdinalIgnoreCase) ||
-                msg.Equals(SmartParking.Identity.Application.Common.Constants.AuthMessages.AccountDeactivated, StringComparison.OrdinalIgnoreCase))
+            if (msg.Equals(AuthMessages.EmailNotVerified, StringComparison.OrdinalIgnoreCase) ||
+                msg.Equals(AuthMessages.AccountDeactivated, StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("SELF_DELETION_FORBIDDEN", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("SELF_DEACTIVATION_FORBIDDEN", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("SELF_DEMOTION_FORBIDDEN", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("cannot delete your own", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("cannot deactivate your own", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("cannot demote your own", StringComparison.OrdinalIgnoreCase))
             {
                 return StatusCodes.Status403Forbidden;
             }
             return StatusCodes.Status400BadRequest;
         }
 
+        private ErrorMessage HandleIdentityException(Exception exception)
+        {
+            var idEx = (IdentityException)exception;
+            return new ErrorMessage
+            {
+                Success = false,
+                Message = idEx.Message,
+                ErrorCode = idEx.ErrorCode,
+                ErrorDetails =
+                [
+                    new ErrorDetail
+                    {
+                        ErrorMessage = idEx.Message,
+                        ErrorCode = idEx.ErrorCode,
+                        ErrorField = idEx.ErrorField ?? string.Empty
+                    }
+                ]
+            };
+        }
+
         private ErrorMessage HandleValidationException(Exception exception)
         {
-            var validationException = exception as ValidationException;
-            ArgumentNullException.ThrowIfNull(validationException);
-
+            var validationException = (ValidationException)exception;
             var listError = new List<ErrorDetail>();
             var errorsDict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var error in validationException.Errors)
             {
                 var camelField = ToCamelCase(error.PropertyName);
-                listError.Add(new ErrorDetail()
+                listError.Add(new ErrorDetail
                 {
                     ErrorMessage = error.ErrorMessage,
-                    ErrorCode = error.ErrorCode,
-                    ErrorField = camelField,
+                    ErrorCode = ErrorCodes.ValidationFailed,
+                    ErrorField = camelField
                 });
 
                 if (!errorsDict.TryGetValue(camelField, out var list))
@@ -102,10 +158,11 @@ namespace SmartParking.Identity.API.Middlewares
                 list.Add(error.ErrorMessage);
             }
 
-            return new ErrorMessage()
+            return new ErrorMessage
             {
                 Success = false,
-                Message = "Validation failed.",
+                Message = "Validation failed. One or more validation errors occurred.",
+                ErrorCode = ErrorCodes.ValidationFailed,
                 ErrorDetails = listError,
                 Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
             };
@@ -113,38 +170,39 @@ namespace SmartParking.Identity.API.Middlewares
 
         private ErrorMessage HandleNotImplementedException(Exception exception)
         {
-            return new ErrorMessage()
+            return new ErrorMessage
             {
                 Success = false,
-                Message = Resources.CommonErrorMessage,
+                Message = "This feature is not implemented.",
+                ErrorCode = ErrorCodes.UnexpectedError,
                 ErrorDetails =
                 [
-                    new ()
+                    new ErrorDetail
                     {
-                        ErrorMessage = Resources.NotImplementedExceptionMessage,
-                        ErrorCode = "NotImplemented",
-                        ErrorField = "",
+                        ErrorMessage = "This feature is not implemented.",
+                        ErrorCode = ErrorCodes.UnexpectedError,
+                        ErrorField = string.Empty
                     }
                 ]
             };
         }
 
-        private ErrorMessage HandleNotFoundException(Exception exception)
+        private ErrorMessage HandleLegacyNotFoundException(Exception exception)
         {
-            var notFoundException = exception as NotFoundException;
-            ArgumentNullException.ThrowIfNull(notFoundException);
-
-            return new ErrorMessage()
+            var notFoundEx = (Application.Common.Models.Exceptions.NotFoundException)exception;
+            var code = notFoundEx.ErrorCode ?? ErrorCodes.NotFound;
+            return new ErrorMessage
             {
                 Success = false,
-                Message = notFoundException.Message,
+                Message = notFoundEx.Message,
+                ErrorCode = code,
                 ErrorDetails =
                 [
-                    new ()
+                    new ErrorDetail
                     {
-                        ErrorMessage = notFoundException.ErrorMessage,
-                        ErrorCode = notFoundException.ErrorCode,
-                        ErrorField = notFoundException.ErrorField,
+                        ErrorMessage = notFoundEx.Message,
+                        ErrorCode = code,
+                        ErrorField = notFoundEx.ErrorField ?? string.Empty
                     }
                 ]
             };
@@ -152,17 +210,18 @@ namespace SmartParking.Identity.API.Middlewares
 
         private ErrorMessage HandleKeyNotFoundException(Exception exception)
         {
-            return new ErrorMessage()
+            return new ErrorMessage
             {
                 Success = false,
                 Message = exception.Message,
+                ErrorCode = ErrorCodes.NotFound,
                 ErrorDetails =
                 [
-                    new ()
+                    new ErrorDetail
                     {
                         ErrorMessage = exception.Message,
-                        ErrorCode = "NotFound",
-                        ErrorField = "",
+                        ErrorCode = ErrorCodes.NotFound,
+                        ErrorField = string.Empty
                     }
                 ]
             };
@@ -170,17 +229,27 @@ namespace SmartParking.Identity.API.Middlewares
 
         private ErrorMessage HandleInvalidOperationException(Exception exception)
         {
-            return new ErrorMessage()
+            var statusCode = GetInvalidOperationStatusCode((InvalidOperationException)exception);
+            var errorCode = statusCode switch
+            {
+                StatusCodes.Status401Unauthorized => ErrorCodes.InvalidCredentials,
+                StatusCodes.Status403Forbidden => ErrorCodes.Forbidden,
+                StatusCodes.Status409Conflict => ErrorCodes.Conflict,
+                _ => ErrorCodes.BadRequest
+            };
+
+            return new ErrorMessage
             {
                 Success = false,
                 Message = exception.Message,
+                ErrorCode = errorCode,
                 ErrorDetails =
                 [
-                    new ()
+                    new ErrorDetail
                     {
                         ErrorMessage = exception.Message,
-                        ErrorCode = "InvalidOperation",
-                        ErrorField = "",
+                        ErrorCode = errorCode,
+                        ErrorField = string.Empty
                     }
                 ]
             };
@@ -188,20 +257,18 @@ namespace SmartParking.Identity.API.Middlewares
 
         private ErrorMessage HandleDbUpdateException(Exception exception)
         {
-            var dbUpdateException = exception as DbUpdateException;
-            ArgumentNullException.ThrowIfNull(dbUpdateException);
-
-            return new ErrorMessage()
+            return new ErrorMessage
             {
                 Success = false,
-                Message = Resources.CommonErrorMessage,
+                Message = "Database operation failed. An integrity constraint may have been violated.",
+                ErrorCode = ErrorCodes.Conflict,
                 ErrorDetails =
                 [
-                    new ()
+                    new ErrorDetail
                     {
-                        ErrorMessage = Resources.DbUpdateExceptionMessage,
-                        ErrorCode = "DatabaseUpdateFailed",
-                        ErrorField = "",
+                        ErrorMessage = "Database operation failed.",
+                        ErrorCode = ErrorCodes.Conflict,
+                        ErrorField = string.Empty
                     }
                 ]
             };
@@ -209,23 +276,24 @@ namespace SmartParking.Identity.API.Middlewares
 
         private ErrorMessage HandleGenericException(Exception exception)
         {
-            return new ErrorMessage()
+            return new ErrorMessage
             {
                 Success = false,
                 Message = "An unexpected error occurred. Please try again later.",
+                ErrorCode = ErrorCodes.UnexpectedError,
                 ErrorDetails =
                 [
-                    new ()
+                    new ErrorDetail
                     {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = "InternalServerError",
-                        ErrorField = exception.Source,
+                        ErrorMessage = "An unexpected error occurred.",
+                        ErrorCode = ErrorCodes.UnexpectedError,
+                        ErrorField = exception.Source ?? string.Empty
                     }
                 ]
             };
         }
 
-        private static string ToCamelCase(string str)
+        public static string ToCamelCase(string str)
         {
             if (string.IsNullOrEmpty(str) || char.IsLower(str[0]))
                 return str;

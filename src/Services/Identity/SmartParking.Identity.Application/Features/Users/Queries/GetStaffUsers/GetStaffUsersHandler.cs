@@ -4,10 +4,17 @@ using SmartParking.Identity.Domain.Interfaces;
 
 namespace SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
 
+/// <summary>
+/// Handler retrieving all active users assigned the Staff role for operations and parking assignments.
+/// </summary>
 public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, IReadOnlyList<StaffUserResult>>
 {
     private readonly IUserRepository _userRepository;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="GetStaffUsersHandler"/> class with the user repository.
+    /// </summary>
+    /// <param name="userRepository">Repository for user data persistence.</param>
     public GetStaffUsersHandler(IUserRepository userRepository)
     {
         _userRepository = userRepository;

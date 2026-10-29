@@ -1,10 +1,14 @@
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Interfaces;
 
 namespace SmartParking.Identity.Application.Features.Auth.Commands.Login;
 
+/// <summary>
+/// Handler authenticating users using email and password credentials with account lockout protection.
+/// </summary>
 public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
 {
     private readonly IUserRepository _userRepository;
@@ -13,12 +17,12 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
     private readonly IAccountLockoutService? _lockoutService;
 
     /// <summary>
-    /// Initializes a new instance of the LoginHandler class.
+    /// Initializes a new instance of the <see cref="LoginHandler"/> class with repositories and authentication services.
     /// </summary>
-    /// <param name="userRepository">The user repository.</param>
-    /// <param name="passwordHasher">The password hashing service.</param>
-    /// <param name="authTokenIssuer">The JWT token issuing service.</param>
-    /// <param name="lockoutService">Optional account lockout service for brute-force prevention.</param>
+    /// <param name="userRepository">Repository for user data lookup.</param>
+    /// <param name="passwordHasher">Service for verifying hashed passwords.</param>
+    /// <param name="authTokenIssuer">Service issuing JWT and refresh tokens.</param>
+    /// <param name="lockoutService">Optional service preventing brute-force login attacks.</param>
     public LoginHandler(
         IUserRepository userRepository,
         IPasswordHasher passwordHasher,
@@ -31,13 +35,19 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
         _lockoutService = lockoutService;
     }
 
+    /// <summary>
+    /// Handles user authentication, validating lockout status, credentials, active status, and email verification.
+    /// </summary>
+    /// <param name="request">The login command containing email, password, and client telemetry.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A login result containing authentication tokens and user profile information.</returns>
     public async Task<LoginResult> Handle(LoginCommand request, CancellationToken cancellationToken)
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
 
         if (_lockoutService != null && await _lockoutService.IsLockedOutAsync(normalizedEmail, cancellationToken))
         {
-            throw new InvalidOperationException("Tài khoản của bạn tạm thời bị khóa do nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau 15 phút hoặc sử dụng tính năng quên mật khẩu.");
+            throw new TooManyRequestsException(ErrorCodes.AccountLocked, AuthMessages.AccountLocked);
         }
 
         var user = await _userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
@@ -47,13 +57,13 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
             {
                 await _lockoutService.RecordFailedAttemptAsync(normalizedEmail, cancellationToken);
             }
-            throw new InvalidOperationException(AuthMessages.InvalidCredentials);
+            throw new UnauthorizedException(ErrorCodes.InvalidCredentials, AuthMessages.InvalidCredentials);
         }
 
         // Account created via Google has no password yet
         if (!user.HasPassword)
         {
-            throw new InvalidOperationException(AuthMessages.PasswordNotSet);
+            throw new BusinessRuleException(ErrorCodes.PasswordNotSet, AuthMessages.PasswordNotSet);
         }
 
         var isPasswordValid = _passwordHasher.Verify(request.Password, user.Password!);
@@ -64,20 +74,20 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
                 var isLocked = await _lockoutService.RecordFailedAttemptAsync(normalizedEmail, cancellationToken);
                 if (isLocked)
                 {
-                    throw new InvalidOperationException("Tài khoản của bạn đã bị khóa tạm thời do nhập sai mật khẩu quá 5 lần. Vui lòng thử lại sau 15 phút.");
+                    throw new TooManyRequestsException(ErrorCodes.AccountLocked, AuthMessages.AccountLocked);
                 }
             }
-            throw new InvalidOperationException(AuthMessages.InvalidCredentials);
+            throw new UnauthorizedException(ErrorCodes.InvalidCredentials, AuthMessages.InvalidCredentials);
         }
 
         if (!user.Status)
         {
-            throw new InvalidOperationException(AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
         }
 
         if (!user.IsEmailVerified)
         {
-            throw new InvalidOperationException(AuthMessages.EmailNotVerified);
+            throw new ForbiddenException(ErrorCodes.EmailNotVerified, AuthMessages.EmailNotVerified);
         }
 
         if (_lockoutService != null)

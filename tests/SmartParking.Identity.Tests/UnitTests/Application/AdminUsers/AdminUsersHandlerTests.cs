@@ -222,7 +222,7 @@ public class AdminUsersHandlerTests
         var act = () => handler.Handle(new CreateUserCommand("Name", "new@gmail.com", null, null, "admin", true), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Không tìm thấy vai trò*");
+            .WithMessage(AuthMessages.RoleNotFound);
     }
 
     [Theory]
@@ -295,7 +295,7 @@ public class AdminUsersHandlerTests
         ), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*SELF_DEMOTION_FORBIDDEN*");
+            .WithMessage(AdminUserMessages.SelfDemotionForbidden);
     }
 
     [Fact]
@@ -350,7 +350,7 @@ public class AdminUsersHandlerTests
         ), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*SELF_DEACTIVATION_FORBIDDEN*");
+            .WithMessage(AdminUserMessages.SelfDeactivationForbidden);
     }
 
     [Fact]
@@ -387,7 +387,7 @@ public class AdminUsersHandlerTests
         var act = () => handler.Handle(new DeleteUserCommand(adminId.ToString(), adminId), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*SELF_DELETION_FORBIDDEN*");
+            .WithMessage(AdminUserMessages.SelfDeletionForbidden);
     }
 
     [Fact]
@@ -436,7 +436,7 @@ public class AdminUsersHandlerTests
         var act = () => handler.Handle(new UpdateUserRoleCommand(user.UserId.ToString(), "custom_role"), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Không tìm thấy vai trò*");
+            .WithMessage(AuthMessages.RoleNotFound);
     }
 
     [Fact]

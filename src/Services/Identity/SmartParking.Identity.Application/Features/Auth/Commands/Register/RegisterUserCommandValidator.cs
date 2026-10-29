@@ -12,6 +12,9 @@ public partial class RegisterUserCommandValidator : AbstractValidator<RegisterUs
     [GeneratedRegex(@"[A-Z]", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex UppercaseRegex();
 
+    [GeneratedRegex(@"[a-z]", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex LowercaseRegex();
+
     [GeneratedRegex(@"[0-9]", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex DigitRegex();
 
@@ -38,6 +41,7 @@ public partial class RegisterUserCommandValidator : AbstractValidator<RegisterUs
             .NotEmpty().WithMessage(AuthMessages.PasswordRequired)
             .MinimumLength(8).WithMessage(AuthMessages.PasswordMinLength)
             .Matches(UppercaseRegex()).WithMessage(AuthMessages.PasswordRequiresUppercase)
+            .Matches(LowercaseRegex()).WithMessage(AuthMessages.PasswordRequiresLowercase)
             .Matches(DigitRegex()).WithMessage(AuthMessages.PasswordRequiresDigit)
             .Matches(SpecialCharRegex()).WithMessage(AuthMessages.PasswordRequiresSpecial);
 

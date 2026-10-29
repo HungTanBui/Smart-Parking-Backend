@@ -1,34 +1,38 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SmartParking.Identity.API.Controllers.Base;
 using SmartParking.Identity.API.DTOs;
 using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Models;
+using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 
-using SmartParking.Identity.API.Controllers.Base;
-
 namespace SmartParking.Identity.API.Controllers;
 
 [ApiController]
-[Route("api/v1/user")]
 [Route("api/user")]
 [Authorize]
 public class UserController : ApiControllerBase
 {
     private readonly ISender _sender;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="UserController"/> class with the MediatR sender.
+    /// </summary>
+    /// <param name="sender">The MediatR sender instance for dispatching queries and commands.</param>
     public UserController(ISender sender) : base(sender)
     {
         _sender = sender;
     }
 
     /// <summary>
-    /// Get the current user's profile information with masked email and avatar.
-    /// User ID is automatically extracted from JWT token.
+    /// Retrieves the profile information of the currently authenticated user.
     /// </summary>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the user's profile details.</returns>
     [HttpGet("profile")]
     [ProducesResponseType(typeof(ApiResponse<UserProfileResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
@@ -41,7 +45,8 @@ public class UserController : ApiControllerBase
             return Unauthorized(ApiResponse.FailureResult("User is not authenticated."));
         }
 
-        var result = await _sender.Send(new GetProfileQuery(currentUserId.Value), cancellationToken);
+        var query = new GetProfileQuery(currentUserId.Value);
+        var result = await _sender.Send(query, cancellationToken);
 
         var response = new UserProfileResponse(
             result.Email,
@@ -52,19 +57,25 @@ public class UserController : ApiControllerBase
             result.PasswordLastChanged
         );
 
-        return Ok(ApiResponse<UserProfileResponse>.Ok(response, "User profile retrieved successfully."));
+        return Ok(ApiResponse<UserProfileResponse>.Ok(response, UserMessages.ProfileRetrievedSuccess));
     }
 
     /// <summary>
-    /// Update current user account information (full name, phone number, avatar blob data).
-    /// User ID is automatically extracted from JWT token.
+    /// Updates the profile information of the currently authenticated user.
+    /// Supports both standard JSON payloads and multipart/form-data with file uploads.
     /// </summary>
+    /// <param name="request">The update profile request containing modified user details.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the updated user profile.</returns>
     [HttpPatch("profile")]
+    [Consumes("application/json", "multipart/form-data")]
     [ProducesResponseType(typeof(ApiResponse<UserProfileResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> UpdateProfile(UpdateProfileRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> UpdateProfile(
+        UpdateProfileRequest request,
+        CancellationToken cancellationToken)
     {
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
@@ -79,6 +90,7 @@ public class UserController : ApiControllerBase
             request.AvatarData,
             request.RemoveAvatar,
             request.AvatarUrl);
+
         var result = await _sender.Send(command, cancellationToken);
 
         var response = new UserProfileResponse(
@@ -90,18 +102,20 @@ public class UserController : ApiControllerBase
             result.PasswordLastChanged
         );
 
-        return Ok(ApiResponse<UserProfileResponse>.Ok(response, "User profile updated successfully."));
+        return Ok(ApiResponse<UserProfileResponse>.Ok(response, UserMessages.ProfileUpdatedSuccess));
     }
 
     /// <summary>
-    /// Change password for current logged-in user.
-    /// User ID is automatically extracted from JWT token.
+    /// Changes the password of the currently authenticated user.
+    /// Requires verification of the existing password before setting the new one.
     /// </summary>
+    /// <param name="request">The change password request containing current and new credentials.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result indicating the success of the password change.</returns>
     [HttpPost("profile/change-password")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request, CancellationToken cancellationToken)
     {
         var currentUserId = User.GetUserId();
@@ -113,7 +127,7 @@ public class UserController : ApiControllerBase
         var command = new ChangePasswordCommand(currentUserId.Value, request.OldPassword, request.NewPassword);
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult("Mật khẩu đã được thay đổi thành công."));
+        return Ok(ApiResponse.SuccessResult(UserMessages.PasswordChangeSuccess));
     }
 
     /// <summary>
@@ -132,7 +146,7 @@ public class UserController : ApiControllerBase
 
         return Ok(ApiResponse<IReadOnlyList<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.StaffUserResult>>.Ok(
             result,
-            "Danh sách nhân viên vận hành"));
+            UserMessages.StaffListRetrievedSuccess));
     }
 
     /// <summary>
@@ -153,6 +167,7 @@ public class UserController : ApiControllerBase
         [FromBody] UpdateStaffProfileRequest request,
         CancellationToken cancellationToken)
     {
+        var isManager = User.IsInRole("Manager");
         var command = new UpdateProfileCommand(
             userId,
             request.FullName,
@@ -160,7 +175,8 @@ public class UserController : ApiControllerBase
             null,
             false,
             null,
-            request.Email);
+            request.Email,
+            RequiredRole: isManager ? "Staff" : null);
 
         var result = await _sender.Send(command, cancellationToken);
 
@@ -173,6 +189,6 @@ public class UserController : ApiControllerBase
             result.PasswordLastChanged
         );
 
-        return Ok(ApiResponse<UserProfileResponse>.Ok(response, "Cập nhật thông tin nhân viên thành công."));
+        return Ok(ApiResponse<UserProfileResponse>.Ok(response, UserMessages.StaffProfileUpdatedSuccess));
     }
 }

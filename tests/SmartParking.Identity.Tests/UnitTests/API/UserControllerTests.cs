@@ -7,6 +7,7 @@ using SmartParking.Identity.API.DTOs;
 using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
+using SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
 
@@ -110,5 +111,71 @@ public class UserControllerTests
         var unauthResult = response as UnauthorizedObjectResult;
         unauthResult.Should().NotBeNull();
         unauthResult!.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetStaffUsers_WhenCalled_ShouldReturn200Ok()
+    {
+        var staffList = new List<StaffUserResult>
+        {
+            new(Guid.NewGuid(), "staff1@gmail.com", "Staff One", "0901234567", null, true, "Staff", DateTime.UtcNow)
+        };
+
+        _senderMock.Setup(s => s.Send(It.IsAny<GetStaffUsersQuery>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(staffList);
+
+        var response = await _controller.GetStaffUsers(CancellationToken.None);
+
+        var okResult = response as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+    }
+
+    [Fact]
+    public async Task UpdateStaffProfile_AsManager_ShouldSendRequiredRoleStaffAndReturn200Ok()
+    {
+        var staffId = Guid.NewGuid();
+        var managerClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, _userId.ToString()),
+            new Claim(ClaimTypes.Role, "Manager")
+        }, "mock_auth"));
+        _controller.ControllerContext.HttpContext.User = managerClaims;
+
+        var request = new UpdateStaffProfileRequest("Staff Updated", "0911222333", "newstaff@gmail.com");
+        var profileResult = new UserProfileResult(staffId, "newstaff@gmail.com", "Staff Updated", "0911222333", "Staff", null);
+
+        _senderMock.Setup(s => s.Send(It.Is<UpdateProfileCommand>(c => c.UserId == staffId && c.RequiredRole == "Staff" && c.Email == "newstaff@gmail.com"), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(profileResult);
+
+        var response = await _controller.UpdateStaffProfile(staffId, request, CancellationToken.None);
+
+        var okResult = response as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+    }
+
+    [Fact]
+    public async Task UpdateStaffProfile_AsAdmin_ShouldSendNullRequiredRoleAndReturn200Ok()
+    {
+        var staffId = Guid.NewGuid();
+        var adminClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, _userId.ToString()),
+            new Claim(ClaimTypes.Role, "Admin")
+        }, "mock_auth"));
+        _controller.ControllerContext.HttpContext.User = adminClaims;
+
+        var request = new UpdateStaffProfileRequest("Admin Target", "0911222333", null);
+        var profileResult = new UserProfileResult(staffId, "admintarget@gmail.com", "Admin Target", "0911222333", "Manager", null);
+
+        _senderMock.Setup(s => s.Send(It.Is<UpdateProfileCommand>(c => c.UserId == staffId && c.RequiredRole == null), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(profileResult);
+
+        var response = await _controller.UpdateStaffProfile(staffId, request, CancellationToken.None);
+
+        var okResult = response as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
     }
 }

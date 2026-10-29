@@ -1,5 +1,6 @@
 using MediatR;
-using SmartParking.Identity.Application.Common.Models.Exceptions;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Entities;
 using SmartParking.Identity.Domain.Interfaces;
@@ -7,7 +8,7 @@ using SmartParking.Identity.Domain.Interfaces;
 namespace SmartParking.Identity.Application.Features.AdminUsers.Commands.DeleteUser;
 
 /// <summary>
-/// Handler xử lý xóa tài khoản người dùng, kiểm tra safeguard tự xóa và thu hồi phiên Redis.
+/// Handler responsible for deleting user accounts with self-deletion safeguard and session revocation.
 /// </summary>
 public class DeleteUserHandler : IRequestHandler<DeleteUserCommand>
 {
@@ -15,8 +16,10 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserCommand>
     private readonly IUserSessionService _userSessionService;
 
     /// <summary>
-    /// Khởi tạo handler với repository người dùng và session service.
+    /// Initializes a new instance of the <see cref="DeleteUserHandler"/> class with user repository and session service.
     /// </summary>
+    /// <param name="userRepository">Repository for user data persistence.</param>
+    /// <param name="userSessionService">Service managing distributed user sessions.</param>
     public DeleteUserHandler(
         IUserRepository userRepository,
         IUserSessionService userSessionService)
@@ -26,8 +29,11 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserCommand>
     }
 
     /// <summary>
-    /// Thực thi kiểm tra safeguard, thu hồi session trong Redis và xóa tài khoản khỏi cơ sở dữ liệu.
+    /// Handles the user deletion command by enforcing safeguards, revoking active sessions, and deleting the user record.
     /// </summary>
+    /// <param name="request">The delete user command containing target user identifier and executor ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A task representing the asynchronous delete operation.</returns>
     public async Task Handle(DeleteUserCommand request, CancellationToken cancellationToken)
     {
         User? user = null;
@@ -43,13 +49,13 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserCommand>
 
         if (user == null)
         {
-            throw new NotFoundException($"Không tìm thấy tài khoản người dùng: {request.UserId}");
+            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
         }
 
         // Safeguard: Do not allow current logged-in admin to delete themselves
         if (request.CurrentAdminId.HasValue && user.UserId == request.CurrentAdminId.Value)
         {
-            throw new InvalidOperationException("SELF_DELETION_FORBIDDEN: Không thể xóa tài khoản bạn đang trực tiếp đăng nhập!");
+            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, AdminUserMessages.SelfDeletionForbidden);
         }
 
         await _userSessionService.RevokeSessionAsync(user.UserId, cancellationToken);

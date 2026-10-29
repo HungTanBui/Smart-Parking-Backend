@@ -1,18 +1,28 @@
 using System.Security.Cryptography;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Application.Interfaces.Mail;
 using SmartParking.Identity.Domain.Interfaces;
 
 namespace SmartParking.Identity.Application.Features.Auth.Commands.ResendCode;
 
+/// <summary>
+/// Handler resending email verification codes for unverified user accounts.
+/// </summary>
 public class ResendCodeHandler : IRequestHandler<ResendCodeCommand, bool>
 {
     private readonly IUserRepository _userRepository;
     private readonly IEmailService _emailService;
     private readonly IVerificationCodeService _verificationCodeService;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ResendCodeHandler"/> class with repositories and mail services.
+    /// </summary>
+    /// <param name="userRepository">Repository for user data lookup.</param>
+    /// <param name="emailService">Service for dispatching verification emails.</param>
+    /// <param name="verificationCodeService">Service managing verification OTP codes in Redis.</param>
     public ResendCodeHandler(
         IUserRepository userRepository,
         IEmailService emailService,
@@ -23,6 +33,12 @@ public class ResendCodeHandler : IRequestHandler<ResendCodeCommand, bool>
         _verificationCodeService = verificationCodeService;
     }
 
+    /// <summary>
+    /// Handles the resend verification code request by generating a new 6-digit OTP, saving it to Redis, and dispatching an email.
+    /// </summary>
+    /// <param name="request">The resend code command containing user email address.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>True indicating successful code generation and dispatch.</returns>
     public async Task<bool> Handle(ResendCodeCommand request, CancellationToken cancellationToken)
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
@@ -30,12 +46,12 @@ public class ResendCodeHandler : IRequestHandler<ResendCodeCommand, bool>
 
         if (user == null)
         {
-            throw new InvalidOperationException(AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
         }
 
         if (user.IsEmailVerified)
         {
-            throw new InvalidOperationException(AuthMessages.EmailAlreadyVerified);
+            throw new ConflictException(ErrorCodes.EmailAlreadyVerified, AuthMessages.EmailAlreadyVerified);
         }
 
         var newCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();

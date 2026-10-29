@@ -1,16 +1,17 @@
 using MediatR;
+using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Features.AdminUsers.DTOs;
 
 namespace SmartParking.Identity.Application.Features.AdminUsers.Commands.UpdateUserRole;
 
 /// <summary>
-/// Command cập nhật vai trò phân quyền người dùng.
+/// Command updating a user account's assigned system role and revoking existing sessions.
 /// </summary>
-/// <param name="UserId">Mã định danh Guid (chuỗi) hoặc email của tài khoản</param>
-/// <param name="Role">Vai trò mới ("admin", "manager", "staff", "user")</param>
-/// <param name="CurrentAdminId">Mã định danh của Admin đang thực hiện request (dùng cho safeguard)</param>
+/// <param name="UserId">Target user identifier (GUID or email address).</param>
+/// <param name="Role">New role name to assign ("admin", "manager", "staff", "user").</param>
+/// <param name="CurrentAdminId">Identifier of the executing administrator (for self-demotion safeguard).</param>
 public record UpdateUserRoleCommand(
     string UserId,
     string Role,
     Guid? CurrentAdminId = null
-) : IRequest<ManagedUserDto>;
+) : IRequest<ManagedUserDto>, ITransactionalCommand;
