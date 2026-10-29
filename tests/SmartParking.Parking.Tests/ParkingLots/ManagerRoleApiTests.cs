@@ -32,8 +32,8 @@ public class ManagerRoleApiTests : ParkingApiTestBase
 
     private static string Dashboard(Guid lotId, string query = "") => $"{ManagerBase}/{lotId}/dashboard{query}";
 
-    private Task<ApiResult<object>> PatchSlotStatusAsync(Guid lotId, string code, int status) =>
-        PatchAsync<object>($"/api/v1/slots/{code}/status?lotId={lotId}", new { status, plateNumber = "51K12345" }, NewAdmin());
+    private Task<ApiResult<object>> PatchSlotStatusAsync(Guid lotId, string code, int status, TestUser? user = null) =>
+        PatchAsync<object>($"/api/v1/slots/{code}/status?lotId={lotId}", new { status, plateNumber = "51K12345" }, user ?? NewAdmin());
 
     // ── Roles ───────────────────────────────────────────────────────────
 

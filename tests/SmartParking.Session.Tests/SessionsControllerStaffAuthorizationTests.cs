@@ -200,4 +200,22 @@ public class SessionsControllerStaffAuthorizationTests
         var apiResponse = Assert.IsType<ApiResponse<object>>(objectResult.Value);
         apiResponse.Success.Should().BeFalse();
     }
+    [Fact]
+    public async Task GetSessionHistory_WhenStaffNotAssignedToLot_Returns403Forbidden()
+    {
+        // Arrange
+        var staffId = Guid.NewGuid();
+        SetUserContext(staffId, "Staff");
+
+        // Act - Staff calls GetSessionHistory without lotId (unassigned)
+        var result = await _controller.GetSessionHistory(search: null, status: null, lotId: null, page: 1, pageSize: 20, CancellationToken.None);
+
+        // Assert
+        var objectResult = Assert.IsType<ObjectResult>(result);
+        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+
+        var apiResponse = Assert.IsType<ApiResponse<object>>(objectResult.Value);
+        apiResponse.Success.Should().BeFalse();
+        apiResponse.Message.Should().Contain("STAFF_NOT_ASSIGNED_TO_LOT");
+    }
 }

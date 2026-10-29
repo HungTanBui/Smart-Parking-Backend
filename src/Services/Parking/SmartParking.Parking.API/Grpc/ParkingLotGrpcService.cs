@@ -109,7 +109,11 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 FirstBlockMinutes = pricing.FirstBlockMinutes,
                 FirstBlockPriceVnd = pricing.FirstBlockPrice,
                 HourlyPriceVnd = pricing.HourlyPrice,
-                OvernightFeeVnd = pricing.OvernightFee
+                OvernightFeeVnd = pricing.OvernightFee,
+                ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
+                ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
+                OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
+                OvernightEnd = pricing.OvernightEnd.ToString("HH:mm")
             };
         }
 
@@ -125,7 +129,11 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             FirstBlockMinutes = pricing.FirstBlockMinutes,
             FirstBlockPriceVnd = pricing.FirstBlockPrice,
             HourlyPriceVnd = pricing.HourlyPrice,
-            OvernightFeeVnd = pricing.OvernightFee
+            OvernightFeeVnd = pricing.OvernightFee,
+            ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
+            ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
+            OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
+            OvernightEnd = pricing.OvernightEnd.ToString("HH:mm")
         };
     }
 
@@ -224,7 +232,11 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 FirstBlockMinutes = pricing.FirstBlockMinutes,
                 FirstBlockPriceVnd = pricing.FirstBlockPrice,
                 HourlyPriceVnd = pricing.HourlyPrice,
-                OvernightFeeVnd = pricing.OvernightFee
+                OvernightFeeVnd = pricing.OvernightFee,
+                ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
+                ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
+                OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
+                OvernightEnd = pricing.OvernightEnd.ToString("HH:mm")
             };
         }
         catch (Exception ex)

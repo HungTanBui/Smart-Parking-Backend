@@ -79,7 +79,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         floors.Data.Should().OnlyContain(f => f.ZoneCount == 6);
 
         var anyZone = (await GetAsync<List<ZoneData>>(Zones(seedId, floors.Data[0].Id))).Data!.First();
-        (await GetAsync<List<SlotData>>(ZoneSlots(seedId, anyZone.Id))).Data!.Should().OnlyContain(s => s.SlotCode.StartsWith("G-"));
+        (await GetAsync<List<SlotData>>(ZoneSlots(seedId, anyZone.Id))).Data!.Should().OnlyContain(s => s.SlotCode.StartsWith("A"));
 
         (await PostAsync<object>(Floors(seedId), new { floorNumber = 9, name = "x" }, null)).Status.Should().Be(HttpStatusCode.Unauthorized);
         // A manager who does not run this lot does not even see it
@@ -153,7 +153,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
     {
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);
-        var g = await CreateFloorOkAsync(manager, lot.Id, 0);
+        var g = await CreateFloorOkAsync(manager, lot.Id, 0, slotPrefix: "");
         var f1 = await CreateFloorOkAsync(manager, lot.Id, 1);
 
         var a = await CreateZoneOkAsync(manager, lot.Id, g.Id, "a");
@@ -297,7 +297,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var exitResponse = await PatchAsync<object>(
             $"/api/v1/slots/{occupiedSlot.Id}/status?lotId={lot.Id}",
             new { status = (int)SlotStatus.Available },
-            NewAdmin());
+            manager);
         exitResponse.Status.Should().Be(HttpStatusCode.OK, exitResponse.Body);
 
         // Verify Safety Switch automatically transitioned the slot to Maintenance and cleared PendingStatus
@@ -522,7 +522,14 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         // A code that exists in two lots needs lotId
         var shared = await CreateZoneOkAsync(manager, lot.Id, g.Id, "A");
         var copy = (await BulkOkAsync(manager, lot.Id, shared.Id, 1)).Slots.Single();
-        copy.SlotCode.Should().Be("G-A01", "the seed lot also has G-A01");
+        copy.SlotCode.Should().Be("G-A01");
+
+        var lot2 = await CreateOkAsync(manager);
+        var g2 = await CreateFloorOkAsync(manager, lot2.Id, 0);
+        var shared2 = await CreateZoneOkAsync(manager, lot2.Id, g2.Id, "A");
+        var copy2 = (await BulkOkAsync(manager, lot2.Id, shared2.Id, 1)).Slots.Single();
+        copy2.SlotCode.Should().Be("G-A01");
+
         try
         {
             var ambiguous = await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Maintenance);
@@ -533,16 +540,16 @@ public class ParkingStructureApiTests : ParkingApiTestBase
             (await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == copy.Id).Select(s => s.Status).SingleAsync()))
                 .Should().Be(SlotStatus.Maintenance);
 
-            var seedStatus = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.ParkingLotId == seedId && s.SlotCode == "G-A01").Select(s => s.Status).SingleAsync());
-            seedStatus.Should().NotBe(SlotStatus.Maintenance, "only the slot of the given lot changed");
+            var lot2Status = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == copy2.Id).Select(s => s.Status).SingleAsync());
+            lot2Status.Should().NotBe(SlotStatus.Maintenance, "only the slot of the given lot changed");
+
+            (await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Available, lot2.Id)).Status.Should().Be(HttpStatusCode.OK, "with lotId the slot is always reachable");
         }
         finally
         {
-            // Leave the copy deleted (soft) and Available
             await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Available, lot.Id);
             (await DeleteAsync<object>(Slot(lot.Id, copy.Id), manager)).Status.Should().Be(HttpStatusCode.OK);
+            (await DeleteAsync<object>(Slot(lot2.Id, copy2.Id), manager)).Status.Should().Be(HttpStatusCode.OK);
         }
-
-        (await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Available, seedId)).Status.Should().Be(HttpStatusCode.OK, "with lotId the seed slot is always reachable");
     }
 }

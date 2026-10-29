@@ -18,10 +18,24 @@ public static partial class StructureRules
     public const int MaxSlotNumber = 999;
     public const float MaxCoordinate = 10_000f;
 
-    /// <summary>Slot code exactly like the seed: "{floor prefix}-{zone code}{number, at least 2 digits}" (e.g. "G-A01", "1-J12").</summary>
-    public static string SlotCode(string slotPrefix, string zoneCode, int number) => $"{slotPrefix}-{zoneCode}{number:D2}";
+    /// <summary>
+    /// Generates slot code formatted as "{floor prefix}-{zone code}{number, at least 2 digits}" or "{zone code}{number:D2}" when slot prefix is empty.
+    /// </summary>
+    /// <param name="slotPrefix">Floor slot prefix.</param>
+    /// <param name="zoneCode">Zone code letter.</param>
+    /// <param name="number">Sequential slot number.</param>
+    /// <returns>Formatted slot code string.</returns>
+    public static string SlotCode(string slotPrefix, string zoneCode, int number) =>
+        string.IsNullOrWhiteSpace(slotPrefix) ? $"{zoneCode}{number:D2}" : $"{slotPrefix}-{zoneCode}{number:D2}";
 
-    public static string SlotCodePrefix(string slotPrefix, string zoneCode) => $"{slotPrefix}-{zoneCode}";
+    /// <summary>
+    /// Generates slot code prefix formatted as "{floor prefix}-{zone code}" or "{zone code}" when slot prefix is empty.
+    /// </summary>
+    /// <param name="slotPrefix">Floor slot prefix.</param>
+    /// <param name="zoneCode">Zone code letter.</param>
+    /// <returns>Formatted slot code prefix string.</returns>
+    public static string SlotCodePrefix(string slotPrefix, string zoneCode) =>
+        string.IsNullOrWhiteSpace(slotPrefix) ? zoneCode : $"{slotPrefix}-{zoneCode}";
 
     /// <summary>Highest number used by codes "{prefix}{number}" (deleted slots included), 0 when none.</summary>
     public static int HighestUsedNumber(IEnumerable<string> codes, string codePrefix)

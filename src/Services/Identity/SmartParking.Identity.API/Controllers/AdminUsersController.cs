@@ -21,6 +21,7 @@ namespace SmartParking.Identity.API.Controllers;
 /// Controller quản lý danh sách người dùng và phân quyền hệ thống dành riêng cho Quản trị viên (Admin).
 /// </summary>
 [ApiController]
+[Route("api/v1/admin/users")]
 [Route("api/admin/users")]
 [Authorize(Roles = Roles.Admin)]
 public class AdminUsersController : ApiControllerBase

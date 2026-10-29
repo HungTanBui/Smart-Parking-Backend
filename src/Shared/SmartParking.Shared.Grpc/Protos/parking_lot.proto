@@ -45,6 +45,10 @@ message CheckSlotAvailabilityResponse {
   int64 first_block_price_vnd = 9;
   int64 hourly_price_vnd = 10;
   int64 overnight_fee_vnd = 11;
+  int32 extended_block_minutes = 12;
+  int64 extended_block_price_vnd = 13;
+  string overnight_start = 14;
+  string overnight_end = 15;
 }
 
 message ReserveSlotRequest {
@@ -76,6 +80,10 @@ message OccupySlotResponse {
   int64 first_block_price_vnd = 9;
   int64 hourly_price_vnd = 10;
   int64 overnight_fee_vnd = 11;
+  int32 extended_block_minutes = 12;
+  int64 extended_block_price_vnd = 13;
+  string overnight_start = 14;
+  string overnight_end = 15;
 }
 
 message ReleaseSlotRequest {
