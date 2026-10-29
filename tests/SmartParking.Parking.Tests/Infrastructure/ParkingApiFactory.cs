@@ -30,6 +30,7 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
 
     public FakeSessionStore Sessions { get; } = new();
     public RecordingLotStatusNotifier Notifier { get; } = new();
+    public FakeStaffDirectory StaffDirectory { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -50,6 +51,10 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
 
             RemoveAll(services, typeof(ILotStatusChangedNotifier));
             services.AddSingleton<ILotStatusChangedNotifier>(Notifier);
+
+            // Staff names: no Identity gRPC in tests
+            RemoveAll(services, typeof(IStaffDirectory));
+            services.AddSingleton<IStaffDirectory>(StaffDirectory);
         });
     }
 
