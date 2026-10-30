@@ -296,7 +296,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var exitResponse = await PatchAsync<object>(
             $"/api/v1/slots/{occupiedSlot.Id}/status?lotId={lot.Id}",
             new { status = (int)SlotStatus.Available },
-            admin);
+            manager);
         exitResponse.Status.Should().Be(HttpStatusCode.OK, exitResponse.Body);
 
         // Verify Safety Switch automatically transitioned the slot to Maintenance and cleared PendingStatus
