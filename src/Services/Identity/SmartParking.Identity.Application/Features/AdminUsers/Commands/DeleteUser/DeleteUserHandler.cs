@@ -60,7 +60,8 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserCommand>
 
         await _userSessionService.RevokeSessionAsync(user.UserId, cancellationToken);
 
-        _userRepository.Delete(user);
+        user.SoftDelete();
+        _userRepository.Update(user);
         await _userRepository.SaveChangesAsync(cancellationToken);
     }
 }

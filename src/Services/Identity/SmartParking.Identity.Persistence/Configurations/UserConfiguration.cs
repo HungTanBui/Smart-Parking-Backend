@@ -18,7 +18,16 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .IsRequired();
 
         builder.HasIndex(x => x.Email)
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("[IsDeleted] = 0");
+
+        builder.Property(x => x.IsDeleted)
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        builder.Property(x => x.DeletedAt);
+
+        builder.HasQueryFilter(x => !x.IsDeleted);
 
         builder.Property(x => x.Password)
             .HasMaxLength(512);

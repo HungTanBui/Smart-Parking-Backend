@@ -354,7 +354,7 @@ public class AdminUsersHandlerTests
     }
 
     [Fact]
-    public async Task DeleteUserHandler_WhenValid_ShouldRevokeSessionAndDelete()
+    public async Task DeleteUserHandler_WhenValid_ShouldRevokeSessionAndSoftDelete()
     {
         var user = User.CreateByAdmin("target@gmail.com", "hash", "Target", null, Roles.UserId, true);
         _userRepoMock.Setup(r => r.GetByIdAsync(user.UserId, It.IsAny<CancellationToken>()))
@@ -363,14 +363,19 @@ public class AdminUsersHandlerTests
         var handler = new DeleteUserHandler(_userRepoMock.Object, _sessionServiceMock.Object);
         await handler.Handle(new DeleteUserCommand(user.UserId.ToString(), Guid.NewGuid()), CancellationToken.None);
 
+        user.IsDeleted.Should().BeTrue();
+        user.DeletedAt.Should().NotBeNull();
+        user.Status.Should().BeFalse();
+
         _sessionServiceMock.Verify(s => s.RevokeSessionAsync(user.UserId, It.IsAny<CancellationToken>()), Times.Once);
-        _userRepoMock.Verify(r => r.Delete(user), Times.Once);
+        _userRepoMock.Verify(r => r.Update(user), Times.Once);
         _userRepoMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
 
         // Also test DeleteUser by email
         _userRepoMock.Setup(r => r.GetByEmailAsync("target@gmail.com", It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
         await handler.Handle(new DeleteUserCommand("target@gmail.com", Guid.NewGuid()), CancellationToken.None);
+        _userRepoMock.Verify(r => r.Update(user), Times.Exactly(2));
     }
 
     [Fact]
@@ -487,5 +492,20 @@ public class AdminUsersHandlerTests
         result.Items.Should().HaveCount(2);
         result.Items.Should().Contain(x => x.Email == "s1@gmail.com");
         result.Items.Should().Contain(x => x.Email == "s2@gmail.com");
+    }
+
+    [Fact]
+    public void User_SoftDelete_ShouldSetPropertiesCorrectly()
+    {
+        var user = User.CreateByAdmin("softdelete@example.com", "hash", "Soft Delete User", null, Roles.UserId, true);
+        user.IsDeleted.Should().BeFalse();
+        user.DeletedAt.Should().BeNull();
+        user.Status.Should().BeTrue();
+
+        user.SoftDelete();
+
+        user.IsDeleted.Should().BeTrue();
+        user.DeletedAt.Should().NotBeNull();
+        user.Status.Should().BeFalse();
     }
 }
