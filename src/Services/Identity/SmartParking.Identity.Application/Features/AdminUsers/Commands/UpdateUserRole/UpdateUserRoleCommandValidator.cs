@@ -12,12 +12,11 @@ public class UpdateUserRoleCommandValidator : AbstractValidator<UpdateUserRoleCo
     public UpdateUserRoleCommandValidator()
     {
         RuleFor(x => x.UserId)
-            .NotEmpty().WithMessage("UserId là bắt buộc.");
+            .NotEmpty().WithMessage("User ID is required.");
 
         RuleFor(x => x.Role)
-            .NotEmpty().WithMessage("Vai trò mới là bắt buộc.")
+            .NotEmpty().WithMessage("New role is required.")
             .Must(role => AllowedRoles.Contains(role))
-            .WithMessage("Vai trò phải là một trong: admin, manager, staff, user.");
+            .WithMessage("Role must be one of: admin, manager, staff, user.");
     }
 }
-

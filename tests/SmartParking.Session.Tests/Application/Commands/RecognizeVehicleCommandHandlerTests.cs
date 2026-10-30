@@ -175,7 +175,7 @@ public class RecognizeVehicleCommandHandlerTests
         var imageBytes = new byte[] { 0x1, 0x2 };
         var activeSession = ParkingSession.CreateCheckIn(
             Guid.NewGuid(), lotId, slotId, "G-B02", "51K-882.99", "sessions/entry-full.jpg", "sessions/entry-plate.jpg",
-            95.0, true, SessionPricingSnapshot.Default, entryTimeUtc: DateTime.UtcNow.AddMinutes(-120));
+            95.0, true, SessionPricingSnapshot.Default with { OvernightFeeVnd = 0 }, entryTimeUtc: DateTime.UtcNow.AddMinutes(-120));
 
         _visionRecognizerMock
             .Setup(v => v.RecognizePlateAsync(imageBytes, "image/jpeg", It.IsAny<CancellationToken>()))

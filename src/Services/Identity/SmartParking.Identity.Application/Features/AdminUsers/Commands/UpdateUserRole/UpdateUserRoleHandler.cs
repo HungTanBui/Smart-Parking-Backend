@@ -1,6 +1,8 @@
 using MediatR;
-using SmartParking.Identity.Application.Common.Models.Exceptions;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Features.AdminUsers.DTOs;
+using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
 using SmartParking.Identity.Domain.Interfaces;
@@ -8,27 +10,36 @@ using SmartParking.Identity.Domain.Interfaces;
 namespace SmartParking.Identity.Application.Features.AdminUsers.Commands.UpdateUserRole;
 
 /// <summary>
-/// Handler xử lý cập nhật vai trò phân quyền người dùng và kiểm tra safeguard tự hạ quyền.
+/// Handler responsible for updating user roles with self-demotion safeguard and session revocation.
 /// </summary>
 public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, ManagedUserDto>
 {
     private readonly IUserRepository _userRepository;
     private readonly IRoleRepository _roleRepository;
+    private readonly IUserSessionService? _userSessionService;
 
     /// <summary>
-    /// Khởi tạo handler với repository người dùng và vai trò.
+    /// Initializes a new instance of the <see cref="UpdateUserRoleHandler"/> class with repositories and session service.
     /// </summary>
+    /// <param name="userRepository">Repository for user data persistence.</param>
+    /// <param name="roleRepository">Repository for role data persistence.</param>
+    /// <param name="userSessionService">Optional service managing user sessions.</param>
     public UpdateUserRoleHandler(
         IUserRepository userRepository,
-        IRoleRepository roleRepository)
+        IRoleRepository roleRepository,
+        IUserSessionService? userSessionService = null)
     {
         _userRepository = userRepository;
         _roleRepository = roleRepository;
+        _userSessionService = userSessionService;
     }
 
     /// <summary>
-    /// Thực thi kiểm tra safeguard, gán vai trò mới và lưu thay đổi vào cơ sở dữ liệu.
+    /// Handles updating a user's role, verifying self-demotion safeguards and revoking existing sessions.
     /// </summary>
+    /// <param name="request">The update user role command specifying target user, new role, and executor ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The managed user details with updated role information.</returns>
     public async Task<ManagedUserDto> Handle(UpdateUserRoleCommand request, CancellationToken cancellationToken)
     {
         User? user = null;
@@ -44,7 +55,7 @@ public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, Mana
 
         if (user == null)
         {
-            throw new NotFoundException($"Không tìm thấy tài khoản người dùng: {request.UserId}");
+            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
         }
 
         var normalizedRole = request.Role.Trim().ToLowerInvariant();
@@ -52,19 +63,25 @@ public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, Mana
         // Safeguard: Do not allow current logged-in admin to demote themselves
         if (request.CurrentAdminId.HasValue && user.UserId == request.CurrentAdminId.Value && normalizedRole != "admin")
         {
-            throw new InvalidOperationException("SELF_DEMOTION_FORBIDDEN: Không thể tự hạ vai trò Admin của chính tài khoản bạn đang đăng nhập!");
+            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, AdminUserMessages.SelfDemotionForbidden);
         }
 
         var roleId = ResolveRoleId(normalizedRole);
         var role = await _roleRepository.GetByIdAsync(roleId, cancellationToken);
         if (role == null)
         {
-            throw new InvalidOperationException($"Không tìm thấy vai trò với Id: {roleId}");
+            throw new NotFoundException(ErrorCodes.RoleNotFound, AuthMessages.RoleNotFound);
         }
 
         user.AssignRole(roleId);
         _userRepository.Update(user);
         await _userRepository.SaveChangesAsync(cancellationToken);
+
+        // Security requirement: Revoke any existing session so token with outdated role cannot be used
+        if (_userSessionService != null)
+        {
+            await _userSessionService.RevokeSessionAsync(user.UserId, cancellationToken);
+        }
 
         return new ManagedUserDto(
             user.UserId.ToString(),
@@ -78,6 +95,11 @@ public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, Mana
         );
     }
 
+    /// <summary>
+    /// Resolves the integer role ID from the given role name string.
+    /// </summary>
+    /// <param name="roleName">The role name to resolve ("admin", "manager", "staff", "user").</param>
+    /// <returns>The corresponding integer role ID.</returns>
     private static int ResolveRoleId(string roleName)
     {
         return roleName.Trim().ToLowerInvariant() switch

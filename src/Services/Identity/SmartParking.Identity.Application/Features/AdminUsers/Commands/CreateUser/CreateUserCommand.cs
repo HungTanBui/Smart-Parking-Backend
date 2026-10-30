@@ -1,17 +1,18 @@
 using MediatR;
+using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Features.AdminUsers.DTOs;
 
 namespace SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateUser;
 
 /// <summary>
-/// Command tạo mới hoặc seed tài khoản người dùng với vai trò chỉ định.
+/// Command creating or seeding a user account with a designated role and initial activation status.
 /// </summary>
-/// <param name="FullName">Họ và tên đầy đủ</param>
-/// <param name="Email">Địa chỉ email đăng nhập</param>
-/// <param name="PhoneNumber">Số điện thoại liên hệ (tùy chọn)</param>
-/// <param name="Password">Mật khẩu khởi tạo (nếu để trống, dùng mật khẩu mặc định "Password@123")</param>
-/// <param name="Role">Vai trò được cấp ("admin", "manager", "staff", "user")</param>
-/// <param name="IsActive">Trạng thái kích hoạt ban đầu (mặc định: true)</param>
+/// <param name="FullName">Full name of the user.</param>
+/// <param name="Email">Login email address.</param>
+/// <param name="PhoneNumber">Optional contact phone number.</param>
+/// <param name="Password">Initial raw password (defaults to "Password@123" if omitted).</param>
+/// <param name="Role">Target system role ("admin", "manager", "staff", "user").</param>
+/// <param name="IsActive">Initial activation status (defaults to true).</param>
 public record CreateUserCommand(
     string FullName,
     string Email,
@@ -19,4 +20,4 @@ public record CreateUserCommand(
     string? Password,
     string Role,
     bool IsActive = true
-) : IRequest<ManagedUserDto>;
+) : IRequest<ManagedUserDto>, ITransactionalCommand;

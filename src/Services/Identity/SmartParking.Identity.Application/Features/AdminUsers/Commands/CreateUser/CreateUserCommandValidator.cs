@@ -20,6 +20,9 @@ public partial class CreateUserCommandValidator : AbstractValidator<CreateUserCo
     [GeneratedRegex(@"[A-Z]", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex UppercaseRegex();
 
+    [GeneratedRegex(@"[a-z]", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex LowercaseRegex();
+
     [GeneratedRegex(@"[0-9]", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex DigitRegex();
 
@@ -33,13 +36,13 @@ public partial class CreateUserCommandValidator : AbstractValidator<CreateUserCo
     {
         RuleFor(x => x.FullName)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Họ và tên là bắt buộc.")
-            .MaximumLength(200).WithMessage("Họ và tên không được vượt quá 200 ký tự.");
+            .NotEmpty().WithMessage(AuthMessages.FullNameRequired)
+            .MaximumLength(200).WithMessage(AuthMessages.FullNameMaxLength);
 
         RuleFor(x => x.Email)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Email là bắt buộc.")
-            .EmailAddress().WithMessage("Định dạng email không hợp lệ.")
+            .NotEmpty().WithMessage(AuthMessages.EmailRequired)
+            .EmailAddress().WithMessage(AuthMessages.EmailInvalidFormat)
             .Must(BeGoogleOrMicrosoftEmail)
             .WithMessage(AuthMessages.EmailDomainNotSupported);
 
@@ -49,15 +52,16 @@ public partial class CreateUserCommandValidator : AbstractValidator<CreateUserCo
                 .Cascade(CascadeMode.Stop)
                 .MinimumLength(8).WithMessage(AuthMessages.PasswordMinLength)
                 .Matches(UppercaseRegex()).WithMessage(AuthMessages.PasswordRequiresUppercase)
+                .Matches(LowercaseRegex()).WithMessage(AuthMessages.PasswordRequiresLowercase)
                 .Matches(DigitRegex()).WithMessage(AuthMessages.PasswordRequiresDigit)
                 .Matches(SpecialCharRegex()).WithMessage(AuthMessages.PasswordRequiresSpecial);
         });
 
         RuleFor(x => x.Role)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Vai trò là bắt buộc.")
+            .NotEmpty().WithMessage("Role is required.")
             .Must(role => AllowedRoles.Contains(role))
-            .WithMessage("Vai trò phải là một trong: admin, manager, staff, user.");
+            .WithMessage("Role must be one of: admin, manager, staff, user.");
     }
 
     /// <summary>

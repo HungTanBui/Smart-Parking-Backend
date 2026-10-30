@@ -1,7 +1,10 @@
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using SmartParking.Identity.API.Controllers.Base;
 using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Models;
+using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateUser;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.DeleteUser;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.ToggleUserStatus;
@@ -12,13 +15,12 @@ using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetPagedUser
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserById;
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserStats;
 using SmartParking.Identity.Domain.Constants;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
 
 namespace SmartParking.Identity.API.Controllers;
 
 /// <summary>
-/// Controller quản lý danh sách người dùng và phân quyền hệ thống dành riêng cho Quản trị viên (Admin).
+/// Controller managing user accounts, roles, statuses, and administrative operations.
+/// Accessible exclusively by system administrators.
 /// </summary>
 [ApiController]
 [Route("api/v1/admin/users")]
@@ -27,23 +29,23 @@ namespace SmartParking.Identity.API.Controllers;
 public class AdminUsersController : ApiControllerBase
 {
     /// <summary>
-    /// Khởi tạo AdminUsersController với MediatR sender.
+    /// Initializes a new instance of the <see cref="AdminUsersController"/> class with the MediatR sender.
     /// </summary>
-    /// <param name="sender">MediatR ISender instance</param>
+    /// <param name="sender">The MediatR sender instance for dispatching queries and commands.</param>
     public AdminUsersController(ISender sender) : base(sender)
     {
     }
 
     /// <summary>
-    /// Lấy danh sách tài khoản người dùng có phân trang, tìm kiếm theo từ khóa và lọc theo vai trò, trạng thái.
+    /// Retrieves a paginated list of user accounts with optional filtering and keyword search.
     /// </summary>
-    /// <param name="page">Số thứ tự trang cần lấy (bắt đầu từ 1, mặc định: 1)</param>
-    /// <param name="pageSize">Số lượng tài khoản trên mỗi trang (mặc định: 7)</param>
-    /// <param name="search">Từ khóa tìm kiếm (họ tên, email, số điện thoại)</param>
-    /// <param name="role">Lọc theo vai trò ("all", "admin", "manager", "staff", "user")</param>
-    /// <param name="status">Lọc theo trạng thái ("all", "active", "inactive")</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Danh sách tài khoản người dùng theo phân trang</returns>
+    /// <param name="page">The page number to retrieve (1-based, defaults to 1).</param>
+    /// <param name="pageSize">The number of records per page (defaults to 7, clamped between 1 and 50).</param>
+    /// <param name="search">Optional search keyword matching full name, email, or phone number.</param>
+    /// <param name="role">Optional role filter ("all", "admin", "manager", "staff", "user").</param>
+    /// <param name="status">Optional status filter ("all", "active", "inactive").</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the paginated user accounts.</returns>
     [HttpGet]
     [ProducesResponseType(typeof(ApiResponse<PagedUsersResultDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUsers(
@@ -56,15 +58,15 @@ public class AdminUsersController : ApiControllerBase
     {
         var query = new GetPagedUsersQuery(page, pageSize, search, role, status);
         var result = await Sender.Send(query, cancellationToken);
-        return Ok(ApiResponse<PagedUsersResultDto>.Ok(result, "Lấy danh sách tài khoản thành công"));
+        return Ok(ApiResponse<PagedUsersResultDto>.Ok(result, AdminUserMessages.UserListRetrievedSuccess));
     }
 
     /// <summary>
-    /// Lấy danh sách tất cả tài khoản có vai trò Quản lý (Manager).
+    /// Retrieves all user accounts currently assigned the Manager role.
     /// </summary>
-    /// <param name="isActiveOnly">Tùy chọn lọc tài khoản đang hoạt động (true: chỉ active, null hoặc bỏ trống: tất cả)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Danh sách tài khoản Manager</returns>
+    /// <param name="isActiveOnly">Optional flag to filter active manager accounts only.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the read-only list of manager accounts.</returns>
     [HttpGet("managers")]
     [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ManagedUserDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetManagers(
@@ -73,29 +75,29 @@ public class AdminUsersController : ApiControllerBase
     {
         var query = new GetManagersQuery(isActiveOnly);
         var result = await Sender.Send(query, cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<ManagedUserDto>>.Ok(result, "Lấy danh sách quản lý thành công"));
+        return Ok(ApiResponse<IReadOnlyList<ManagedUserDto>>.Ok(result, AdminUserMessages.ManagerListRetrievedSuccess));
     }
 
     /// <summary>
-    /// Lấy thống kê tổng quan số lượng tài khoản theo từng nhóm vai trò và trạng thái hoạt động.
+    /// Retrieves high-level user statistics aggregated by role and active status.
     /// </summary>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Dữ liệu thống kê người dùng</returns>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the aggregated user statistics.</returns>
     [HttpGet("stats")]
     [ProducesResponseType(typeof(ApiResponse<UserManagementStatsDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetStats(CancellationToken cancellationToken)
     {
         var query = new GetUserStatsQuery();
         var result = await Sender.Send(query, cancellationToken);
-        return Ok(ApiResponse<UserManagementStatsDto>.Ok(result, "Lấy thống kê tài khoản thành công"));
+        return Ok(ApiResponse<UserManagementStatsDto>.Ok(result, AdminUserMessages.UserStatsRetrievedSuccess));
     }
 
     /// <summary>
-    /// Lấy thông tin chi tiết một tài khoản người dùng theo ID (Guid hoặc email).
+    /// Retrieves detailed profile and account information for a user by unique identifier or email.
     /// </summary>
-    /// <param name="userId">Mã định danh (Guid) hoặc email của tài khoản</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Thông tin chi tiết hồ sơ tài khoản</returns>
+    /// <param name="userId">The unique identifier (GUID) or email address of the user.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the user details.</returns>
     [HttpGet("{userId}")]
     [ProducesResponseType(typeof(ApiResponse<ManagedUserDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
@@ -103,15 +105,15 @@ public class AdminUsersController : ApiControllerBase
     {
         var query = new GetUserByIdQuery(userId);
         var result = await Sender.Send(query, cancellationToken);
-        return Ok(ApiResponse<ManagedUserDto>.Ok(result, "Lấy thông tin hồ sơ tài khoản thành công"));
+        return Ok(ApiResponse<ManagedUserDto>.Ok(result, AdminUserMessages.UserDetailsRetrievedSuccess));
     }
 
     /// <summary>
-    /// Tạo mới / Seed tài khoản người dùng với vai trò và trạng thái kích hoạt chỉ định.
+    /// Creates a new user account with designated credentials, role, and initial activation status.
     /// </summary>
-    /// <param name="request">Thông tin tài khoản mới cần tạo</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Dữ liệu tài khoản vừa tạo thành công</returns>
+    /// <param name="request">The creation payload containing user profile, credentials, and role.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the newly created user account details.</returns>
     [HttpPost]
     [ProducesResponseType(typeof(ApiResponse<ManagedUserDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
@@ -127,16 +129,16 @@ public class AdminUsersController : ApiControllerBase
         );
 
         var result = await Sender.Send(command, cancellationToken);
-        return StatusCode(StatusCodes.Status201Created, ApiResponse<ManagedUserDto>.Ok(result, "Tạo tài khoản mới thành công"));
+        return StatusCode(StatusCodes.Status201Created, ApiResponse<ManagedUserDto>.Ok(result, AdminUserMessages.UserCreatedSuccess));
     }
 
     /// <summary>
-    /// Cập nhật vai trò phân quyền của người dùng (admin, manager, staff, user). Chặn tự hạ quyền của chính Admin.
+    /// Updates the assigned system role of a target user account. Enforces safeguard preventing admin self-demotion.
     /// </summary>
-    /// <param name="userId">Mã định danh người dùng</param>
-    /// <param name="request">Vai trò mới cần cấp</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Dữ liệu tài khoản với vai trò đã cập nhật</returns>
+    /// <param name="userId">The unique identifier (GUID) or email of the user account to update.</param>
+    /// <param name="request">The update payload specifying the new role ("admin", "manager", "staff", "user").</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the updated user account details.</returns>
     [HttpPatch("{userId}/role")]
     [ProducesResponseType(typeof(ApiResponse<ManagedUserDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
@@ -145,16 +147,16 @@ public class AdminUsersController : ApiControllerBase
         var currentAdminId = User.GetUserId();
         var command = new UpdateUserRoleCommand(userId, request.Role, currentAdminId);
         var result = await Sender.Send(command, cancellationToken);
-        return Ok(ApiResponse<ManagedUserDto>.Ok(result, "Cập nhật vai trò thành công"));
+        return Ok(ApiResponse<ManagedUserDto>.Ok(result, AdminUserMessages.UserRoleUpdatedSuccess));
     }
 
     /// <summary>
-    /// Kích hoạt hoặc vô hiệu hóa tài khoản người dùng. Chặn tự khóa tài khoản của chính Admin.
+    /// Toggles the active status of a user account. Enforces safeguard preventing admin self-deactivation.
     /// </summary>
-    /// <param name="userId">Mã định danh người dùng</param>
-    /// <param name="request">Trạng thái kích hoạt mới (true: hoạt động, false: vô hiệu hóa)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Dữ liệu tài khoản với trạng thái đã cập nhật</returns>
+    /// <param name="userId">The unique identifier (GUID) or email of the user account.</param>
+    /// <param name="request">The update payload specifying the new active status.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the updated user status.</returns>
     [HttpPatch("{userId}/status")]
     [ProducesResponseType(typeof(ApiResponse<ManagedUserDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
@@ -163,16 +165,16 @@ public class AdminUsersController : ApiControllerBase
         var currentAdminId = User.GetUserId();
         var command = new ToggleUserStatusCommand(userId, request.IsActive, currentAdminId);
         var result = await Sender.Send(command, cancellationToken);
-        var msg = request.IsActive ? "Đã kích hoạt tài khoản thành công" : "Đã vô hiệu hóa tài khoản thành công";
+        var msg = request.IsActive ? AdminUserMessages.UserActivatedSuccess : AdminUserMessages.UserDeactivatedSuccess;
         return Ok(ApiResponse<ManagedUserDto>.Ok(result, msg));
     }
 
     /// <summary>
-    /// Xóa tài khoản người dùng và thu hồi phiên làm việc hiện tại. Chặn tự xóa tài khoản của chính Admin.
+    /// Permanently deletes a user account and revokes active sessions. Enforces safeguard preventing admin self-deletion.
     /// </summary>
-    /// <param name="userId">Mã định danh người dùng</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Kết quả thực thi</returns>
+    /// <param name="userId">The unique identifier (GUID) or email of the user account to delete.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result indicating successful account deletion.</returns>
     [HttpDelete("{userId}")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
@@ -182,6 +184,6 @@ public class AdminUsersController : ApiControllerBase
         var currentAdminId = User.GetUserId();
         var command = new DeleteUserCommand(userId, currentAdminId);
         await Sender.Send(command, cancellationToken);
-        return Ok(ApiResponse.SuccessResult("Đã xóa tài khoản người dùng thành công"));
+        return Ok(ApiResponse.SuccessResult(AdminUserMessages.UserDeletedSuccess));
     }
 }

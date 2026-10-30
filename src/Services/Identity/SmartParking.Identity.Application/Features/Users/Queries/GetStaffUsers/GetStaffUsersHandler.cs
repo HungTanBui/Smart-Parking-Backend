@@ -5,6 +5,9 @@ using SmartParking.Identity.Domain.Interfaces;
 
 namespace SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
 
+/// <summary>
+/// Handler retrieving all active users assigned the Staff role with pagination, filters, and current lot assignments.
+/// </summary>
 public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedStaffResultDto>
 {
     private readonly IUserRepository _userRepository;
@@ -21,6 +24,11 @@ public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedSta
         }
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="GetStaffUsersHandler"/> class with the user repository and staff assignment gateway.
+    /// </summary>
+    /// <param name="userRepository">Repository for user data persistence.</param>
+    /// <param name="staffAssignmentGateway">Optional gateway for fetching active staff lot assignments.</param>
     public GetStaffUsersHandler(
         IUserRepository userRepository,
         IStaffAssignmentGrpcGateway? staffAssignmentGateway = null)
@@ -32,6 +40,9 @@ public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedSta
     /// <summary>
     /// Handles the query to retrieve all active users belonging to the Staff role with pagination, filters, and current lot assignment.
     /// </summary>
+    /// <param name="request">The get staff users query containing pagination parameters and filters.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A paged staff result DTO containing staff user records and pagination metadata.</returns>
     public async Task<PagedStaffResultDto> Handle(GetStaffUsersQuery request, CancellationToken cancellationToken)
     {
         var safePage = request.Page < 1 ? 1 : request.Page;

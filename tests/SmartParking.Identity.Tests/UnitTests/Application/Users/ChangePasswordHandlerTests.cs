@@ -1,4 +1,5 @@
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Constants;
@@ -40,7 +41,7 @@ public class ChangePasswordHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenUserNotFound_ShouldThrowKeyNotFoundException()
+    public async Task Handle_WhenUserNotFound_ShouldThrowNotFoundException()
     {
         var userId = Guid.NewGuid();
         _userRepoMock.Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
@@ -50,8 +51,8 @@ public class ChangePasswordHandlerTests
 
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
-        await act.Should().ThrowAsync<KeyNotFoundException>()
-                 .WithMessage("*Không tìm thấy người dùng*");
+        await act.Should().ThrowAsync<NotFoundException>()
+                 .WithMessage(AuthMessages.UserNotFound);
     }
 
     [Fact]
@@ -82,6 +83,6 @@ public class ChangePasswordHandlerTests
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*Mật khẩu hiện tại không chính xác*");
+                 .WithMessage(UserMessages.CurrentPasswordIncorrect);
     }
 }

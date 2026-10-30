@@ -9,6 +9,9 @@ using SmartParking.Identity.Domain.Interfaces;
 
 namespace SmartParking.Identity.Application.Features.Auth.Commands.Register;
 
+/// <summary>
+/// Handler registering new user accounts, generating email verification OTPs, and initiating asynchronous verification emails.
+/// </summary>
 public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, RegisterUserResult>
 {
     private readonly IUserRepository _userRepository;
@@ -17,6 +20,14 @@ public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, Register
     private readonly IEmailService _emailService;
     private readonly IVerificationCodeService _verificationCodeService;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RegisterUserHandler"/> class with repositories and mail services.
+    /// </summary>
+    /// <param name="userRepository">Repository for user data persistence.</param>
+    /// <param name="roleRepository">Repository for user role management.</param>
+    /// <param name="passwordHasher">Service for secure password hashing.</param>
+    /// <param name="emailService">Service for sending email notifications.</param>
+    /// <param name="verificationCodeService">Service managing verification OTP codes in Redis.</param>
     public RegisterUserHandler(
         IUserRepository userRepository,
         IRoleRepository roleRepository,
@@ -31,6 +42,12 @@ public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, Register
         _verificationCodeService = verificationCodeService;
     }
 
+    /// <summary>
+    /// Handles user registration, managing unverified re-registration, role assignment, OTP generation, and email dispatch.
+    /// </summary>
+    /// <param name="request">The register user command containing user profile and registration password.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A registration result DTO containing user identifier and verification status.</returns>
     public async Task<RegisterUserResult> Handle(RegisterUserCommand request, CancellationToken cancellationToken)
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
