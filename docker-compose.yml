@@ -124,6 +124,8 @@ services:
       - Kestrel__Endpoints__gRpc__Url=http://+:5104
       - ConnectionStrings__SessionDb=Server=sqlserver;Database=SmartParking_Session;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
+      - JwtSettings__Secret=${JWT_SECRET}
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__VehicleUrl=http://vehicle-service:5103
       - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
