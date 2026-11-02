@@ -342,8 +342,8 @@ public class ParkingStructureApiTests : ParkingApiTestBase
             manager);
 
         putLayout.Status.Should().Be(HttpStatusCode.OK, putLayout.Body);
-        putLayout.Data!.FloorId.Should().Be(g.Id);
-        putLayout.Data.SyncedSlotCount.Should().Be(1);
+        putLayout.Body.Should().NotContain("floorId", "the floor id is in the path");
+        putLayout.Data!.SyncedSlotCount.Should().Be(1);
 
         // 2. POST with "spots" (frontend parking-lot.service.ts format)
         var postLayout = await PostAsync<FloorLayoutSaveData>(

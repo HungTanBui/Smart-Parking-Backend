@@ -3,7 +3,7 @@ using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests.ParkingStructure;
 
-public record FloorStatusChangeData(FloorData Floor, int OccupiedCount, int ReservedCount);
+public record FloorStatusChangeData(Guid FloorId, string Status, string? StatusReason, DateTime? StatusChangedAt, int OccupiedCount, int ReservedCount);
 
 /// <summary>Slot of the old /api/v1/slots API (enums as numbers).</summary>
 public record LegacySlotData(Guid Id, string SlotCode, Guid FloorId, string Status);
@@ -91,9 +91,11 @@ public class FloorStatusApiTests : ParkingApiTestBase
         change.Message.Should().Be("Đã chuyển tầng sang bảo trì. Tầng còn 1 xe đang đỗ và 1 ô đã đặt trước: các xe này vẫn ra vào bình thường.");
         change.Data!.OccupiedCount.Should().Be(1);
         change.Data.ReservedCount.Should().Be(1);
-        change.Data.Floor.Status.Should().Be("Maintenance");
-        change.Data.Floor.StatusReason.Should().Be("Sơn lại vạch kẻ");
-        change.Data.Floor.StatusChangedAt.Should().NotBeNull();
+        change.Data.Status.Should().Be("Maintenance");
+        change.Data.StatusReason.Should().Be("Sơn lại vạch kẻ");
+        change.Data.StatusChangedAt.Should().NotBeNull();
+        change.Data.FloorId.Should().Be(floor.Id);
+        change.Body.Should().NotContain("\"floor\":", "the response is flat");
 
         var floors = (await GetAsync<List<FloorData>>($"{ManagerBase}/{lot.Id}/floors")).Data!;
         floors.Single().Status.Should().Be("Maintenance");
@@ -133,8 +135,8 @@ public class FloorStatusApiTests : ParkingApiTestBase
         var reopen = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Open" }, manager);
         reopen.Status.Should().Be(HttpStatusCode.OK, reopen.Body);
         reopen.Message.Should().Be("Đã mở lại tầng.");
-        reopen.Data!.Floor.Status.Should().Be("Open");
-        reopen.Data.Floor.StatusReason.Should().BeNull();
+        reopen.Data!.Status.Should().Be("Open");
+        reopen.Data.StatusReason.Should().BeNull();
 
         (await GetLotAsync(lot.Id)).Data!.Slots.Should().Be(new SlotStatsData(5, 4, 0, 1, 0, 20.0));
         (await PatchSlotStatusAsync(lot.Id, "G-A03", Occupied)).Status.Should().Be(HttpStatusCode.OK);
@@ -151,7 +153,7 @@ public class FloorStatusApiTests : ParkingApiTestBase
 
         var change = await ChangeFloorStatusAsync(lot.Id, floor.Id, new { status = "Maintenance" }, manager);
         change.Message.Should().Be("Đã chuyển tầng sang bảo trì.");
-        change.Data!.Floor.StatusReason.Should().BeNull();
+        change.Data!.StatusReason.Should().BeNull();
 
         (await GetLotAsync(lot.Id)).Data!.Slots.Should().Be(new SlotStatsData(7, 2, 0, 0, 5, 0.0));
         (await PatchSlotStatusAsync(lot.Id, "1-B01", Occupied)).Status.Should().Be(HttpStatusCode.OK);

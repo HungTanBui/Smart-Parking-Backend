@@ -41,4 +41,21 @@ public class ResponseShapeTests
             ["distance", "duration", "durationInTraffic", "travelMode", "isFallback"]);
         Assert.Equal(5, json.EnumerateObject().Count());
     }
+
+    [Fact]
+    public void Floor_hides_lot_id_and_status_time_and_null_reason()
+    {
+        var floor = new FloorDto(Guid.NewGuid(), Guid.NewGuid(), 0, "Tầng trệt", "G", "G", 0, false, 1, 4, "Open", null, DateTime.UtcNow);
+
+        AssertFields(Serialize(floor), ["parkingLotId", "statusChangedAt", "statusReason"], ["id", "floorNumber", "status", "slotCount"]);
+        AssertFields(Serialize(floor with { Status = "Maintenance", StatusReason = "Sơn" }), ["parkingLotId"], ["statusReason"]);
+    }
+
+    [Fact]
+    public void Zone_hides_lot_id_keeps_floor_id_and_slot_count()
+    {
+        var zone = new ZoneDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A", "Khu A", null, 0);
+
+        AssertFields(Serialize(zone), ["parkingLotId"], ["id", "floorId", "zoneCode", "zoneName", "description", "slotCount"]);
+    }
 }

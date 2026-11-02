@@ -95,7 +95,7 @@ public class ParkingStructureController : ApiControllerBase
                 : ParkingStructureMessages.FloorUnderMaintenanceSet;
 
         return Ok(ApiResponse<FloorStatusChangeResponse>.Ok(
-            new FloorStatusChangeResponse(result.Floor, result.OccupiedCount, result.ReservedCount), message));
+            FloorStatusChangeResponse.From(result), message));
     }
 
     /// <summary>Xóa tầng (xóa mềm, kèm các khu). Còn ô đang hoạt động → 409.</summary>
