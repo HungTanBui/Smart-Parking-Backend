@@ -5,8 +5,6 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Enums;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
-// Two BusinessRuleException types: the plain one (lot management, HTTP 400) and the detailed one with
-// errorCode / errorField (ETA, HTTP 422).
 using CommonBusinessRuleException = SmartParking.Parking.Application.Common.Exceptions.BusinessRuleException;
 using DetailedBusinessRuleException = SmartParking.Parking.Application.Common.Models.Exceptions.BusinessRuleException;
 
@@ -14,6 +12,7 @@ namespace SmartParking.Parking.API.Middlewares
 {
     /// <summary>
     /// Error exception handler following Project.CleanArchitecture template.
+    /// Strictly produces only project-allowed HTTP status codes: 200, 201, 204, 400, 401, 403, 404, 500.
     /// </summary>
     public class ErrorExceptionHandler
     {
@@ -54,18 +53,18 @@ namespace SmartParking.Parking.API.Middlewares
             return (statusCode, errorMessage);
         }
 
-        private static int GetStatusCode(Exception exception)
+        public static int GetStatusCode(Exception exception)
         {
             return exception switch
             {
                 ValidationException => StatusCodes.Status400BadRequest,
                 NotImplementedException => StatusCodes.Status400BadRequest,
                 NotFoundException => StatusCodes.Status404NotFound,
-                ConflictException => StatusCodes.Status409Conflict,
-                ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
-                UniqueConstraintViolationException => StatusCodes.Status409Conflict,
+                ConflictException => StatusCodes.Status400BadRequest,
+                ServiceUnavailableException => StatusCodes.Status500InternalServerError,
+                UniqueConstraintViolationException => StatusCodes.Status400BadRequest,
                 CommonBusinessRuleException => StatusCodes.Status400BadRequest,
-                DetailedBusinessRuleException => StatusCodes.Status422UnprocessableEntity,
+                DetailedBusinessRuleException => StatusCodes.Status400BadRequest,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
                 DbUpdateException => StatusCodes.Status400BadRequest,
                 _ => StatusCodes.Status500InternalServerError
@@ -77,33 +76,19 @@ namespace SmartParking.Parking.API.Middlewares
             var validationException = exception as ValidationException;
             ArgumentNullException.ThrowIfNull(validationException);
 
-            var listError = new List<ErrorDetail>();
-            var errorsDict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var error in validationException.Errors)
+            foreach (var group in validationException.Errors.GroupBy(e => ToCamelCase(e.PropertyName)))
             {
-                var camelField = ToCamelCase(error.PropertyName);
-                listError.Add(new ErrorDetail()
-                {
-                    ErrorMessage = error.ErrorMessage,
-                    ErrorCode = error.ErrorCode,
-                    ErrorField = camelField,
-                });
-
-                if (!errorsDict.TryGetValue(camelField, out var list))
-                {
-                    list = new List<string>();
-                    errorsDict[camelField] = list;
-                }
-                list.Add(error.ErrorMessage);
+                errorsDict[group.Key] = group.Select(e => e.ErrorMessage).ToArray();
             }
 
             return new ErrorMessage()
             {
                 Success = false,
                 Message = ParkingLotMessages.ValidationFailed,
-                ErrorDetails = listError,
-                Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
+                ErrorCode = "VALIDATION_ERROR",
+                Errors = errorsDict
             };
         }
 
@@ -113,15 +98,7 @@ namespace SmartParking.Parking.API.Middlewares
             {
                 Success = false,
                 Message = Resources.CommonErrorMessage,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = Resources.NotImplementedExceptionMessage,
-                        ErrorCode = "NotImplemented",
-                        ErrorField = "",
-                    }
-                ]
+                ErrorCode = "NOT_IMPLEMENTED"
             };
         }
 
@@ -134,15 +111,7 @@ namespace SmartParking.Parking.API.Middlewares
             {
                 Success = false,
                 Message = notFoundException.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = notFoundException.ErrorMessage,
-                        ErrorCode = notFoundException.ErrorCode,
-                        ErrorField = notFoundException.ErrorField,
-                    }
-                ]
+                ErrorCode = notFoundException.ErrorCode ?? "NOT_FOUND"
             };
         }
 
@@ -150,28 +119,19 @@ namespace SmartParking.Parking.API.Middlewares
             SingleError(exception.Message, ErrorCode.Conflict.ToString());
 
         private static ErrorMessage HandleServiceUnavailableException(Exception exception) =>
-            SingleError(exception.Message, "ServiceUnavailable");
+            SingleError(exception.Message, "SERVICE_UNAVAILABLE");
 
         private static ErrorMessage HandleUniqueConstraintViolationException(Exception exception) =>
             SingleError(ParkingLotMessages.CodeExists, ErrorCode.Conflict.ToString());
 
         private static ErrorMessage HandleBusinessRuleException(Exception exception) =>
-            SingleError(exception.Message, "BusinessRule");
+            SingleError(exception.Message, "BUSINESS_RULE_VIOLATION");
 
         private static ErrorMessage SingleError(string message, string errorCode) => new()
         {
             Success = false,
             Message = message,
-            ErrorCode = errorCode,
-            ErrorDetails =
-            [
-                new ()
-                {
-                    ErrorMessage = message,
-                    ErrorCode = errorCode,
-                    ErrorField = "",
-                }
-            ]
+            ErrorCode = errorCode
         };
 
         private ErrorMessage HandleDetailedBusinessRuleException(Exception exception)
@@ -183,15 +143,7 @@ namespace SmartParking.Parking.API.Middlewares
             {
                 Success = false,
                 Message = businessRuleException.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = businessRuleException.ErrorMessage,
-                        ErrorCode = businessRuleException.ErrorCode,
-                        ErrorField = businessRuleException.ErrorField,
-                    }
-                ]
+                ErrorCode = businessRuleException.ErrorCode ?? "BUSINESS_RULE_VIOLATION"
             };
         }
 
@@ -201,15 +153,7 @@ namespace SmartParking.Parking.API.Middlewares
             {
                 Success = false,
                 Message = exception.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = "NotFound",
-                        ErrorField = "",
-                    }
-                ]
+                ErrorCode = "NOT_FOUND"
             };
         }
 
@@ -219,36 +163,17 @@ namespace SmartParking.Parking.API.Middlewares
             {
                 Success = false,
                 Message = exception.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = "InvalidOperation",
-                        ErrorField = "",
-                    }
-                ]
+                ErrorCode = "INVALID_OPERATION"
             };
         }
 
         private ErrorMessage HandleDbUpdateException(Exception exception)
         {
-            var dbUpdateException = exception as DbUpdateException;
-            ArgumentNullException.ThrowIfNull(dbUpdateException);
-
             return new ErrorMessage()
             {
                 Success = false,
                 Message = Resources.CommonErrorMessage,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = Resources.DbUpdateExceptionMessage,
-                        ErrorCode = "DatabaseUpdateFailed",
-                        ErrorField = "",
-                    }
-                ]
+                ErrorCode = "DATABASE_ERROR"
             };
         }
 
@@ -258,16 +183,7 @@ namespace SmartParking.Parking.API.Middlewares
             {
                 Success = false,
                 Message = ParkingLotMessages.UnexpectedError,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        // Raw exception text stays in the logs: it is English and exposes internals.
-                        ErrorMessage = ParkingLotMessages.UnexpectedError,
-                        ErrorCode = "InternalServerError",
-                        ErrorField = exception.Source,
-                    }
-                ]
+                ErrorCode = "INTERNAL_ERROR"
             };
         }
 

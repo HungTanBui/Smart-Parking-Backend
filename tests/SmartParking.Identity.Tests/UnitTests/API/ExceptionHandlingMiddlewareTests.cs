@@ -83,8 +83,8 @@ public class ExceptionHandlingMiddlewareTests
     }
 
     [Theory]
-    [InlineData("Email is already in use", (int)HttpStatusCode.Conflict)]
-    [InlineData("Record already exists", (int)HttpStatusCode.Conflict)]
+    [InlineData("Email is already in use", (int)HttpStatusCode.BadRequest)]
+    [InlineData("Record already exists", (int)HttpStatusCode.BadRequest)]
     [InlineData(AuthMessages.InvalidCredentials, (int)HttpStatusCode.Unauthorized)]
     [InlineData(AuthMessages.EmailNotVerified, (int)HttpStatusCode.Forbidden)]
     [InlineData(AuthMessages.AccountDeactivated, (int)HttpStatusCode.Forbidden)]

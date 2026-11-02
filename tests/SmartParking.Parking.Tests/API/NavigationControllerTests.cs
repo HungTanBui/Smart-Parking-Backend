@@ -1,10 +1,9 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using SmartParking.Parking.API.Controllers;
-using SmartParking.Parking.API.Models;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Navigation.Queries.CalculateEta;
 using Xunit;

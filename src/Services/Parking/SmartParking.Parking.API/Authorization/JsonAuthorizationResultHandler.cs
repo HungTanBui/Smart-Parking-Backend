@@ -1,22 +1,21 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
 using SmartParking.Parking.Application.Common.Constants;
-using SmartParking.Parking.Application.Common.Enums;
-using SmartParking.Parking.Application.Common.Models.Exceptions;
+using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Parking.API.Authorization;
 
 /// <summary>
-/// Writes 403 responses in the standard error format with a Vietnamese message.
-/// Everything else (401 challenge incl. SESSION_TERMINATED from the shared JWT setup) keeps the default behavior.
+/// Writes 403 responses in the standard API error format with a localized Vietnamese message.
 /// </summary>
 public class JsonAuthorizationResultHandler : IAuthorizationMiddlewareResultHandler
 {
-    private static readonly JsonSerializerSettings JsonSettings = new()
+    private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        ContractResolver = new CamelCasePropertyNamesContractResolver()
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     private readonly AuthorizationMiddlewareResultHandler _default = new();
@@ -29,25 +28,11 @@ public class JsonAuthorizationResultHandler : IAuthorizationMiddlewareResultHand
     {
         if (authorizeResult.Forbidden && context.User.Identity?.IsAuthenticated == true)
         {
-            var error = new ErrorMessage
-            {
-                Success = false,
-                Message = ParkingLotMessages.Forbidden,
-                ErrorCode = ErrorCode.Forbidden.ToString(),
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = ParkingLotMessages.Forbidden,
-                        ErrorCode = ErrorCode.Forbidden.ToString(),
-                        ErrorField = string.Empty
-                    }
-                ]
-            };
+            var error = ApiErrorResponse.Fail(ParkingLotMessages.Forbidden, "FORBIDDEN");
 
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             context.Response.ContentType = "application/json";
-            await context.Response.WriteAsync(JsonConvert.SerializeObject(error, JsonSettings), context.RequestAborted);
+            await context.Response.WriteAsync(JsonSerializer.Serialize(error, JsonOptions), context.RequestAborted);
             return;
         }
 

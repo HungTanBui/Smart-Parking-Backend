@@ -27,7 +27,7 @@ public class MessageLanguageApiTests : ApiTestBase
             confirmPassword = DefaultPassword
         });
 
-        Assert.Equal(HttpStatusCode.Conflict, again.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, again.Status);
         Assert.Equal(ErrorCodes.Conflict, again.ErrorCode);
         Assert.Equal(AuthMessages.EmailAlreadyInUse, again.Message);
     }

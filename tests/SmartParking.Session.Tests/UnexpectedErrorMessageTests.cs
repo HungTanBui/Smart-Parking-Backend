@@ -15,6 +15,6 @@ public class UnexpectedErrorMessageTests
 
         Assert.Equal(500, status);
         Assert.Equal(SessionMessages.InternalServerError, body.Message);
-        Assert.All(body.ErrorDetails!, d => Assert.Equal(SessionMessages.InternalServerError, d.ErrorMessage));
+        Assert.Equal("INTERNAL_ERROR", body.ErrorCode);
     }
 }

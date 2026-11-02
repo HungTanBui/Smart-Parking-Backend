@@ -10,6 +10,7 @@ namespace SmartParking.Session.API.Middlewares;
 
 /// <summary>
 /// Error exception handler following Clean Architecture template.
+/// Strictly maps all errors to the project-allowed 8 HTTP status codes: 200, 201, 204, 400, 401, 403, 404, 500.
 /// </summary>
 public class ErrorExceptionHandler
 {
@@ -48,14 +49,14 @@ public class ErrorExceptionHandler
         return (statusCode, errorMessage);
     }
 
-    private static int GetStatusCode(Exception exception)
+    public static int GetStatusCode(Exception exception)
     {
         return exception switch
         {
             ValidationException => StatusCodes.Status400BadRequest,
             NotImplementedException => StatusCodes.Status400BadRequest,
             NotFoundException => StatusCodes.Status404NotFound,
-            ConflictException => StatusCodes.Status409Conflict,
+            ConflictException => StatusCodes.Status400BadRequest,
             BadRequestException => StatusCodes.Status400BadRequest,
             KeyNotFoundException => StatusCodes.Status404NotFound,
             DbUpdateException => StatusCodes.Status400BadRequest,
@@ -68,34 +69,19 @@ public class ErrorExceptionHandler
         var validationException = exception as ValidationException;
         ArgumentNullException.ThrowIfNull(validationException);
 
-        var listError = new List<ErrorDetail>();
-        var errorsDict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var error in validationException.Errors)
+        foreach (var group in validationException.Errors.GroupBy(e => ToCamelCase(e.PropertyName)))
         {
-            var camelField = ToCamelCase(error.PropertyName);
-            listError.Add(new ErrorDetail
-            {
-                ErrorMessage = error.ErrorMessage,
-                ErrorCode = error.ErrorCode,
-                ErrorField = camelField,
-            });
-
-            if (!errorsDict.TryGetValue(camelField, out var list))
-            {
-                list = new List<string>();
-                errorsDict[camelField] = list;
-            }
-            list.Add(error.ErrorMessage);
+            errorsDict[group.Key] = group.Select(e => e.ErrorMessage).ToArray();
         }
 
         return new ErrorMessage
         {
             Success = false,
             Message = SessionMessages.ValidationFailed,
-            ErrorCode = ErrorCode.ValidationError.ToString(),
-            ErrorDetails = listError,
-            Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
+            ErrorCode = "VALIDATION_ERROR",
+            Errors = errorsDict
         };
     }
 
@@ -105,16 +91,7 @@ public class ErrorExceptionHandler
         {
             Success = false,
             Message = Resources.CommonErrorMessage,
-            ErrorCode = "NotImplemented",
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = Resources.NotImplementedExceptionMessage,
-                    ErrorCode = "NotImplemented",
-                    ErrorField = string.Empty,
-                }
-            ]
+            ErrorCode = "NOT_IMPLEMENTED"
         };
     }
 
@@ -127,24 +104,15 @@ public class ErrorExceptionHandler
         {
             Success = false,
             Message = notFoundException.Message,
-            ErrorCode = notFoundException.ErrorCode ?? ErrorCode.NotFound.ToString(),
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = notFoundException.ErrorMessage ?? notFoundException.Message,
-                    ErrorCode = notFoundException.ErrorCode ?? ErrorCode.NotFound.ToString(),
-                    ErrorField = notFoundException.ErrorField ?? string.Empty,
-                }
-            ]
+            ErrorCode = notFoundException.ErrorCode ?? "NOT_FOUND"
         };
     }
 
     private static ErrorMessage HandleConflictException(Exception exception) =>
-        SingleError(exception.Message, ErrorCode.Conflict.ToString());
+        SingleError(exception.Message, "CONFLICT");
 
     private static ErrorMessage HandleBadRequestException(Exception exception) =>
-        SingleError(exception.Message, ErrorCode.ValidationError.ToString());
+        SingleError(exception.Message, "BAD_REQUEST");
 
     private ErrorMessage HandleKeyNotFoundException(Exception exception)
     {
@@ -152,16 +120,7 @@ public class ErrorExceptionHandler
         {
             Success = false,
             Message = exception.Message,
-            ErrorCode = ErrorCode.NotFound.ToString(),
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = exception.Message,
-                    ErrorCode = "NotFound",
-                    ErrorField = string.Empty,
-                }
-            ]
+            ErrorCode = "NOT_FOUND"
         };
     }
 
@@ -171,16 +130,7 @@ public class ErrorExceptionHandler
         {
             Success = false,
             Message = exception.Message,
-            ErrorCode = "InvalidOperation",
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = exception.Message,
-                    ErrorCode = "InvalidOperation",
-                    ErrorField = string.Empty,
-                }
-            ]
+            ErrorCode = "INVALID_OPERATION"
         };
     }
 
@@ -190,16 +140,7 @@ public class ErrorExceptionHandler
         {
             Success = false,
             Message = Resources.CommonErrorMessage,
-            ErrorCode = ErrorCode.DatabaseError.ToString(),
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = Resources.DbUpdateExceptionMessage,
-                    ErrorCode = "DatabaseUpdateFailed",
-                    ErrorField = string.Empty,
-                }
-            ]
+            ErrorCode = "DATABASE_ERROR"
         };
     }
 
@@ -209,17 +150,7 @@ public class ErrorExceptionHandler
         {
             Success = false,
             Message = SessionMessages.InternalServerError,
-            ErrorCode = ErrorCode.InternalServerError.ToString(),
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    // Raw exception text stays in the logs: it is English and exposes internals.
-                    ErrorMessage = SessionMessages.InternalServerError,
-                    ErrorCode = "InternalServerError",
-                    ErrorField = exception.Source ?? string.Empty,
-                }
-            ]
+            ErrorCode = "INTERNAL_ERROR"
         };
     }
 
@@ -227,16 +158,7 @@ public class ErrorExceptionHandler
     {
         Success = false,
         Message = message,
-        ErrorCode = errorCode,
-        ErrorDetails =
-        [
-            new ErrorDetail
-            {
-                ErrorMessage = message,
-                ErrorCode = errorCode,
-                ErrorField = string.Empty,
-            }
-        ]
+        ErrorCode = errorCode
     };
 
     private static string ToCamelCase(string str)

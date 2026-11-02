@@ -1,10 +1,9 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Controllers;
 using SmartParking.Parking.API.Hubs;
-using SmartParking.Parking.API.Models;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;

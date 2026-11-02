@@ -1,4 +1,4 @@
-using System.IdentityModel.Tokens.Jwt;
+﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using FluentAssertions;
 using MediatR;
@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using SmartParking.Identity.API.Controllers;
-using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateUser;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.DeleteUser;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.ToggleUserStatus;

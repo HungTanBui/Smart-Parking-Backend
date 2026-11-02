@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Mvc;
 using SmartParking.Identity.API.Controllers.Base;
 using SmartParking.Identity.API.DTOs;
 using SmartParking.Identity.API.Extensions;
-using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.LinkVneid;
@@ -14,6 +13,7 @@ using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 namespace SmartParking.Identity.API.Controllers;
 
 [ApiController]
+[Route("api/v1/user")]
 [Route("api/user")]
 [Authorize]
 public class UserController : ApiControllerBase

@@ -11,6 +11,7 @@ namespace SmartParking.Vehicle.API.Middlewares
 {
     /// <summary>
     /// Error exception handler following Project.CleanArchitecture template.
+    /// Strictly maps exceptions to the 8 allowed HTTP status codes: 200, 201, 204, 400, 401, 403, 404, 500.
     /// </summary>
     public class ErrorExceptionHandler
     {
@@ -52,17 +53,17 @@ namespace SmartParking.Vehicle.API.Middlewares
             return (statusCode, errorMessage);
         }
 
-        private static int GetStatusCode(Exception exception)
+        public static int GetStatusCode(Exception exception)
         {
             return exception switch
             {
                 ValidationException => StatusCodes.Status400BadRequest,
                 BusinessRuleException => StatusCodes.Status400BadRequest,
                 DomainNotFoundException => StatusCodes.Status404NotFound,
-                ConflictException => StatusCodes.Status409Conflict,
-                DuplicatePlateNumberException => StatusCodes.Status409Conflict,
-                UnprocessableException => StatusCodes.Status422UnprocessableEntity,
-                ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
+                ConflictException => StatusCodes.Status400BadRequest,
+                DuplicatePlateNumberException => StatusCodes.Status400BadRequest,
+                UnprocessableException => StatusCodes.Status400BadRequest,
+                ServiceUnavailableException => StatusCodes.Status500InternalServerError,
                 NotImplementedException => StatusCodes.Status400BadRequest,
                 CaNotFoundException => StatusCodes.Status404NotFound,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
@@ -77,15 +78,11 @@ namespace SmartParking.Vehicle.API.Middlewares
             {
                 Success = false,
                 Message = VehicleMessages.PlateRegisteredByAnotherAccount,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = VehicleMessages.PlateRegisteredByAnotherAccount,
-                        ErrorCode = nameof(DuplicatePlateNumberException),
-                        ErrorField = "licensePlate",
-                    }
-                ]
+                ErrorCode = "CONFLICT",
+                Errors = new Dictionary<string, string[]>
+                {
+                    ["licensePlate"] = [VehicleMessages.PlateRegisteredByAnotherAccount]
+                }
             };
         }
 
@@ -95,15 +92,7 @@ namespace SmartParking.Vehicle.API.Middlewares
             {
                 Success = false,
                 Message = exception.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = exception.GetType().Name,
-                        ErrorField = "",
-                    }
-                ]
+                ErrorCode = exception.GetType().Name
             };
         }
 
@@ -112,25 +101,11 @@ namespace SmartParking.Vehicle.API.Middlewares
             var validationException = exception as ValidationException;
             ArgumentNullException.ThrowIfNull(validationException);
 
-            var listError = new List<ErrorDetail>();
-            var errorsDict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var error in validationException.Errors)
+            foreach (var group in validationException.Errors.GroupBy(e => ToCamelCase(e.PropertyName)))
             {
-                var camelField = ToCamelCase(error.PropertyName);
-                listError.Add(new ErrorDetail()
-                {
-                    ErrorMessage = error.ErrorMessage,
-                    ErrorCode = error.ErrorCode,
-                    ErrorField = camelField,
-                });
-
-                if (!errorsDict.TryGetValue(camelField, out var list))
-                {
-                    list = new List<string>();
-                    errorsDict[camelField] = list;
-                }
-                list.Add(error.ErrorMessage);
+                errorsDict[group.Key] = group.Select(e => e.ErrorMessage).ToArray();
             }
 
             var firstMessage = validationException.Errors.FirstOrDefault()?.ErrorMessage ?? VehicleMessages.ValidationFailed;
@@ -139,8 +114,8 @@ namespace SmartParking.Vehicle.API.Middlewares
             {
                 Success = false,
                 Message = firstMessage,
-                ErrorDetails = listError,
-                Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
+                ErrorCode = "VALIDATION_ERROR",
+                Errors = errorsDict
             };
         }
 
@@ -150,15 +125,7 @@ namespace SmartParking.Vehicle.API.Middlewares
             {
                 Success = false,
                 Message = Resources.CommonErrorMessage,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = Resources.NotImplementedExceptionMessage,
-                        ErrorCode = "NotImplemented",
-                        ErrorField = "",
-                    }
-                ]
+                ErrorCode = "NOT_IMPLEMENTED"
             };
         }
 
@@ -171,15 +138,7 @@ namespace SmartParking.Vehicle.API.Middlewares
             {
                 Success = false,
                 Message = notFoundException.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = notFoundException.ErrorMessage,
-                        ErrorCode = notFoundException.ErrorCode,
-                        ErrorField = notFoundException.ErrorField,
-                    }
-                ]
+                ErrorCode = notFoundException.ErrorCode ?? "NOT_FOUND"
             };
         }
 
@@ -189,15 +148,7 @@ namespace SmartParking.Vehicle.API.Middlewares
             {
                 Success = false,
                 Message = exception.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = "NotFound",
-                        ErrorField = "",
-                    }
-                ]
+                ErrorCode = "NOT_FOUND"
             };
         }
 
@@ -207,36 +158,17 @@ namespace SmartParking.Vehicle.API.Middlewares
             {
                 Success = false,
                 Message = exception.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = "InvalidOperation",
-                        ErrorField = "",
-                    }
-                ]
+                ErrorCode = "INVALID_OPERATION"
             };
         }
 
         private ErrorMessage HandleDbUpdateException(Exception exception)
         {
-            var dbUpdateException = exception as DbUpdateException;
-            ArgumentNullException.ThrowIfNull(dbUpdateException);
-
             return new ErrorMessage()
             {
                 Success = false,
                 Message = Resources.CommonErrorMessage,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = Resources.DbUpdateExceptionMessage,
-                        ErrorCode = "DatabaseUpdateFailed",
-                        ErrorField = "",
-                    }
-                ]
+                ErrorCode = "DATABASE_ERROR"
             };
         }
 
@@ -246,16 +178,7 @@ namespace SmartParking.Vehicle.API.Middlewares
             {
                 Success = false,
                 Message = VehicleMessages.UnexpectedError,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        // Raw exception text stays in the logs: it is English and exposes internals.
-                        ErrorMessage = VehicleMessages.UnexpectedError,
-                        ErrorCode = "InternalServerError",
-                        ErrorField = exception.Source,
-                    }
-                ]
+                ErrorCode = "INTERNAL_ERROR"
             };
         }
 

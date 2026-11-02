@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using SmartParking.Session.API.Controllers;
 using SmartParking.Session.API.DTOs;
-using SmartParking.Session.API.Models;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
@@ -85,7 +84,7 @@ public class SessionsControllerTests
 
         // Assert
         var badRequestResult = Assert.IsType<BadRequestObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<object>>(badRequestResult.Value);
+        var response = Assert.IsType<ApiErrorResponse>(badRequestResult.Value);
         response.Success.Should().BeFalse();
     }
 
@@ -100,7 +99,7 @@ public class SessionsControllerTests
 
         // Assert
         var badRequestResult = Assert.IsType<BadRequestObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<object>>(badRequestResult.Value);
+        var response = Assert.IsType<ApiErrorResponse>(badRequestResult.Value);
         response.Success.Should().BeFalse();
     }
 
@@ -119,7 +118,7 @@ public class SessionsControllerTests
 
         // Assert
         var badRequestResult = Assert.IsType<BadRequestObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<object>>(badRequestResult.Value);
+        var response = Assert.IsType<ApiErrorResponse>(badRequestResult.Value);
         response.Success.Should().BeFalse();
     }
 
@@ -207,7 +206,7 @@ public class SessionsControllerTests
 
         // Assert
         var notFoundResult = Assert.IsType<NotFoundObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<object>>(notFoundResult.Value);
+        var response = Assert.IsType<ApiErrorResponse>(notFoundResult.Value);
         response.Success.Should().BeFalse();
     }
 
@@ -408,7 +407,7 @@ public class SessionsControllerTests
         // Assert
         var objectResult = Assert.IsType<ObjectResult>(result);
         objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-        var response = Assert.IsType<ApiResponse<object>>(objectResult.Value);
+        var response = Assert.IsType<ApiErrorResponse>(objectResult.Value);
         response.Success.Should().BeFalse();
         response.Message.Should().Be("Chưa được phân công bãi này");
     }

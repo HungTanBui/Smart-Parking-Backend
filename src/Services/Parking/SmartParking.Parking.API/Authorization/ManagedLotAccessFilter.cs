@@ -4,7 +4,6 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using SmartParking.Parking.Application.Common.Constants;
-using SmartParking.Parking.Application.Common.Enums;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.IsLotManagedBy;
 
@@ -48,16 +47,7 @@ public class ManagedLotAccessFilter : IAsyncActionFilter
             {
                 Success = false,
                 Message = ParkingLotMessages.LotNotFound,
-                ErrorCode = ErrorCode.NotFound.ToString(),
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = ParkingLotMessages.LotNotFound,
-                        ErrorCode = ErrorCode.NotFound.ToString(),
-                        ErrorField = LotIdRouteKey
-                    }
-                ]
+                ErrorCode = "NOT_FOUND"
             });
             return;
         }

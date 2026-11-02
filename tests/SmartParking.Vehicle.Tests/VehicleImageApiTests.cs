@@ -180,14 +180,14 @@ public class VehicleImageApiTests : VehicleApiTestBase
         try
         {
             var upload = await UploadImageAsync(vehicle.Id, JpegBytes(), "a.jpg", "image/jpeg", user);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, upload.Status);
+            Assert.Equal(HttpStatusCode.InternalServerError, upload.Status);
             Assert.Equal(VehicleMessages.ImageStorageNotConfigured, upload.Message);
 
             var get = await GetAsync<object>(ImageUrl(vehicle.Id), user);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, get.Status);
+            Assert.Equal(HttpStatusCode.InternalServerError, get.Status);
             Assert.Equal(VehicleMessages.ImageStorageNotConfigured, get.Message);
 
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await DeleteAsync<object>(ImageUrl(vehicle.Id), user)).Status);
+            Assert.Equal(HttpStatusCode.InternalServerError, (await DeleteAsync<object>(ImageUrl(vehicle.Id), user)).Status);
 
             // CRUD unaffected
             Assert.Equal(HttpStatusCode.Created, (await AddVehicleAsync(user, NewPlate())).Status);

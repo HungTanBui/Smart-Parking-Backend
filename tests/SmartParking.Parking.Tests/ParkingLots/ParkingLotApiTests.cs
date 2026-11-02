@@ -197,7 +197,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
 
         var result = await CreateAsync(LotBody($"Bãi khác {Tag()}", code: lot.Code.ToUpperInvariant()), admin);
 
-        result.Status.Should().Be(HttpStatusCode.Conflict);
+        result.Status.Should().Be(HttpStatusCode.BadRequest);
         result.Message.Should().Be("Mã bãi đỗ đã tồn tại.");
     }
 
@@ -210,7 +210,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
 
         var result = await CreateAsync(LotBody($"  {name.ToUpperInvariant()} ", "10   pasteur, quận 3"), admin);
 
-        result.Status.Should().Be(HttpStatusCode.Conflict);
+        result.Status.Should().Be(HttpStatusCode.BadRequest);
         result.Message.Should().Be("Đã có bãi đỗ cùng tên tại địa chỉ này.");
 
         // A deactivated lot frees its name + address
@@ -219,7 +219,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
 
         // ... and the old one cannot be activated again while the new one uses them
         var activate = await PostAsync<ParkingLotData>(ActivateUrl(lot.Id), null, admin);
-        activate.Status.Should().Be(HttpStatusCode.Conflict);
+        activate.Status.Should().Be(HttpStatusCode.BadRequest);
     }
 
     // ── 6. Update ───────────────────────────────────────────────────────
@@ -467,7 +467,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         {
             var result = await CreateAsync(LotBody($"Bãi {Tag()}"), admin);
 
-            result.Status.Should().Be(HttpStatusCode.ServiceUnavailable);
+            result.Status.Should().Be(HttpStatusCode.InternalServerError);
             result.ErrorCode.Should().Be("SESSION_VALIDATION_UNAVAILABLE");
         }
         finally

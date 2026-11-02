@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using SmartParking.Session.API.Controllers;
 using SmartParking.Session.API.DTOs;
-using SmartParking.Session.API.Models;
 using SmartParking.Session.Application.Common.Interfaces;
 using Xunit;
 
@@ -68,7 +67,7 @@ public class SessionsControllerStaffAuthorizationTests
         var objectResult = Assert.IsType<ObjectResult>(result);
         objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
 
-        var apiResponse = Assert.IsType<ApiResponse<object>>(objectResult.Value);
+        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
         apiResponse.Success.Should().BeFalse();
         apiResponse.Message.Should().Contain("STAFF_NOT_ASSIGNED_TO_LOT");
     }
@@ -100,7 +99,7 @@ public class SessionsControllerStaffAuthorizationTests
         var objectResult = Assert.IsType<ObjectResult>(result);
         objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
 
-        var apiResponse = Assert.IsType<ApiResponse<object>>(objectResult.Value);
+        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
         apiResponse.Success.Should().BeFalse();
         apiResponse.Message.Should().Contain("STAFF_NOT_ASSIGNED_TO_LOT");
     }
@@ -171,7 +170,7 @@ public class SessionsControllerStaffAuthorizationTests
         var objectResult = Assert.IsType<ObjectResult>(result);
         objectResult.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
 
-        var apiResponse = Assert.IsType<ApiResponse<object>>(objectResult.Value);
+        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
         apiResponse.Success.Should().BeFalse();
     }
 
@@ -197,7 +196,7 @@ public class SessionsControllerStaffAuthorizationTests
         var objectResult = Assert.IsType<ObjectResult>(result);
         objectResult.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
 
-        var apiResponse = Assert.IsType<ApiResponse<object>>(objectResult.Value);
+        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
         apiResponse.Success.Should().BeFalse();
     }
     [Fact]
@@ -214,7 +213,7 @@ public class SessionsControllerStaffAuthorizationTests
         var objectResult = Assert.IsType<ObjectResult>(result);
         objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
 
-        var apiResponse = Assert.IsType<ApiResponse<object>>(objectResult.Value);
+        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
         apiResponse.Success.Should().BeFalse();
         apiResponse.Message.Should().Contain("STAFF_NOT_ASSIGNED_TO_LOT");
     }

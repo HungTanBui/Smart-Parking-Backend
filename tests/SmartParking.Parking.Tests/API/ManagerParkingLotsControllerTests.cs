@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using SmartParking.Parking.API.Controllers;
 using SmartParking.Parking.API.DTOs;
-using SmartParking.Parking.API.Models;
 using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Dashboard;

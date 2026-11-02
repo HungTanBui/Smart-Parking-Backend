@@ -8,6 +8,7 @@ namespace SmartParking.Identity.API.Middlewares
 {
     /// <summary>
     /// Centralized exception handler mapping domain and application exceptions to standard HTTP error responses.
+    /// Only the 8 project-allowed HTTP status codes are produced: 200, 201, 204, 400, 401, 403, 404, 500.
     /// </summary>
     public class ErrorExceptionHandler
     {
@@ -64,7 +65,7 @@ namespace SmartParking.Identity.API.Middlewares
         }
 
         /// <summary>
-        /// Determines the appropriate HTTP status code for a given exception type.
+        /// Determines the appropriate HTTP status code for a given exception type, restricted strictly to allowed 8 codes.
         /// </summary>
         /// <param name="exception">The exception to inspect.</param>
         /// <returns>The corresponding HTTP status code integer.</returns>
@@ -77,11 +78,11 @@ namespace SmartParking.Identity.API.Middlewares
                 ForbiddenException => StatusCodes.Status403Forbidden,
                 Application.Common.Models.Exceptions.NotFoundException => StatusCodes.Status404NotFound,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
-                ConflictException => StatusCodes.Status409Conflict,
-                TooManyRequestsException => StatusCodes.Status429TooManyRequests,
-                ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
+                ConflictException => StatusCodes.Status400BadRequest,
+                TooManyRequestsException => StatusCodes.Status400BadRequest,
+                ServiceUnavailableException => StatusCodes.Status500InternalServerError,
                 BusinessRuleException => StatusCodes.Status400BadRequest,
-                NotImplementedException => StatusCodes.Status501NotImplemented,
+                NotImplementedException => StatusCodes.Status400BadRequest,
                 DbUpdateException => StatusCodes.Status400BadRequest,
                 InvalidOperationException invEx => GetInvalidOperationStatusCode(invEx),
                 _ => StatusCodes.Status500InternalServerError
@@ -94,7 +95,7 @@ namespace SmartParking.Identity.API.Middlewares
             if (msg.Contains("already in use", StringComparison.OrdinalIgnoreCase) ||
                 msg.Contains("already exists", StringComparison.OrdinalIgnoreCase))
             {
-                return StatusCodes.Status409Conflict;
+                return StatusCodes.Status400BadRequest;
             }
             if (msg.Equals(AuthMessages.InvalidCredentials, StringComparison.OrdinalIgnoreCase))
             {
@@ -122,40 +123,21 @@ namespace SmartParking.Identity.API.Middlewares
                 Success = false,
                 Message = idEx.Message,
                 ErrorCode = idEx.ErrorCode,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = idEx.Message,
-                        ErrorCode = idEx.ErrorCode,
-                        ErrorField = idEx.ErrorField ?? string.Empty
-                    }
-                ]
+                Errors = string.IsNullOrEmpty(idEx.ErrorField) ? null : new Dictionary<string, string[]>
+                {
+                    [ToCamelCase(idEx.ErrorField)] = [idEx.Message]
+                }
             };
         }
 
         private ErrorMessage HandleValidationException(Exception exception)
         {
             var validationException = (ValidationException)exception;
-            var listError = new List<ErrorDetail>();
-            var errorsDict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var error in validationException.Errors)
+            foreach (var group in validationException.Errors.GroupBy(e => ToCamelCase(e.PropertyName)))
             {
-                var camelField = ToCamelCase(error.PropertyName);
-                listError.Add(new ErrorDetail
-                {
-                    ErrorMessage = error.ErrorMessage,
-                    ErrorCode = ErrorCodes.ValidationFailed,
-                    ErrorField = camelField
-                });
-
-                if (!errorsDict.TryGetValue(camelField, out var list))
-                {
-                    list = new List<string>();
-                    errorsDict[camelField] = list;
-                }
-                list.Add(error.ErrorMessage);
+                errorsDict[group.Key] = group.Select(e => e.ErrorMessage).ToArray();
             }
 
             return new ErrorMessage
@@ -163,8 +145,7 @@ namespace SmartParking.Identity.API.Middlewares
                 Success = false,
                 Message = CommonMessages.ValidationFailed,
                 ErrorCode = ErrorCodes.ValidationFailed,
-                ErrorDetails = listError,
-                Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
+                Errors = errorsDict
             };
         }
 
@@ -174,16 +155,7 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 Success = false,
                 Message = CommonMessages.NotImplemented,
-                ErrorCode = ErrorCodes.UnexpectedError,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = CommonMessages.NotImplemented,
-                        ErrorCode = ErrorCodes.UnexpectedError,
-                        ErrorField = string.Empty
-                    }
-                ]
+                ErrorCode = ErrorCodes.UnexpectedError
             };
         }
 
@@ -196,15 +168,10 @@ namespace SmartParking.Identity.API.Middlewares
                 Success = false,
                 Message = notFoundEx.Message,
                 ErrorCode = code,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = notFoundEx.Message,
-                        ErrorCode = code,
-                        ErrorField = notFoundEx.ErrorField ?? string.Empty
-                    }
-                ]
+                Errors = string.IsNullOrEmpty(notFoundEx.ErrorField) ? null : new Dictionary<string, string[]>
+                {
+                    [ToCamelCase(notFoundEx.ErrorField)] = [notFoundEx.Message]
+                }
             };
         }
 
@@ -214,16 +181,7 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 Success = false,
                 Message = exception.Message,
-                ErrorCode = ErrorCodes.NotFound,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = ErrorCodes.NotFound,
-                        ErrorField = string.Empty
-                    }
-                ]
+                ErrorCode = ErrorCodes.NotFound
             };
         }
 
@@ -234,7 +192,6 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 StatusCodes.Status401Unauthorized => ErrorCodes.InvalidCredentials,
                 StatusCodes.Status403Forbidden => ErrorCodes.Forbidden,
-                StatusCodes.Status409Conflict => ErrorCodes.Conflict,
                 _ => ErrorCodes.BadRequest
             };
 
@@ -242,16 +199,7 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 Success = false,
                 Message = exception.Message,
-                ErrorCode = errorCode,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = errorCode,
-                        ErrorField = string.Empty
-                    }
-                ]
+                ErrorCode = errorCode
             };
         }
 
@@ -261,16 +209,7 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 Success = false,
                 Message = CommonMessages.DatabaseOperationFailed,
-                ErrorCode = ErrorCodes.Conflict,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = CommonMessages.DatabaseOperationFailed,
-                        ErrorCode = ErrorCodes.Conflict,
-                        ErrorField = string.Empty
-                    }
-                ]
+                ErrorCode = ErrorCodes.Conflict
             };
         }
 
@@ -280,16 +219,7 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 Success = false,
                 Message = CommonMessages.UnexpectedError,
-                ErrorCode = ErrorCodes.UnexpectedError,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = CommonMessages.UnexpectedError,
-                        ErrorCode = ErrorCodes.UnexpectedError,
-                        ErrorField = exception.Source ?? string.Empty
-                    }
-                ]
+                ErrorCode = ErrorCodes.UnexpectedError
             };
         }
 

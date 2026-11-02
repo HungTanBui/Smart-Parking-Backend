@@ -1,6 +1,6 @@
 using System.Threading.RateLimiting;
-using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Identity.API.Extensions;
 
@@ -17,19 +17,16 @@ public static class VneidRateLimit
     public static IServiceCollection AddVneidRateLimit(this IServiceCollection services) =>
         services.AddRateLimiter(options =>
         {
-            // RemoteIpAddress is the last X-Forwarded-For hop (set by UseForwardedHeaders from the gateway),
-            // unlike GetClientIpAddress which trusts the first, client-written entry.
-            // shortcut: the gateway also trusts any client X-Forwarded-For (KnownProxies cleared), so a spoofed header
-            // still picks its own partition; the per-ticket send/guess caps in VneidLoginHandler are the real limit until the gateway trusts only known proxies.
             options.AddPolicy(Policy, context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = PermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
 
             options.OnRejected = (context, cancellationToken) =>
             {
-                context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                // Strict 8 status codes constraint: 400 Bad Request with RATE_LIMITED errorCode
+                context.HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
-                    ApiResponse.FailureResult(AuthMessages.TooManyRequests), cancellationToken));
+                    ApiErrorResponse.Fail(AuthMessages.TooManyRequests, "RATE_LIMITED"), cancellationToken));
             };
         });
 }

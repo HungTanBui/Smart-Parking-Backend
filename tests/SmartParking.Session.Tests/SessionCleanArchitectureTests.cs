@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Security.Claims;
 using FluentAssertions;
 using FluentValidation;
@@ -70,7 +70,7 @@ public class SessionCleanArchitectureTests
 
         var (status1, msg1) = handler.HandleException(new NotFoundException("404", "Id", "Not found"));
         status1.Should().Be(404);
-        msg1.ErrorDetails.Should().Contain(d => d.ErrorMessage == "Not found");
+        msg1.Message.Should().Be("Not found");
 
         var (status2, _) = handler.HandleException(new KeyNotFoundException("Key missing"));
         status2.Should().Be(404);
@@ -79,7 +79,7 @@ public class SessionCleanArchitectureTests
         status3.Should().Be(400);
 
         var (status4, _) = handler.HandleException(new ConflictException("Conflict"));
-        status4.Should().Be(409);
+        status4.Should().Be(400);
 
         var (status5, _) = handler.HandleException(new BadRequestException("Bad request"));
         status5.Should().Be(400);
@@ -107,7 +107,7 @@ public class SessionCleanArchitectureTests
         msg.Success.Should().BeFalse();
         msg.Errors.Should().ContainKey("licensePlate");
         msg.Errors!["licensePlate"].Length.Should().Be(2);
-        msg.ErrorDetails.Should().HaveCount(2);
+        // ErrorDetails removed per unified envelope
     }
 
     [Fact]

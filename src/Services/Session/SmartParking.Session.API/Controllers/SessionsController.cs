@@ -1,9 +1,8 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Session.API.Controllers.Base;
 using SmartParking.Session.API.DTOs;
-using SmartParking.Session.API.Models;
 using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;

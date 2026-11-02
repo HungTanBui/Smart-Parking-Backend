@@ -24,32 +24,45 @@ public class StaffAssignmentWriter : IStaffAssignmentWriter
     /// </summary>
     public async Task<bool> TryAddIfStaffUnassignedAsync(StaffAssignment assignment, CancellationToken cancellationToken)
     {
-        var strategy = _context.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
+        try
         {
-            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            var strategy = _context.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
 
-            var taken = await _context.StaffAssignments
+                var taken = await _context.StaffAssignments
+                    .AnyAsync(a => a.StaffUserId == assignment.StaffUserId && a.IsActive, cancellationToken);
+                if (taken)
+                {
+                    return false;
+                }
+
+                _context.StaffAssignments.Add(assignment);
+                try
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                catch
+                {
+                    // Detach so a retry starts clean instead of inserting the tracked entity twice
+                    _context.Entry(assignment).State = EntityState.Detached;
+                    throw;
+                }
+
+                return true;
+            });
+        }
+        catch (Exception ex) when (ex is DbUpdateException || (ex is InvalidOperationException && ex.Message.Contains("transient failure", StringComparison.OrdinalIgnoreCase)))
+        {
+            var isTaken = await _context.StaffAssignments
                 .AnyAsync(a => a.StaffUserId == assignment.StaffUserId && a.IsActive, cancellationToken);
-            if (taken)
+            if (isTaken)
             {
                 return false;
             }
-
-            _context.StaffAssignments.Add(assignment);
-            try
-            {
-                await _context.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-            }
-            catch
-            {
-                // Detach so a retry starts clean instead of inserting the tracked entity twice
-                _context.Entry(assignment).State = EntityState.Detached;
-                throw;
-            }
-
-            return true;
-        });
+            throw;
+        }
     }
 }

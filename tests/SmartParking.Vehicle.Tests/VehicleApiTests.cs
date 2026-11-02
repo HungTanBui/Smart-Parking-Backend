@@ -108,11 +108,11 @@ public class VehicleApiTests : VehicleApiTestBase
         await AddVehicleOkAsync(owner, plate);
 
         var own = await AddVehicleAsync(owner, Normalized(plate).ToLowerInvariant());
-        Assert.Equal(HttpStatusCode.Conflict, own.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, own.Status);
         Assert.Equal(VehicleMessages.PlateAlreadyRegisteredByYou, own.Message);
 
         var other = await AddVehicleAsync(NewUser(), plate);
-        Assert.Equal(HttpStatusCode.Conflict, other.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, other.Status);
         Assert.Equal(VehicleMessages.PlateRegisteredByAnotherAccount, other.Message);
     }
 
@@ -128,7 +128,7 @@ public class VehicleApiTests : VehicleApiTestBase
         Assert.Equal(1, results.Count(r => r.Status == HttpStatusCode.Created));
         Assert.All(results.Where(r => r.Status != HttpStatusCode.Created), r =>
         {
-            Assert.Equal(HttpStatusCode.Conflict, r.Status);
+            Assert.Equal(HttpStatusCode.BadRequest, r.Status);
             Assert.Equal(VehicleMessages.PlateRegisteredByAnotherAccount, r.Message);
         });
     }
@@ -192,11 +192,11 @@ public class VehicleApiTests : VehicleApiTestBase
         var foreign = await AddVehicleOkAsync(NewUser());
 
         var toOwnOther = await UpdateAsync(first.Id, new { licensePlate = second.LicensePlate }, user);
-        Assert.Equal(HttpStatusCode.Conflict, toOwnOther.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, toOwnOther.Status);
         Assert.Equal(VehicleMessages.PlateAlreadyRegisteredByYou, toOwnOther.Message);
 
         var toForeign = await UpdateAsync(first.Id, new { licensePlate = foreign.NormalizedLicensePlate }, user);
-        Assert.Equal(HttpStatusCode.Conflict, toForeign.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, toForeign.Status);
         Assert.Equal(VehicleMessages.PlateRegisteredByAnotherAccount, toForeign.Message);
 
         // Keeping its own plate (written differently) is fine; other fields are replaced
@@ -325,7 +325,7 @@ public class VehicleApiTests : VehicleApiTestBase
         try
         {
             var remove = await RemoveAsync(vehicle.Id, user);
-            Assert.Equal(HttpStatusCode.Conflict, remove.Status);
+            Assert.Equal(HttpStatusCode.BadRequest, remove.Status);
             Assert.Equal(VehicleMessages.VehicleInUse, remove.Message);
             Assert.Contains((await ListAsync(user)).Data!, v => v.Id == vehicle.Id);
         }
