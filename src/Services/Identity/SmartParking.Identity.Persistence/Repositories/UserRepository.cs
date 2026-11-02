@@ -133,7 +133,7 @@ public class UserRepository : IUserRepository
         var totalCount = await query.CountAsync(cancellationToken);
 
         var safePage = page < 1 ? 1 : page;
-        var safePageSize = pageSize < 1 ? 7 : pageSize;
+        var safePageSize = Math.Clamp(pageSize < 1 ? 7 : pageSize, 1, 50);
 
         var items = await query
             .OrderByDescending(u => u.CreatedAt)

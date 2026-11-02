@@ -6,7 +6,7 @@ namespace SmartParking.Parking.Tests.ParkingStructure;
 public record FloorStatusChangeData(FloorData Floor, int OccupiedCount, int ReservedCount);
 
 /// <summary>Slot of the old /api/v1/slots API (enums as numbers).</summary>
-public record LegacySlotData(Guid Id, string SlotCode, Guid FloorId, int Status);
+public record LegacySlotData(Guid Id, string SlotCode, Guid FloorId, string Status);
 
 public record FacilityFloorData(int FloorNumber, string Name, int TotalSlots, int AvailableSlots);
 
@@ -17,7 +17,7 @@ public record FacilityData(int TotalCapacity, int AvailableSlots, int OccupiedSl
 public class FloorStatusApiTests : ParkingApiTestBase
 {
     // Old slots API status numbers
-    private const int Available = 0, Reserved = 1, Occupied = 2, Maintenance = 3;
+    private const string Available = "Available", Reserved = "Reserved", Occupied = "Occupied", Maintenance = "Maintenance";
 
     public FloorStatusApiTests(ParkingApiFactory factory) : base(factory) { }
 
@@ -26,7 +26,7 @@ public class FloorStatusApiTests : ParkingApiTestBase
     private Task<ApiResult<FloorStatusChangeData>> ChangeFloorStatusAsync(Guid lotId, Guid floorId, object body, TestUser? user) =>
         PatchAsync<FloorStatusChangeData>(FloorStatus(lotId, floorId), body, user);
 
-    private Task<ApiResult<LegacySlotData>> PatchSlotStatusAsync(Guid lotId, string code, int status, TestUser? user = null) =>
+    private Task<ApiResult<LegacySlotData>> PatchSlotStatusAsync(Guid lotId, string code, object status, TestUser? user = null) =>
         PatchAsync<LegacySlotData>($"/api/v1/slots/{code}/status?lotId={lotId}", new { status, plateNumber = "51K99999" }, user ?? NewAdmin());
 
     /// <summary>A new lot with ground floor "G", zone A and 5 free slots G-A01..G-A05.</summary>

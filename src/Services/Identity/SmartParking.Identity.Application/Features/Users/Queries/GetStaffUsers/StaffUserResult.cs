@@ -14,11 +14,16 @@ public sealed record StaffUserResult(
     string FullName,
     string? PhoneNumber,
     string? AvatarUrl,
-    bool Status,
-    string RoleName,
+    bool IsActive,
+    string Role,
     DateTime CreatedAt,
     CurrentAssignmentDto? CurrentAssignment = null
-);
+)
+{
+    public Guid Id => UserId;
+    public bool Status => IsActive;
+    public string RoleName => Role;
+}
 
 public sealed record PagedStaffResultDto(
     IReadOnlyList<StaffUserResult> Items,

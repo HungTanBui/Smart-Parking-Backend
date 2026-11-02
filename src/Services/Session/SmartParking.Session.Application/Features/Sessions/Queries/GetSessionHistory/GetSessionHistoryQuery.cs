@@ -8,8 +8,11 @@ public sealed record GetSessionHistoryQuery(
     string? Search,
     string? Status,
     Guid? ParkingLotId,
-    int PageNumber = 1,
-    int PageSize = 20) : IRequest<PagedSessionHistoryDto>;
+    int Page = 1,
+    int PageSize = 20) : IRequest<PagedSessionHistoryDto>
+{
+    public int PageNumber => Page;
+}
 
 public class GetSessionHistoryQueryHandler : IRequestHandler<GetSessionHistoryQuery, PagedSessionHistoryDto>
 {
@@ -22,22 +25,24 @@ public class GetSessionHistoryQueryHandler : IRequestHandler<GetSessionHistoryQu
 
     public async Task<PagedSessionHistoryDto> Handle(GetSessionHistoryQuery request, CancellationToken cancellationToken)
     {
+        var safePage = request.Page < 1 ? 1 : request.Page;
+        var safePageSize = Math.Clamp(request.PageSize, 1, 50);
+
         var (items, totalCount) = await _sessionRepository.GetHistoryPagedAsync(
             request.Search,
             request.Status,
             request.ParkingLotId,
-            request.PageNumber,
-            request.PageSize,
+            safePage,
+            safePageSize,
             cancellationToken);
 
         var dtos = items.Select(SessionHistoryItemDto.From).ToList();
-        var safePageSize = Math.Clamp(request.PageSize, 1, 100);
-        var totalPages = (int)Math.Ceiling((double)totalCount / safePageSize);
+        var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / safePageSize);
 
         return new PagedSessionHistoryDto(
             Items: dtos,
             TotalCount: totalCount,
-            PageNumber: Math.Max(1, request.PageNumber),
+            Page: safePage,
             PageSize: safePageSize,
             TotalPages: Math.Max(1, totalPages));
     }

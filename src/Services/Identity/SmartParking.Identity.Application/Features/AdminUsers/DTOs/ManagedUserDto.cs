@@ -26,4 +26,6 @@ public record ManagedUserDto(
     /// Mã định danh người dùng (alias của Id để tương thích với API gán bãi đỗ cho Manager).
     /// </summary>
     public string UserId => Id;
+    public string RoleName => Role;
+    public bool Status => IsActive;
 }

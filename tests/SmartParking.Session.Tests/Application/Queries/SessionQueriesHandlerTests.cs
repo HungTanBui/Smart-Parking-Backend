@@ -211,7 +211,7 @@ public class SessionQueriesHandlerTests
             .Setup(r => r.GetHistoryPagedAsync("51K", "active", null, 1, 10, It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<ParkingSession> { session }, 25));
 
-        var query = new GetSessionHistoryQuery("51K", "active", null, PageNumber: 1, PageSize: 10);
+        var query = new GetSessionHistoryQuery("51K", "active", null, Page: 1, PageSize: 10);
 
         // Act
         var result = await handler.Handle(query, CancellationToken.None);
@@ -220,6 +220,7 @@ public class SessionQueriesHandlerTests
         result.Should().NotBeNull();
         result.Items.Should().HaveCount(1);
         result.TotalCount.Should().Be(25);
+        result.Page.Should().Be(1);
         result.PageNumber.Should().Be(1);
         result.PageSize.Should().Be(10);
         result.TotalPages.Should().Be(3);

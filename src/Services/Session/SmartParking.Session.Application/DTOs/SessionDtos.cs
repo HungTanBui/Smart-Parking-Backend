@@ -95,6 +95,12 @@ public sealed record ParkingSessionDto(
             TotalDuration: durationStr,
             TotalFeeVnd: session.TotalFeeVnd);
     }
+
+    public long TotalFee => TotalFeeVnd;
+    public string CheckInDate => EntryDate;
+    public string CheckInTime => EntryTime;
+    public string? CheckOutDate => ExitDate;
+    public string? CheckOutTime => ExitTime;
 }
 
 public sealed record SessionHistoryItemDto(
@@ -163,14 +169,23 @@ public sealed record SessionHistoryItemDto(
                 ? $"/api/v1/sessions/{session.Id}/images/exit-plate"
                 : null);
     }
+
+    public long TotalFeeVnd => TotalFee;
+    public string EntryDate => CheckInDate;
+    public string EntryTime => CheckInTime;
+    public string? ExitDate => CheckOutDate;
+    public string? ExitTime => CheckOutTime;
 }
 
 public sealed record PagedSessionHistoryDto(
     IReadOnlyList<SessionHistoryItemDto> Items,
     int TotalCount,
-    int PageNumber,
+    int Page,
     int PageSize,
-    int TotalPages);
+    int TotalPages)
+{
+    public int PageNumber => Page;
+}
 
 public sealed record ParkingSessionDetailDto(
     Guid Id,
@@ -250,4 +265,10 @@ public sealed record ParkingSessionDetailDto(
             TotalFeeVnd: session.TotalFeeVnd,
             Notes: session.Notes);
     }
+
+    public long TotalFee => TotalFeeVnd;
+    public string CheckInDate => EntryDate;
+    public string CheckInTime => EntryTime;
+    public string? CheckOutDate => ExitDate;
+    public string? CheckOutTime => ExitTime;
 }
