@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using Xunit;
 
@@ -69,6 +70,20 @@ public class ResponseShapeTests
         // Same System.Text.Json serializer as the SlotStatusChanged SignalR payload
         AssertFields(Serialize(slot), ["reservedByUserId"],
             ["id", "slotCode", "slotNumber", "floorId", "zoneName", "status", "slotType", "isNearElevator", "currentPlateNumber", "reservedUntil"]);
+    }
+
+    [Fact]
+    public void Lot_never_shows_audit_ids_and_omits_price_distance_manager_only_while_null()
+    {
+        var lot = ParkingLot.Create("LOT-S", "Bãi", "Địa chỉ", 10);
+
+        var plain = Serialize(ParkingLotDto.From(lot, null, includeAudit: true));
+        AssertFields(plain, ["createdBy", "updatedBy", "hourlyPrice", "distanceMeters", "distanceText", "managerId"], ["createdAt", "updatedAt", "hasEvCharging"]);
+
+        // Search results (API 06) and the admin list (API 10) keep the values clients read
+        var searched = ParkingLotDto.From(lot, null, includeAudit: true, hourlyPrice: 10_000, distanceMeters: 500, distanceText: "500 m")
+            with { ManagerId = Guid.NewGuid() };
+        AssertFields(Serialize(searched), ["createdBy", "updatedBy"], ["hourlyPrice", "distanceMeters", "distanceText", "managerId"]);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests.ParkingStructure;
@@ -103,7 +104,7 @@ public class FloorStatusApiTests : ParkingApiTestBase
         // Lot statistics: the 3 free slots count as maintenance
         var stats = (await GetAsync<ParkingLotData>(ManagerItemUrl(lot.Id), manager)).Data!;
         stats.Slots.Should().Be(new SlotStatsData(5, 0, 1, 1, 3, 40.0));
-        stats.UpdatedBy.Should().Be(manager.UserId);
+        (await Factory.WithDbAsync(db => db.ParkingLots.Where(l => l.Id == lot.Id).Select(l => new { l.CreatedBy, l.UpdatedBy, l.ManagerId }).SingleAsync())).UpdatedBy.Should().Be(manager.UserId);
 
         // Old slots API and facility-info (2D / 3D maps) show the free slots as maintenance
         var legacy = (await GetAsync<List<LegacySlotData>>($"/api/v1/slots?lotId={lot.Id}")).Data!;
