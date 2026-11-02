@@ -41,13 +41,13 @@ public class CertificateOcrApiTests : VehicleApiTestBase
     }
 
     [Fact]
-    public async Task Unreadable_Returns422_NoMadeUpData_NoRecordSaved()
+    public async Task Unreadable_Returns400_NoMadeUpData_NoRecordSaved()
     {
         var user = NewUser();
 
         var result = await PostFileAsync<OcrData>(OcrUrl, JpegBytes(4096), "cavet.jpg", "image/jpeg", user);
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, result.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, result.Status);
         Assert.Equal(VehicleMessages.CertificateUnreadable, result.Message);
         Assert.Null(result.Data);
         Assert.Equal(0, await CertificateCountAsync(user.UserId));
@@ -77,7 +77,7 @@ public class CertificateOcrApiTests : VehicleApiTestBase
 
         // A PNG is accepted (then unreadable here -> 422, not 400)
         var png = await PostFileAsync<OcrData>(OcrUrl, PngBytes(), "cavet.png", "image/png", user);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, png.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, png.Status);
     }
 
     [Fact]

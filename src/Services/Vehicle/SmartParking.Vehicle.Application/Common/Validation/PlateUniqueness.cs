@@ -25,7 +25,7 @@ public static class PlateUniqueness
     }
 
     /// <summary>
-    /// Maps a unique-index violation (lost race with a concurrent request) to the right 409 message.
+    /// Maps a unique-index violation (lost race with a concurrent request) to the right conflict message.
     /// </summary>
     public static async Task<ConflictException> ConflictAfterRaceAsync(
         IVehicleRepository repository,
@@ -36,11 +36,11 @@ public static class PlateUniqueness
         var existing = await repository.GetByNormalizedLicensePlateAsync(normalizedPlate, cancellationToken);
         return existing != null
             ? ConflictFor(existing.UserId, userId)
-            : new ConflictException(VehicleMessages.PlateRegisteredByAnotherAccount);
+            : new ConflictException(VehicleMessages.PlateRegisteredByAnotherAccount, ErrorCodes.PlateInUse);
     }
 
     private static ConflictException ConflictFor(Guid ownerUserId, Guid userId) =>
         new(ownerUserId == userId
             ? VehicleMessages.PlateAlreadyRegisteredByYou
-            : VehicleMessages.PlateRegisteredByAnotherAccount);
+            : VehicleMessages.PlateRegisteredByAnotherAccount, ErrorCodes.PlateInUse);
 }

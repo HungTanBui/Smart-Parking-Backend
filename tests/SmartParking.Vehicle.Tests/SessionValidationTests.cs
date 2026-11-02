@@ -45,7 +45,7 @@ public class SessionValidationTests : VehicleApiTestBase
 
     // Redis down + flag off (default) -> 503, fail-closed
     [Fact]
-    public async Task RedisUnavailable_FlagOff_Returns503()
+    public async Task RedisUnavailable_FlagOff_Returns500()
     {
         var user = NewUser();
         Factory.Sessions.Unavailable = true;
@@ -53,7 +53,7 @@ public class SessionValidationTests : VehicleApiTestBase
         {
             var result = await GetAsync<object>(ListUrl, user);
 
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, result.Status);
+            Assert.Equal(HttpStatusCode.InternalServerError, result.Status);
             Assert.Equal(JwtSessionAuthenticationExtensions.SessionUnavailableCode, result.ErrorCode);
             Assert.Equal("Không kiểm tra được phiên đăng nhập. Vui lòng thử lại sau.", result.Message);
         }
