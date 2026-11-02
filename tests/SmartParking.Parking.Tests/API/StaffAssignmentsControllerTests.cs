@@ -9,6 +9,7 @@ using SmartParking.Parking.API.Models;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
 using Xunit;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Parking.Tests.API;
 
@@ -229,9 +230,11 @@ public class StaffAssignmentsControllerTests
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) }
         };
 
-        var result = await _controller.GetMyAssignedLots(CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.GetMyAssignedLots(CancellationToken.None));
 
-        Assert.IsType<UnauthorizedObjectResult>(result);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.Unauthorized);
     }
 
     [Fact]
@@ -257,9 +260,11 @@ public class StaffAssignmentsControllerTests
     {
         var request = new AssignStaffRequest { StaffUserId = Guid.Empty, ParkingLotId = Guid.Empty };
 
-        var result = await _controller.AssignStaff(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.AssignStaff(request, CancellationToken.None));
 
-        Assert.IsType<BadRequestObjectResult>(result);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.BadRequest);
     }
 
     [Fact]
@@ -271,9 +276,11 @@ public class StaffAssignmentsControllerTests
 
         var request = new AssignStaffRequest { StaffUserId = Guid.NewGuid(), ParkingLotId = lotId };
 
-        var result = await _controller.AssignStaff(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.AssignStaff(request, CancellationToken.None));
 
-        Assert.IsType<NotFoundObjectResult>(result);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.NotFound);
     }
 
     [Fact]
@@ -290,9 +297,12 @@ public class StaffAssignmentsControllerTests
 
         var request = new AssignStaffRequest { StaffUserId = staffId, ParkingLotId = lot.Id };
 
-        var result = await _controller.AssignStaff(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.AssignStaff(request, CancellationToken.None));
 
-        Assert.IsType<BadRequestObjectResult>(result);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.BadRequest);
+        appError.ErrorCode.Should().Be("STAFF_ALREADY_ASSIGNED");
     }
 
     [Fact]
@@ -300,9 +310,11 @@ public class StaffAssignmentsControllerTests
     {
         var request = new TransferStaffRequest { StaffUserId = Guid.Empty, TargetLotId = Guid.Empty };
 
-        var result = await _controller.TransferStaff(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.TransferStaff(request, CancellationToken.None));
 
-        Assert.IsType<BadRequestObjectResult>(result);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.BadRequest);
     }
 
     [Fact]
@@ -314,9 +326,11 @@ public class StaffAssignmentsControllerTests
 
         var request = new TransferStaffRequest { StaffUserId = Guid.NewGuid(), TargetLotId = targetLotId };
 
-        var result = await _controller.TransferStaff(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.TransferStaff(request, CancellationToken.None));
 
-        Assert.IsType<NotFoundObjectResult>(result);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.NotFound);
     }
 
     [Fact]
@@ -326,9 +340,11 @@ public class StaffAssignmentsControllerTests
         _assignmentRepoMock.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync((StaffAssignment?)null);
 
-        var result = await _controller.RevokeAssignment(id, null, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.RevokeAssignment(id, null, CancellationToken.None));
 
-        Assert.IsType<NotFoundObjectResult>(result);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.NotFound);
     }
 
     [Fact]

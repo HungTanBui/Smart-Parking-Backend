@@ -21,6 +21,7 @@ using SmartParking.Session.Domain.ValueObjects;
 using Xunit;
 
 using System.Security.Claims;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Session.Tests.API;
 
@@ -81,12 +82,11 @@ public class SessionsControllerTests
     public async Task RecognizeVehicle_EmptyImage_ReturnsBadRequest()
     {
         // Act
-        var result = await _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = null! }, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = null! }, CancellationToken.None));
 
-        // Assert
-        var badRequestResult = Assert.IsType<BadRequestObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<object>>(badRequestResult.Value);
-        response.Success.Should().BeFalse();
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.BadRequest);
     }
 
     /// <summary>
@@ -96,12 +96,11 @@ public class SessionsControllerTests
     public async Task RecognizeVehicle_NullRequest_ReturnsBadRequest()
     {
         // Act
-        var result = await _controller.RecognizeVehicle(null!, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.RecognizeVehicle(null!, CancellationToken.None));
 
-        // Assert
-        var badRequestResult = Assert.IsType<BadRequestObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<object>>(badRequestResult.Value);
-        response.Success.Should().BeFalse();
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.BadRequest);
     }
 
     /// <summary>
@@ -115,12 +114,11 @@ public class SessionsControllerTests
         mockFile.Setup(f => f.Length).Returns(0);
 
         // Act
-        var result = await _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = mockFile.Object }, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = mockFile.Object }, CancellationToken.None));
 
-        // Assert
-        var badRequestResult = Assert.IsType<BadRequestObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<object>>(badRequestResult.Value);
-        response.Success.Should().BeFalse();
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.BadRequest);
     }
 
     /// <summary>
@@ -203,12 +201,11 @@ public class SessionsControllerTests
             .ReturnsAsync((ParkingSessionDto?)null);
 
         // Act
-        var result = await _controller.LookupActiveSession("51K-999.99", null, null, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.LookupActiveSession("51K-999.99", null, null, CancellationToken.None));
 
-        // Assert
-        var notFoundResult = Assert.IsType<NotFoundObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<object>>(notFoundResult.Value);
-        response.Success.Should().BeFalse();
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.NotFound);
     }
 
     /// <summary>
@@ -403,14 +400,11 @@ public class SessionsControllerTests
         var file = CreateMockFormFile();
 
         // Act
-        var result = await _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = file, Mode = "checkin", LotId = lotId }, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = file, Mode = "checkin", LotId = lotId }, CancellationToken.None));
 
-        // Assert
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-        var response = Assert.IsType<ApiResponse<object>>(objectResult.Value);
-        response.Success.Should().BeFalse();
-        response.Message.Should().Be("Chưa được phân công bãi này");
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.Forbidden);
     }
 
     /// <summary>
@@ -440,11 +434,11 @@ public class SessionsControllerTests
         };
 
         // Act
-        var result = await _controller.ConfirmCheckIn(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.ConfirmCheckIn(request, CancellationToken.None));
 
-        // Assert
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.Forbidden);
     }
 
     /// <summary>
@@ -479,11 +473,11 @@ public class SessionsControllerTests
         };
 
         // Act
-        var result = await _controller.ConfirmCheckIn(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.ConfirmCheckIn(request, CancellationToken.None));
 
-        // Assert
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.Forbidden);
     }
 
     /// <summary>
@@ -543,11 +537,11 @@ public class SessionsControllerTests
             .ReturnsAsync(new StaffAssignmentCheckResult(false, "Unauthorized lot", null));
 
         // Act
-        var result = await _controller.GetSessionHistory(null, null, lotId, 1, 20, CancellationToken.None);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.GetSessionHistory(null, null, lotId, 1, 20, CancellationToken.None));
 
-        // Assert
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        // Assert: the error middleware turns the typed exception into the response
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(ErrorKind.Forbidden);
     }
 }
 

@@ -459,7 +459,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task S12b_RedisUnavailable_Returns503()
+    public async Task S12b_RedisUnavailable_Returns500()
     {
         var admin = NewAdmin();
         Factory.Sessions.Unavailable = true;
@@ -467,7 +467,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         {
             var result = await CreateAsync(LotBody($"Bãi {Tag()}"), admin);
 
-            result.Status.Should().Be(HttpStatusCode.ServiceUnavailable);
+            result.Status.Should().Be(HttpStatusCode.InternalServerError);
             result.ErrorCode.Should().Be("SESSION_VALIDATION_UNAVAILABLE");
         }
         finally

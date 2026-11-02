@@ -2,72 +2,41 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.Application;
 using SmartParking.Session.Application.Common.Constants;
-using SmartParking.Session.Application.Common.Enums;
-using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Models.Exceptions;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Session.API.Middlewares;
 
 /// <summary>
-/// Error exception handler following Clean Architecture template.
+/// Maps exceptions to an HTTP status and an error body. The status comes only from the exception type:
+/// typed exceptions (<see cref="IAppError"/>) carry their kind and errorCode, and anything untyped is a 500.
+/// The team uses only 400, 401, 403, 404 and 500 for errors; errorCode tells cases apart.
 /// </summary>
 public class ErrorExceptionHandler
 {
-    private readonly Dictionary<Type, Func<Exception, ErrorMessage>> _exceptionHandling;
-
-    public ErrorExceptionHandler()
-    {
-        _exceptionHandling = new Dictionary<Type, Func<Exception, ErrorMessage>>
-        {
-            { typeof(ValidationException), HandleValidationException },
-            { typeof(NotImplementedException), HandleNotImplementedException },
-            { typeof(NotFoundException), HandleNotFoundException },
-            { typeof(ConflictException), HandleConflictException },
-            { typeof(BadRequestException), HandleBadRequestException },
-            { typeof(KeyNotFoundException), HandleKeyNotFoundException },
-            { typeof(InvalidOperationException), HandleInvalidOperationException },
-            { typeof(DbUpdateException), HandleDbUpdateException },
-            { typeof(Exception), HandleGenericException }
-        };
-    }
-
+    /// <summary>
+    /// Handles an exception and maps it to an HTTP status code and structured ErrorMessage payload.
+    /// </summary>
+    /// <param name="exception">The thrown exception to handle.</param>
+    /// <returns>A tuple of status code and ErrorMessage.</returns>
     public (int, ErrorMessage) HandleException(Exception exception)
-    {
-        var statusCode = GetStatusCode(exception);
-        ErrorMessage errorMessage;
-
-        if (_exceptionHandling.TryGetValue(exception.GetType(), out var handler))
-        {
-            errorMessage = handler(exception);
-        }
-        else
-        {
-            errorMessage = HandleGenericException(exception);
-        }
-
-        return (statusCode, errorMessage);
-    }
-
-    private static int GetStatusCode(Exception exception)
     {
         return exception switch
         {
-            ValidationException => StatusCodes.Status400BadRequest,
-            NotImplementedException => StatusCodes.Status400BadRequest,
-            NotFoundException => StatusCodes.Status404NotFound,
-            ConflictException => StatusCodes.Status409Conflict,
-            BadRequestException => StatusCodes.Status400BadRequest,
-            KeyNotFoundException => StatusCodes.Status404NotFound,
-            DbUpdateException => StatusCodes.Status400BadRequest,
-            _ => StatusCodes.Status500InternalServerError
+            IAppError appError => (ErrorKinds.ToStatusCode(appError.Kind),
+                SingleError(exception.Message, appError.ErrorCode, appError.ErrorField)),
+            ValidationException validation => (StatusCodes.Status400BadRequest, HandleValidationException(validation)),
+            DbUpdateException => (StatusCodes.Status400BadRequest,
+                SingleError(Resources.DbUpdateExceptionMessage, CommonErrorCodes.BadRequest)),
+            KeyNotFoundException => (StatusCodes.Status404NotFound,
+                SingleError(exception.Message, CommonErrorCodes.NotFound)),
+            _ => (StatusCodes.Status500InternalServerError,
+                SingleError(SessionMessages.InternalServerError, CommonErrorCodes.UnexpectedError))
         };
     }
 
-    private ErrorMessage HandleValidationException(Exception exception)
+    private static ErrorMessage HandleValidationException(ValidationException validationException)
     {
-        var validationException = exception as ValidationException;
-        ArgumentNullException.ThrowIfNull(validationException);
-
         var listError = new List<ErrorDetail>();
         var errorsDict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
@@ -77,7 +46,7 @@ public class ErrorExceptionHandler
             listError.Add(new ErrorDetail
             {
                 ErrorMessage = error.ErrorMessage,
-                ErrorCode = error.ErrorCode,
+                ErrorCode = CommonErrorCodes.ValidationError,
                 ErrorField = camelField,
             });
 
@@ -93,137 +62,13 @@ public class ErrorExceptionHandler
         {
             Success = false,
             Message = SessionMessages.ValidationFailed,
-            ErrorCode = ErrorCode.ValidationError.ToString(),
+            ErrorCode = CommonErrorCodes.ValidationError,
             ErrorDetails = listError,
             Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
         };
     }
 
-    private ErrorMessage HandleNotImplementedException(Exception exception)
-    {
-        return new ErrorMessage
-        {
-            Success = false,
-            Message = Resources.CommonErrorMessage,
-            ErrorCode = "NotImplemented",
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = Resources.NotImplementedExceptionMessage,
-                    ErrorCode = "NotImplemented",
-                    ErrorField = string.Empty,
-                }
-            ]
-        };
-    }
-
-    private ErrorMessage HandleNotFoundException(Exception exception)
-    {
-        var notFoundException = exception as NotFoundException;
-        ArgumentNullException.ThrowIfNull(notFoundException);
-
-        return new ErrorMessage
-        {
-            Success = false,
-            Message = notFoundException.Message,
-            ErrorCode = notFoundException.ErrorCode ?? ErrorCode.NotFound.ToString(),
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = notFoundException.ErrorMessage ?? notFoundException.Message,
-                    ErrorCode = notFoundException.ErrorCode ?? ErrorCode.NotFound.ToString(),
-                    ErrorField = notFoundException.ErrorField ?? string.Empty,
-                }
-            ]
-        };
-    }
-
-    private static ErrorMessage HandleConflictException(Exception exception) =>
-        SingleError(exception.Message, ErrorCode.Conflict.ToString());
-
-    private static ErrorMessage HandleBadRequestException(Exception exception) =>
-        SingleError(exception.Message, ErrorCode.ValidationError.ToString());
-
-    private ErrorMessage HandleKeyNotFoundException(Exception exception)
-    {
-        return new ErrorMessage
-        {
-            Success = false,
-            Message = exception.Message,
-            ErrorCode = ErrorCode.NotFound.ToString(),
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = exception.Message,
-                    ErrorCode = "NotFound",
-                    ErrorField = string.Empty,
-                }
-            ]
-        };
-    }
-
-    private ErrorMessage HandleInvalidOperationException(Exception exception)
-    {
-        return new ErrorMessage
-        {
-            Success = false,
-            Message = exception.Message,
-            ErrorCode = "InvalidOperation",
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = exception.Message,
-                    ErrorCode = "InvalidOperation",
-                    ErrorField = string.Empty,
-                }
-            ]
-        };
-    }
-
-    private ErrorMessage HandleDbUpdateException(Exception exception)
-    {
-        return new ErrorMessage
-        {
-            Success = false,
-            Message = Resources.CommonErrorMessage,
-            ErrorCode = ErrorCode.DatabaseError.ToString(),
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    ErrorMessage = Resources.DbUpdateExceptionMessage,
-                    ErrorCode = "DatabaseUpdateFailed",
-                    ErrorField = string.Empty,
-                }
-            ]
-        };
-    }
-
-    private ErrorMessage HandleGenericException(Exception exception)
-    {
-        return new ErrorMessage
-        {
-            Success = false,
-            Message = SessionMessages.InternalServerError,
-            ErrorCode = ErrorCode.InternalServerError.ToString(),
-            ErrorDetails =
-            [
-                new ErrorDetail
-                {
-                    // Raw exception text stays in the logs: it is English and exposes internals.
-                    ErrorMessage = SessionMessages.InternalServerError,
-                    ErrorCode = "InternalServerError",
-                    ErrorField = exception.Source ?? string.Empty,
-                }
-            ]
-        };
-    }
-
-    private static ErrorMessage SingleError(string message, string errorCode) => new()
+    private static ErrorMessage SingleError(string message, string errorCode, string? errorField = null) => new()
     {
         Success = false,
         Message = message,
@@ -234,7 +79,7 @@ public class ErrorExceptionHandler
             {
                 ErrorMessage = message,
                 ErrorCode = errorCode,
-                ErrorField = string.Empty,
+                ErrorField = errorField ?? string.Empty,
             }
         ]
     };

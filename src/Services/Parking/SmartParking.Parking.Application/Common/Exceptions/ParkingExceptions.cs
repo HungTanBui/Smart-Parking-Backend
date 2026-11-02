@@ -18,6 +18,14 @@ public class BusinessRuleException(string message, string errorCode = CommonErro
     public string? ErrorField => null;
 }
 
+/// <summary>The caller is not signed in or cannot be identified (HTTP 401).</summary>
+public class UnauthorizedException(string message, string errorCode = CommonErrorCodes.Unauthorized) : Exception(message), IAppError
+{
+    public ErrorKind Kind => ErrorKind.Unauthorized;
+    public string ErrorCode { get; } = errorCode;
+    public string? ErrorField => null;
+}
+
 /// <summary>
 /// Raised by the persistence layer when a unique index is violated (e.g. two admins creating the same code at once).
 /// Handlers translate it into a <see cref="ConflictException"/> with a user-facing message.

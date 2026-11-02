@@ -135,7 +135,8 @@ public static class JwtSessionAuthenticationExtensions
 
         context.HandleResponse();
         var terminated = failure == SessionTerminatedCode;
-        context.Response.StatusCode = terminated ? StatusCodes.Status401Unauthorized : StatusCodes.Status503ServiceUnavailable;
+        // The team uses only 400/401/403/404/500 for errors: a down session store is a server fault (500)
+        context.Response.StatusCode = terminated ? StatusCodes.Status401Unauthorized : StatusCodes.Status500InternalServerError;
         context.Response.ContentType = "application/json";
 
         var payload = new
