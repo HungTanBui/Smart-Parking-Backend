@@ -16,6 +16,13 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
     private readonly ISessionImageStorage _imageStorage;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RecognizeVehicleCommandHandler"/> class.
+    /// </summary>
+    /// <param name="visionRecognizer">The plate recognition service.</param>
+    /// <param name="sessionRepository">The session repository.</param>
+    /// <param name="parkingLotGateway">The parking lot gRPC gateway.</param>
+    /// <param name="imageStorage">The session image storage.</param>
     public RecognizeVehicleCommandHandler(
         IVisionPlateRecognizer visionRecognizer,
         IParkingSessionRepository sessionRepository,
@@ -28,6 +35,12 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         _imageStorage = imageStorage;
     }
 
+    /// <summary>
+    /// Handles the recognition command for check-in or check-out vehicle plate detection.
+    /// </summary>
+    /// <param name="request">The recognize vehicle command request.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A recognition response containing plate detection results and session details.</returns>
     public async Task<RecognitionResponseDto> Handle(RecognizeVehicleCommand request, CancellationToken cancellationToken)
     {
         var visionResult = await _visionRecognizer.RecognizePlateAsync(
@@ -98,7 +111,9 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 Status: status,
                 ErrorMessage: errorMsg,
                 BodyType: visionResult.BodyType,
-                AutoAccepted: visionResult.AutoAccepted);
+                AutoAccepted: visionResult.AutoAccepted,
+                CheckInTimeUtc: nowUtc,
+                CheckOutTimeUtc: null);
         }
 
         // Mode = Check-out: Chỉ lấy phiên gửi xe đang hoạt động nếu THẬT SỰ TỒN TẠI khớp với biển số quét được
@@ -150,7 +165,9 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 Status: status,
                 ErrorMessage: errorMessage,
                 BodyType: visionResult.BodyType,
-                AutoAccepted: visionResult.AutoAccepted);
+                AutoAccepted: visionResult.AutoAccepted,
+                CheckInTimeUtc: activeSession.EntryTimeUtc,
+                CheckOutTimeUtc: nowUtc);
         }
 
         // Không có phiên gửi xe tương ứng trong DB -> Không trả về ảnh xe vào (EntryFullImageUrl = null, EntryCroppedPlateUrl = null)
@@ -175,6 +192,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 ? "Không nhận diện được biển số xe ra – vui lòng nhập biển số để tra cứu xe vào."
                 : $"Không tìm thấy dữ liệu xe vào cho biển số {detectedPlate}.",
             BodyType: visionResult.BodyType,
-            AutoAccepted: false);
+            AutoAccepted: false,
+            CheckInTimeUtc: null,
+            CheckOutTimeUtc: nowUtc);
     }
 }

@@ -8,6 +8,7 @@ using SmartParking.Session.Infrastructure;
 using SmartParking.Session.Persistence.Context;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
+using SmartParking.Shared.Infrastructure.Json;
 
 DotEnv.Load();
 
@@ -22,6 +23,7 @@ builder.Services.AddGrpc(options =>
 });
 
 builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
     .ConfigureApiBehaviorOptions(options =>
     {
         options.InvalidModelStateResponseFactory = context =>

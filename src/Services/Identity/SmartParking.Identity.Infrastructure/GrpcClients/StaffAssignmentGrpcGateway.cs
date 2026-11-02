@@ -10,6 +10,11 @@ public class StaffAssignmentGrpcGateway : IStaffAssignmentGrpcGateway
     private readonly ParkingLotGrpc.ParkingLotGrpcClient? _client;
     private readonly ILogger<StaffAssignmentGrpcGateway> _logger;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="StaffAssignmentGrpcGateway"/> class.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="client">The optional gRPC client for ParkingLot service.</param>
     public StaffAssignmentGrpcGateway(
         ILogger<StaffAssignmentGrpcGateway> logger,
         ParkingLotGrpc.ParkingLotGrpcClient? client = null)
@@ -18,6 +23,12 @@ public class StaffAssignmentGrpcGateway : IStaffAssignmentGrpcGateway
         _client = client;
     }
 
+    /// <summary>
+    /// Retrieves active staff assignments for the specified staff user IDs via gRPC.
+    /// </summary>
+    /// <param name="staffUserIds">The collection of staff user IDs to query, or null to query all.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A dictionary mapping staff user ID to active assignment summary.</returns>
     public async Task<IReadOnlyDictionary<Guid, StaffAssignmentSummary>> GetActiveAssignmentsAsync(
         IEnumerable<Guid>? staffUserIds = null,
         CancellationToken cancellationToken = default)
@@ -55,7 +66,7 @@ public class StaffAssignmentGrpcGateway : IStaffAssignmentGrpcGateway
                         lotId,
                         item.LotName,
                         item.LotCode,
-                        DateTimeOffset.TryParse(item.AssignedFrom, out var dto) ? dto : DateTimeOffset.UtcNow
+                        DateTimeOffset.TryParse(item.AssignedFrom, out var dto) ? dto.ToUniversalTime() : DateTimeOffset.UtcNow
                     );
                 }
             }

@@ -18,6 +18,17 @@ public class ParkingDbContext : DbContext
     public DbSet<LotPricingPolicy> LotPricingPolicies => Set<LotPricingPolicy>();
     public DbSet<StaffAssignment> StaffAssignments => Set<StaffAssignment>();
 
+    /// <summary>
+    /// Configures global conventions for entity properties.
+    /// </summary>
+    /// <param name="configurationBuilder">The model configuration builder.</param>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        // All times are stored in UTC; mark values read back as UTC so the API always returns "...Z"
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+        configurationBuilder.Properties<DateTime?>().HaveConversion<UtcDateTimeConverter>();
+    }
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         // Floors, zones and slots have a soft-delete query filter. SlotStatusHistory (required link to its slot)
