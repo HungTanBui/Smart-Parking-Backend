@@ -1,3 +1,4 @@
+﻿using SmartParking.Shared.Contracts.Responses;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Identity.API.Extensions;
@@ -38,7 +39,6 @@ builder.Services.AddControllers()
         options.InvalidModelStateResponseFactory = context =>
         {
             var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-            var errorDetails = new List<SmartParking.Identity.Application.Common.Models.Exceptions.ErrorDetail>();
 
             foreach (var (key, value) in context.ModelState)
             {
@@ -46,20 +46,9 @@ builder.Services.AddControllers()
                 {
                     var camelKey = SmartParking.Identity.API.Middlewares.ErrorExceptionHandler.ToCamelCase(key);
                     var errorMsgs = value.Errors
-                        // Framework binding messages are English ("The Email field is required.", JSON parse errors);
-                        // users get one Vietnamese sentence and the field name stays in the key.
                         .Select(_ => SmartParking.Identity.Application.Common.Constants.CommonMessages.InvalidInputValue)
                         .ToArray();
                     errorsDict[camelKey] = errorMsgs;
-                    foreach (var msg in errorMsgs)
-                    {
-                        errorDetails.Add(new SmartParking.Identity.Application.Common.Models.Exceptions.ErrorDetail
-                        {
-                            ErrorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.ValidationFailed,
-                            ErrorMessage = msg,
-                            ErrorField = camelKey
-                        });
-                    }
                 }
             }
 
@@ -68,7 +57,6 @@ builder.Services.AddControllers()
                 Success = false,
                 Message = SmartParking.Identity.Application.Common.Constants.CommonMessages.ValidationFailed,
                 ErrorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.ValidationFailed,
-                ErrorDetails = errorDetails,
                 Errors = errorsDict
             };
 

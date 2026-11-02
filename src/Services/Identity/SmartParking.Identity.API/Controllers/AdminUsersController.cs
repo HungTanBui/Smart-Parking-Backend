@@ -1,9 +1,8 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Identity.API.Controllers.Base;
 using SmartParking.Identity.API.Extensions;
-using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateUser;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.DeleteUser;

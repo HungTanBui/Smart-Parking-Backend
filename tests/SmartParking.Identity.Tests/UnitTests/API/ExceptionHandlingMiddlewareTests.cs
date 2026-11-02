@@ -96,6 +96,7 @@ public class ExceptionHandlingMiddlewareTests
     };
 
     [Theory]
+
     [MemberData(nameof(TypedExceptions))]
     public async Task InvokeAsync_WhenTypedException_ShouldReturnItsStatusAndErrorCode(Exception exception, int expectedStatusCode, string expectedErrorCode)
     {
@@ -117,6 +118,7 @@ public class ExceptionHandlingMiddlewareTests
     [InlineData(AuthMessages.InvalidCredentials)]
     [InlineData(AuthMessages.AccountDeactivated)]
     public async Task InvokeAsync_WhenUntypedInvalidOperationException_ShouldReturn500WithoutGuessingFromText(string message)
+
     {
         var context = CreateHttpContext();
         RequestDelegate next = _ => throw new InvalidOperationException(message);

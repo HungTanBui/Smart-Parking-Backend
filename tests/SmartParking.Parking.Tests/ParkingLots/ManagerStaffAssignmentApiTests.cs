@@ -75,7 +75,9 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
 
         var taken = await AssignAsync(ownersLot.Id, staff, owner);
         taken.Status.Should().Be(HttpStatusCode.BadRequest, taken.Body);
+
         taken.Body.Should().Contain("STAFF_ALREADY_ASSIGNED");
+
         taken.Message.Should().Contain("đang trực ở một bãi khác");
 
         var mine = NewStaff($"Của tôi {Tag()}");

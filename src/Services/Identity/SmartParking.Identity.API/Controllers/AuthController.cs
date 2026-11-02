@@ -1,9 +1,8 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using SmartParking.Identity.API.DTOs;
 using SmartParking.Identity.API.Extensions;
-using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Auth.Commands.GoogleLogin;
 using SmartParking.Identity.Application.Features.Auth.Commands.Login;

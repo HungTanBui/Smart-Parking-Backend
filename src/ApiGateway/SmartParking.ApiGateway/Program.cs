@@ -1,5 +1,9 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
+using SmartParking.Shared.Contracts.Responses;
 using SmartParking.Shared.Infrastructure.Configuration;
 using Yarp.ReverseProxy.Configuration;
 
@@ -7,6 +11,12 @@ using Yarp.ReverseProxy.Configuration;
 DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+
+var gatewayJsonOptions = new JsonSerializerOptions
+{
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+};
 
 // =============================================
 // YARP Reverse Proxy (API Gateway)
@@ -22,9 +32,14 @@ builder.Services.AddRateLimiter(options =>
 {
     // The team uses only 400/401/403/404/500 for errors: a rate limit is a 400 told apart by errorCode, with a JSON body
     options.RejectionStatusCode = StatusCodes.Status400BadRequest;
-    options.OnRejected = (context, cancellationToken) => new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
-        new { success = false, message = "Thao tác quá nhanh. Vui lòng thử lại sau ít phút.", errorCode = "RATE_LIMITED" },
-        cancellationToken));
+
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+        context.HttpContext.Response.ContentType = "application/json";
+        var payload = ApiErrorResponse.Fail("Thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMITED");
+        await context.HttpContext.Response.WriteAsync(JsonSerializer.Serialize(payload, gatewayJsonOptions), token);
+    };
 
     // Strict policy for authentication endpoints: 10 requests / 1 minute per IP
     options.AddPolicy("AuthPolicy", httpContext =>
@@ -77,6 +92,25 @@ builder.Services.AddAuthentication("Bearer")
             IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(
                 System.Text.Encoding.UTF8.GetBytes(jwtSecret)),
             ClockSkew = TimeSpan.Zero
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.ContentType = "application/json";
+                var payload = ApiErrorResponse.Fail("Chưa xác thực quyền truy cập.", "UNAUTHORIZED");
+                await context.Response.WriteAsync(JsonSerializer.Serialize(payload, gatewayJsonOptions));
+            },
+            OnForbidden = async context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentType = "application/json";
+                var payload = ApiErrorResponse.Fail("Không có quyền truy cập tài nguyên này.", "FORBIDDEN");
+                await context.Response.WriteAsync(JsonSerializer.Serialize(payload, gatewayJsonOptions));
+            }
         };
     });
 

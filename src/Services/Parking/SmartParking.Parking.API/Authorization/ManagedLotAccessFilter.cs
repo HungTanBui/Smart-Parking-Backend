@@ -48,16 +48,7 @@ public class ManagedLotAccessFilter : IAsyncActionFilter
             {
                 Success = false,
                 Message = ParkingLotMessages.LotNotFound,
-                ErrorCode = CommonErrorCodes.NotFound,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = ParkingLotMessages.LotNotFound,
-                        ErrorCode = CommonErrorCodes.NotFound,
-                        ErrorField = LotIdRouteKey
-                    }
-                ]
+                ErrorCode = CommonErrorCodes.NotFound
             });
             return;
         }

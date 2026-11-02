@@ -69,40 +69,21 @@ namespace SmartParking.Identity.API.Middlewares
                 Success = false,
                 Message = exception.Message,
                 ErrorCode = appError.ErrorCode,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = appError.ErrorCode,
-                        ErrorField = appError.ErrorField ?? string.Empty
-                    }
-                ]
+                Errors = string.IsNullOrEmpty(appError.ErrorField) ? null : new Dictionary<string, string[]>
+                {
+                    [ToCamelCase(appError.ErrorField)] = [exception.Message]
+                }
             };
         }
 
         private ErrorMessage HandleValidationException(Exception exception)
         {
             var validationException = (ValidationException)exception;
-            var listError = new List<ErrorDetail>();
-            var errorsDict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var error in validationException.Errors)
+            foreach (var group in validationException.Errors.GroupBy(e => ToCamelCase(e.PropertyName)))
             {
-                var camelField = ToCamelCase(error.PropertyName);
-                listError.Add(new ErrorDetail
-                {
-                    ErrorMessage = error.ErrorMessage,
-                    ErrorCode = ErrorCodes.ValidationFailed,
-                    ErrorField = camelField
-                });
-
-                if (!errorsDict.TryGetValue(camelField, out var list))
-                {
-                    list = new List<string>();
-                    errorsDict[camelField] = list;
-                }
-                list.Add(error.ErrorMessage);
+                errorsDict[group.Key] = group.Select(e => e.ErrorMessage).ToArray();
             }
 
             return new ErrorMessage
@@ -110,8 +91,7 @@ namespace SmartParking.Identity.API.Middlewares
                 Success = false,
                 Message = CommonMessages.ValidationFailed,
                 ErrorCode = ErrorCodes.ValidationFailed,
-                ErrorDetails = listError,
-                Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
+                Errors = errorsDict
             };
         }
 
@@ -121,16 +101,7 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 Success = false,
                 Message = exception.Message,
-                ErrorCode = ErrorCodes.NotFound,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = ErrorCodes.NotFound,
-                        ErrorField = string.Empty
-                    }
-                ]
+                ErrorCode = ErrorCodes.NotFound
             };
         }
 
@@ -140,16 +111,7 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 Success = false,
                 Message = CommonMessages.DatabaseOperationFailed,
-                ErrorCode = ErrorCodes.Conflict,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = CommonMessages.DatabaseOperationFailed,
-                        ErrorCode = ErrorCodes.Conflict,
-                        ErrorField = string.Empty
-                    }
-                ]
+                ErrorCode = ErrorCodes.Conflict
             };
         }
 
@@ -159,16 +121,7 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 Success = false,
                 Message = CommonMessages.UnexpectedError,
-                ErrorCode = ErrorCodes.UnexpectedError,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = CommonMessages.UnexpectedError,
-                        ErrorCode = ErrorCodes.UnexpectedError,
-                        ErrorField = exception.Source ?? string.Empty
-                    }
-                ]
+                ErrorCode = ErrorCodes.UnexpectedError
             };
         }
 

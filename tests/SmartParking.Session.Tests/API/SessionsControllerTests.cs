@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using SmartParking.Session.API.Controllers;
 using SmartParking.Session.API.DTOs;
-using SmartParking.Session.API.Models;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
@@ -84,9 +83,11 @@ public class SessionsControllerTests
         // Act
         var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = null! }, CancellationToken.None));
 
+
         // Assert: the error middleware turns the typed exception into the response
         var appError = Assert.IsAssignableFrom<IAppError>(ex);
         appError.Kind.Should().Be(ErrorKind.BadRequest);
+
     }
 
     /// <summary>
@@ -98,9 +99,11 @@ public class SessionsControllerTests
         // Act
         var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.RecognizeVehicle(null!, CancellationToken.None));
 
+
         // Assert: the error middleware turns the typed exception into the response
         var appError = Assert.IsAssignableFrom<IAppError>(ex);
         appError.Kind.Should().Be(ErrorKind.BadRequest);
+
     }
 
     /// <summary>
@@ -116,9 +119,11 @@ public class SessionsControllerTests
         // Act
         var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = mockFile.Object }, CancellationToken.None));
 
+
         // Assert: the error middleware turns the typed exception into the response
         var appError = Assert.IsAssignableFrom<IAppError>(ex);
         appError.Kind.Should().Be(ErrorKind.BadRequest);
+
     }
 
     /// <summary>
@@ -203,9 +208,11 @@ public class SessionsControllerTests
         // Act
         var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.LookupActiveSession("51K-999.99", null, null, CancellationToken.None));
 
+
         // Assert: the error middleware turns the typed exception into the response
         var appError = Assert.IsAssignableFrom<IAppError>(ex);
         appError.Kind.Should().Be(ErrorKind.NotFound);
+
     }
 
     /// <summary>
@@ -402,9 +409,11 @@ public class SessionsControllerTests
         // Act
         var ex = await Assert.ThrowsAnyAsync<Exception>(() => _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = file, Mode = "checkin", LotId = lotId }, CancellationToken.None));
 
+
         // Assert: the error middleware turns the typed exception into the response
         var appError = Assert.IsAssignableFrom<IAppError>(ex);
         appError.Kind.Should().Be(ErrorKind.Forbidden);
+
     }
 
     /// <summary>

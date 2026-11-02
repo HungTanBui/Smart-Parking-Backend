@@ -15,6 +15,6 @@ public class UnexpectedErrorMessageTests
 
         Assert.Equal(500, status);
         Assert.Equal(VehicleMessages.UnexpectedError, body.Message);
-        Assert.All(body.ErrorDetails!, d => Assert.Equal(VehicleMessages.UnexpectedError, d.ErrorMessage));
+        Assert.Equal(SmartParking.Shared.Contracts.Errors.CommonErrorCodes.UnexpectedError, body.ErrorCode);
     }
 }

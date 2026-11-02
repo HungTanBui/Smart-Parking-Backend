@@ -1,11 +1,10 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Moq;
 using SmartParking.Parking.API.Controllers;
 using SmartParking.Parking.API.Hubs;
-using SmartParking.Parking.API.Models;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
 using Xunit;

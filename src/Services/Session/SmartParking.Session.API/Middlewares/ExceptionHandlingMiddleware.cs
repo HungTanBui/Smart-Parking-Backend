@@ -1,15 +1,22 @@
-using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace SmartParking.Session.API.Middlewares;
 
 /// <summary>
 /// Exception handling middleware following Clean Architecture template.
+/// Serializes standard error envelopes using System.Text.Json.
 /// </summary>
 public class ExceptionHandlingMiddleware : IMiddleware
 {
     private readonly RequestDelegate? _next;
     private readonly ILogger<ExceptionHandlingMiddleware>? _logger;
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     public ExceptionHandlingMiddleware()
     {
@@ -61,11 +68,7 @@ public class ExceptionHandlingMiddleware : IMiddleware
         var exceptionHandle = new ErrorExceptionHandler();
         var (status, errorMessage) = exceptionHandle.HandleException(ex);
 
-        var settings = new JsonSerializerSettings
-        {
-            ContractResolver = new CamelCasePropertyNamesContractResolver()
-        };
-        string result = JsonConvert.SerializeObject(errorMessage, settings);
+        string result = JsonSerializer.Serialize(errorMessage, JsonOptions);
         context.Response.ContentType = "application/json";
         context.Response.StatusCode = status;
 

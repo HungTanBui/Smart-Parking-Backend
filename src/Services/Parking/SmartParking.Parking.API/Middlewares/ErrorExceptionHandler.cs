@@ -41,25 +41,11 @@ namespace SmartParking.Parking.API.Middlewares
 
         private static ErrorMessage HandleValidationException(ValidationException validationException)
         {
-            var listError = new List<ErrorDetail>();
-            var errorsDict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var error in validationException.Errors)
+            foreach (var group in validationException.Errors.GroupBy(e => ToCamelCase(e.PropertyName)))
             {
-                var camelField = ToCamelCase(error.PropertyName);
-                listError.Add(new ErrorDetail()
-                {
-                    ErrorMessage = error.ErrorMessage,
-                    ErrorCode = CommonErrorCodes.ValidationError,
-                    ErrorField = camelField,
-                });
-
-                if (!errorsDict.TryGetValue(camelField, out var list))
-                {
-                    list = new List<string>();
-                    errorsDict[camelField] = list;
-                }
-                list.Add(error.ErrorMessage);
+                errorsDict[group.Key] = group.Select(e => e.ErrorMessage).ToArray();
             }
 
             return new ErrorMessage()
@@ -67,8 +53,7 @@ namespace SmartParking.Parking.API.Middlewares
                 Success = false,
                 Message = ParkingLotMessages.ValidationFailed,
                 ErrorCode = CommonErrorCodes.ValidationError,
-                ErrorDetails = listError,
-                Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
+                Errors = errorsDict
             };
         }
 
@@ -77,15 +62,10 @@ namespace SmartParking.Parking.API.Middlewares
             Success = false,
             Message = message,
             ErrorCode = errorCode,
-            ErrorDetails =
-            [
-                new ()
-                {
-                    ErrorMessage = message,
-                    ErrorCode = errorCode,
-                    ErrorField = errorField ?? "",
-                }
-            ]
+            Errors = string.IsNullOrEmpty(errorField) ? null : new Dictionary<string, string[]>
+            {
+                [ToCamelCase(errorField)] = [message]
+            }
         };
 
         private static string ToCamelCase(string str)

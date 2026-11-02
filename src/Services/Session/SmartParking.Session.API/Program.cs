@@ -1,8 +1,7 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.API.Grpc;
 using SmartParking.Session.API.Middlewares;
-using SmartParking.Session.API.Models;
 using SmartParking.Session.Application;
 using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Infrastructure;
