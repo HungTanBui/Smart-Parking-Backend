@@ -273,7 +273,7 @@ public class AuthController : ApiControllerBase
             )
         );
 
-        return Ok(ApiResponse<LoginResponse>.Ok(response, "Token refreshed successfully."));
+        return Ok(ApiResponse<LoginResponse>.Ok(response, AuthMessages.TokenRefreshSuccess));
     }
 
     /// <summary>
@@ -293,6 +293,6 @@ public class AuthController : ApiControllerBase
             await _sender.Send(new SmartParking.Identity.Application.Features.Auth.Commands.Logout.LogoutCommand(userId), cancellationToken);
         }
 
-        return Ok(ApiResponse.SuccessResult("Logout successful."));
+        return Ok(ApiResponse.SuccessResult(AuthMessages.LogoutSuccess));
     }
 }

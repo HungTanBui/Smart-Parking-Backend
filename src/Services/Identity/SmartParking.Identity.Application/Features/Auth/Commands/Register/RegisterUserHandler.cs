@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Application.Interfaces.Mail;
 using SmartParking.Identity.Domain.Constants;
@@ -99,7 +100,7 @@ public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, Register
                 );
             }
 
-            throw new InvalidOperationException(AuthMessages.EmailAlreadyInUse);
+            throw new ConflictException(ErrorCodes.Conflict, AuthMessages.EmailAlreadyInUse);
         }
 
         var userRole = await _roleRepository.GetByNameAsync(Roles.User, cancellationToken);

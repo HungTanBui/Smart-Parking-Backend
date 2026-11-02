@@ -1,5 +1,6 @@
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
+using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
@@ -129,7 +130,7 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
             _logger.LogError(ex, "ParkingLotGrpc.OccupySlot failed for Slot={SlotCode}.", slotCode);
             return new OccupySlotResult(
                 Success: false,
-                Message: $"Không thể kết nối đến dịch vụ bãi xe khi xếp ô {slotCode.Trim().ToUpperInvariant()}: {ex.Message}",
+                Message: string.Format(SessionMessages.ParkingServiceUnavailableForSlot, slotCode.Trim().ToUpperInvariant()),
                 SlotId: Guid.Empty,
                 SlotCode: slotCode.Trim().ToUpperInvariant(),
                 ParkingLotId: parkingLotId ?? Guid.Empty,

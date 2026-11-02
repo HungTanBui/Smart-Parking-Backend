@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.API.Authorization;
 
 namespace SmartParking.Parking.API.Controllers.Base
@@ -43,7 +44,7 @@ namespace SmartParking.Parking.API.Controllers.Base
             var value = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
             return Guid.TryParse(value, out var userId)
                 ? userId
-                : throw new UnauthorizedAccessException("The access token does not contain a valid user id.");
+                : throw new UnauthorizedAccessException(ParkingLotMessages.InvalidAccessToken);
         }
     }
 }

@@ -1,3 +1,4 @@
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
@@ -98,7 +99,7 @@ public class UpdateSlotStatusHandlerTests
 
         // Assert
         await act.Should().ThrowAsync<KeyNotFoundException>()
-            .WithMessage($"*{nonExistentCode}*");
+            .WithMessage(ParkingLotMessages.SlotNotFound);
 
         _slotRepositoryMock.Verify(r => r.UpdateAsync(It.IsAny<ParkingSlot>(), It.IsAny<CancellationToken>()), Times.Never);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);

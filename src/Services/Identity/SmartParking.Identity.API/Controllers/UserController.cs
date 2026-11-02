@@ -129,7 +129,7 @@ public class UserController : ApiControllerBase
         await _sender.Send(new LinkVneidCommand(
             currentUserId.Value, request.Code, request.CodeVerifier, request.RedirectUri, request.Nonce), cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult("VNeID account successfully linked."));
+        return Ok(ApiResponse.SuccessResult(AuthMessages.VneidLinkedSuccess));
     }
 
     /// <summary>

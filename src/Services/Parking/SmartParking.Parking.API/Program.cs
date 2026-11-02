@@ -31,7 +31,8 @@ builder.Services.AddControllers()
                 .ToDictionary(
                     g => g.Key,
                     g => g.SelectMany(e => e.Value!.Errors)
-                          .Select(x => string.IsNullOrEmpty(x.ErrorMessage) ? ParkingLotMessages.ValidationFailed : x.ErrorMessage)
+                          // Binding messages come from the framework in English; the field name stays in the key.
+                          .Select(_ => ParkingLotMessages.InvalidInputValue)
                           .ToArray());
 
             return new BadRequestObjectResult(new ErrorMessage

@@ -5,6 +5,13 @@ public static class ParkingLotMessages
 {
     public const string ValidationFailed = "Dữ liệu không hợp lệ. Vui lòng kiểm tra lại.";
     public const string Forbidden = "Bạn không có quyền thực hiện thao tác này.";
+    public const string InvalidInputValue = "Giá trị nhập không hợp lệ.";
+    public const string UnexpectedError = "Đã có lỗi xảy ra. Vui lòng thử lại sau.";
+    public const string InvalidAccessToken = "Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.";
+    public const string SlotNotFound = "Không tìm thấy ô đỗ.";
+    public const string StaffIdInvalid = "Mã nhân viên không hợp lệ.";
+    public const string StaffAssignedToLot = "Nhân viên đang được phân công tại bãi này.";
+    public const string StaffNotAssignedToLot = "Nhân viên chưa được phân công tại bãi {0} ({1}). Vui lòng liên hệ quản lý bãi.";
 
     public const string LotNotFound = "Không tìm thấy bãi đỗ.";
     public const string CodeExists = "Mã bãi đỗ đã tồn tại.";

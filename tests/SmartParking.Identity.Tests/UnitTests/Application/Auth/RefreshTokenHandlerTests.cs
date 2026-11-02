@@ -53,7 +53,7 @@ public class RefreshTokenHandlerTests
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*invalid or expired*");
+                 .WithMessage(AuthMessages.RefreshTokenInvalid);
     }
 
     [Fact]

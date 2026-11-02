@@ -161,7 +161,7 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = "Validation failed. One or more validation errors occurred.",
+                Message = CommonMessages.ValidationFailed,
                 ErrorCode = ErrorCodes.ValidationFailed,
                 ErrorDetails = listError,
                 Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
@@ -173,13 +173,13 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = "This feature is not implemented.",
+                Message = CommonMessages.NotImplemented,
                 ErrorCode = ErrorCodes.UnexpectedError,
                 ErrorDetails =
                 [
                     new ErrorDetail
                     {
-                        ErrorMessage = "This feature is not implemented.",
+                        ErrorMessage = CommonMessages.NotImplemented,
                         ErrorCode = ErrorCodes.UnexpectedError,
                         ErrorField = string.Empty
                     }
@@ -260,13 +260,13 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = "Database operation failed. An integrity constraint may have been violated.",
+                Message = CommonMessages.DatabaseOperationFailed,
                 ErrorCode = ErrorCodes.Conflict,
                 ErrorDetails =
                 [
                     new ErrorDetail
                     {
-                        ErrorMessage = "Database operation failed.",
+                        ErrorMessage = CommonMessages.DatabaseOperationFailed,
                         ErrorCode = ErrorCodes.Conflict,
                         ErrorField = string.Empty
                     }
@@ -279,13 +279,13 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = "An unexpected error occurred. Please try again later.",
+                Message = CommonMessages.UnexpectedError,
                 ErrorCode = ErrorCodes.UnexpectedError,
                 ErrorDetails =
                 [
                     new ErrorDetail
                     {
-                        ErrorMessage = "An unexpected error occurred.",
+                        ErrorMessage = CommonMessages.UnexpectedError,
                         ErrorCode = ErrorCodes.UnexpectedError,
                         ErrorField = exception.Source ?? string.Empty
                     }
