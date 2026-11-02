@@ -67,14 +67,14 @@ public class AdminUsersController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing an ApiResponse with the read-only list of manager accounts.</returns>
     [HttpGet("managers")]
-    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ManagedUserDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ManagerOptionDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetManagers(
         [FromQuery] bool? isActiveOnly = null,
         CancellationToken cancellationToken = default)
     {
         var query = new GetManagersQuery(isActiveOnly);
         var result = await Sender.Send(query, cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<ManagedUserDto>>.Ok(result, AdminUserMessages.ManagerListRetrievedSuccess));
+        return Ok(ApiResponse<IReadOnlyList<ManagerOptionDto>>.Ok(result, AdminUserMessages.ManagerListRetrievedSuccess));
     }
 
     /// <summary>

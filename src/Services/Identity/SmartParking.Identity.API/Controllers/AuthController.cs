@@ -47,9 +47,7 @@ public class AuthController : ApiControllerBase
         var response = new RegisterResponse(
             result.UserId,
             result.Email,
-            result.FullName,
-            result.Role,
-            result.IsEmailVerified
+            result.FullName
         );
 
         return StatusCode(StatusCodes.Status201Created, ApiResponse<RegisterResponse>.Ok(
