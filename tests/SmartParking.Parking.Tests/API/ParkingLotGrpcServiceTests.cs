@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using SmartParking.Parking.API.Grpc;
 using SmartParking.Parking.API.Hubs;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Entities;
@@ -61,7 +62,7 @@ public class ParkingLotGrpcServiceTests
         var response = await _service.CheckStaffLotAssignment(request, context);
 
         Assert.False(response.IsAssigned);
-        Assert.Contains("missing or invalid", response.Message);
+        Assert.Equal(ParkingLotMessages.StaffIdInvalid, response.Message);
     }
 
     [Fact]
@@ -85,7 +86,7 @@ public class ParkingLotGrpcServiceTests
         var response = await _service.CheckStaffLotAssignment(request, context);
 
         Assert.False(response.IsAssigned);
-        Assert.Contains("not found", response.Message);
+        Assert.Equal(ParkingLotMessages.LotNotFound, response.Message);
     }
 
     [Fact]
@@ -137,7 +138,7 @@ public class ParkingLotGrpcServiceTests
         var response = await _service.CheckStaffLotAssignment(request, context);
 
         Assert.False(response.IsAssigned);
-        Assert.Contains("not assigned", response.Message);
+        Assert.Contains("chưa được phân công", response.Message);
     }
 
     #endregion

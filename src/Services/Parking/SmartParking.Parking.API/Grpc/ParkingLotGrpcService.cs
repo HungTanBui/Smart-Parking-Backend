@@ -2,6 +2,7 @@ using Grpc.Core;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Hubs;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
@@ -365,7 +366,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             return new CheckStaffLotAssignmentResponse
             {
                 IsAssigned = false,
-                Message = "Staff user ID is missing or invalid."
+                Message = ParkingLotMessages.StaffIdInvalid
             };
         }
 
@@ -375,7 +376,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             return new CheckStaffLotAssignmentResponse
             {
                 IsAssigned = false,
-                Message = $"Parking lot '{request.ParkingLotId}' not found."
+                Message = ParkingLotMessages.LotNotFound
             };
         }
 
@@ -387,7 +388,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             return new CheckStaffLotAssignmentResponse
             {
                 IsAssigned = true,
-                Message = "Staff is actively assigned to this parking lot.",
+                Message = ParkingLotMessages.StaffAssignedToLot,
                 LotName = lot.Name
             };
         }
@@ -395,7 +396,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         return new CheckStaffLotAssignmentResponse
         {
             IsAssigned = false,
-            Message = $"Staff is not assigned to parking lot '{lot.Name}' ({lot.Code}).",
+            Message = string.Format(ParkingLotMessages.StaffNotAssignedToLot, lot.Name, lot.Code),
             LotName = lot.Name
         };
     }

@@ -44,7 +44,9 @@ builder.Services.AddControllers()
                 {
                     var camelKey = SmartParking.Identity.API.Middlewares.ErrorExceptionHandler.ToCamelCase(key);
                     var errorMsgs = value.Errors
-                        .Select(e => string.IsNullOrWhiteSpace(e.ErrorMessage) ? "Invalid input value." : e.ErrorMessage)
+                        // Framework binding messages are English ("The Email field is required.", JSON parse errors);
+                        // users get one Vietnamese sentence and the field name stays in the key.
+                        .Select(_ => SmartParking.Identity.Application.Common.Constants.CommonMessages.InvalidInputValue)
                         .ToArray();
                     errorsDict[camelKey] = errorMsgs;
                     foreach (var msg in errorMsgs)
@@ -62,7 +64,7 @@ builder.Services.AddControllers()
             var response = new SmartParking.Identity.Application.Common.Models.Exceptions.ErrorMessage
             {
                 Success = false,
-                Message = "Validation failed. One or more validation errors occurred.",
+                Message = SmartParking.Identity.Application.Common.Constants.CommonMessages.ValidationFailed,
                 ErrorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.ValidationFailed,
                 ErrorDetails = errorDetails,
                 Errors = errorsDict

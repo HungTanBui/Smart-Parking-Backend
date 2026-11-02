@@ -21,12 +21,12 @@ public partial class UpdateProfileCommandValidator : AbstractValidator<UpdatePro
     {
         RuleFor(x => x.UserId)
             .NotEmpty()
-            .WithMessage("User ID is required.");
+            .WithMessage(UserMessages.UserIdRequired);
 
         When(x => !string.IsNullOrEmpty(x.FullName), () =>
         {
             RuleFor(x => x.FullName)
-                .MinimumLength(2).WithMessage("Full name must be at least 2 characters.")
+                .MinimumLength(2).WithMessage(UserMessages.FullNameMinLength)
                 .MaximumLength(200).WithMessage(AuthMessages.FullNameMaxLength);
         });
 
@@ -34,22 +34,22 @@ public partial class UpdateProfileCommandValidator : AbstractValidator<UpdatePro
         {
             RuleFor(x => x.PhoneNumber)
                 .Matches(@"^[0-9+]{8,15}$")
-                .WithMessage("Phone number must contain between 8 and 15 digits.");
+                .WithMessage(UserMessages.PhoneNumberInvalid);
         });
 
         When(x => x.AvatarData != null && x.AvatarData.Length > 0, () =>
         {
             RuleFor(x => x.AvatarData!.Length)
                 .LessThanOrEqualTo(MaxAvatarSizeInBytes)
-                .WithMessage("Avatar image size must not exceed 5 MB.");
+                .WithMessage(UserMessages.AvatarTooLarge);
         });
 
         When(x => !string.IsNullOrEmpty(x.Email), () =>
         {
             RuleFor(x => x.Email!)
                 .Cascade(CascadeMode.Stop)
-                .EmailAddress().WithMessage("Email format is invalid.")
-                .MaximumLength(256).WithMessage("Email cannot exceed 256 characters.")
+                .EmailAddress().WithMessage(AuthMessages.EmailInvalidFormat)
+                .MaximumLength(256).WithMessage(UserMessages.EmailMaxLength)
                 .Must(BeGoogleOrMicrosoftEmail)
                 .WithMessage(AuthMessages.EmailDomainNotSupported);
         });

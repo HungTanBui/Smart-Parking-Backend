@@ -23,7 +23,7 @@ public class GoogleConfigurationTests
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("is not configured", System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("message").GetString());
+        Assert.Equal(SmartParking.Identity.Application.Common.Constants.AuthMessages.GoogleLoginNotConfigured, System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("message").GetString());
     }
 
     // 8 (real validator) - garbage token is rejected by Google.Apis.Auth without a 500

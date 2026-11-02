@@ -59,9 +59,9 @@ public partial class CreateUserCommandValidator : AbstractValidator<CreateUserCo
 
         RuleFor(x => x.Role)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Role is required.")
+            .NotEmpty().WithMessage(AdminUserMessages.RoleRequired)
             .Must(role => AllowedRoles.Contains(role))
-            .WithMessage("Role must be one of: admin, manager, staff, user.");
+            .WithMessage(AdminUserMessages.RoleInvalid);
     }
 
     /// <summary>

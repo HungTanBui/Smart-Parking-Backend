@@ -23,7 +23,7 @@ public class NotFoundException : SmartParking.Identity.Application.Common.Except
     /// <param name="errorField">Optional field or parameter name causing the error.</param>
     /// <param name="errorMessage">The human-readable error description.</param>
     public NotFoundException(string? errorCode, string? errorField, string? errorMessage)
-        : base(errorCode ?? ErrorCodes.NotFound, errorMessage ?? "Resource not found.", errorField)
+        : base(errorCode ?? ErrorCodes.NotFound, errorMessage ?? "Không tìm thấy dữ liệu.", errorField)
     {
         ErrorMessage = errorMessage;
     }

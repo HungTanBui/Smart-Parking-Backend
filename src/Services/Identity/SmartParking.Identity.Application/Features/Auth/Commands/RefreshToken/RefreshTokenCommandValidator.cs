@@ -1,4 +1,5 @@
 using FluentValidation;
+using SmartParking.Identity.Application.Common.Constants;
 
 namespace SmartParking.Identity.Application.Features.Auth.Commands.RefreshToken;
 
@@ -7,7 +8,7 @@ public class RefreshTokenCommandValidator : AbstractValidator<RefreshTokenComman
     public RefreshTokenCommandValidator()
     {
         RuleFor(x => x.RefreshToken)
-            .NotEmpty().WithMessage("Refresh token is required.");
+            .NotEmpty().WithMessage(AuthMessages.RefreshTokenRequired);
     }
 }
 

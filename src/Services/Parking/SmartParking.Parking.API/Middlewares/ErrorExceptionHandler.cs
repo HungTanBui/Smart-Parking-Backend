@@ -257,12 +257,13 @@ namespace SmartParking.Parking.API.Middlewares
             return new ErrorMessage()
             {
                 Success = false,
-                Message = "An unexpected error occurred. Please try again later.",
+                Message = ParkingLotMessages.UnexpectedError,
                 ErrorDetails =
                 [
                     new ()
                     {
-                        ErrorMessage = exception.Message,
+                        // Raw exception text stays in the logs: it is English and exposes internals.
+                        ErrorMessage = ParkingLotMessages.UnexpectedError,
                         ErrorCode = "InternalServerError",
                         ErrorField = exception.Source,
                     }
