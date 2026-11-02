@@ -196,9 +196,9 @@ public class ParkingStructureController : ApiControllerBase
     [HttpGet("zones/{zoneId:guid}/slots")]
     [HttpGet("/api/v1/parking-lots/{lotId:guid}/zones/{zoneId:guid}/slots")]
     [AllowAnonymous]
-    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ManagedSlotDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ZoneSlotDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetZoneSlots(Guid lotId, Guid zoneId, CancellationToken cancellationToken) =>
-        Ok(ApiResponse<IReadOnlyList<ManagedSlotDto>>.Ok(await Sender.Send(new GetZoneSlotsQuery(lotId, zoneId, CanSeeLotInternals()), cancellationToken)));
+        Ok(ApiResponse<IReadOnlyList<ZoneSlotDto>>.Ok(await Sender.Send(new GetZoneSlotsQuery(lotId, zoneId, CanSeeLotInternals()), cancellationToken)));
 
     [HttpGet("slots/{slotId:guid}")]
     [HttpGet("/api/v1/parking-lots/{lotId:guid}/slots/{slotId:guid}")]

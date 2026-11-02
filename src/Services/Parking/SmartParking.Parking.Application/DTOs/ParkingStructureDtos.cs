@@ -56,6 +56,8 @@ public sealed record ZoneDto(
 
 /// <summary>
 /// Slot returned by the slot management endpoints. Enums are strings (the old /api/v1/slots API keeps numbers).
+/// The 2D/3D layout (row, col, orientation, size, position, rotation) is not serialized: the layout editor reads and
+/// saves it through the old slot API and the floor layout endpoint.
 /// </summary>
 public sealed record ManagedSlotDto(
     Guid Id,
@@ -69,15 +71,15 @@ public sealed record ManagedSlotDto(
     string? PendingStatus,
     string SlotType,
     bool IsNearElevator,
-    int? Row,
-    int? Col,
-    string? Orientation,
-    float Width,
-    float Height,
-    float PositionX,
-    float PositionY,
-    float PositionZ,
-    float RotationY,
+    [property: JsonIgnore] int? Row,
+    [property: JsonIgnore] int? Col,
+    [property: JsonIgnore] string? Orientation,
+    [property: JsonIgnore] float Width,
+    [property: JsonIgnore] float Height,
+    [property: JsonIgnore] float PositionX,
+    [property: JsonIgnore] float PositionY,
+    [property: JsonIgnore] float PositionZ,
+    [property: JsonIgnore] float RotationY,
     string? CurrentPlateNumber,
     DateTime LastStatusChangedAt)
 {
@@ -106,12 +108,29 @@ public sealed record ManagedSlotDto(
         DateTime.SpecifyKind(s.LastStatusChangedAt, DateTimeKind.Utc));
 }
 
+/// <summary>
+/// Slot in a zone's slot list (GET zone slots): only what the structure tab shows. Lot, floor and zone come from
+/// the path; layout and live occupancy (plate number) are not part of this view.
+/// </summary>
+public sealed record ZoneSlotDto(
+    Guid Id,
+    Guid ZoneId,
+    string SlotCode,
+    int SlotNumber,
+    string Status,
+    string SlotType,
+    bool IsNearElevator)
+{
+    public static ZoneSlotDto From(ParkingSlot s) => new(
+        s.Id, s.ZoneId, s.SlotCode, s.SlotNumber, s.Status.ToString(), s.SlotType.ToString(), s.IsNearElevator);
+}
+
 /// <summary>Result of a bulk slot creation: the new slots and the lot capacity afterwards.</summary>
 public sealed record BulkCreateSlotsResult(IReadOnlyList<ManagedSlotDto> Slots, int TotalCapacity);
 
-/// <summary>Result of a batch slot update (OR-LOT-04, OR-LOT-05).</summary>
+/// <summary>Result of a batch slot update (OR-LOT-04, OR-LOT-05). The count is only used for the message.</summary>
 public sealed record BatchUpdateSlotsResultDto(
-    int UpdatedCount,
+    [property: JsonIgnore] int UpdatedCount,
     int SafetySwitchArmedCount,
     IReadOnlyList<ManagedSlotDto> Slots,
     [property: JsonIgnore] IReadOnlyList<ParkingSlotDto> RawSlots);
