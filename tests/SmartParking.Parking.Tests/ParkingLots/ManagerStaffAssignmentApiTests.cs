@@ -63,7 +63,7 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task Assign_SomeoneOnDutyAtAnyLot_Is409_EvenAtTheirOwnersOtherLot()
+    public async Task Assign_SomeoneOnDutyAtAnyLot_Is400_EvenAtTheirOwnersOtherLot()
     {
         var owner = NewManager();
         var otherOwner = NewManager();
@@ -74,13 +74,14 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
         (await AssignAsync(otherLot.Id, staff, otherOwner)).Status.Should().Be(HttpStatusCode.Created);
 
         var taken = await AssignAsync(ownersLot.Id, staff, owner);
-        taken.Status.Should().Be(HttpStatusCode.Conflict, taken.Body);
+        taken.Status.Should().Be(HttpStatusCode.BadRequest, taken.Body);
+        taken.Body.Should().Contain("STAFF_ALREADY_ASSIGNED");
         taken.Message.Should().Contain("đang trực ở một bãi khác");
 
         var mine = NewStaff($"Của tôi {Tag()}");
         (await AssignAsync(ownersLot.Id, mine, owner)).Status.Should().Be(HttpStatusCode.Created);
-        (await AssignAsync(ownersSecondLot.Id, mine, owner)).Status.Should().Be(HttpStatusCode.Conflict, "one staff member = one lot");
-        (await AssignAsync(ownersLot.Id, mine, owner)).Status.Should().Be(HttpStatusCode.Conflict);
+        (await AssignAsync(ownersSecondLot.Id, mine, owner)).Status.Should().Be(HttpStatusCode.BadRequest, "one staff member = one lot");
+        (await AssignAsync(ownersLot.Id, mine, owner)).Status.Should().Be(HttpStatusCode.BadRequest);
 
         (await ActiveCountAsync(staff)).Should().Be(1);
         (await ActiveCountAsync(mine)).Should().Be(1);
@@ -97,12 +98,12 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
 
         var results = await Task.WhenAll(AssignAsync(lotA.Id, staff, first), AssignAsync(lotB.Id, staff, second));
 
-        results.Select(r => r.Status).Should().BeEquivalentTo([HttpStatusCode.Created, HttpStatusCode.Conflict]);
+        results.Select(r => r.Status).Should().BeEquivalentTo([HttpStatusCode.Created, HttpStatusCode.BadRequest]);
         (await ActiveCountAsync(staff)).Should().Be(1);
     }
 
     [Fact]
-    public async Task Assign_AnAccountThatIsNotAnActiveStaff_Is422()
+    public async Task Assign_AnAccountThatIsNotAnActiveStaff_Is400()
     {
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);
@@ -113,7 +114,7 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
         foreach (var id in new[] { locked, customer, otherManager, Guid.NewGuid() })
         {
             var result = await AssignAsync(lot.Id, id, manager);
-            result.Status.Should().Be(HttpStatusCode.UnprocessableEntity, result.Body);
+            result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
             result.Body.Should().Contain("STAFF_NOT_ELIGIBLE");
             (await ActiveCountAsync(id)).Should().Be(0);
         }
@@ -140,7 +141,7 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task IdentityDown_Is503_AndNothingIsSaved()
+    public async Task IdentityDown_Is500_AndNothingIsSaved()
     {
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);
@@ -148,14 +149,14 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
         Factory.StaffDirectory.MakeUnreachableFor(staff);
 
         var assign = await AssignAsync(lot.Id, staff, manager);
-        assign.Status.Should().Be(HttpStatusCode.ServiceUnavailable, assign.Body);
+        assign.Status.Should().Be(HttpStatusCode.InternalServerError, assign.Body);
         assign.Message.Should().Be("Chưa tải được thông tin nhân viên. Vui lòng thử lại sau.");
         (await ActiveCountAsync(staff)).Should().Be(0);
 
         Factory.StaffDirectory.ListUnavailable = true;
         try
         {
-            (await GetAsync<List<AvailableStaffData>>(AvailableUrl, manager)).Status.Should().Be(HttpStatusCode.ServiceUnavailable);
+            (await GetAsync<List<AvailableStaffData>>(AvailableUrl, manager)).Status.Should().Be(HttpStatusCode.InternalServerError);
         }
         finally
         {

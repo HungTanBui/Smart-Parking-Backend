@@ -119,9 +119,9 @@ public class FloorStatusApiTests : ParkingApiTestBase
 
         // No new car or booking on the floor
         var newCar = await PatchSlotStatusAsync(lot.Id, "G-A03", Occupied);
-        newCar.Status.Should().Be(HttpStatusCode.Conflict);
+        newCar.Status.Should().Be(HttpStatusCode.BadRequest);
         newCar.Message.Should().Be("Tầng trệt đang bảo trì, không nhận xe hoặc đặt chỗ mới. Vui lòng chọn ô ở tầng khác.");
-        (await PatchSlotStatusAsync(lot.Id, "G-A04", Reserved)).Status.Should().Be(HttpStatusCode.Conflict);
+        (await PatchSlotStatusAsync(lot.Id, "G-A04", Reserved)).Status.Should().Be(HttpStatusCode.BadRequest);
 
         // A booked car still arrives, a parked car still leaves (its slot then shows as maintenance)
         (await PatchSlotStatusAsync(lot.Id, "G-A02", Occupied)).Status.Should().Be(HttpStatusCode.OK);

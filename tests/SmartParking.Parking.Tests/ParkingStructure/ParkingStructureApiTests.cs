@@ -124,7 +124,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         first.ShortName.Should().Be("F1");
 
         var dup = await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 1, name = "Trùng" }, manager);
-        dup.Status.Should().Be(HttpStatusCode.Conflict);
+        dup.Status.Should().Be(HttpStatusCode.BadRequest);
         dup.Message.Should().Be("Bãi đỗ đã có tầng số này.");
 
         (await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 300, name = "Cao" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
@@ -136,7 +136,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         put.Data!.FloorNumber.Should().Be(2);
         put.Data.SlotPrefix.Should().Be("1", "the slot prefix never changes");
         put.Data.IsRooftop.Should().BeTrue();
-        (await PutAsync<FloorData>(Floor(lot.Id, first.Id), new { floorNumber = 0, name = "x" }, manager)).Status.Should().Be(HttpStatusCode.Conflict);
+        (await PutAsync<FloorData>(Floor(lot.Id, first.Id), new { floorNumber = 0, name = "x" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
 
         var detail = (await GetLotAsync(lot.Id)).Data!;
         detail.TotalFloors.Should().Be(3);
@@ -160,7 +160,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         a.ZoneCode.Should().Be("A");
 
         var dup = await PostAsync<ZoneData>(Zones(lot.Id, f1.Id), new { zoneCode = "A", zoneName = "Khu A tầng 1" }, manager);
-        dup.Status.Should().Be(HttpStatusCode.Conflict, "zone codes are unique in the whole lot");
+        dup.Status.Should().Be(HttpStatusCode.BadRequest, "zone codes are unique in the whole lot");
         dup.Message.Should().Be("Mã khu đã tồn tại trong bãi đỗ.");
 
         (await PostAsync<ZoneData>(Zones(lot.Id, g.Id), new { zoneCode = "Á", zoneName = "x" }, manager)).Errors.Should().ContainKey("zoneCode");
@@ -198,7 +198,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         ev.TotalCapacity.Should().Be(15);
 
         var taken = await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 3, startNumber = 14 }, manager);
-        taken.Status.Should().Be(HttpStatusCode.Conflict);
+        taken.Status.Should().Be(HttpStatusCode.BadRequest);
         taken.Message.Should().Contain("G-A14").And.Contain("G-A15");
 
         var later = await BulkOkAsync(manager, lot.Id, a.Id, 2, startNumber: 100);
@@ -406,11 +406,11 @@ public class ParkingStructureApiTests : ParkingApiTestBase
 
         (await PatchSlotStatusAsync(target.SlotCode, (int)SlotStatus.Occupied, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
         var occupied = await DeleteAsync<object>(Slot(lot.Id, target.Id), manager);
-        occupied.Status.Should().Be(HttpStatusCode.Conflict);
+        occupied.Status.Should().Be(HttpStatusCode.BadRequest);
         occupied.Message.Should().Be("Không thể xóa ô đang có xe đỗ hoặc đã được đặt trước.");
 
         (await PatchSlotStatusAsync(target.SlotCode, (int)SlotStatus.Reserved, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
-        (await DeleteAsync<object>(Slot(lot.Id, target.Id), manager)).Status.Should().Be(HttpStatusCode.Conflict);
+        (await DeleteAsync<object>(Slot(lot.Id, target.Id), manager)).Status.Should().Be(HttpStatusCode.BadRequest);
 
         (await PatchSlotStatusAsync(target.SlotCode, (int)SlotStatus.Available, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
         (await DeleteAsync<object>(Slot(lot.Id, target.Id), manager)).Status.Should().Be(HttpStatusCode.OK);
@@ -449,10 +449,10 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var slots = (await BulkOkAsync(manager, lot.Id, a.Id, 2)).Slots;
 
         var zoneBlocked = await DeleteAsync<object>(Zone(lot.Id, a.Id), manager);
-        zoneBlocked.Status.Should().Be(HttpStatusCode.Conflict);
+        zoneBlocked.Status.Should().Be(HttpStatusCode.BadRequest);
         zoneBlocked.Message.Should().Be("Không thể xóa khu còn ô đỗ đang hoạt động. Hãy xóa các ô trong khu trước.");
         var floorBlocked = await DeleteAsync<object>(Floor(lot.Id, g.Id), manager);
-        floorBlocked.Status.Should().Be(HttpStatusCode.Conflict);
+        floorBlocked.Status.Should().Be(HttpStatusCode.BadRequest);
         floorBlocked.Message.Should().Be("Không thể xóa tầng còn ô đỗ đang hoạt động. Hãy xóa các ô trong tầng trước.");
 
         foreach (var s in slots)
@@ -533,7 +533,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         try
         {
             var ambiguous = await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Maintenance);
-            ambiguous.Status.Should().Be(HttpStatusCode.Conflict);
+            ambiguous.Status.Should().Be(HttpStatusCode.BadRequest);
             ambiguous.Message.Should().Be("Mã ô G-A01 có ở nhiều bãi đỗ. Vui lòng truyền lotId.");
 
             (await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Maintenance, lot.Id)).Status.Should().Be(HttpStatusCode.OK);

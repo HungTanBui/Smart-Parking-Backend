@@ -190,19 +190,19 @@ public class ParkingLotApiTests : ParkingApiTestBase
     // ── 5. Duplicates ───────────────────────────────────────────────────
 
     [Fact]
-    public async Task S05_DuplicateCode_Returns409()
+    public async Task S05_DuplicateCode_Returns400()
     {
         var admin = NewAdmin();
         var lot = await CreateOkAsync(admin);
 
         var result = await CreateAsync(LotBody($"Bãi khác {Tag()}", code: lot.Code.ToUpperInvariant()), admin);
 
-        result.Status.Should().Be(HttpStatusCode.Conflict);
+        result.Status.Should().Be(HttpStatusCode.BadRequest);
         result.Message.Should().Be("Mã bãi đỗ đã tồn tại.");
     }
 
     [Fact]
-    public async Task S05b_DuplicateNameAndAddress_OfActiveLot_Returns409_IgnoringCaseAndSpaces()
+    public async Task S05b_DuplicateNameAndAddress_OfActiveLot_Returns400_IgnoringCaseAndSpaces()
     {
         var admin = NewAdmin();
         var name = $"Bãi Trùng {Tag()}";
@@ -210,7 +210,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
 
         var result = await CreateAsync(LotBody($"  {name.ToUpperInvariant()} ", "10   pasteur, quận 3"), admin);
 
-        result.Status.Should().Be(HttpStatusCode.Conflict);
+        result.Status.Should().Be(HttpStatusCode.BadRequest);
         result.Message.Should().Be("Đã có bãi đỗ cùng tên tại địa chỉ này.");
 
         // A deactivated lot frees its name + address
@@ -219,7 +219,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
 
         // ... and the old one cannot be activated again while the new one uses them
         var activate = await PostAsync<ParkingLotData>(ActivateUrl(lot.Id), null, admin);
-        activate.Status.Should().Be(HttpStatusCode.Conflict);
+        activate.Status.Should().Be(HttpStatusCode.BadRequest);
     }
 
     // ── 6. Update ───────────────────────────────────────────────────────

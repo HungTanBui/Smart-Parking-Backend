@@ -1,7 +1,7 @@
+using SmartParking.Shared.Contracts.Errors;
 using FluentValidation;
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
-using SmartParking.Parking.Application.Common.Enums;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Application.DTOs;
@@ -39,7 +39,7 @@ public class GetEffectivePricingHandler : IRequestHandler<GetEffectivePricingQue
 
         var atUtc = request.AtUtc.Kind == DateTimeKind.Local ? request.AtUtc.ToUniversalTime() : request.AtUtc;
         var policy = await _pricing.GetEffectiveAsync(request.LotId, atUtc, cancellationToken)
-            ?? throw new NotFoundException(ErrorCode.NotFound.ToString(), "pricing", PricingMessages.PricingNotFound);
+            ?? throw new NotFoundException(CommonErrorCodes.NotFound, "pricing", PricingMessages.PricingNotFound);
 
         var now = DateTime.UtcNow;
         var current = await _pricing.GetEffectiveAsync(request.LotId, now, cancellationToken);

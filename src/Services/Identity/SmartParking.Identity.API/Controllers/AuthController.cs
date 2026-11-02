@@ -34,7 +34,6 @@ public class AuthController : ApiControllerBase
     [HttpPost("register")]
     [ProducesResponseType(typeof(ApiResponse<RegisterResponse>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request, CancellationToken cancellationToken)
     {
         var command = new RegisterUserCommand(
@@ -206,7 +205,6 @@ public class AuthController : ApiControllerBase
     [HttpPost("vneid")]
     [EnableRateLimiting(VneidRateLimit.Policy)]
     [ProducesResponseType(typeof(ApiResponse<VneidLoginResponse>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> VneidLogin([FromBody] VneidLoginRequest request, CancellationToken cancellationToken)

@@ -1,9 +1,9 @@
+using SmartParking.Shared.Contracts.Errors;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using SmartParking.Parking.Application.Common.Constants;
-using SmartParking.Parking.Application.Common.Enums;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 
 namespace SmartParking.Parking.API.Authorization;
@@ -33,13 +33,13 @@ public class JsonAuthorizationResultHandler : IAuthorizationMiddlewareResultHand
             {
                 Success = false,
                 Message = ParkingLotMessages.Forbidden,
-                ErrorCode = ErrorCode.Forbidden.ToString(),
+                ErrorCode = CommonErrorCodes.Forbidden,
                 ErrorDetails =
                 [
                     new ErrorDetail
                     {
                         ErrorMessage = ParkingLotMessages.Forbidden,
-                        ErrorCode = ErrorCode.Forbidden.ToString(),
+                        ErrorCode = CommonErrorCodes.Forbidden,
                         ErrorField = string.Empty
                     }
                 ]
