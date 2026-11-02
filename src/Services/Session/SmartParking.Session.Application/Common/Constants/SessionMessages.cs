@@ -14,7 +14,7 @@ public static class SessionMessages
     public const string InvalidImageUpload = "Vui lòng tải lên tệp ảnh hợp lệ.";
     public const string PlateAlreadyActive = "Biển số xe đang có phiên đỗ xe hoạt động trong hệ thống.";
     public const string SlotAlreadyOccupied = "Vị trí đỗ xe đã có xe khác đỗ.";
-    public const string StaffNotAssignedToLot = "Nhân viên không có quyền trực ca hoặc chưa được phân công tại bãi đỗ xe này (STAFF_NOT_ASSIGNED_TO_LOT).";
+    public const string StaffNotAssignedToLot = "Nhân viên không có quyền trực ca hoặc chưa được phân công tại bãi đỗ xe này.";
     public const string InternalServerError = "Đã xảy ra lỗi hệ thống. Vui lòng thử lại.";
     public const string CheckInSuccess = "Cho xe vào bãi thành công.";
     public const string CheckOutSuccess = "Cho xe ra bãi thành công.";

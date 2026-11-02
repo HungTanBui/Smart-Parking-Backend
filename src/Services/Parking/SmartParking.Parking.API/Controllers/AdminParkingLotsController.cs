@@ -51,7 +51,6 @@ public class AdminParkingLotsController : ApiControllerBase
     [HttpPost]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateParkingLot([FromBody] CreateParkingLotRequest request, CancellationToken cancellationToken)
     {
         var command = new CreateParkingLotCommand(

@@ -76,7 +76,7 @@ public class SessionCleanArchitectureTests
         status2.Should().Be(404);
 
         var (status3, _) = handler.HandleException(new NotImplementedException());
-        status3.Should().Be(400);
+        status3.Should().Be(500);
 
         var (status4, _) = handler.HandleException(new ConflictException("Conflict"));
         status4.Should().Be(400);

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using SmartParking.Identity.API.Middlewares;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
 
@@ -82,14 +83,42 @@ public class ExceptionHandlingMiddlewareTests
         body.Should().Contain("User not found");
     }
 
+    public static TheoryData<Exception, int, string> TypedExceptions => new()
+    {
+        { new UnauthorizedException(ErrorCodes.InvalidCredentials, AuthMessages.InvalidCredentials), (int)HttpStatusCode.Unauthorized, ErrorCodes.InvalidCredentials },
+        { new ForbiddenException(ErrorCodes.EmailNotVerified, AuthMessages.EmailNotVerified), (int)HttpStatusCode.Forbidden, ErrorCodes.EmailNotVerified },
+        { new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound), (int)HttpStatusCode.NotFound, ErrorCodes.UserNotFound },
+        // The team allows only 400/401/403/404/500 for errors, so conflicts and limits are 400 told apart by errorCode
+        { new ConflictException(ErrorCodes.EmailAlreadyInUse, AuthMessages.EmailAlreadyInUse), (int)HttpStatusCode.BadRequest, ErrorCodes.EmailAlreadyInUse },
+        { new BusinessRuleException(ErrorCodes.VerificationCodeInvalidOrExpired, AuthMessages.VerificationCodeInvalidOrExpired), (int)HttpStatusCode.BadRequest, ErrorCodes.VerificationCodeInvalidOrExpired },
+        { new TooManyRequestsException(ErrorCodes.AccountLocked, "Locked."), (int)HttpStatusCode.BadRequest, ErrorCodes.AccountLocked },
+        { new ServiceUnavailableException(ErrorCodes.GoogleNotConfigured, AuthMessages.GoogleLoginNotConfigured), (int)HttpStatusCode.InternalServerError, ErrorCodes.GoogleNotConfigured },
+    };
+
     [Theory]
-    [InlineData("Email is already in use", (int)HttpStatusCode.BadRequest)]
-    [InlineData("Record already exists", (int)HttpStatusCode.BadRequest)]
-    [InlineData(AuthMessages.InvalidCredentials, (int)HttpStatusCode.Unauthorized)]
-    [InlineData(AuthMessages.EmailNotVerified, (int)HttpStatusCode.Forbidden)]
-    [InlineData(AuthMessages.AccountDeactivated, (int)HttpStatusCode.Forbidden)]
-    [InlineData("Some other bad operation", (int)HttpStatusCode.BadRequest)]
-    public async Task InvokeAsync_WhenInvalidOperationException_ShouldReturnExpectedStatusCode(string message, int expectedStatusCode)
+
+    [MemberData(nameof(TypedExceptions))]
+    public async Task InvokeAsync_WhenTypedException_ShouldReturnItsStatusAndErrorCode(Exception exception, int expectedStatusCode, string expectedErrorCode)
+    {
+        var context = CreateHttpContext();
+        RequestDelegate next = _ => throw exception;
+
+        var middleware = new ExceptionHandlingMiddleware(next, _loggerMock.Object);
+
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(expectedStatusCode);
+        using var json = JsonDocument.Parse(await ReadResponseBodyAsync(context));
+        json.RootElement.GetProperty("errorCode").GetString().Should().Be(expectedErrorCode);
+        json.RootElement.GetProperty("message").GetString().Should().Be(exception.Message);
+    }
+
+    [Theory]
+    [InlineData("Email is already in use")]
+    [InlineData(AuthMessages.InvalidCredentials)]
+    [InlineData(AuthMessages.AccountDeactivated)]
+    public async Task InvokeAsync_WhenUntypedInvalidOperationException_ShouldReturn500WithoutGuessingFromText(string message)
+
     {
         var context = CreateHttpContext();
         RequestDelegate next = _ => throw new InvalidOperationException(message);
@@ -98,9 +127,10 @@ public class ExceptionHandlingMiddlewareTests
 
         await middleware.InvokeAsync(context);
 
-        context.Response.StatusCode.Should().Be(expectedStatusCode);
+        context.Response.StatusCode.Should().Be((int)HttpStatusCode.InternalServerError);
         var body = await ReadResponseBodyAsync(context);
-        body.Should().Contain(message);
+        body.Should().Contain(ErrorCodes.UnexpectedError);
+        body.Should().NotContain(message);
     }
 
     [Fact]

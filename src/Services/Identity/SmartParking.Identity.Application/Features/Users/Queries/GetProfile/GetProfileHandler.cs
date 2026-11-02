@@ -1,4 +1,6 @@
 using MediatR;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Common.Helpers;
 using SmartParking.Identity.Domain.Interfaces;
 using SmartParking.Identity.Application.Common.Constants;
@@ -32,7 +34,7 @@ public class GetProfileHandler : IRequestHandler<GetProfileQuery, UserProfileRes
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
         if (user == null)
         {
-            throw new KeyNotFoundException(AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
         }
 
         var maskedEmail = EmailMasker.Mask(user.Email);

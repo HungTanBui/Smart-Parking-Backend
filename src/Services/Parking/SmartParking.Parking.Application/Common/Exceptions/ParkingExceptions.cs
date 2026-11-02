@@ -1,15 +1,29 @@
+using SmartParking.Shared.Contracts.Errors;
+
 namespace SmartParking.Parking.Application.Common.Exceptions;
 
-/// <summary>The request conflicts with existing data (HTTP 409).</summary>
-public class ConflictException : Exception
+/// <summary>The request conflicts with existing data (HTTP 400, errorCode CONFLICT unless a specific code is given).</summary>
+public class ConflictException(string message, string errorCode = CommonErrorCodes.Conflict) : Exception(message), IAppError
 {
-    public ConflictException(string message) : base(message) { }
+    public ErrorKind Kind => ErrorKind.BadRequest;
+    public string ErrorCode { get; } = errorCode;
+    public string? ErrorField => null;
 }
 
-/// <summary>A business rule rejects the request (HTTP 400).</summary>
-public class BusinessRuleException : Exception
+/// <summary>A business rule rejects the request (HTTP 400, errorCode BAD_REQUEST unless a specific code is given).</summary>
+public class BusinessRuleException(string message, string errorCode = CommonErrorCodes.BadRequest) : Exception(message), IAppError
 {
-    public BusinessRuleException(string message) : base(message) { }
+    public ErrorKind Kind => ErrorKind.BadRequest;
+    public string ErrorCode { get; } = errorCode;
+    public string? ErrorField => null;
+}
+
+/// <summary>The caller is not signed in or cannot be identified (HTTP 401).</summary>
+public class UnauthorizedException(string message, string errorCode = CommonErrorCodes.Unauthorized) : Exception(message), IAppError
+{
+    public ErrorKind Kind => ErrorKind.Unauthorized;
+    public string ErrorCode { get; } = errorCode;
+    public string? ErrorField => null;
 }
 
 /// <summary>

@@ -1,10 +1,10 @@
+using SmartParking.Shared.Contracts.Errors;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application;
 using SmartParking.Parking.Application.Common.Constants;
-using SmartParking.Parking.Application.Common.Enums;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Infrastructure;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
@@ -41,7 +41,7 @@ builder.Services.AddControllers()
             {
                 Success = false,
                 Message = ParkingLotMessages.ValidationFailed,
-                ErrorCode = ErrorCode.ValidationError.ToString(),
+                ErrorCode = CommonErrorCodes.ValidationError,
                 Errors = errors
             });
         };

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using StackExchange.Redis;
 
@@ -119,7 +120,7 @@ public class VerificationCodeService : IVerificationCodeService
         {
             await InvalidateCodeAsync(key);
             _logger.LogWarning("Verification code for {Email} was invalidated due to exceeding maximum failed attempts.", email);
-            throw new InvalidOperationException(AuthMessages.VerificationCodeTooManyAttempts);
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManyAttempts, AuthMessages.VerificationCodeTooManyAttempts);
         }
 
         string? existingCode = null;
@@ -183,7 +184,7 @@ public class VerificationCodeService : IVerificationCodeService
         {
             await InvalidateCodeAsync(key);
             _logger.LogWarning("Verification code for {Email} invalidated after {Attempts} failed attempts.", email, newAttempts);
-            throw new InvalidOperationException(AuthMessages.VerificationCodeTooManyAttempts);
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManyAttempts, AuthMessages.VerificationCodeTooManyAttempts);
         }
 
         return false;

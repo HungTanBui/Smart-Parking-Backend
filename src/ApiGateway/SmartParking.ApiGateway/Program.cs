@@ -30,14 +30,14 @@ builder.Services.AddReverseProxy()
 // =============================================
 builder.Services.AddRateLimiter(options =>
 {
-    // Constraint: Map 429 to 400 Bad Request with RATE_LIMITED errorCode
+    // The team uses only 400/401/403/404/500 for errors: a rate limit is a 400 told apart by errorCode, with a JSON body
     options.RejectionStatusCode = StatusCodes.Status400BadRequest;
 
     options.OnRejected = async (context, token) =>
     {
         context.HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
         context.HttpContext.Response.ContentType = "application/json";
-        var payload = ApiErrorResponse.Fail("Quá nhiều yêu cầu. Vui lòng thử lại sau.", "RATE_LIMITED");
+        var payload = ApiErrorResponse.Fail("Thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMITED");
         await context.HttpContext.Response.WriteAsync(JsonSerializer.Serialize(payload, gatewayJsonOptions), token);
     };
 

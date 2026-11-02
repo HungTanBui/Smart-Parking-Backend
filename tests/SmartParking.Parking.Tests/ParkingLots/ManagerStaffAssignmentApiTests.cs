@@ -63,7 +63,7 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task Assign_SomeoneOnDutyAtAnyLot_Is409_EvenAtTheirOwnersOtherLot()
+    public async Task Assign_SomeoneOnDutyAtAnyLot_Is400_EvenAtTheirOwnersOtherLot()
     {
         var owner = NewManager();
         var otherOwner = NewManager();
@@ -75,6 +75,9 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
 
         var taken = await AssignAsync(ownersLot.Id, staff, owner);
         taken.Status.Should().Be(HttpStatusCode.BadRequest, taken.Body);
+
+        taken.Body.Should().Contain("STAFF_ALREADY_ASSIGNED");
+
         taken.Message.Should().Contain("đang trực ở một bãi khác");
 
         var mine = NewStaff($"Của tôi {Tag()}");
@@ -102,7 +105,7 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task Assign_AnAccountThatIsNotAnActiveStaff_Is422()
+    public async Task Assign_AnAccountThatIsNotAnActiveStaff_Is400()
     {
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);
@@ -140,7 +143,7 @@ public class ManagerStaffAssignmentApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task IdentityDown_Is503_AndNothingIsSaved()
+    public async Task IdentityDown_Is500_AndNothingIsSaved()
     {
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);

@@ -14,7 +14,7 @@ public class MessageLanguageApiTests : ApiTestBase
 
     // The middleware used to pick 409 by matching "already in use"; the status must survive the translation.
     [Fact]
-    public async Task Register_WithEmailAlreadyInUse_Returns409WithVietnameseMessage()
+    public async Task Register_WithEmailAlreadyInUse_Returns400WithVietnameseMessage()
     {
         var email = NewEmail("dup");
         await RegisterAsync(email);
@@ -27,8 +27,9 @@ public class MessageLanguageApiTests : ApiTestBase
             confirmPassword = DefaultPassword
         });
 
+        // The team uses 400 for conflicts; errorCode names the case
         Assert.Equal(HttpStatusCode.BadRequest, again.Status);
-        Assert.Equal(ErrorCodes.Conflict, again.ErrorCode);
+        Assert.Equal(ErrorCodes.EmailAlreadyInUse, again.ErrorCode);
         Assert.Equal(AuthMessages.EmailAlreadyInUse, again.Message);
     }
 

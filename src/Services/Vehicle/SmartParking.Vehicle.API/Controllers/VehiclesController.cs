@@ -15,6 +15,8 @@ using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetVehicleById;
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetVehicleImage;
 
 using SmartParking.Vehicle.API.Controllers.Base;
+using SmartParking.Vehicle.Application.Common.Exceptions;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Vehicle.API.Controllers;
 
@@ -77,7 +79,6 @@ public class VehiclesController : ApiControllerBase
     [HttpPost]
     [ProducesResponseType(typeof(ApiResponse<VehicleResponse>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateVehicle([FromBody] CreateVehicleRequest request, CancellationToken cancellationToken)
     {
         if (User.GetUserId() is not { } userId) return Unauthenticated();
@@ -109,7 +110,7 @@ public class VehiclesController : ApiControllerBase
     [ProducesResponseType(typeof(ApiResponse<VehicleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> UpdateVehicle(
         [FromRoute] Guid id,
         [FromBody] UpdateVehicleRequest request,
@@ -140,7 +141,7 @@ public class VehiclesController : ApiControllerBase
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> DeleteVehicle([FromRoute] Guid id, CancellationToken cancellationToken)
     {
         if (User.GetUserId() is not { } userId) return Unauthenticated();
@@ -160,7 +161,6 @@ public class VehiclesController : ApiControllerBase
     [RequestFormLimits(MultipartBodyLengthLimit = MaxCertificateRequestBytes)]
     [ProducesResponseType(typeof(ApiResponse<CertificateOcrResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> ReadCertificate(
         [FromForm] VehicleFileUploadRequest request,
         CancellationToken cancellationToken)
@@ -170,7 +170,7 @@ public class VehiclesController : ApiControllerBase
         var file = request.File;
         if (file == null || file.Length == 0)
         {
-            return BadRequest(ApiResponse.FailureResult(VehicleMessages.CertificateRequired));
+            throw new BusinessRuleException(VehicleMessages.CertificateRequired, CommonErrorCodes.ValidationError);
         }
 
         using var memoryStream = new MemoryStream();
@@ -199,7 +199,7 @@ public class VehiclesController : ApiControllerBase
     [ProducesResponseType(typeof(ApiResponse<VehicleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> UploadImage(
         [FromRoute] Guid id,
         [FromForm] VehicleFileUploadRequest request,
@@ -226,7 +226,7 @@ public class VehiclesController : ApiControllerBase
     [HttpGet("{id:guid}/image")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> GetImage([FromRoute] Guid id, CancellationToken cancellationToken)
     {
         if (User.GetUserId() is not { } userId) return Unauthenticated();
@@ -243,7 +243,7 @@ public class VehiclesController : ApiControllerBase
     [HttpDelete("{id:guid}/image")]
     [ProducesResponseType(typeof(ApiResponse<VehicleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> DeleteImage([FromRoute] Guid id, CancellationToken cancellationToken)
     {
         if (User.GetUserId() is not { } userId) return Unauthenticated();
@@ -253,6 +253,7 @@ public class VehiclesController : ApiControllerBase
         return Ok(ApiResponse<VehicleResponse>.Ok(VehicleResponse.From(result), "Đã xóa ảnh xe."));
     }
 
-    private IActionResult Unauthenticated() =>
-        Unauthorized(ApiResponse.FailureResult(VehicleMessages.Unauthenticated));
+    // Thrown so the error middleware writes the 401 with an errorCode like every other error
+    private static IActionResult Unauthenticated() =>
+        throw new UnauthorizedException(VehicleMessages.Unauthenticated);
 }

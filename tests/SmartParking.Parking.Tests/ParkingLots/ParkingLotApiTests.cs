@@ -190,7 +190,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
     // ── 5. Duplicates ───────────────────────────────────────────────────
 
     [Fact]
-    public async Task S05_DuplicateCode_Returns409()
+    public async Task S05_DuplicateCode_Returns400()
     {
         var admin = NewAdmin();
         var lot = await CreateOkAsync(admin);
@@ -202,7 +202,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task S05b_DuplicateNameAndAddress_OfActiveLot_Returns409_IgnoringCaseAndSpaces()
+    public async Task S05b_DuplicateNameAndAddress_OfActiveLot_Returns400_IgnoringCaseAndSpaces()
     {
         var admin = NewAdmin();
         var name = $"Bãi Trùng {Tag()}";
@@ -459,7 +459,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
     }
 
     [Fact]
-    public async Task S12b_RedisUnavailable_Returns503()
+    public async Task S12b_RedisUnavailable_Returns500()
     {
         var admin = NewAdmin();
         Factory.Sessions.Unavailable = true;

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Moq;
 using SmartParking.Vehicle.API.Controllers.Base;
 using SmartParking.Vehicle.API.Middlewares;
-using SmartParking.Vehicle.Application.Common.Models.Exceptions;
+using SmartParking.Vehicle.Application.Common.Exceptions;
 using System.IO;
 
 namespace SmartParking.Vehicle.Tests;
@@ -32,7 +32,7 @@ public class VehicleCleanArchitectureTests
     {
         var handler = new ErrorExceptionHandler();
 
-        var (status1, msg1) = handler.HandleException(new NotFoundException("404", "Id", "Not found"));
+        var (status1, msg1) = handler.HandleException(new NotFoundException("Not found"));
         status1.Should().Be(404);
         msg1.Message.Should().Be("Not found");
 
@@ -71,7 +71,7 @@ public class VehicleCleanArchitectureTests
 
         await middleware.InvokeAsync(context, ctx =>
         {
-            throw new NotFoundException("404", "Id", "Vehicle veh-999 not found");
+            throw new NotFoundException("Vehicle veh-999 not found");
         });
 
         context.Response.StatusCode.Should().Be(404);

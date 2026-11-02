@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Parking.API.Authorization;
@@ -28,7 +29,7 @@ public class JsonAuthorizationResultHandler : IAuthorizationMiddlewareResultHand
     {
         if (authorizeResult.Forbidden && context.User.Identity?.IsAuthenticated == true)
         {
-            var error = ApiErrorResponse.Fail(ParkingLotMessages.Forbidden, "FORBIDDEN");
+            var error = ApiErrorResponse.Fail(ParkingLotMessages.Forbidden, CommonErrorCodes.Forbidden);
 
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             context.Response.ContentType = "application/json";

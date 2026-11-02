@@ -8,6 +8,10 @@ using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Exceptions;
+using NotFoundException = SmartParking.Parking.Application.Common.Models.Exceptions.NotFoundException;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Parking.API.Controllers;
 
@@ -47,7 +51,9 @@ public class StaffAssignmentsController : ApiControllerBase
 
         if (!userId.HasValue || userId.Value == Guid.Empty)
         {
-            return Unauthorized(ApiErrorResponse.Fail("Không xác định được danh tính nhân viên.", "UNAUTHORIZED"));
+
+            throw new UnauthorizedException("Không xác định được danh tính nhân viên.");
+
         }
 
         var isAdminOrManager = string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase) ||
@@ -167,19 +173,25 @@ public class StaffAssignmentsController : ApiControllerBase
     {
         if (request.StaffUserId == Guid.Empty || request.ParkingLotId == Guid.Empty)
         {
-            return BadRequest(ApiErrorResponse.Fail("StaffUserId và ParkingLotId không được để trống.", "VALIDATION_ERROR"));
+
+            throw new BusinessRuleException("StaffUserId và ParkingLotId không được để trống.", CommonErrorCodes.ValidationError);
+
         }
 
         var lot = await _lotRepository.GetByIdAsync(request.ParkingLotId, cancellationToken);
         if (lot == null)
         {
-            return NotFound(ApiErrorResponse.Fail("Không tìm thấy bãi đỗ xe mục tiêu.", "NOT_FOUND"));
+
+            throw new NotFoundException(CommonErrorCodes.NotFound, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
+
         }
 
         var existingActive = await _assignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken);
         if (existingActive.Any(a => a.ParkingLotId == request.ParkingLotId))
         {
-            return BadRequest(ApiErrorResponse.Fail("Nhân viên đã được phân công trực tại bãi đỗ này.", "STAFF_ALREADY_ASSIGNED"));
+
+            throw new ConflictException("Nhân viên đã được phân công trực tại bãi đỗ này.", ErrorCodes.StaffAlreadyAssigned);
+
         }
 
         var adminId = GetCurrentUserId();
@@ -229,13 +241,17 @@ public class StaffAssignmentsController : ApiControllerBase
     {
         if (request.StaffUserId == Guid.Empty || request.TargetLotId == Guid.Empty)
         {
-            return BadRequest(ApiErrorResponse.Fail("StaffUserId và TargetLotId không được để trống.", "VALIDATION_ERROR"));
+
+            throw new BusinessRuleException("StaffUserId và TargetLotId không được để trống.", CommonErrorCodes.ValidationError);
+
         }
 
         var targetLot = await _lotRepository.GetByIdAsync(request.TargetLotId, cancellationToken);
         if (targetLot == null)
         {
-            return NotFound(ApiErrorResponse.Fail("Không tìm thấy bãi đỗ xe mục tiêu.", "NOT_FOUND"));
+
+            throw new NotFoundException(CommonErrorCodes.NotFound, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
+
         }
 
         var adminId = GetCurrentUserId();
@@ -298,7 +314,9 @@ public class StaffAssignmentsController : ApiControllerBase
         var assignment = await _assignmentRepository.GetByIdAsync(id, cancellationToken);
         if (assignment == null)
         {
-            return NotFound(ApiErrorResponse.Fail("Không tìm thấy thông tin phân công.", "NOT_FOUND"));
+
+            throw new NotFoundException(CommonErrorCodes.NotFound, "id", "Không tìm thấy thông tin phân công.");
+
         }
 
         var now = DateTimeOffset.UtcNow;

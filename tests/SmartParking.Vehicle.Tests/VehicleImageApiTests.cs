@@ -171,7 +171,7 @@ public class VehicleImageApiTests : VehicleApiTestBase
     }
 
     [Fact]
-    public async Task StorageNotConfigured_ImageEndpoints503_CrudStillWorks()
+    public async Task StorageNotConfigured_ImageEndpoints500_CrudStillWorks()
     {
         var user = NewUser();
         var vehicle = await AddVehicleOkAsync(user);

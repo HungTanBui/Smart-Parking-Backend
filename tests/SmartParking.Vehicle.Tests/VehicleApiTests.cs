@@ -101,7 +101,7 @@ public class VehicleApiTests : VehicleApiTestBase
 
     // 4
     [Fact]
-    public async Task S04_DuplicatePlate_OwnOrOtherAccount_Returns409WithRightMessage()
+    public async Task S04_DuplicatePlate_OwnOrOtherAccount_Returns400WithRightMessage()
     {
         var owner = NewUser();
         var plate = NewPlate();
@@ -317,7 +317,7 @@ public class VehicleApiTests : VehicleApiTestBase
 
     // OR-USER-08: vehicle in use cannot be removed
     [Fact]
-    public async Task S08b_VehicleInUse_CannotBeRemoved_409()
+    public async Task S08b_VehicleInUse_CannotBeRemoved_400()
     {
         var user = NewUser();
         var vehicle = await AddVehicleOkAsync(user);

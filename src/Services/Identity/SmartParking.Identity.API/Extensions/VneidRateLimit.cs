@@ -23,10 +23,10 @@ public static class VneidRateLimit
 
             options.OnRejected = (context, cancellationToken) =>
             {
-                // Strict 8 status codes constraint: 400 Bad Request with RATE_LIMITED errorCode
+                // The team uses only 400/401/403/404/500 for errors: a rate limit is a 400 told apart by errorCode
                 context.HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
-                    ApiErrorResponse.Fail(AuthMessages.TooManyRequests, "RATE_LIMITED"), cancellationToken));
+                    ApiErrorResponse.Fail(AuthMessages.TooManyRequests, ErrorCodes.TooManyRequests), cancellationToken));
             };
         });
 }

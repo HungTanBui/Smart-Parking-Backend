@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Errors;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using MediatR;
@@ -47,7 +48,7 @@ public class ManagedLotAccessFilter : IAsyncActionFilter
             {
                 Success = false,
                 Message = ParkingLotMessages.LotNotFound,
-                ErrorCode = "NOT_FOUND"
+                ErrorCode = CommonErrorCodes.NotFound
             });
             return;
         }

@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Interfaces;
 
@@ -47,7 +48,7 @@ public class LinkVneidHandler : IRequestHandler<LinkVneidCommand>
     public async Task Handle(LinkVneidCommand request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken)
-            ?? throw new KeyNotFoundException(AuthMessages.UserNotFound);
+            ?? throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
 
         var info = await _vneidClient.ExchangeCodeAsync(
             request.Code, request.CodeVerifier, request.RedirectUri, request.Nonce, cancellationToken);
@@ -60,7 +61,7 @@ public class LinkVneidHandler : IRequestHandler<LinkVneidCommand>
         var owner = await _userRepository.GetByVneidSubjectAsync(info.Subject, cancellationToken);
         if (owner != null || user.VneidSubject != null)
         {
-            throw new InvalidOperationException(AuthMessages.VneidAlreadyLinked);
+            throw new ConflictException(ErrorCodes.VneidAlreadyLinked, AuthMessages.VneidAlreadyLinked);
         }
 
         user.LinkVneid(info.Subject);

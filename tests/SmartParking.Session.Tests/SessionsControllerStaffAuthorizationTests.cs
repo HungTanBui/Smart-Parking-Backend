@@ -6,6 +6,10 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using SmartParking.Session.API.Controllers;
 using SmartParking.Session.API.DTOs;
+
+using SmartParking.Session.Application.Common.Constants;
+using SmartParking.Session.Application.Common.Exceptions;
+
 using SmartParking.Session.Application.Common.Interfaces;
 using Xunit;
 
@@ -61,15 +65,13 @@ public class SessionsControllerStaffAuthorizationTests
         };
 
         // Act
-        var result = await _controller.ConfirmCheckIn(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<ForbiddenException>(() => _controller.ConfirmCheckIn(request, CancellationToken.None));
 
-        // Assert
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
 
-        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
-        apiResponse.Success.Should().BeFalse();
-        apiResponse.Message.Should().Contain("STAFF_NOT_ASSIGNED_TO_LOT");
+        // Assert: 403, told apart by errorCode instead of text inside the message
+        ex.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.Forbidden);
+        ex.ErrorCode.Should().Be(ErrorCodes.StaffNotAssignedToLot);
+
     }
 
     [Fact]
@@ -93,15 +95,13 @@ public class SessionsControllerStaffAuthorizationTests
         };
 
         // Act
-        var result = await _controller.ConfirmCheckOut(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<ForbiddenException>(() => _controller.ConfirmCheckOut(request, CancellationToken.None));
 
-        // Assert
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
 
-        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
-        apiResponse.Success.Should().BeFalse();
-        apiResponse.Message.Should().Contain("STAFF_NOT_ASSIGNED_TO_LOT");
+        // Assert: 403, told apart by errorCode instead of text inside the message
+        ex.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.Forbidden);
+        ex.ErrorCode.Should().Be(ErrorCodes.StaffNotAssignedToLot);
+
     }
 
     [Fact]
@@ -164,14 +164,12 @@ public class SessionsControllerStaffAuthorizationTests
         };
 
         // Act
-        var result = await _controller.ConfirmCheckIn(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => _controller.ConfirmCheckIn(request, CancellationToken.None));
 
         // Assert
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
 
-        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
-        apiResponse.Success.Should().BeFalse();
+        ex.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.Unauthorized);
+
     }
 
     [Fact]
@@ -190,14 +188,12 @@ public class SessionsControllerStaffAuthorizationTests
         };
 
         // Act
-        var result = await _controller.ConfirmCheckOut(request, CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => _controller.ConfirmCheckOut(request, CancellationToken.None));
 
         // Assert
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
 
-        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
-        apiResponse.Success.Should().BeFalse();
+        ex.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.Unauthorized);
+
     }
     [Fact]
     public async Task GetSessionHistory_WhenStaffNotAssignedToLot_Returns403Forbidden()
@@ -207,14 +203,12 @@ public class SessionsControllerStaffAuthorizationTests
         SetUserContext(staffId, "Staff");
 
         // Act - Staff calls GetSessionHistory without lotId (unassigned)
-        var result = await _controller.GetSessionHistory(search: null, status: null, lotId: null, page: 1, pageSize: 20, CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<ForbiddenException>(() => _controller.GetSessionHistory(search: null, status: null, lotId: null, page: 1, pageSize: 20, CancellationToken.None));
 
-        // Assert
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
 
-        var apiResponse = Assert.IsType<ApiErrorResponse>(objectResult.Value);
-        apiResponse.Success.Should().BeFalse();
-        apiResponse.Message.Should().Contain("STAFF_NOT_ASSIGNED_TO_LOT");
+        // Assert: 403, told apart by errorCode instead of text inside the message
+        ex.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.Forbidden);
+        ex.ErrorCode.Should().Be(ErrorCodes.StaffNotAssignedToLot);
+
     }
 }

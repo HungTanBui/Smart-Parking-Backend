@@ -41,7 +41,7 @@ public class CertificateOcrApiTests : VehicleApiTestBase
     }
 
     [Fact]
-    public async Task Unreadable_Returns422_NoMadeUpData_NoRecordSaved()
+    public async Task Unreadable_Returns400_NoMadeUpData_NoRecordSaved()
     {
         var user = NewUser();
 

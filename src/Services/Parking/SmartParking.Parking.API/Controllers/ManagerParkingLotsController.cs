@@ -130,7 +130,7 @@ public class ManagerParkingLotsController : ApiControllerBase
     /// </summary>
     [HttpGet("~/api/v1/manager/staff/available")]
     [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<AvailableStaffDto>>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> GetAvailableStaff(CancellationToken cancellationToken)
     {
         var result = await Sender.Send(new GetAvailableStaffQuery(), cancellationToken);
@@ -144,9 +144,8 @@ public class ManagerParkingLotsController : ApiControllerBase
     [HttpPost("{lotId:guid}/staff")]
     [ProducesResponseType(typeof(ApiResponse<LotStaffMemberDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> AssignStaff(
         Guid lotId,
         [FromBody] AssignLotStaffRequest request,

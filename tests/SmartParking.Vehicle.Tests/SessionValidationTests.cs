@@ -45,7 +45,7 @@ public class SessionValidationTests : VehicleApiTestBase
 
     // Redis down + flag off (default) -> 503, fail-closed
     [Fact]
-    public async Task RedisUnavailable_FlagOff_Returns503()
+    public async Task RedisUnavailable_FlagOff_Returns500()
     {
         var user = NewUser();
         Factory.Sessions.Unavailable = true;
