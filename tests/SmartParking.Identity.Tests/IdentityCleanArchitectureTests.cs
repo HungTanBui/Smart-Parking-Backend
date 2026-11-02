@@ -43,8 +43,9 @@ public class IdentityCleanArchitectureTests
         var (status2, _) = handler.HandleException(new KeyNotFoundException("Key missing"));
         status2.Should().Be(404);
 
+        // An untyped InvalidOperationException is a server fault: the status no longer depends on its text
         var (status3, _) = handler.HandleException(new InvalidOperationException("Invalid operation"));
-        status3.Should().Be(400);
+        status3.Should().Be(500);
 
         var (status4, _) = handler.HandleException(new Exception("Generic error"));
         status4.Should().Be(500);

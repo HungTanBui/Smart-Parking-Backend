@@ -235,11 +235,11 @@ public class GoogleLoginTests : ApiTestBase
 
     // 8
     [Fact]
-    public async Task S08b_InvalidIdToken_Returns400_Not500()
+    public async Task S08b_InvalidIdToken_Returns401_Not500()
     {
         var result = await GoogleLoginAsync("this-is-not-a-google-token");
 
-        Assert.Equal(HttpStatusCode.BadRequest, result.Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, result.Status);
         Assert.Equal(AuthMessages.GoogleTokenInvalid, result.Message);
     }
 

@@ -100,7 +100,7 @@ public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, Register
                 );
             }
 
-            throw new ConflictException(ErrorCodes.Conflict, AuthMessages.EmailAlreadyInUse);
+            throw new ConflictException(ErrorCodes.EmailAlreadyInUse, AuthMessages.EmailAlreadyInUse);
         }
 
         var userRole = await _roleRepository.GetByNameAsync(Roles.User, cancellationToken);

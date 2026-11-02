@@ -22,7 +22,7 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 { typeof(ValidationException), HandleValidationException },
                 { typeof(NotImplementedException), HandleNotImplementedException },
-                { typeof(Application.Common.Exceptions.NotFoundException), HandleIdentityException },
+                { typeof(Application.Common.Exceptions.NotFoundException), HandleLegacyNotFoundException },
                 { typeof(Application.Common.Models.Exceptions.NotFoundException), HandleLegacyNotFoundException },
                 { typeof(ConflictException), HandleIdentityException },
                 { typeof(UnauthorizedException), HandleIdentityException },
@@ -31,7 +31,6 @@ namespace SmartParking.Identity.API.Middlewares
                 { typeof(TooManyRequestsException), HandleIdentityException },
                 { typeof(ServiceUnavailableException), HandleIdentityException },
                 { typeof(KeyNotFoundException), HandleKeyNotFoundException },
-                { typeof(InvalidOperationException), HandleInvalidOperationException },
                 { typeof(DbUpdateException), HandleDbUpdateException },
                 { typeof(Exception), HandleGenericException }
             };
@@ -70,48 +69,22 @@ namespace SmartParking.Identity.API.Middlewares
         /// <returns>The corresponding HTTP status code integer.</returns>
         public static int GetStatusCode(Exception exception)
         {
+            // The team uses only 400, 401, 403, 404 and 500 for errors; errorCode tells cases apart.
+            // The status comes only from the exception type: business errors are typed IdentityExceptions,
+            // so any other exception (an untyped InvalidOperationException included) is a server fault.
             return exception switch
             {
                 ValidationException => StatusCodes.Status400BadRequest,
+                BusinessRuleException => StatusCodes.Status400BadRequest,
+                ConflictException => StatusCodes.Status400BadRequest,
+                TooManyRequestsException => StatusCodes.Status400BadRequest,
+                DbUpdateException => StatusCodes.Status400BadRequest,
                 UnauthorizedException => StatusCodes.Status401Unauthorized,
                 ForbiddenException => StatusCodes.Status403Forbidden,
                 Application.Common.Models.Exceptions.NotFoundException => StatusCodes.Status404NotFound,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
-                ConflictException => StatusCodes.Status409Conflict,
-                TooManyRequestsException => StatusCodes.Status429TooManyRequests,
-                ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
-                BusinessRuleException => StatusCodes.Status400BadRequest,
-                NotImplementedException => StatusCodes.Status501NotImplemented,
-                DbUpdateException => StatusCodes.Status400BadRequest,
-                InvalidOperationException invEx => GetInvalidOperationStatusCode(invEx),
                 _ => StatusCodes.Status500InternalServerError
             };
-        }
-
-        private static int GetInvalidOperationStatusCode(InvalidOperationException ex)
-        {
-            var msg = ex.Message;
-            if (msg.Contains("already in use", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("already exists", StringComparison.OrdinalIgnoreCase))
-            {
-                return StatusCodes.Status409Conflict;
-            }
-            if (msg.Equals(AuthMessages.InvalidCredentials, StringComparison.OrdinalIgnoreCase))
-            {
-                return StatusCodes.Status401Unauthorized;
-            }
-            if (msg.Equals(AuthMessages.EmailNotVerified, StringComparison.OrdinalIgnoreCase) ||
-                msg.Equals(AuthMessages.AccountDeactivated, StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("SELF_DELETION_FORBIDDEN", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("SELF_DEACTIVATION_FORBIDDEN", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("SELF_DEMOTION_FORBIDDEN", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("cannot delete your own", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("cannot deactivate your own", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("cannot demote your own", StringComparison.OrdinalIgnoreCase))
-            {
-                return StatusCodes.Status403Forbidden;
-            }
-            return StatusCodes.Status400BadRequest;
         }
 
         private ErrorMessage HandleIdentityException(Exception exception)
@@ -221,34 +194,6 @@ namespace SmartParking.Identity.API.Middlewares
                     {
                         ErrorMessage = exception.Message,
                         ErrorCode = ErrorCodes.NotFound,
-                        ErrorField = string.Empty
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleInvalidOperationException(Exception exception)
-        {
-            var statusCode = GetInvalidOperationStatusCode((InvalidOperationException)exception);
-            var errorCode = statusCode switch
-            {
-                StatusCodes.Status401Unauthorized => ErrorCodes.InvalidCredentials,
-                StatusCodes.Status403Forbidden => ErrorCodes.Forbidden,
-                StatusCodes.Status409Conflict => ErrorCodes.Conflict,
-                _ => ErrorCodes.BadRequest
-            };
-
-            return new ErrorMessage
-            {
-                Success = false,
-                Message = exception.Message,
-                ErrorCode = errorCode,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = errorCode,
                         ErrorField = string.Empty
                     }
                 ]

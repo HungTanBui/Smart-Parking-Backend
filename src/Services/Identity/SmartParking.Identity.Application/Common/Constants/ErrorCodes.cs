@@ -33,12 +33,19 @@ public static class ErrorCodes
     // Verification Code Errors
     public const string VerificationCodeInvalidOrExpired = "AUTH_CODE_INVALID_OR_EXPIRED";
     public const string VerificationCodeFailedToSend = "AUTH_CODE_SEND_FAILED";
+    public const string VerificationCodeTooManyAttempts = "AUTH_CODE_TOO_MANY_ATTEMPTS";
+    public const string VerificationCodeTooManySends = "AUTH_CODE_TOO_MANY_SENDS";
+    public const string VerificationCodeResendTooSoon = "AUTH_CODE_RESEND_TOO_SOON";
 
     // Refresh Token & External Sign-In
     public const string RefreshTokenInvalid = "AUTH_REFRESH_TOKEN_INVALID";
     public const string GoogleTokenInvalid = "AUTH_GOOGLE_TOKEN_INVALID";
     public const string GoogleNotConfigured = "AUTH_GOOGLE_NOT_CONFIGURED";
     public const string GoogleEmailNotVerified = "AUTH_GOOGLE_EMAIL_NOT_VERIFIED";
+    public const string VneidTokenInvalid = "AUTH_VNEID_TOKEN_INVALID";
+    public const string VneidNotConfigured = "AUTH_VNEID_NOT_CONFIGURED";
+    public const string VneidTicketExpired = "AUTH_VNEID_TICKET_EXPIRED";
+    public const string VneidAlreadyLinked = "AUTH_VNEID_ALREADY_LINKED";
 
     // Safeguards & Handover
     public const string SelfActionForbidden = "SELF_ACTION_FORBIDDEN";

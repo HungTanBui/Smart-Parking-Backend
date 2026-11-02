@@ -70,7 +70,7 @@ public class SessionAndLegacyFlowTests : ApiTestBase
         Assert.Equal(86400, refreshed.Data.ExpiresIn);
 
         var reused = await PostAsync<LoginData>("/api/auth/refresh-token", new { refreshToken = login.Data.RefreshToken });
-        Assert.Equal(HttpStatusCode.BadRequest, reused.Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, reused.Status);
         Assert.Null(reused.Data);
 
         Assert.Equal(HttpStatusCode.OK, (await GetAsync<ProfileData>("/api/user/profile", refreshed.Data.AccessToken)).Status);
