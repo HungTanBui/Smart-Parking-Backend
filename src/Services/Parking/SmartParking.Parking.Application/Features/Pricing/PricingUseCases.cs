@@ -20,9 +20,9 @@ namespace SmartParking.Parking.Application.Features.Pricing;
 /// Tariff in force for a lot at <paramref name="AtUtc"/>. Booking / Payment call this with the session start or
 /// booking time to lock the price (BR-PAY-05). Throws 404 when the lot or its tariff does not exist.
 /// </summary>
-public record GetEffectivePricingQuery(Guid LotId, DateTime AtUtc, bool CallerIsAdmin = false) : IRequest<PricingPolicyDto>;
+public record GetEffectivePricingQuery(Guid LotId, DateTime AtUtc, bool CallerIsAdmin = false) : IRequest<EffectivePricingDto>;
 
-public class GetEffectivePricingHandler : IRequestHandler<GetEffectivePricingQuery, PricingPolicyDto>
+public class GetEffectivePricingHandler : IRequestHandler<GetEffectivePricingQuery, EffectivePricingDto>
 {
     private readonly IParkingLotRepository _lots;
     private readonly ILotPricingRepository _pricing;
@@ -33,7 +33,7 @@ public class GetEffectivePricingHandler : IRequestHandler<GetEffectivePricingQue
         _pricing = pricing;
     }
 
-    public async Task<PricingPolicyDto> Handle(GetEffectivePricingQuery request, CancellationToken cancellationToken)
+    public async Task<EffectivePricingDto> Handle(GetEffectivePricingQuery request, CancellationToken cancellationToken)
     {
         await StructureRules.GetVisibleLotAsync(_lots, request.LotId, request.CallerIsAdmin, cancellationToken);
 
@@ -43,7 +43,7 @@ public class GetEffectivePricingHandler : IRequestHandler<GetEffectivePricingQue
 
         var now = DateTime.UtcNow;
         var current = await _pricing.GetEffectiveAsync(request.LotId, now, cancellationToken);
-        return PricingPolicyDto.From(policy, now, current?.Id, request.CallerIsAdmin);
+        return EffectivePricingDto.From(PricingPolicyDto.From(policy, now, current?.Id, request.CallerIsAdmin));
     }
 }
 
@@ -240,6 +240,7 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
         }
 
         var current = await _pricing.GetEffectiveAsync(lot.Id, now, cancellationToken);
-        return PricingPolicyDto.From(policy, now, current?.Id, includeAudit: true);
+        // The caller has just created this version; its creation time adds nothing
+        return PricingPolicyDto.From(policy, now, current?.Id, includeAudit: true) with { CreatedAt = null };
     }
 }

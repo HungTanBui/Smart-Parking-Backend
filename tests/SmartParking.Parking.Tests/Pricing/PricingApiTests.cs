@@ -1,10 +1,12 @@
 using System.Net;
+using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Parking.Application.Features.Pricing;
 using SmartParking.Parking.Infrastructure.Persistence.Seed;
 using SmartParking.Parking.Tests.Infrastructure;
+using SmartParking.Parking.Tests.Shared;
 
 namespace SmartParking.Parking.Tests.Pricing;
 
@@ -58,19 +60,19 @@ public class PricingApiTests : ParkingApiTestBase
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
         var p = result.Data!;
         p.Version.Should().Be(1);
-        p.IsCurrent.Should().BeTrue();
-        p.IsScheduled.Should().BeFalse();
-        p.Currency.Should().Be("VND");
         (p.GraceMinutes, p.RoundingMinutes, p.FirstBlockMinutes, p.FirstBlockPrice, p.HourlyPrice)
             .Should().Be((15, 15, 90, 30_000L, 10_000L));
         (p.ExtendedBlockMinutes, p.ExtendedBlockPrice, p.OvernightFee, p.OvernightStart, p.OvernightEnd, p.MonthlyFee, p.MaxDynamicMultiplier)
             .Should().Be((720, 75_000L, 50_000L, "22:00", "06:00", 1_600_000L, 1.5m));
-        p.CreatedBy.Should().BeNull("audit ids are only shown to admins");
         result.Body.Should().MatchRegex("\"effectiveFrom\":\"[^\"]+Z\"");
 
-        // The default version is created by the admin who created the lot; the lot's manager sees audit ids
-        (await GetAsync<PricingData>(PricingUrl(lot.Id), manager)).Data!.CreatedBy.Should().NotBeNull();
+        // The tariff in force is only the version and the prices, for guests and the lot's manager alike
+        string[] hidden = ["id", "parkingLotId", "isCurrent", "isScheduled", "currency", "createdAt", "createdBy"];
+        ResponseShapeTests.AssertFields(Data(result.Body), hidden, ["version", "effectiveFrom", "hourlyPrice"]);
+        ResponseShapeTests.AssertFields(Data((await GetAsync<PricingData>(PricingUrl(lot.Id), manager)).Body), hidden);
     }
+
+    private static JsonElement Data(string body) => JsonDocument.Parse(body).RootElement.GetProperty("data");
 
     [Fact]
     public async Task SeedLot_HasDefaultTariff()
@@ -96,7 +98,7 @@ public class PricingApiTests : ParkingApiTestBase
         put.Data.IsCurrent.Should().BeTrue();
         put.Data.OvernightStart.Should().Be("23:00");
         put.Data.MaxDynamicMultiplier.Should().Be(1.2m);
-        put.Data.CreatedBy.Should().Be(manager.UserId);
+        ResponseShapeTests.AssertFields(Data(put.Body), ["parkingLotId", "currency", "createdAt", "createdBy"], ["id", "isCurrent", "isScheduled"]);
 
         (await GetAsync<PricingData>(PricingUrl(lot.Id))).Data!.HourlyPrice.Should().Be(12_000);
 
@@ -105,6 +107,8 @@ public class PricingApiTests : ParkingApiTestBase
         history.Data!.Select(v => v.Version).Should().Equal(2, 1);
         history.Data!.Select(v => v.IsCurrent).Should().Equal(true, false);
         history.Data![1].HourlyPrice.Should().Be(10_000, "old versions are never overwritten");
+        foreach (var version in Data(history.Body).EnumerateArray())
+            ResponseShapeTests.AssertFields(version, ["parkingLotId", "currency", "createdBy"], ["id", "isCurrent", "isScheduled", "createdAt"]);
 
         (await Factory.WithDbAsync(db => db.LotPricingPolicies.CountAsync(p => p.ParkingLotId == lot.Id))).Should().Be(2);
     }

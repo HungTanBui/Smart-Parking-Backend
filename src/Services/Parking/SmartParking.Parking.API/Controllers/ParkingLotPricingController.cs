@@ -28,9 +28,9 @@ public class ParkingLotPricingController : ApiControllerBase
     [HttpGet]
     [HttpGet("/api/v1/parking-lots/{lotId:guid}/pricing")]
     [AllowAnonymous]
-    [ProducesResponseType(typeof(ApiResponse<PricingPolicyDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<EffectivePricingDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCurrent(Guid lotId, CancellationToken cancellationToken) =>
-        Ok(ApiResponse<PricingPolicyDto>.Ok(await Sender.Send(new GetEffectivePricingQuery(lotId, DateTime.UtcNow, CanSeeLotInternals()), cancellationToken)));
+        Ok(ApiResponse<EffectivePricingDto>.Ok(await Sender.Send(new GetEffectivePricingQuery(lotId, DateTime.UtcNow, CanSeeLotInternals()), cancellationToken)));
 
     /// <summary>Lịch sử các phiên bản bảng giá, mới nhất trước (quản lý bãi).</summary>
     [HttpGet("history")]
