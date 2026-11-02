@@ -87,6 +87,16 @@ public class ResponseShapeTests
     }
 
     [Fact]
+    public void Dashboard_hides_only_lot_status_and_keeps_null_revenue()
+    {
+        var dashboard = new LotDashboardDto(Guid.NewGuid(), "Lot", "Open", "2026-10-20", "2026-10-27",
+            new LotSlotStatsDto(1, 1, 0, 0, 0, 0, 0), 0, 0, null, 0, null, [], [], [], [], null, null, "note");
+
+        // FE compares revenue / averageParkingMinutes / peakHour to null: they must stay as explicit nulls
+        AssertFields(Serialize(dashboard), ["lotStatus"], ["lotId", "lotName", "revenue", "averageParkingMinutes", "peakHour", "revenueNote"]);
+    }
+
+    [Fact]
     public void FacilityInfo_hides_coordinates()
     {
         var info = new ParkingFacilityInfoDto(Guid.NewGuid(), "LOT", "Lot", "Addr", 1, 10, 5, 3, 1, 1, 50, 40, 3, [], 10.7769, 106.7009);
