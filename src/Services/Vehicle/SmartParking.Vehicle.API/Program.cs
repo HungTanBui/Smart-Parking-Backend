@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
+using SmartParking.Shared.Infrastructure.Json;
 using SmartParking.Vehicle.API.DTOs;
 using SmartParking.Vehicle.API.Grpc;
 using SmartParking.Vehicle.API.Middlewares;
@@ -34,6 +35,7 @@ builder.Services.AddGrpc(options =>
 // 3. REST API Controllers & Swagger UI
 // =============================================
 builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
     .ConfigureApiBehaviorOptions(options =>
     {
         // Model binding errors use the same ApiResponse shape and a Vietnamese message

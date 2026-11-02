@@ -2,6 +2,9 @@ using SmartParking.Session.Domain.Entities;
 
 namespace SmartParking.Session.Application.DTOs;
 
+/// <summary>
+/// Data transfer object representing the vehicle plate recognition result.
+/// </summary>
 public sealed record RecognitionResponseDto(
     Guid? SessionId,
     string LicensePlate,
@@ -21,8 +24,13 @@ public sealed record RecognitionResponseDto(
     string Status,
     string? ErrorMessage = null,
     string? BodyType = null,
-    bool AutoAccepted = false);
+    bool AutoAccepted = false,
+    DateTime? CheckInTimeUtc = null,
+    DateTime? CheckOutTimeUtc = null);
 
+/// <summary>
+/// Data transfer object representing a parking session.
+/// </summary>
 public sealed record ParkingSessionDto(
     Guid Id,
     string SessionCode,
@@ -44,16 +52,28 @@ public sealed record ParkingSessionDto(
     double? ExitConfidence,
     bool? IsPlateMatched,
     string TotalDuration,
-    long TotalFeeVnd)
+    long TotalFeeVnd,
+    DateTime? EntryTimeUtc = null,
+    DateTime? ExitTimeUtc = null)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
+    /// <summary>
+    /// Formats a UTC DateTime into Vietnam local date (dd-MM-yyyy) and time (HH:mm:ss) strings.
+    /// </summary>
+    /// <param name="utcTime">The UTC DateTime to format.</param>
+    /// <returns>A tuple of (DateStr, TimeStr).</returns>
     public static (string DateStr, string TimeStr) FormatVietnamDateTime(DateTime utcTime)
     {
         var vnTime = DateTime.SpecifyKind(utcTime, DateTimeKind.Utc).Add(VietnamOffset);
         return (vnTime.ToString("dd-MM-yyyy"), vnTime.ToString("HH:mm:ss"));
     }
 
+    /// <summary>
+    /// Creates a <see cref="ParkingSessionDto"/> from a <see cref="ParkingSession"/> entity.
+    /// </summary>
+    /// <param name="session">The parking session entity.</param>
+    /// <returns>A populated <see cref="ParkingSessionDto"/> instance.</returns>
     public static ParkingSessionDto From(ParkingSession session)
     {
         var (entryDate, entryTime) = FormatVietnamDateTime(session.EntryTimeUtc);
@@ -93,7 +113,9 @@ public sealed record ParkingSessionDto(
             ExitConfidence: session.ExitConfidence,
             IsPlateMatched: session.IsPlateMatched,
             TotalDuration: durationStr,
-            TotalFeeVnd: session.TotalFeeVnd);
+            TotalFeeVnd: session.TotalFeeVnd,
+            EntryTimeUtc: session.EntryTimeUtc,
+            ExitTimeUtc: session.ExitTimeUtc);
     }
 
     public long TotalFee => TotalFeeVnd;
@@ -103,6 +125,9 @@ public sealed record ParkingSessionDto(
     public string? CheckOutTime => ExitTime;
 }
 
+/// <summary>
+/// Data transfer object representing a session history item.
+/// </summary>
 public sealed record SessionHistoryItemDto(
     Guid Id,
     string SessionCode,
@@ -125,8 +150,15 @@ public sealed record SessionHistoryItemDto(
     string EntryFullImageUrl,
     string? EntryCroppedPlateUrl,
     string? ExitFullImageUrl,
-    string? ExitCroppedPlateUrl)
+    string? ExitCroppedPlateUrl,
+    DateTime? CheckInTimeUtc = null,
+    DateTime? CheckOutTimeUtc = null)
 {
+    /// <summary>
+    /// Creates a <see cref="SessionHistoryItemDto"/> from a <see cref="ParkingSession"/> entity.
+    /// </summary>
+    /// <param name="session">The parking session entity.</param>
+    /// <returns>A populated <see cref="SessionHistoryItemDto"/> instance.</returns>
     public static SessionHistoryItemDto From(ParkingSession session)
     {
         var (entryDate, entryTime) = ParkingSessionDto.FormatVietnamDateTime(session.EntryTimeUtc);
@@ -167,7 +199,9 @@ public sealed record SessionHistoryItemDto(
                 : null,
             ExitCroppedPlateUrl: !string.IsNullOrWhiteSpace(session.ExitCroppedPlatePath)
                 ? $"/api/v1/sessions/{session.Id}/images/exit-plate"
-                : null);
+                : null,
+            CheckInTimeUtc: session.EntryTimeUtc,
+            CheckOutTimeUtc: session.ExitTimeUtc);
     }
 
     public long TotalFeeVnd => TotalFee;
@@ -177,6 +211,9 @@ public sealed record SessionHistoryItemDto(
     public string? ExitTime => CheckOutTime;
 }
 
+/// <summary>
+/// Data transfer object for paged session history query results.
+/// </summary>
 public sealed record PagedSessionHistoryDto(
     IReadOnlyList<SessionHistoryItemDto> Items,
     int TotalCount,
@@ -187,6 +224,9 @@ public sealed record PagedSessionHistoryDto(
     public int PageNumber => Page;
 }
 
+/// <summary>
+/// Detailed data transfer object representing a parking session.
+/// </summary>
 public sealed record ParkingSessionDetailDto(
     Guid Id,
     string SessionCode,
@@ -215,8 +255,15 @@ public sealed record ParkingSessionDetailDto(
     bool? IsPlateMatched,
     string TotalDuration,
     long TotalFeeVnd,
-    string? Notes)
+    string? Notes,
+    DateTime? EntryTimeUtc = null,
+    DateTime? ExitTimeUtc = null)
 {
+    /// <summary>
+    /// Creates a <see cref="ParkingSessionDetailDto"/> from a <see cref="ParkingSession"/> entity.
+    /// </summary>
+    /// <param name="session">The parking session entity.</param>
+    /// <returns>A populated <see cref="ParkingSessionDetailDto"/> instance.</returns>
     public static ParkingSessionDetailDto From(ParkingSession session)
     {
         var (entryDate, entryTime) = ParkingSessionDto.FormatVietnamDateTime(session.EntryTimeUtc);
@@ -263,7 +310,9 @@ public sealed record ParkingSessionDetailDto(
             IsPlateMatched: session.IsPlateMatched,
             TotalDuration: durationStr,
             TotalFeeVnd: session.TotalFeeVnd,
-            Notes: session.Notes);
+            Notes: session.Notes,
+            EntryTimeUtc: session.EntryTimeUtc,
+            ExitTimeUtc: session.ExitTimeUtc);
     }
 
     public long TotalFee => TotalFeeVnd;

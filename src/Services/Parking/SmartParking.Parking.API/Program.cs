@@ -12,6 +12,7 @@ using SmartParking.Parking.Infrastructure.Persistence.Seed;
 using SmartParking.Parking.Persistence;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
+using SmartParking.Shared.Infrastructure.Json;
 
 // Load local environment variables from .env if present
 DotEnv.Load();
@@ -20,6 +21,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add Services
 builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
     .ConfigureApiBehaviorOptions(options =>
     {
         // Model binding errors (bad JSON, wrong types) use the same error format as validation errors

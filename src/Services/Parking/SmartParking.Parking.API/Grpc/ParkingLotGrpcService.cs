@@ -404,6 +404,9 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
     /// <summary>
     /// Retrieves active staff assignments for the specified staff users (or all active if empty).
     /// </summary>
+    /// <param name="request">The gRPC request containing target staff user IDs.</param>
+    /// <param name="context">The gRPC server call context.</param>
+    /// <returns>A response containing active staff assignment info items.</returns>
     public override async Task<GetActiveStaffAssignmentsResponse> GetActiveStaffAssignments(
         GetActiveStaffAssignmentsRequest request,
         ServerCallContext context)
@@ -435,7 +438,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 ParkingLotId = a.ParkingLotId.ToString(),
                 LotName = a.ParkingLot?.Name ?? string.Empty,
                 LotCode = a.ParkingLot?.Code ?? string.Empty,
-                AssignedFrom = a.AssignedFrom.ToString("o")
+                AssignedFrom = a.AssignedFrom.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
             });
         }
 

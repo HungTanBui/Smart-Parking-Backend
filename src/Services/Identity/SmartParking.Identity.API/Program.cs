@@ -7,6 +7,7 @@ using SmartParking.Identity.Infrastructure;
 using SmartParking.Identity.Persistence;
 using SmartParking.Identity.Persistence.Seed;
 using SmartParking.Shared.Infrastructure.Configuration;
+using SmartParking.Shared.Infrastructure.Json;
 
 // Load local environment variables from .env if present
 DotEnv.Load();
@@ -31,6 +32,7 @@ builder.Services.AddGrpc(options =>
 // 4. REST API & Swagger UI
 // =============================================
 builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
     .ConfigureApiBehaviorOptions(options =>
     {
         options.InvalidModelStateResponseFactory = context =>
@@ -73,7 +75,6 @@ builder.Services.AddControllers()
             return new BadRequestObjectResult(response);
         };
     });
-
 builder.Services.AddTransient<SmartParking.Identity.API.Middlewares.ExceptionHandlingMiddleware>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
