@@ -22,7 +22,8 @@ public record ParkingSlotDto(
     float PositionZ,
     float RotationY,
     string? CurrentPlateNumber,
-    Guid? ReservedByUserId,
+    // Who reserved the slot is personal data no client reads; kept for the handlers, not serialized (API or SignalR)
+    [property: JsonIgnore] Guid? ReservedByUserId,
     DateTime? ReservedUntil,
     DateTime LastStatusChangedAt,
     [property: JsonConverter(typeof(JsonStringEnumConverter))]

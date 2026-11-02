@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Domain.Enums;
 using Xunit;
 
 namespace SmartParking.Parking.Tests.Shared;
@@ -57,5 +58,24 @@ public class ResponseShapeTests
         var zone = new ZoneDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A", "Khu A", null, 0);
 
         AssertFields(Serialize(zone), ["parkingLotId"], ["id", "floorId", "zoneCode", "zoneName", "description", "slotCount"]);
+    }
+
+    [Fact]
+    public void Slot_hides_who_reserved_it_and_keeps_what_navi_reads()
+    {
+        var slot = new ParkingSlotDto(Guid.NewGuid(), "G-A01", Guid.NewGuid(), Guid.NewGuid(), "A", "Khu A", 1,
+            SlotStatus.Reserved, SlotType.Standard, false, 0, 0, 0, 0, null, Guid.NewGuid(), DateTime.UtcNow, DateTime.UtcNow);
+
+        // Same System.Text.Json serializer as the SlotStatusChanged SignalR payload
+        AssertFields(Serialize(slot), ["reservedByUserId"],
+            ["id", "slotCode", "slotNumber", "floorId", "zoneName", "status", "slotType", "isNearElevator", "currentPlateNumber", "reservedUntil"]);
+    }
+
+    [Fact]
+    public void FacilityInfo_hides_coordinates()
+    {
+        var info = new ParkingFacilityInfoDto(Guid.NewGuid(), "LOT", "Lot", "Addr", 1, 10, 5, 3, 1, 1, 50, 40, 3, [], 10.7769, 106.7009);
+
+        AssertFields(Serialize(info), ["latitude", "longitude"], ["id", "totalCapacity", "availableSlots", "floors", "unavailableSlots"]);
     }
 }
