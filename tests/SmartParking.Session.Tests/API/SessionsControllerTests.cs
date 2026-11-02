@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -137,19 +138,18 @@ public class SessionsControllerTests
         var recognitionDto = new RecognitionResponseDto(
             SessionId: null,
             LicensePlate: "51K-882.99",
-            EntryLicensePlate: "51K-882.99",
+            EntryLicensePlate: null,
             Confidence: 96.0,
-            FullImageUrl: "data:image/jpeg;base64,AQID",
             CroppedPlateUrl: "data:image/jpeg;base64,AQID",
             EntryFullImageUrl: null,
             EntryCroppedPlateUrl: null,
             CheckInDate: "27/10/2026",
             CheckInTime: "20:00:00",
             AssignedSlot: "G-A01",
-            CheckOutDate: "--",
-            CheckOutTime: "--:--:--",
-            TotalDuration: "--",
-            EstimatedFee: 0,
+            CheckOutDate: null,
+            CheckOutTime: null,
+            TotalDuration: null,
+            EstimatedFee: null,
             Status: "valid",
             ErrorMessage: null,
             BodyType: "Sedan",
@@ -192,6 +192,33 @@ public class SessionsControllerTests
         var response = Assert.IsType<ApiResponse<ParkingSessionDto>>(okResult.Value);
         response.Success.Should().BeTrue();
         response.Data!.EntryLicensePlate.Should().Be("51K-882.99");
+
+        // Active session has no exit data yet: the raw JSON must omit those keys, not send nulls.
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(response.Data, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        foreach (var key in new[] { "exitLicensePlate", "exitDate", "exitTime", "exitFullImageUrl", "exitCroppedPlateUrl", "exitConfidence", "isPlateMatched" })
+        {
+            json.RootElement.TryGetProperty(key, out _).Should().BeFalse(key);
+        }
+        json.RootElement.TryGetProperty("entryLicensePlate", out _).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Tests that a checked-out session still serializes its exit fields.
+    /// </summary>
+    [Fact]
+    public void ParkingSessionDto_CheckedOut_KeepsExitFieldsInJson()
+    {
+        var session = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "G-A01", "51K-882.99", "img.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
+        session.CompleteCheckOut("51K-882.99", "exit.jpg", null, 95.0);
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(ParkingSessionDto.From(session), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        foreach (var key in new[] { "exitLicensePlate", "exitDate", "exitTime", "exitFullImageUrl", "exitConfidence", "isPlateMatched" })
+        {
+            json.RootElement.TryGetProperty(key, out _).Should().BeTrue(key);
+        }
+        json.RootElement.TryGetProperty("exitCroppedPlateUrl", out _).Should().BeFalse();
     }
 
     /// <summary>

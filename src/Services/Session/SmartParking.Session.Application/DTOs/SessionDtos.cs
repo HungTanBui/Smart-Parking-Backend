@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using SmartParking.Session.Domain.Entities;
 
 namespace SmartParking.Session.Application.DTOs;
@@ -5,22 +6,23 @@ namespace SmartParking.Session.Application.DTOs;
 /// <summary>
 /// Data transfer object representing the vehicle plate recognition result.
 /// </summary>
+// FullImageUrl was dropped: it echoed back the base64 of the image the client just uploaded.
+// Check-in has no entry plate / check-out data, so those fields are null and omitted.
 public sealed record RecognitionResponseDto(
     Guid? SessionId,
     string LicensePlate,
-    string EntryLicensePlate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EntryLicensePlate,
     double Confidence,
-    string FullImageUrl,
     string CroppedPlateUrl,
     string? EntryFullImageUrl,
     string? EntryCroppedPlateUrl,
     string CheckInDate,
     string CheckInTime,
     string AssignedSlot,
-    string CheckOutDate,
-    string CheckOutTime,
-    string TotalDuration,
-    long EstimatedFee,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckOutDate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckOutTime,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TotalDuration,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? EstimatedFee,
     string Status,
     string? ErrorMessage = null,
     string? BodyType = null,
@@ -44,13 +46,14 @@ public sealed record ParkingSessionDto(
     string EntryFullImageUrl,
     string? EntryCroppedPlateUrl,
     double EntryConfidence,
-    string? ExitLicensePlate,
-    string? ExitDate,
-    string? ExitTime,
-    string? ExitFullImageUrl,
-    string? ExitCroppedPlateUrl,
-    double? ExitConfidence,
-    bool? IsPlateMatched,
+    // Exit data only exists after check-out; omit instead of sending seven nulls on check-in/lookup.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExitLicensePlate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExitDate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExitTime,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExitFullImageUrl,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExitCroppedPlateUrl,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ExitConfidence,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsPlateMatched,
     string TotalDuration,
     long TotalFeeVnd,
     DateTime? EntryTimeUtc = null,
