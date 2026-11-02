@@ -12,7 +12,9 @@ public record ParkingSlotDto(
     string ZoneCode,
     string ZoneName,
     int SlotNumber,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))]
     SlotStatus Status,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))]
     SlotType SlotType,
     bool IsNearElevator,
     float PositionX,
@@ -23,6 +25,7 @@ public record ParkingSlotDto(
     Guid? ReservedByUserId,
     DateTime? ReservedUntil,
     DateTime LastStatusChangedAt,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))]
     SlotStatus? PendingStatus = null,
     int? Row = null,
     int? Col = null,

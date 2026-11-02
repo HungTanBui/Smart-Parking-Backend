@@ -46,7 +46,7 @@ public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedSta
     public async Task<PagedStaffResultDto> Handle(GetStaffUsersQuery request, CancellationToken cancellationToken)
     {
         var safePage = request.Page < 1 ? 1 : request.Page;
-        var safePageSize = request.PageSize < 1 ? 6 : request.PageSize;
+        var safePageSize = Math.Clamp(request.PageSize < 1 ? 6 : request.PageSize, 1, 50);
 
         var allUsers = await _userRepository.GetAllAsync(cancellationToken);
 

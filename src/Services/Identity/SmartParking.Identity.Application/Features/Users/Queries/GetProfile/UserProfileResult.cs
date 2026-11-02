@@ -9,4 +9,8 @@ public record UserProfileResult(
     string? AvatarUrl,
     DateTime? PasswordLastChanged = null,
     bool IsVneidVerified = false
-);
+)
+{
+    public Guid Id => UserId;
+    public string Role => RoleName;
+}

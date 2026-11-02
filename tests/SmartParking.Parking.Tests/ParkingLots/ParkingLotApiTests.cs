@@ -428,7 +428,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         {
             var slots = doc.RootElement.GetProperty("data");
             slots.GetArrayLength().Should().Be(ParkingDataSeeder.SeedSlotCount);
-            slots[0].GetProperty("status").ValueKind.Should().Be(JsonValueKind.Number, "the 3D viewer reads numeric enums");
+            slots[0].GetProperty("status").ValueKind.Should().Be(JsonValueKind.String, "status is string enum");
         }
 
         (await Client.GetAsync("/api/v1/slots/floor-number/0")).StatusCode.Should().Be(HttpStatusCode.OK);
