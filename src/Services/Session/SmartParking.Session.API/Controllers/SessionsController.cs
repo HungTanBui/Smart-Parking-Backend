@@ -5,6 +5,7 @@ using SmartParking.Session.API.Controllers.Base;
 using SmartParking.Session.API.DTOs;
 using SmartParking.Session.API.Models;
 using SmartParking.Session.Application.Common.Constants;
+using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
@@ -14,6 +15,7 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessio
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Session.API.Controllers;
 
@@ -50,13 +52,12 @@ public class SessionsController : ApiControllerBase
     {
         if (request?.Image == null || request.Image.Length == 0)
         {
-            return BadRequest(ApiResponse<object>.Fail(SessionMessages.InvalidImageUpload));
+            throw new BadRequestException(SessionMessages.InvalidImageUpload, CommonErrorCodes.ValidationError);
         }
 
         if (request.LotId.HasValue)
         {
-            var authError = await ValidateStaffLotAssignmentAsync(request.LotId, cancellationToken);
-            if (authError != null) return authError;
+            await EnsureStaffLotAssignmentAsync(request.LotId, cancellationToken);
         }
 
         await using var ms = new MemoryStream();
@@ -96,7 +97,7 @@ public class SessionsController : ApiControllerBase
 
         if (session == null)
         {
-            return NotFound(ApiResponse<object>.Fail(SessionMessages.SessionNotFound));
+            throw new NotFoundException(SessionMessages.SessionNotFound);
         }
 
         return Ok(ApiResponse<ParkingSessionDto>.Ok(session));
@@ -118,8 +119,7 @@ public class SessionsController : ApiControllerBase
         [FromForm] CheckInFormRequest request,
         CancellationToken cancellationToken = default)
     {
-        var authError = await ValidateStaffLotAssignmentAsync(request.LotId, cancellationToken);
-        if (authError != null) return authError;
+        await EnsureStaffLotAssignmentAsync(request.LotId, cancellationToken);
 
         byte[]? fullImageBytes = null;
         string? contentType = null;
@@ -173,8 +173,7 @@ public class SessionsController : ApiControllerBase
         [FromForm] CheckOutFormRequest request,
         CancellationToken cancellationToken = default)
     {
-        var authError = await ValidateStaffLotAssignmentAsync(request.LotId, cancellationToken);
-        if (authError != null) return authError;
+        await EnsureStaffLotAssignmentAsync(request.LotId, cancellationToken);
 
         byte[]? fullImageBytes = null;
         string? contentType = null;
@@ -237,13 +236,11 @@ public class SessionsController : ApiControllerBase
         var isStaff = string.Equals(GetUserRole(), "Staff", StringComparison.OrdinalIgnoreCase);
         if (isStaff)
         {
-            var authError = await ValidateStaffLotAssignmentAsync(lotId, cancellationToken);
-            if (authError != null) return authError;
+            await EnsureStaffLotAssignmentAsync(lotId, cancellationToken);
         }
         else if (lotId.HasValue)
         {
-            var authError = await ValidateStaffLotAssignmentAsync(lotId, cancellationToken);
-            if (authError != null) return authError;
+            await EnsureStaffLotAssignmentAsync(lotId, cancellationToken);
         }
 
         var result = await Sender.Send(
@@ -302,31 +299,30 @@ public class SessionsController : ApiControllerBase
     /// </summary>
     /// <param name="lotId">The parking lot ID to validate against.</param>
     /// <param name="ct">Cancellation token for the asynchronous operation.</param>
-    /// <returns>A 401 Unauthorized or 403 Forbidden IActionResult if unauthorized, or null if authorized.</returns>
-    private async Task<IActionResult?> ValidateStaffLotAssignmentAsync(Guid? lotId, CancellationToken ct)
+    /// <exception cref="UnauthorizedException">The caller is not signed in (401).</exception>
+    /// <exception cref="ForbiddenException">A staff member is not on duty at the lot (403, STAFF_NOT_ASSIGNED_TO_LOT).</exception>
+    private async Task EnsureStaffLotAssignmentAsync(Guid? lotId, CancellationToken ct)
     {
         var userId = GetUserId();
         var role = GetUserRole();
 
         if (!userId.HasValue || string.IsNullOrEmpty(role))
         {
-            return StatusCode(StatusCodes.Status401Unauthorized, ApiResponse<object>.Fail("Người dùng chưa được xác thực danh tính."));
+            throw new UnauthorizedException("Người dùng chưa được xác thực danh tính.");
         }
 
         var isStaff = string.Equals(role, "Staff", StringComparison.OrdinalIgnoreCase);
-        if (!isStaff) return null;
+        if (!isStaff) return;
 
         if (!lotId.HasValue || lotId.Value == Guid.Empty)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(SessionMessages.StaffNotAssignedToLot));
+            throw new ForbiddenException(SessionMessages.StaffNotAssignedToLot, ErrorCodes.StaffNotAssignedToLot);
         }
 
         var check = await _parkingLotGateway.CheckStaffLotAssignmentAsync(userId.Value, lotId.Value, ct);
         if (!check.IsAssigned)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(check.Message ?? SessionMessages.StaffNotAssignedToLot));
+            throw new ForbiddenException(check.Message ?? SessionMessages.StaffNotAssignedToLot, ErrorCodes.StaffNotAssignedToLot);
         }
-
-        return null;
     }
 }

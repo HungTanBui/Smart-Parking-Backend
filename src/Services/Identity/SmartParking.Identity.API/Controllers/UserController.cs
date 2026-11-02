@@ -10,6 +10,7 @@ using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.LinkVneid;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
+using SmartParking.Identity.Application.Common.Exceptions;
 
 namespace SmartParking.Identity.API.Controllers;
 
@@ -43,7 +44,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            return Unauthorized(ApiResponse.FailureResult(AuthMessages.UnauthorizedAccess));
+            throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
         }
 
         var query = new GetProfileQuery(currentUserId.Value);
@@ -82,7 +83,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            return Unauthorized(ApiResponse.FailureResult(AuthMessages.UnauthorizedAccess));
+            throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
         }
 
         var command = new UpdateProfileCommand(
@@ -123,7 +124,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            return Unauthorized(ApiResponse.FailureResult(AuthMessages.UnauthorizedAccess));
+            throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
         }
 
         await _sender.Send(new LinkVneidCommand(
@@ -148,7 +149,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            return Unauthorized(ApiResponse.FailureResult(AuthMessages.UnauthorizedAccess));
+            throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
         }
 
         var command = new ChangePasswordCommand(currentUserId.Value, request.OldPassword, request.NewPassword);

@@ -1,5 +1,6 @@
 using FluentValidation;
 using MediatR;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -57,7 +58,7 @@ public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotS
         var assignment = StaffAssignment.Create(request.StaffUserId, request.LotId, request.ManagerId, note);
         if (!await _writer.TryAddIfStaffUnassignedAsync(assignment, cancellationToken))
         {
-            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned);
+            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.StaffAlreadyAssigned);
         }
 
         var lot = await _lots.GetByIdAsync(request.LotId, cancellationToken);

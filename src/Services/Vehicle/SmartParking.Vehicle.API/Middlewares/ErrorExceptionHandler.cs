@@ -1,117 +1,46 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Vehicle.Application;
 using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Application.Common.Exceptions;
 using SmartParking.Vehicle.Application.Common.Models.Exceptions;
-using CaNotFoundException = SmartParking.Vehicle.Application.Common.Models.Exceptions.NotFoundException;
-using DomainNotFoundException = SmartParking.Vehicle.Application.Common.Exceptions.NotFoundException;
 
 namespace SmartParking.Vehicle.API.Middlewares
 {
     /// <summary>
-    /// Error exception handler following Project.CleanArchitecture template.
+    /// Maps exceptions to an HTTP status and an error body. The status comes only from the exception type:
+    /// typed exceptions (<see cref="IAppError"/>) carry their kind and errorCode, and anything untyped is a 500.
+    /// The team uses only 400, 401, 403, 404 and 500 for errors; errorCode tells cases apart.
     /// </summary>
     public class ErrorExceptionHandler
     {
-        private readonly Dictionary<Type, Func<Exception, ErrorMessage>> ExceptionHandling;
-
-        public ErrorExceptionHandler()
-        {
-            this.ExceptionHandling = new Dictionary<Type, Func<Exception, ErrorMessage>>
-            {
-                { typeof(ValidationException), HandleValidationException },
-                { typeof(BusinessRuleException), HandleVehicleDomainException },
-                { typeof(DomainNotFoundException), HandleVehicleDomainException },
-                { typeof(ConflictException), HandleVehicleDomainException },
-                { typeof(DuplicatePlateNumberException), HandleDuplicatePlateException },
-                { typeof(UnprocessableException), HandleVehicleDomainException },
-                { typeof(ServiceUnavailableException), HandleVehicleDomainException },
-                { typeof(NotImplementedException), HandleNotImplementedException },
-                { typeof(CaNotFoundException), HandleNotFoundException },
-                { typeof(KeyNotFoundException), HandleKeyNotFoundException },
-                { typeof(InvalidOperationException), HandleInvalidOperationException },
-                { typeof(DbUpdateException), HandleDbUpdateException },
-                { typeof(Exception), HandleGenericException }
-            };
-        }
-
+        /// <summary>
+        /// Handles an exception and maps it to an HTTP status code and structured ErrorMessage payload.
+        /// </summary>
+        /// <param name="exception">The thrown exception to handle.</param>
+        /// <returns>A tuple of status code and ErrorMessage.</returns>
         public (int, ErrorMessage) HandleException(Exception exception)
-        {
-            var statusCode = GetStatusCode(exception);
-            var errorMessage = new ErrorMessage();
-            if (this.ExceptionHandling.TryGetValue(exception.GetType(), out var handler))
-            {
-                errorMessage = handler(exception);
-            }
-            else
-            {
-                errorMessage = HandleGenericException(exception);
-            }
-
-            return (statusCode, errorMessage);
-        }
-
-        private static int GetStatusCode(Exception exception)
         {
             return exception switch
             {
-                ValidationException => StatusCodes.Status400BadRequest,
-                BusinessRuleException => StatusCodes.Status400BadRequest,
-                DomainNotFoundException => StatusCodes.Status404NotFound,
-                ConflictException => StatusCodes.Status409Conflict,
-                DuplicatePlateNumberException => StatusCodes.Status409Conflict,
-                UnprocessableException => StatusCodes.Status422UnprocessableEntity,
-                ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
-                NotImplementedException => StatusCodes.Status400BadRequest,
-                CaNotFoundException => StatusCodes.Status404NotFound,
-                KeyNotFoundException => StatusCodes.Status404NotFound,
-                DbUpdateException => StatusCodes.Status400BadRequest,
-                _ => StatusCodes.Status500InternalServerError
+                IAppError appError => (ErrorKinds.ToStatusCode(appError.Kind),
+                    SingleError(exception.Message, appError.ErrorCode, appError.ErrorField)),
+                ValidationException validation => (StatusCodes.Status400BadRequest, HandleValidationException(validation)),
+                // Persistence raises this when an active plate is already registered and no handler translated it
+                DuplicatePlateNumberException => (StatusCodes.Status400BadRequest,
+                    SingleError(VehicleMessages.PlateRegisteredByAnotherAccount, ErrorCodes.PlateInUse, "licensePlate")),
+                DbUpdateException => (StatusCodes.Status400BadRequest,
+                    SingleError(Resources.DbUpdateExceptionMessage, CommonErrorCodes.BadRequest)),
+                KeyNotFoundException => (StatusCodes.Status404NotFound,
+                    SingleError(exception.Message, CommonErrorCodes.NotFound)),
+                _ => (StatusCodes.Status500InternalServerError,
+                    SingleError(VehicleMessages.UnexpectedError, CommonErrorCodes.UnexpectedError))
             };
         }
 
-        private ErrorMessage HandleDuplicatePlateException(Exception exception)
+        private static ErrorMessage HandleValidationException(ValidationException validationException)
         {
-            return new ErrorMessage()
-            {
-                Success = false,
-                Message = VehicleMessages.PlateRegisteredByAnotherAccount,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = VehicleMessages.PlateRegisteredByAnotherAccount,
-                        ErrorCode = nameof(DuplicatePlateNumberException),
-                        ErrorField = "licensePlate",
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleVehicleDomainException(Exception exception)
-        {
-            return new ErrorMessage()
-            {
-                Success = false,
-                Message = exception.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = exception.GetType().Name,
-                        ErrorField = "",
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleValidationException(Exception exception)
-        {
-            var validationException = exception as ValidationException;
-            ArgumentNullException.ThrowIfNull(validationException);
-
             var listError = new List<ErrorDetail>();
             var errorsDict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
@@ -121,7 +50,7 @@ namespace SmartParking.Vehicle.API.Middlewares
                 listError.Add(new ErrorDetail()
                 {
                     ErrorMessage = error.ErrorMessage,
-                    ErrorCode = error.ErrorCode,
+                    ErrorCode = CommonErrorCodes.ValidationError,
                     ErrorField = camelField,
                 });
 
@@ -139,125 +68,27 @@ namespace SmartParking.Vehicle.API.Middlewares
             {
                 Success = false,
                 Message = firstMessage,
+                ErrorCode = CommonErrorCodes.ValidationError,
                 ErrorDetails = listError,
                 Errors = errorsDict.ToDictionary(k => k.Key, v => v.Value.ToArray())
             };
         }
 
-        private ErrorMessage HandleNotImplementedException(Exception exception)
+        private static ErrorMessage SingleError(string message, string errorCode, string? errorField = null) => new()
         {
-            return new ErrorMessage()
-            {
-                Success = false,
-                Message = Resources.CommonErrorMessage,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = Resources.NotImplementedExceptionMessage,
-                        ErrorCode = "NotImplemented",
-                        ErrorField = "",
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleNotFoundException(Exception exception)
-        {
-            var notFoundException = exception as CaNotFoundException;
-            ArgumentNullException.ThrowIfNull(notFoundException);
-
-            return new ErrorMessage()
-            {
-                Success = false,
-                Message = notFoundException.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = notFoundException.ErrorMessage,
-                        ErrorCode = notFoundException.ErrorCode,
-                        ErrorField = notFoundException.ErrorField,
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleKeyNotFoundException(Exception exception)
-        {
-            return new ErrorMessage()
-            {
-                Success = false,
-                Message = exception.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = "NotFound",
-                        ErrorField = "",
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleInvalidOperationException(Exception exception)
-        {
-            return new ErrorMessage()
-            {
-                Success = false,
-                Message = exception.Message,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = "InvalidOperation",
-                        ErrorField = "",
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleDbUpdateException(Exception exception)
-        {
-            var dbUpdateException = exception as DbUpdateException;
-            ArgumentNullException.ThrowIfNull(dbUpdateException);
-
-            return new ErrorMessage()
-            {
-                Success = false,
-                Message = Resources.CommonErrorMessage,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        ErrorMessage = Resources.DbUpdateExceptionMessage,
-                        ErrorCode = "DatabaseUpdateFailed",
-                        ErrorField = "",
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleGenericException(Exception exception)
-        {
-            return new ErrorMessage()
-            {
-                Success = false,
-                Message = VehicleMessages.UnexpectedError,
-                ErrorDetails =
-                [
-                    new ()
-                    {
-                        // Raw exception text stays in the logs: it is English and exposes internals.
-                        ErrorMessage = VehicleMessages.UnexpectedError,
-                        ErrorCode = "InternalServerError",
-                        ErrorField = exception.Source,
-                    }
-                ]
-            };
-        }
+            Success = false,
+            Message = message,
+            ErrorCode = errorCode,
+            ErrorDetails =
+            [
+                new ()
+                {
+                    ErrorMessage = message,
+                    ErrorCode = errorCode,
+                    ErrorField = errorField ?? "",
+                }
+            ]
+        };
 
         private static string ToCamelCase(string str)
         {

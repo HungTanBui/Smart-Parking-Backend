@@ -1,5 +1,4 @@
 using System.Threading.RateLimiting;
-using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Common.Constants;
 
 namespace SmartParking.Identity.API.Extensions;
@@ -27,9 +26,11 @@ public static class VneidRateLimit
 
             options.OnRejected = (context, cancellationToken) =>
             {
-                context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                // The team uses only 400/401/403/404/500 for errors: a rate limit is a 400 told apart by errorCode
+                context.HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
-                    ApiResponse.FailureResult(AuthMessages.TooManyRequests), cancellationToken));
+                    new { success = false, message = AuthMessages.TooManyRequests, errorCode = ErrorCodes.TooManyRequests },
+                    cancellationToken));
             };
         });
 }

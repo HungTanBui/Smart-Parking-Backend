@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Application.Interfaces.Mail;
 using SmartParking.Identity.Domain.Constants;
@@ -67,7 +68,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         if (!string.IsNullOrWhiteSpace(request.Ticket))
         {
             var pending = await _pendingStore.GetAsync(request.Ticket, cancellationToken)
-                ?? throw new InvalidOperationException(AuthMessages.VneidTicketExpired);
+                ?? throw new BusinessRuleException(ErrorCodes.VneidTicketExpired, AuthMessages.VneidTicketExpired);
             var email = Normalize(request.Email)!;
 
             if (request.EmailCode == null)
@@ -98,7 +99,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
 
         if (!user.Status)
         {
-            throw new InvalidOperationException(AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
         }
 
         var login = await _authTokenIssuer.IssueAsync(user, request.IpAddress, request.DeviceInfo, cancellationToken);
@@ -120,13 +121,13 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         {
             var left = pending.CodeSentAt is { } sentAt ? EmailCodeResendCooldown - (now - sentAt) : EmailCodeResendCooldown;
             var wait = Math.Max(1, (int)Math.Ceiling(left.TotalSeconds));
-            throw new InvalidOperationException(string.Format(AuthMessages.VneidEmailCodeResendWait, wait));
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeResendTooSoon, string.Format(AuthMessages.VneidEmailCodeResendWait, wait));
         }
 
         if (await _pendingStore.IncrementAsync(ticket, SendsCounter, cancellationToken) > MaxEmailCodeSends)
         {
             await _pendingStore.RemoveAsync(ticket, cancellationToken);
-            throw new InvalidOperationException(AuthMessages.VneidEmailCodeTooManySends);
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManySends, AuthMessages.VneidEmailCodeTooManySends);
         }
 
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
@@ -157,7 +158,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         if (attempts > MaxEmailCodeAttempts)
         {
             await _pendingStore.RemoveAsync(ticket, cancellationToken);
-            throw new InvalidOperationException(AuthMessages.VneidEmailCodeTooManyAttempts);
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManyAttempts, AuthMessages.VneidEmailCodeTooManyAttempts);
         }
 
         var valid = pending.Email == email
@@ -170,9 +171,9 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         if (attempts == MaxEmailCodeAttempts)
         {
             await _pendingStore.RemoveAsync(ticket, cancellationToken);
-            throw new InvalidOperationException(AuthMessages.VneidEmailCodeTooManyAttempts);
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManyAttempts, AuthMessages.VneidEmailCodeTooManyAttempts);
         }
-        throw new InvalidOperationException(AuthMessages.VneidEmailCodeInvalid);
+        throw new BusinessRuleException(ErrorCodes.VerificationCodeInvalidOrExpired, AuthMessages.VneidEmailCodeInvalid);
     }
 
     /// <summary>
@@ -222,12 +223,12 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
     {
         if (!user.Status)
         {
-            throw new InvalidOperationException(AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
         }
 
         if (user.VneidSubject != null && user.VneidSubject != info.Subject)
         {
-            throw new InvalidOperationException(AuthMessages.VneidAlreadyLinked);
+            throw new ConflictException(ErrorCodes.VneidAlreadyLinked, AuthMessages.VneidAlreadyLinked);
         }
 
         user.LinkVneid(info.Subject);

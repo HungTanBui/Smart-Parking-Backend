@@ -1,44 +1,60 @@
+using SmartParking.Shared.Contracts.Errors;
+
 namespace SmartParking.Vehicle.Application.Common.Exceptions;
 
 /// <summary>
-/// Typed business exceptions. The API middleware maps each type to an HTTP status
-/// (no message matching): NotFound -> 404, Conflict -> 409, BusinessRule -> 400,
-/// ServiceUnavailable -> 503.
+/// Base of the typed Vehicle exceptions: each carries its errorCode and kind, which sets the HTTP status.
 /// </summary>
-public abstract class VehicleException : Exception
+public abstract class VehicleException : Exception, IAppError
 {
-    protected VehicleException(string message) : base(message) { }
+    protected VehicleException(string message, string errorCode) : base(message)
+    {
+        ErrorCode = errorCode;
+    }
+
+    public abstract ErrorKind Kind { get; }
+    public string ErrorCode { get; }
+    public virtual string? ErrorField => null;
 }
 
-public sealed class NotFoundException : VehicleException
+/// <summary>The vehicle or image does not exist (HTTP 404).</summary>
+public sealed class NotFoundException(string message, string errorCode = CommonErrorCodes.NotFound) : VehicleException(message, errorCode)
 {
-    public NotFoundException(string message) : base(message) { }
+    public override ErrorKind Kind => ErrorKind.NotFound;
 }
 
-public sealed class ConflictException : VehicleException
+/// <summary>The request conflicts with existing data (HTTP 400).</summary>
+public sealed class ConflictException(string message, string errorCode = CommonErrorCodes.Conflict) : VehicleException(message, errorCode)
 {
-    public ConflictException(string message) : base(message) { }
+    public override ErrorKind Kind => ErrorKind.BadRequest;
 }
 
-public sealed class BusinessRuleException : VehicleException
+/// <summary>A business rule rejects the request (HTTP 400).</summary>
+public sealed class BusinessRuleException(string message, string errorCode = CommonErrorCodes.BadRequest) : VehicleException(message, errorCode)
 {
-    public BusinessRuleException(string message) : base(message) { }
+    public override ErrorKind Kind => ErrorKind.BadRequest;
 }
 
-/// <summary>The input is well-formed but could not be processed (e.g. unreadable certificate image) -> 422.</summary>
-public sealed class UnprocessableException : VehicleException
+/// <summary>The input cannot be processed, for example an unreadable registration certificate (HTTP 400).</summary>
+public sealed class UnprocessableException(string message, string errorCode = CommonErrorCodes.BadRequest) : VehicleException(message, errorCode)
 {
-    public UnprocessableException(string message) : base(message) { }
+    public override ErrorKind Kind => ErrorKind.BadRequest;
 }
 
-public sealed class ServiceUnavailableException : VehicleException
+/// <summary>The caller is not signed in (HTTP 401).</summary>
+public sealed class UnauthorizedException(string message, string errorCode = CommonErrorCodes.Unauthorized) : VehicleException(message, errorCode)
 {
-    public ServiceUnavailableException(string message) : base(message) { }
+    public override ErrorKind Kind => ErrorKind.Unauthorized;
+}
+
+/// <summary>A dependency such as image storage or OCR cannot be reached (HTTP 500).</summary>
+public sealed class ServiceUnavailableException(string message, string errorCode = CommonErrorCodes.ServiceUnavailable) : VehicleException(message, errorCode)
+{
+    public override ErrorKind Kind => ErrorKind.ServerError;
 }
 
 /// <summary>
-/// Thrown by the repository when the database rejects a duplicate active plate number
-/// (unique index), e.g. two concurrent registrations of the same plate.
+/// Raised by the persistence layer when an active plate is already registered; handlers translate it.
 /// </summary>
 public sealed class DuplicatePlateNumberException : Exception
 {

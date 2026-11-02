@@ -20,7 +20,11 @@ builder.Services.AddReverseProxy()
 // =============================================
 builder.Services.AddRateLimiter(options =>
 {
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // The team uses only 400/401/403/404/500 for errors: a rate limit is a 400 told apart by errorCode, with a JSON body
+    options.RejectionStatusCode = StatusCodes.Status400BadRequest;
+    options.OnRejected = (context, cancellationToken) => new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
+        new { success = false, message = "Thao tác quá nhanh. Vui lòng thử lại sau ít phút.", errorCode = "RATE_LIMITED" },
+        cancellationToken));
 
     // Strict policy for authentication endpoints: 10 requests / 1 minute per IP
     options.AddPolicy("AuthPolicy", httpContext =>

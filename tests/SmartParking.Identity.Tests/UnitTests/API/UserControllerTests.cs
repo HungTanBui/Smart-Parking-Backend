@@ -8,6 +8,8 @@ using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
 
@@ -52,11 +54,9 @@ public class UserControllerTests
     {
         _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity()); // No claims
 
-        var response = await _controller.GetProfile(CancellationToken.None);
-
-        var unauthResult = response as UnauthorizedObjectResult;
-        unauthResult.Should().NotBeNull();
-        unauthResult!.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        // The error middleware turns this into a 401 with errorCode UNAUTHORIZED
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => _controller.GetProfile(CancellationToken.None));
+        ex.ErrorCode.Should().Be(ErrorCodes.Unauthorized);
     }
 
     [Fact]
@@ -80,11 +80,9 @@ public class UserControllerTests
     {
         _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
 
-        var response = await _controller.UpdateProfile(new UpdateProfileRequest("Name", null, null, false), CancellationToken.None);
-
-        var unauthResult = response as UnauthorizedObjectResult;
-        unauthResult.Should().NotBeNull();
-        unauthResult!.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        // The error middleware turns this into a 401 with errorCode UNAUTHORIZED
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => _controller.UpdateProfile(new UpdateProfileRequest("Name", null, null, false), CancellationToken.None));
+        ex.ErrorCode.Should().Be(ErrorCodes.Unauthorized);
     }
 
     [Fact]
@@ -106,11 +104,9 @@ public class UserControllerTests
     {
         _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
 
-        var response = await _controller.ChangePassword(new ChangePasswordRequest("Old", "New"), CancellationToken.None);
-
-        var unauthResult = response as UnauthorizedObjectResult;
-        unauthResult.Should().NotBeNull();
-        unauthResult!.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        // The error middleware turns this into a 401 with errorCode UNAUTHORIZED
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => _controller.ChangePassword(new ChangePasswordRequest("Old", "New"), CancellationToken.None));
+        ex.ErrorCode.Should().Be(ErrorCodes.Unauthorized);
     }
 
     [Fact]

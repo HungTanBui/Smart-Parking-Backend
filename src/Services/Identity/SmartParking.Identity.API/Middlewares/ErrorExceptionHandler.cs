@@ -1,8 +1,8 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Identity.Application.Common.Constants;
-using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Common.Models.Exceptions;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Identity.API.Middlewares
 {
@@ -14,26 +14,16 @@ namespace SmartParking.Identity.API.Middlewares
         private readonly Dictionary<Type, Func<Exception, ErrorMessage>> ExceptionHandling;
 
         /// <summary>
-        /// Initializes a new instance of the <see cref="ErrorExceptionHandler"/> class and registers exception mapping delegates.
+        /// Initializes a new instance of the <see cref="ErrorExceptionHandler"/> class and registers the handlers
+        /// for framework exceptions; typed exceptions (<see cref="IAppError"/>) are handled first.
         /// </summary>
         public ErrorExceptionHandler()
         {
             ExceptionHandling = new Dictionary<Type, Func<Exception, ErrorMessage>>
             {
                 { typeof(ValidationException), HandleValidationException },
-                { typeof(NotImplementedException), HandleNotImplementedException },
-                { typeof(Application.Common.Exceptions.NotFoundException), HandleIdentityException },
-                { typeof(Application.Common.Models.Exceptions.NotFoundException), HandleLegacyNotFoundException },
-                { typeof(ConflictException), HandleIdentityException },
-                { typeof(UnauthorizedException), HandleIdentityException },
-                { typeof(ForbiddenException), HandleIdentityException },
-                { typeof(BusinessRuleException), HandleIdentityException },
-                { typeof(TooManyRequestsException), HandleIdentityException },
-                { typeof(ServiceUnavailableException), HandleIdentityException },
                 { typeof(KeyNotFoundException), HandleKeyNotFoundException },
-                { typeof(InvalidOperationException), HandleInvalidOperationException },
-                { typeof(DbUpdateException), HandleDbUpdateException },
-                { typeof(Exception), HandleGenericException }
+                { typeof(DbUpdateException), HandleDbUpdateException }
             };
         }
 
@@ -44,27 +34,18 @@ namespace SmartParking.Identity.API.Middlewares
         /// <returns>A tuple of status code and ErrorMessage.</returns>
         public (int, ErrorMessage) HandleException(Exception exception)
         {
-            var statusCode = GetStatusCode(exception);
-            ErrorMessage errorMessage;
+            var errorMessage = exception is IAppError appError
+                ? HandleAppError(exception, appError)
+                : ExceptionHandling.TryGetValue(exception.GetType(), out var handler)
+                    ? handler(exception)
+                    : HandleGenericException(exception);
 
-            if (exception is IdentityException idEx)
-            {
-                errorMessage = HandleIdentityException(idEx);
-            }
-            else if (ExceptionHandling.TryGetValue(exception.GetType(), out var handler))
-            {
-                errorMessage = handler(exception);
-            }
-            else
-            {
-                errorMessage = HandleGenericException(exception);
-            }
-
-            return (statusCode, errorMessage);
+            return (GetStatusCode(exception), errorMessage);
         }
 
         /// <summary>
-        /// Determines the appropriate HTTP status code for a given exception type.
+        /// Determines the HTTP status code for an exception from its type only, never from its message.
+        /// The team uses only 400, 401, 403, 404 and 500 for errors; errorCode tells cases apart.
         /// </summary>
         /// <param name="exception">The exception to inspect.</param>
         /// <returns>The corresponding HTTP status code integer.</returns>
@@ -72,63 +53,29 @@ namespace SmartParking.Identity.API.Middlewares
         {
             return exception switch
             {
+                IAppError appError => ErrorKinds.ToStatusCode(appError.Kind),
                 ValidationException => StatusCodes.Status400BadRequest,
-                UnauthorizedException => StatusCodes.Status401Unauthorized,
-                ForbiddenException => StatusCodes.Status403Forbidden,
-                Application.Common.Models.Exceptions.NotFoundException => StatusCodes.Status404NotFound,
-                KeyNotFoundException => StatusCodes.Status404NotFound,
-                ConflictException => StatusCodes.Status409Conflict,
-                TooManyRequestsException => StatusCodes.Status429TooManyRequests,
-                ServiceUnavailableException => StatusCodes.Status503ServiceUnavailable,
-                BusinessRuleException => StatusCodes.Status400BadRequest,
-                NotImplementedException => StatusCodes.Status501NotImplemented,
                 DbUpdateException => StatusCodes.Status400BadRequest,
-                InvalidOperationException invEx => GetInvalidOperationStatusCode(invEx),
+                KeyNotFoundException => StatusCodes.Status404NotFound,
+                // Business errors are typed, so anything else (an untyped InvalidOperationException included) is a server fault
                 _ => StatusCodes.Status500InternalServerError
             };
         }
 
-        private static int GetInvalidOperationStatusCode(InvalidOperationException ex)
+        private static ErrorMessage HandleAppError(Exception exception, IAppError appError)
         {
-            var msg = ex.Message;
-            if (msg.Contains("already in use", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("already exists", StringComparison.OrdinalIgnoreCase))
-            {
-                return StatusCodes.Status409Conflict;
-            }
-            if (msg.Equals(AuthMessages.InvalidCredentials, StringComparison.OrdinalIgnoreCase))
-            {
-                return StatusCodes.Status401Unauthorized;
-            }
-            if (msg.Equals(AuthMessages.EmailNotVerified, StringComparison.OrdinalIgnoreCase) ||
-                msg.Equals(AuthMessages.AccountDeactivated, StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("SELF_DELETION_FORBIDDEN", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("SELF_DEACTIVATION_FORBIDDEN", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("SELF_DEMOTION_FORBIDDEN", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("cannot delete your own", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("cannot deactivate your own", StringComparison.OrdinalIgnoreCase) ||
-                msg.Contains("cannot demote your own", StringComparison.OrdinalIgnoreCase))
-            {
-                return StatusCodes.Status403Forbidden;
-            }
-            return StatusCodes.Status400BadRequest;
-        }
-
-        private ErrorMessage HandleIdentityException(Exception exception)
-        {
-            var idEx = (IdentityException)exception;
             return new ErrorMessage
             {
                 Success = false,
-                Message = idEx.Message,
-                ErrorCode = idEx.ErrorCode,
+                Message = exception.Message,
+                ErrorCode = appError.ErrorCode,
                 ErrorDetails =
                 [
                     new ErrorDetail
                     {
-                        ErrorMessage = idEx.Message,
-                        ErrorCode = idEx.ErrorCode,
-                        ErrorField = idEx.ErrorField ?? string.Empty
+                        ErrorMessage = exception.Message,
+                        ErrorCode = appError.ErrorCode,
+                        ErrorField = appError.ErrorField ?? string.Empty
                     }
                 ]
             };
@@ -168,46 +115,6 @@ namespace SmartParking.Identity.API.Middlewares
             };
         }
 
-        private ErrorMessage HandleNotImplementedException(Exception exception)
-        {
-            return new ErrorMessage
-            {
-                Success = false,
-                Message = CommonMessages.NotImplemented,
-                ErrorCode = ErrorCodes.UnexpectedError,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = CommonMessages.NotImplemented,
-                        ErrorCode = ErrorCodes.UnexpectedError,
-                        ErrorField = string.Empty
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleLegacyNotFoundException(Exception exception)
-        {
-            var notFoundEx = (Application.Common.Models.Exceptions.NotFoundException)exception;
-            var code = notFoundEx.ErrorCode ?? ErrorCodes.NotFound;
-            return new ErrorMessage
-            {
-                Success = false,
-                Message = notFoundEx.Message,
-                ErrorCode = code,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = notFoundEx.Message,
-                        ErrorCode = code,
-                        ErrorField = notFoundEx.ErrorField ?? string.Empty
-                    }
-                ]
-            };
-        }
-
         private ErrorMessage HandleKeyNotFoundException(Exception exception)
         {
             return new ErrorMessage
@@ -221,34 +128,6 @@ namespace SmartParking.Identity.API.Middlewares
                     {
                         ErrorMessage = exception.Message,
                         ErrorCode = ErrorCodes.NotFound,
-                        ErrorField = string.Empty
-                    }
-                ]
-            };
-        }
-
-        private ErrorMessage HandleInvalidOperationException(Exception exception)
-        {
-            var statusCode = GetInvalidOperationStatusCode((InvalidOperationException)exception);
-            var errorCode = statusCode switch
-            {
-                StatusCodes.Status401Unauthorized => ErrorCodes.InvalidCredentials,
-                StatusCodes.Status403Forbidden => ErrorCodes.Forbidden,
-                StatusCodes.Status409Conflict => ErrorCodes.Conflict,
-                _ => ErrorCodes.BadRequest
-            };
-
-            return new ErrorMessage
-            {
-                Success = false,
-                Message = exception.Message,
-                ErrorCode = errorCode,
-                ErrorDetails =
-                [
-                    new ErrorDetail
-                    {
-                        ErrorMessage = exception.Message,
-                        ErrorCode = errorCode,
                         ErrorField = string.Empty
                     }
                 ]

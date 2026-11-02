@@ -44,7 +44,7 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
         var userId = await _userSessionService.GetUserIdByRefreshTokenAsync(request.RefreshToken, cancellationToken);
         if (!userId.HasValue)
         {
-            throw new BusinessRuleException(ErrorCodes.RefreshTokenInvalid, AuthMessages.RefreshTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.RefreshTokenInvalid, AuthMessages.RefreshTokenInvalid);
         }
 
         var user = await _userRepository.GetByIdAsync(userId.Value, cancellationToken);

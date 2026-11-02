@@ -1,4 +1,5 @@
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Identity.Application.Common.Exceptions;
 
@@ -6,11 +7,16 @@ namespace SmartParking.Identity.Application.Common.Exceptions;
 /// Base class for all typed Identity domain and application exceptions.
 /// Inherits from InvalidOperationException for backwards compatibility with existing assertions.
 /// </summary>
-public abstract class IdentityException : InvalidOperationException
+public abstract class IdentityException : InvalidOperationException, IAppError
 {
     /// <summary>
     /// Gets the UPPER_SNAKE_CASE machine-readable error code.
     /// </summary>
+    /// <summary>
+    /// Gets the kind of failure, which sets the HTTP status.
+    /// </summary>
+    public abstract ErrorKind Kind { get; }
+
     public string ErrorCode { get; }
 
     /// <summary>
@@ -56,6 +62,9 @@ public class NotFoundException : SmartParking.Identity.Application.Common.Models
 /// </summary>
 public class ConflictException : IdentityException
 {
+    /// <inheritdoc />
+    public override ErrorKind Kind => ErrorKind.BadRequest;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ConflictException"/> class with an error code and message.
     /// </summary>
@@ -73,6 +82,9 @@ public class ConflictException : IdentityException
 /// </summary>
 public class UnauthorizedException : IdentityException
 {
+    /// <inheritdoc />
+    public override ErrorKind Kind => ErrorKind.Unauthorized;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="UnauthorizedException"/> class with an error code and message.
     /// </summary>
@@ -90,6 +102,9 @@ public class UnauthorizedException : IdentityException
 /// </summary>
 public class ForbiddenException : IdentityException
 {
+    /// <inheritdoc />
+    public override ErrorKind Kind => ErrorKind.Forbidden;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ForbiddenException"/> class with an error code and message.
     /// </summary>
@@ -107,6 +122,9 @@ public class ForbiddenException : IdentityException
 /// </summary>
 public class BusinessRuleException : IdentityException
 {
+    /// <inheritdoc />
+    public override ErrorKind Kind => ErrorKind.BadRequest;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="BusinessRuleException"/> class with an error code and message.
     /// </summary>
@@ -124,6 +142,9 @@ public class BusinessRuleException : IdentityException
 /// </summary>
 public class TooManyRequestsException : IdentityException
 {
+    /// <inheritdoc />
+    public override ErrorKind Kind => ErrorKind.BadRequest;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TooManyRequestsException"/> class with an error code and message.
     /// </summary>
@@ -141,6 +162,9 @@ public class TooManyRequestsException : IdentityException
 /// </summary>
 public class ServiceUnavailableException : IdentityException
 {
+    /// <inheritdoc />
+    public override ErrorKind Kind => ErrorKind.ServerError;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ServiceUnavailableException"/> class with an error code, message, field, and inner exception.
     /// </summary>
