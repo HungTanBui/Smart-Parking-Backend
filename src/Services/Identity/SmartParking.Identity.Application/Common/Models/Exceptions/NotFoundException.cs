@@ -1,4 +1,5 @@
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Identity.Application.Common.Models.Exceptions;
 
@@ -31,5 +32,8 @@ public class NotFoundException : SmartParking.Identity.Application.Common.Except
     /// <summary>
     /// Gets the error message for legacy test assertions.
     /// </summary>
+    /// <inheritdoc />
+    public override ErrorKind Kind => ErrorKind.NotFound;
+
     public string? ErrorMessage { get; }
 }

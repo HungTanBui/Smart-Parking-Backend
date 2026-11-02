@@ -1,3 +1,5 @@
+using SmartParking.Shared.Contracts.Errors;
+
 namespace SmartParking.Identity.Application.Common.Constants;
 
 /// <summary>
@@ -8,30 +10,30 @@ namespace SmartParking.Identity.Application.Common.Constants;
 public static class ErrorCodes
 {
     // General / Validation
-    public const string ValidationFailed = "VALIDATION_FAILED";
-    public const string UnexpectedError = "UNEXPECTED_ERROR";
-    public const string NotFound = "NOT_FOUND";
-    public const string Conflict = "CONFLICT";
-    public const string Unauthorized = "UNAUTHORIZED";
-    public const string Forbidden = "FORBIDDEN";
-    public const string BadRequest = "BAD_REQUEST";
-    public const string TooManyRequests = "TOO_MANY_REQUESTS";
-    public const string ServiceUnavailable = "SERVICE_UNAVAILABLE";
+    public const string ValidationFailed = CommonErrorCodes.ValidationError;
+    public const string UnexpectedError = CommonErrorCodes.UnexpectedError;
+    public const string NotFound = CommonErrorCodes.NotFound;
+    public const string Conflict = CommonErrorCodes.Conflict;
+    public const string Unauthorized = CommonErrorCodes.Unauthorized;
+    public const string Forbidden = CommonErrorCodes.Forbidden;
+    public const string BadRequest = CommonErrorCodes.BadRequest;
+    public const string TooManyRequests = CommonErrorCodes.RateLimited;
+    public const string ServiceUnavailable = CommonErrorCodes.ServiceUnavailable;
     public const string StorageUnavailable = "STORAGE_UNAVAILABLE";
 
     // Authentication Errors
     public const string InvalidCredentials = "AUTH_INVALID_CREDENTIALS";
-    public const string EmailAlreadyInUse = "AUTH_EMAIL_ALREADY_IN_USE";
+    public const string EmailAlreadyInUse = "EMAIL_IN_USE";
     public const string EmailNotVerified = "AUTH_EMAIL_NOT_VERIFIED";
     public const string EmailAlreadyVerified = "AUTH_EMAIL_ALREADY_VERIFIED";
     public const string AccountDeactivated = "AUTH_ACCOUNT_DEACTIVATED";
     public const string AccountLocked = "AUTH_ACCOUNT_LOCKED";
-    public const string UserNotFound = "AUTH_USER_NOT_FOUND";
+    public const string UserNotFound = "USER_NOT_FOUND";
     public const string RoleNotFound = "AUTH_ROLE_NOT_FOUND";
     public const string PasswordNotSet = "AUTH_PASSWORD_NOT_SET";
 
     // Verification Code Errors
-    public const string VerificationCodeInvalidOrExpired = "AUTH_CODE_INVALID_OR_EXPIRED";
+    public const string VerificationCodeInvalidOrExpired = "AUTH_CODE_INVALID";
     public const string VerificationCodeFailedToSend = "AUTH_CODE_SEND_FAILED";
     public const string VerificationCodeTooManyAttempts = "AUTH_CODE_TOO_MANY_ATTEMPTS";
     public const string VerificationCodeTooManySends = "AUTH_CODE_TOO_MANY_SENDS";
