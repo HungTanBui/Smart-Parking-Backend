@@ -254,9 +254,6 @@ public class GoogleLoginTests : ApiTestBase
 
         Assert.Equal(HttpStatusCode.BadRequest, result.Status);
         Assert.Equal(AuthMessages.PasswordNotSet, result.Message);
-        Assert.Equal(
-            "Tài khoản này được tạo bằng Google. Vui lòng đăng nhập bằng Google hoặc dùng chức năng Quên mật khẩu để tạo mật khẩu.",
-            result.Message);
     }
 
     // 11

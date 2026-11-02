@@ -9,11 +9,11 @@ public class ChangePasswordCommandValidator : AbstractValidator<ChangePasswordCo
     {
         RuleFor(x => x.UserId)
             .NotEmpty()
-            .WithMessage("User ID is required.");
+            .WithMessage(UserMessages.UserIdRequired);
 
         RuleFor(x => x.OldPassword)
             .NotEmpty()
-            .WithMessage("Current password is required.");
+            .WithMessage(UserMessages.CurrentPasswordRequired);
 
         RuleFor(x => x.NewPassword)
             .Cascade(CascadeMode.Stop)
@@ -22,6 +22,6 @@ public class ChangePasswordCommandValidator : AbstractValidator<ChangePasswordCo
             .Matches(@"[A-Z]").WithMessage(AuthMessages.PasswordRequiresUppercase)
             .Matches(@"[0-9]").WithMessage(AuthMessages.PasswordRequiresDigit)
             .Matches(@"[^a-zA-Z0-9]").WithMessage(AuthMessages.PasswordRequiresSpecial)
-            .NotEqual(x => x.OldPassword).WithMessage("New password cannot be the same as current password.");
+            .NotEqual(x => x.OldPassword).WithMessage(UserMessages.NewPasswordCannotBeSame);
     }
 }

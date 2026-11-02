@@ -214,7 +214,8 @@ public class ErrorExceptionHandler
             [
                 new ErrorDetail
                 {
-                    ErrorMessage = exception.Message,
+                    // Raw exception text stays in the logs: it is English and exposes internals.
+                    ErrorMessage = SessionMessages.InternalServerError,
                     ErrorCode = "InternalServerError",
                     ErrorField = exception.Source ?? string.Empty,
                 }

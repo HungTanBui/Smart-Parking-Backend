@@ -4,7 +4,7 @@ public static class VehicleMessages
 {
     // Plate & vehicle data
     public const string PlateRequired = "Biển số xe không được để trống.";
-    public const string PlateInvalid = "Biển số không hợp lệ. Ví dụ đúng: 51H-123.45";
+    public const string PlateInvalid = "Biển số không hợp lệ (ví dụ đúng: 51H-123.45).";
     public const string VehicleTypeUnsupported = "Hiện hệ thống chỉ hỗ trợ ô tô.";
     public const string EngineTypeInvalid = "Loại động cơ không hợp lệ (ev, gas/oil, hybrid, diesel).";
     public const string BrandMaxLength = "Hãng xe không được vượt quá 50 ký tự.";
@@ -32,6 +32,7 @@ public static class VehicleMessages
 
     // General
     public const string Unauthenticated = "Bạn chưa đăng nhập.";
+    public const string InvalidInputValue = "Giá trị nhập không hợp lệ.";
     public const string ValidationFailed = "Dữ liệu không hợp lệ.";
     public const string UnexpectedError = "Đã xảy ra lỗi trong quá trình xử lý yêu cầu. Vui lòng thử lại sau.";
 }

@@ -62,7 +62,7 @@ public class ExceptionHandlingMiddlewareTests
 
         context.Response.StatusCode.Should().Be((int)HttpStatusCode.BadRequest);
         var body = await ReadResponseBodyAsync(context);
-        body.Should().Contain("Validation failed");
+        body.Should().Contain(CommonMessages.ValidationFailed);
         body.Should().Contain("email");
         body.Should().Contain("password");
     }
@@ -115,6 +115,6 @@ public class ExceptionHandlingMiddlewareTests
 
         context.Response.StatusCode.Should().Be((int)HttpStatusCode.InternalServerError);
         var body = await ReadResponseBodyAsync(context);
-        body.Should().Contain("An unexpected error occurred");
+        body.Should().Contain(CommonMessages.UnexpectedError);
     }
 }

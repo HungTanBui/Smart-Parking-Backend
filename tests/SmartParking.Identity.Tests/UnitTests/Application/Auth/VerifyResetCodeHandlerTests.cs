@@ -1,3 +1,4 @@
+using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Constants;
@@ -40,7 +41,7 @@ public class VerifyResetCodeHandlerTests
         Func<Task> act = async () => await _handler.Handle(new VerifyResetCodeCommand("test@gmail.com", "123456"), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*Không tìm thấy tài khoản*");
+                 .WithMessage(AuthMessages.UserNotFound);
     }
 
     [Fact]
@@ -55,6 +56,6 @@ public class VerifyResetCodeHandlerTests
         Func<Task> act = async () => await _handler.Handle(new VerifyResetCodeCommand("test@gmail.com", "wrong"), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*Mã xác thực không hợp lệ*");
+                 .WithMessage(AuthMessages.VerificationCodeInvalidOrExpired);
     }
 }

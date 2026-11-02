@@ -33,7 +33,8 @@ builder.Services.AddControllers()
                 .ToDictionary(
                     g => g.Key,
                     g => g.SelectMany(e => e.Value!.Errors)
-                          .Select(x => string.IsNullOrEmpty(x.ErrorMessage) ? ParkingLotMessages.ValidationFailed : x.ErrorMessage)
+                          // Binding messages come from the framework in English; the field name stays in the key.
+                          .Select(_ => ParkingLotMessages.InvalidInputValue)
                           .ToArray());
 
             return new BadRequestObjectResult(new ErrorMessage
@@ -68,7 +69,11 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 // SignalR & gRPC
-builder.Services.AddSignalR();
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    });
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();

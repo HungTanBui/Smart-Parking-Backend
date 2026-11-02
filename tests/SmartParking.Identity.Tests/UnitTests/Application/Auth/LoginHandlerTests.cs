@@ -32,7 +32,7 @@ public class LoginHandlerTests
 
         var expectedResult = new LoginResult("access_token", "refresh_token", "Bearer", 900, new UserDto(user.UserId, user.Email, user.FullName, Roles.User));
         _tokenIssuerMock.Setup(t => t.IssueAsync(user, "127.0.0.1", "Chrome", It.IsAny<CancellationToken>()))
-                        .ReturnsAsync(expectedResult);
+                         .ReturnsAsync(expectedResult);
 
         var command = new LoginCommand("user@gmail.com", "ValidPass1!", "127.0.0.1", "Chrome");
 
@@ -137,7 +137,7 @@ public class LoginHandlerTests
         Func<Task> act = async () => await handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*tạm thời bị khóa*");
+                 .WithMessage(AuthMessages.AccountLocked);
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public class LoginHandlerTests
         Func<Task> act = async () => await handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*quá 5 lần*");
+                 .WithMessage(AuthMessages.AccountLocked);
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public class LoginHandlerTests
 
         var expectedResult = new LoginResult("access_token", "refresh_token", "Bearer", 900, new UserDto(user.UserId, user.Email, user.FullName, Roles.User));
         _tokenIssuerMock.Setup(t => t.IssueAsync(user, "127.0.0.1", "Chrome", It.IsAny<CancellationToken>()))
-                        .ReturnsAsync(expectedResult);
+                         .ReturnsAsync(expectedResult);
 
         var handler = new LoginHandler(_userRepoMock.Object, _hasherMock.Object, _tokenIssuerMock.Object, lockoutMock.Object);
         var command = new LoginCommand("user@gmail.com", "ValidPass1!", "127.0.0.1", "Chrome");

@@ -117,6 +117,12 @@ public sealed record ParkingSessionDto(
             EntryTimeUtc: session.EntryTimeUtc,
             ExitTimeUtc: session.ExitTimeUtc);
     }
+
+    public long TotalFee => TotalFeeVnd;
+    public string CheckInDate => EntryDate;
+    public string CheckInTime => EntryTime;
+    public string? CheckOutDate => ExitDate;
+    public string? CheckOutTime => ExitTime;
 }
 
 /// <summary>
@@ -197,6 +203,12 @@ public sealed record SessionHistoryItemDto(
             CheckInTimeUtc: session.EntryTimeUtc,
             CheckOutTimeUtc: session.ExitTimeUtc);
     }
+
+    public long TotalFeeVnd => TotalFee;
+    public string EntryDate => CheckInDate;
+    public string EntryTime => CheckInTime;
+    public string? ExitDate => CheckOutDate;
+    public string? ExitTime => CheckOutTime;
 }
 
 /// <summary>
@@ -205,9 +217,12 @@ public sealed record SessionHistoryItemDto(
 public sealed record PagedSessionHistoryDto(
     IReadOnlyList<SessionHistoryItemDto> Items,
     int TotalCount,
-    int PageNumber,
+    int Page,
     int PageSize,
-    int TotalPages);
+    int TotalPages)
+{
+    public int PageNumber => Page;
+}
 
 /// <summary>
 /// Detailed data transfer object representing a parking session.
@@ -299,4 +314,10 @@ public sealed record ParkingSessionDetailDto(
             EntryTimeUtc: session.EntryTimeUtc,
             ExitTimeUtc: session.ExitTimeUtc);
     }
+
+    public long TotalFee => TotalFeeVnd;
+    public string CheckInDate => EntryDate;
+    public string CheckInTime => EntryTime;
+    public string? CheckOutDate => ExitDate;
+    public string? CheckOutTime => ExitTime;
 }

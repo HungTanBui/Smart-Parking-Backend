@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Grpc;
@@ -31,7 +32,49 @@ builder.Services.AddGrpc(options =>
 // 4. REST API & Swagger UI
 // =============================================
 builder.Services.AddControllers()
-    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters());
+    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+            var errorDetails = new List<SmartParking.Identity.Application.Common.Models.Exceptions.ErrorDetail>();
+
+            foreach (var (key, value) in context.ModelState)
+            {
+                if (value.Errors.Count > 0)
+                {
+                    var camelKey = SmartParking.Identity.API.Middlewares.ErrorExceptionHandler.ToCamelCase(key);
+                    var errorMsgs = value.Errors
+                        // Framework binding messages are English ("The Email field is required.", JSON parse errors);
+                        // users get one Vietnamese sentence and the field name stays in the key.
+                        .Select(_ => SmartParking.Identity.Application.Common.Constants.CommonMessages.InvalidInputValue)
+                        .ToArray();
+                    errorsDict[camelKey] = errorMsgs;
+                    foreach (var msg in errorMsgs)
+                    {
+                        errorDetails.Add(new SmartParking.Identity.Application.Common.Models.Exceptions.ErrorDetail
+                        {
+                            ErrorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.ValidationFailed,
+                            ErrorMessage = msg,
+                            ErrorField = camelKey
+                        });
+                    }
+                }
+            }
+
+            var response = new SmartParking.Identity.Application.Common.Models.Exceptions.ErrorMessage
+            {
+                Success = false,
+                Message = SmartParking.Identity.Application.Common.Constants.CommonMessages.ValidationFailed,
+                ErrorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.ValidationFailed,
+                ErrorDetails = errorDetails,
+                Errors = errorsDict
+            };
+
+            return new BadRequestObjectResult(response);
+        };
+    });
 builder.Services.AddTransient<SmartParking.Identity.API.Middlewares.ExceptionHandlingMiddleware>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -126,23 +169,59 @@ if (jwtSettings != null && !string.IsNullOrEmpty(jwtSettings.Secret))
                 },
                 OnChallenge = async context =>
                 {
-                    if (context.AuthenticateFailure?.Message == "SESSION_TERMINATED")
+                    context.HandleResponse();
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    context.Response.ContentType = "application/json";
+
+                    var isSessionTerminated = context.AuthenticateFailure?.Message == "SESSION_TERMINATED";
+                    var errorCode = isSessionTerminated
+                        ? SmartParking.Identity.Application.Common.Constants.ErrorCodes.SessionTerminated
+                        : SmartParking.Identity.Application.Common.Constants.ErrorCodes.Unauthorized;
+                    var message = isSessionTerminated
+                        ? SmartParking.Identity.Application.Common.Constants.AuthMessages.SessionTerminated
+                        : SmartParking.Identity.Application.Common.Constants.AuthMessages.UnauthorizedAccess;
+
+                    var responsePayload = new
                     {
-                        context.HandleResponse();
-                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                        context.Response.ContentType = "application/json";
-                        var responsePayload = new
+                        success = false,
+                        message = message,
+                        errorCode = errorCode,
+                        errorDetails = new[]
                         {
-                            success = false,
-                            errorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.SessionTerminated,
-                            message = "Tài khoản của bạn đã được đăng nhập từ một thiết bị hoặc vị trí khác. Phiên làm việc này đã kết thúc."
-                        };
-                        await context.Response.WriteAsync(
-                            System.Text.Json.JsonSerializer.Serialize(responsePayload, new System.Text.Json.JsonSerializerOptions
-                            {
-                                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
-                            }), context.HttpContext.RequestAborted);
-                    }
+                            new { errorCode = errorCode, errorMessage = message, errorField = (string?)null }
+                        },
+                        errors = (object?)null
+                    };
+                    await context.Response.WriteAsync(
+                        System.Text.Json.JsonSerializer.Serialize(responsePayload, new System.Text.Json.JsonSerializerOptions
+                        {
+                            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                        }), context.HttpContext.RequestAborted);
+                },
+                OnForbidden = async context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    context.Response.ContentType = "application/json";
+
+                    var errorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.Forbidden;
+                    var message = SmartParking.Identity.Application.Common.Constants.AuthMessages.ForbiddenAccess;
+
+                    var responsePayload = new
+                    {
+                        success = false,
+                        message = message,
+                        errorCode = errorCode,
+                        errorDetails = new[]
+                        {
+                            new { errorCode = errorCode, errorMessage = message, errorField = (string?)null }
+                        },
+                        errors = (object?)null
+                    };
+                    await context.Response.WriteAsync(
+                        System.Text.Json.JsonSerializer.Serialize(responsePayload, new System.Text.Json.JsonSerializerOptions
+                        {
+                            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                        }), context.HttpContext.RequestAborted);
                 }
             };
         });

@@ -98,7 +98,7 @@ public class AuthController : ApiControllerBase
         var command = new SmartParking.Identity.Application.Features.Auth.Commands.ForgotPassword.ForgotPasswordCommand(request.Email);
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult("Mã xác thực đặt lại mật khẩu đã được gửi đến email của bạn."));
+        return Ok(ApiResponse.SuccessResult(AuthMessages.PasswordResetCodeSent));
     }
 
     /// <summary>
@@ -112,7 +112,7 @@ public class AuthController : ApiControllerBase
         var command = new SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode.VerifyResetCodeCommand(request.Email, request.Code);
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult("Mã xác thực hợp lệ."));
+        return Ok(ApiResponse.SuccessResult(AuthMessages.PasswordResetCodeValid));
     }
 
     /// <summary>
@@ -131,7 +131,7 @@ public class AuthController : ApiControllerBase
         );
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult("Mật khẩu đã được đặt lại thành công. Bạn có thể đăng nhập bằng mật khẩu mới."));
+        return Ok(ApiResponse.SuccessResult(AuthMessages.PasswordResetSuccess));
     }
 
     /// <summary>
@@ -273,7 +273,7 @@ public class AuthController : ApiControllerBase
             )
         );
 
-        return Ok(ApiResponse<LoginResponse>.Ok(response, "Token refreshed successfully."));
+        return Ok(ApiResponse<LoginResponse>.Ok(response, AuthMessages.TokenRefreshSuccess));
     }
 
     /// <summary>
@@ -293,6 +293,6 @@ public class AuthController : ApiControllerBase
             await _sender.Send(new SmartParking.Identity.Application.Features.Auth.Commands.Logout.LogoutCommand(userId), cancellationToken);
         }
 
-        return Ok(ApiResponse.SuccessResult("Logout successful."));
+        return Ok(ApiResponse.SuccessResult(AuthMessages.LogoutSuccess));
     }
 }

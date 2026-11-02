@@ -45,7 +45,8 @@ builder.Services.AddControllers()
                 .Where(e => e.Value?.Errors.Count > 0)
                 .ToDictionary(
                     e => string.IsNullOrEmpty(e.Key) ? "request" : char.ToLowerInvariant(e.Key[0]) + e.Key[1..],
-                    e => e.Value!.Errors.Select(x => x.ErrorMessage).ToArray());
+                    // Binding messages come from the framework in English; the field name stays in the key.
+                    e => e.Value!.Errors.Select(_ => VehicleMessages.InvalidInputValue).ToArray());
 
             return new BadRequestObjectResult(ApiResponse.FailureResult(VehicleMessages.ValidationFailed, errors));
         };

@@ -1,3 +1,4 @@
+using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
@@ -43,6 +44,6 @@ public class GetProfileHandlerTests
         Func<Task> act = async () => await _handler.Handle(new GetProfileQuery(userId), CancellationToken.None);
 
         await act.Should().ThrowAsync<KeyNotFoundException>()
-                 .WithMessage("*User not found*");
+                 .WithMessage(AuthMessages.UserNotFound);
     }
 }

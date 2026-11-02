@@ -5,6 +5,8 @@ namespace SmartParking.Session.Application.Common.Constants;
 /// </summary>
 public static class SessionMessages
 {
+    public const string ParkingServiceUnavailableForSlot = "Không thể kết nối đến dịch vụ bãi xe khi xếp ô {0}. Vui lòng thử lại sau.";
+    public const string InvalidInputValue = "Giá trị nhập không hợp lệ.";
     public const string ValidationFailed = "Dữ liệu đầu vào không hợp lệ.";
     public const string SessionNotFound = "Không tìm thấy phiên đỗ xe đang hoạt động.";
     public const string SessionDetailNotFound = "Không tìm thấy thông tin chi tiết phiên đỗ xe.";

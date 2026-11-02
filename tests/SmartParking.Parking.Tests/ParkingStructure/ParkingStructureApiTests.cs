@@ -505,7 +505,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
             var data = doc.RootElement.GetProperty("data");
             data.GetArrayLength().Should().Be(4);
             data[0].GetProperty("slotCode").GetString().Should().Be($"G-{zoneCode}01");
-            data[0].GetProperty("status").ValueKind.Should().Be(JsonValueKind.Number);
+            data[0].GetProperty("status").ValueKind.Should().Be(JsonValueKind.String);
         }
 
         (await Client.GetStringAsync($"/api/v1/slots/floor-number/0?lotId={lot.Id}")).Should().Contain($"G-{zoneCode}04");

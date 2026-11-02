@@ -250,7 +250,8 @@ namespace SmartParking.Vehicle.API.Middlewares
                 [
                     new ()
                     {
-                        ErrorMessage = exception.Message,
+                        // Raw exception text stays in the logs: it is English and exposes internals.
+                        ErrorMessage = VehicleMessages.UnexpectedError,
                         ErrorCode = "InternalServerError",
                         ErrorField = exception.Source,
                     }
