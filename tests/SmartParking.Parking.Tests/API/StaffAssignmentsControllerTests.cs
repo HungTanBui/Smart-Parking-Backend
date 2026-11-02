@@ -7,6 +7,7 @@ using SmartParking.Parking.API.Controllers;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
+using SmartParking.Parking.Tests.Shared;
 using Xunit;
 using SmartParking.Shared.Contracts.Errors;
 
@@ -16,7 +17,6 @@ public class StaffAssignmentsControllerTests
 {
     private readonly Mock<IStaffAssignmentRepository> _assignmentRepoMock = new();
     private readonly Mock<IParkingLotRepository> _lotRepoMock = new();
-    private readonly Mock<IParkingSlotRepository> _slotRepoMock = new();
     private readonly Mock<IHubContext<ParkingHub, IParkingHubClient>> _hubContextMock = new();
     private readonly Mock<IHubClients<IParkingHubClient>> _hubClientsMock = new();
     private readonly Mock<IParkingHubClient> _clientProxyMock = new();
@@ -31,7 +31,6 @@ public class StaffAssignmentsControllerTests
         _controller = new StaffAssignmentsController(
             _assignmentRepoMock.Object,
             _lotRepoMock.Object,
-            _slotRepoMock.Object,
             _hubContextMock.Object);
     }
 
@@ -65,7 +64,6 @@ public class StaffAssignmentsControllerTests
         var assignment = StaffAssignment.Create(staffId, lot.Id);
         assignment.SetParkingLot(lot);
 
-        _slotRepoMock.Setup(s => s.CountByLotAsync(lot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(50);
         _assignmentRepoMock.Setup(r => r.GetActiveAssignmentsByStaffIdAsync(staffId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<StaffAssignment> { assignment });
 
@@ -76,12 +74,14 @@ public class StaffAssignmentsControllerTests
         var okResult = Assert.IsType<OkObjectResult>(result);
         var response = Assert.IsType<ApiResponse<StaffMyLotsResponse>>(okResult.Value);
         Assert.True(response.Success);
-        Assert.False(response.Data!.IsFullAccess);
-        Assert.Equal("Staff", response.Data.Role);
-        Assert.Single(response.Data.AssignedLots);
-        Assert.Equal(50, response.Data.AssignedLots[0].TotalCapacity);
+        Assert.Single(response.Data!.AssignedLots);
         Assert.Equal(lot.Id, response.Data.AssignedLots[0].LotId);
         Assert.Equal("Bãi xe Khu A", response.Data.AssignedLots[0].LotName);
+
+        // Only the lot identity (+ shift note) is serialized; the caller's id/role and slot counts are not
+        var json = ResponseShapeTests.Serialize(response.Data);
+        Assert.Equal(["assignedLots"], json.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["lotId", "lotName", "lotCode", "lotAddress", "note"], json.GetProperty("assignedLots")[0].EnumerateObject().Select(p => p.Name));
     }
 
     [Fact]
@@ -94,8 +94,6 @@ public class StaffAssignmentsControllerTests
         var lot1 = ParkingLot.Create("LOT-01", "Bãi xe Khu A", "123 Đường A", 100);
         var lot2 = ParkingLot.Create("LOT-02", "Bãi xe Khu B", "456 Đường B", 200);
 
-        _slotRepoMock.Setup(s => s.CountByLotAsync(lot1.Id, It.IsAny<CancellationToken>())).ReturnsAsync(80);
-        _slotRepoMock.Setup(s => s.CountByLotAsync(lot2.Id, It.IsAny<CancellationToken>())).ReturnsAsync(0);
         _lotRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ParkingLot> { lot1, lot2 });
 
@@ -106,10 +104,7 @@ public class StaffAssignmentsControllerTests
         var okResult = Assert.IsType<OkObjectResult>(result);
         var response = Assert.IsType<ApiResponse<StaffMyLotsResponse>>(okResult.Value);
         Assert.True(response.Success);
-        Assert.True(response.Data!.IsFullAccess);
-        Assert.Equal(2, response.Data.AssignedLots.Count);
-        Assert.Equal(80, response.Data.AssignedLots[0].TotalCapacity);
-        Assert.Equal(lot2.TotalCapacity, response.Data.AssignedLots[1].TotalCapacity);
+        Assert.Equal([lot1.Id, lot2.Id], response.Data!.AssignedLots.Select(l => l.LotId));
     }
 
     [Fact]
@@ -361,8 +356,9 @@ public class StaffAssignmentsControllerTests
         var result = await _controller.RevokeAssignment(assignment.Id, request, CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<bool>>(okResult.Value);
-        Assert.True(response.Data);
+        var response = Assert.IsType<ApiResponse<object>>(okResult.Value);
+        Assert.True(response.Success);
+        Assert.Null(response.Data);
         Assert.False(assignment.IsActive);
         _assignmentRepoMock.Verify(r => r.UpdateAsync(assignment, It.IsAny<CancellationToken>()), Times.Once);
         _clientProxyMock.Verify(c => c.StaffAssignmentChanged(It.Is<StaffAssignmentNotificationDto>(n =>
@@ -382,8 +378,9 @@ public class StaffAssignmentsControllerTests
         var result = await _controller.RevokeAssignment(assignment.Id, null, CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result);
-        var response = Assert.IsType<ApiResponse<bool>>(okResult.Value);
-        Assert.True(response.Data);
+        var response = Assert.IsType<ApiResponse<object>>(okResult.Value);
+        Assert.True(response.Success);
+        Assert.Null(response.Data);
         Assert.False(assignment.IsActive);
     }
 
@@ -439,7 +436,6 @@ public class StaffAssignmentsControllerTests
 
         var okResult = Assert.IsType<OkObjectResult>(result);
         var response = Assert.IsType<ApiResponse<StaffMyLotsResponse>>(okResult.Value);
-        Assert.True(response.Data!.IsFullAccess);
-        Assert.Single(response.Data.AssignedLots);
+        Assert.Equal(lot.Id, Assert.Single(response.Data!.AssignedLots).LotId);
     }
 }
