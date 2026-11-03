@@ -36,8 +36,26 @@ public class ChangeFloorStatusRequest
     public string? Reason { get; init; }
 }
 
-/// <summary>Response of a floor status change: the floor and the cars still parked / reserved on it.</summary>
-public sealed record FloorStatusChangeResponse(FloorDto Floor, int OccupiedCount, int ReservedCount);
+/// <summary>
+/// Response of a floor status change (flat): the floor's new status and the cars still parked / reserved on it. The
+/// rest of the floor is unchanged and available from GET floor.
+/// </summary>
+public sealed record FloorStatusChangeResponse(
+    Guid FloorId,
+    string Status,
+    string? StatusReason,
+    DateTime? StatusChangedAt,
+    int OccupiedCount,
+    int ReservedCount)
+{
+    public static FloorStatusChangeResponse From(FloorStatusChangeResult result) => new(
+        result.Floor.Id,
+        result.Floor.Status,
+        result.Floor.StatusReason,
+        result.Floor.StatusChangedAt,
+        result.OccupiedCount,
+        result.ReservedCount);
+}
 
 /// <summary>POST /api/v1/parking-lots/{lotId}/floors/{floorId}/zones.</summary>
 public class CreateZoneRequest

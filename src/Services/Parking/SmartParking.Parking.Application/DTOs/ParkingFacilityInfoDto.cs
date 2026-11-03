@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SmartParking.Parking.Application.DTOs;
 
 public record ParkingFacilityInfoDto(
@@ -15,8 +17,9 @@ public record ParkingFacilityInfoDto(
     float Depth,
     float FloorHeight,
     IEnumerable<ParkingFloorSummaryDto> Floors,
-    double? Latitude = null,
-    double? Longitude = null,
+    // The lot API already returns the coordinates; no client reads them here
+    [property: JsonIgnore] double? Latitude = null,
+    [property: JsonIgnore] double? Longitude = null,
     int UnavailableSlots = 0
 );
 

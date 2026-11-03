@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Domain.Entities;
-using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
@@ -21,18 +20,15 @@ public class StaffAssignmentsController : ApiControllerBase
 {
     private readonly IStaffAssignmentRepository _assignmentRepository;
     private readonly IParkingLotRepository _lotRepository;
-    private readonly IParkingSlotRepository _slotRepository;
     private readonly IHubContext<ParkingHub, IParkingHubClient> _hubContext;
 
     public StaffAssignmentsController(
         IStaffAssignmentRepository assignmentRepository,
         IParkingLotRepository lotRepository,
-        IParkingSlotRepository slotRepository,
         IHubContext<ParkingHub, IParkingHubClient> hubContext)
     {
         _assignmentRepository = assignmentRepository;
         _lotRepository = lotRepository;
-        _slotRepository = slotRepository;
         _hubContext = hubContext;
     }
 
@@ -62,33 +58,15 @@ public class StaffAssignmentsController : ApiControllerBase
         if (isAdminOrManager)
         {
             var allLots = await _lotRepository.GetAllAsync(cancellationToken);
-            var lotItems = new List<AssignedLotItemDto>();
-
-            foreach (var lot in allLots.Where(l => l.IsActive))
+            var lotItems = allLots.Where(l => l.IsActive).Select(lot => new AssignedLotItemDto
             {
-                var total = await _slotRepository.CountByLotAsync(lot.Id, cancellationToken);
-                var avail = await _slotRepository.GetCountByStatusAsync(lot.Id, SlotStatus.Available, cancellationToken);
+                LotId = lot.Id,
+                LotName = lot.Name,
+                LotCode = lot.Code,
+                LotAddress = lot.Address
+            }).ToList();
 
-                lotItems.Add(new AssignedLotItemDto
-                {
-                    LotId = lot.Id,
-                    LotName = lot.Name,
-                    LotCode = lot.Code,
-                    LotAddress = lot.Address,
-                    TotalCapacity = total > 0 ? total : lot.TotalCapacity,
-                    AvailableSlots = avail,
-                    AssignedFrom = DateTimeOffset.UtcNow,
-                    IsActive = true
-                });
-            }
-
-            return Ok(ApiResponse<StaffMyLotsResponse>.Ok(new StaffMyLotsResponse
-            {
-                StaffUserId = userId.Value,
-                Role = role ?? "Admin",
-                IsFullAccess = true,
-                AssignedLots = lotItems
-            }));
+            return Ok(ApiResponse<StaffMyLotsResponse>.Ok(new StaffMyLotsResponse { AssignedLots = lotItems }));
         }
 
         var assignments = await _assignmentRepository.GetActiveAssignmentsByStaffIdAsync(userId.Value, cancellationToken);
@@ -99,30 +77,17 @@ public class StaffAssignmentsController : ApiControllerBase
             var lot = a.ParkingLot;
             if (lot == null) continue;
 
-            var total = await _slotRepository.CountByLotAsync(lot.Id, cancellationToken);
-            var avail = await _slotRepository.GetCountByStatusAsync(lot.Id, SlotStatus.Available, cancellationToken);
-
             staffLotItems.Add(new AssignedLotItemDto
             {
                 LotId = lot.Id,
                 LotName = lot.Name,
                 LotCode = lot.Code,
                 LotAddress = lot.Address,
-                TotalCapacity = total > 0 ? total : lot.TotalCapacity,
-                AvailableSlots = avail,
-                AssignedFrom = a.AssignedFrom,
-                IsActive = a.IsActive,
                 Note = a.Note
             });
         }
 
-        return Ok(ApiResponse<StaffMyLotsResponse>.Ok(new StaffMyLotsResponse
-        {
-            StaffUserId = userId.Value,
-            Role = role ?? "Staff",
-            IsFullAccess = false,
-            AssignedLots = staffLotItems
-        }));
+        return Ok(ApiResponse<StaffMyLotsResponse>.Ok(new StaffMyLotsResponse { AssignedLots = staffLotItems }));
     }
 
     /// <summary>
@@ -337,7 +302,8 @@ public class StaffAssignmentsController : ApiControllerBase
         await _hubContext.Clients.Group($"staff_{assignment.StaffUserId}").StaffAssignmentChanged(notification);
         await _hubContext.Clients.All.StaffAssignmentChanged(notification);
 
-        return Ok(ApiResponse<bool>.Ok(true, "Đã thu hồi phân công bãi trực thành công."));
+        // Clients only check success; there is nothing to return
+        return Ok(ApiResponse<object>.Ok(null!, "Đã thu hồi phân công bãi trực thành công."));
     }
 
     /// <summary>
@@ -360,11 +326,12 @@ public class StaffAssignmentsController : ApiControllerBase
     }
 }
 
+/// <summary>
+/// Lots the caller works at. The caller's own id, role and access level are in the token; slot counts come from the
+/// lot API (counting them here cost two queries per lot).
+/// </summary>
 public class StaffMyLotsResponse
 {
-    public Guid StaffUserId { get; set; }
-    public string Role { get; set; } = string.Empty;
-    public bool IsFullAccess { get; set; }
     public List<AssignedLotItemDto> AssignedLots { get; set; } = new();
 }
 
@@ -374,10 +341,6 @@ public class AssignedLotItemDto
     public string LotName { get; set; } = string.Empty;
     public string LotCode { get; set; } = string.Empty;
     public string LotAddress { get; set; } = string.Empty;
-    public int TotalCapacity { get; set; }
-    public int AvailableSlots { get; set; }
-    public DateTimeOffset AssignedFrom { get; set; }
-    public bool IsActive { get; set; }
     public string? Note { get; set; }
 }
 

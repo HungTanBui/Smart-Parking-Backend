@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using SmartParking.Parking.Application.Features.ParkingLots.Common;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
@@ -6,8 +7,9 @@ namespace SmartParking.Parking.Application.DTOs;
 
 /// <summary>
 /// Parking lot returned by /api/v1/parking-lots. Enums are strings; times are UTC (with "Z");
-/// opening hours are local "HH:mm". Audit ids (createdBy/updatedBy) and the manager id are only filled for
-/// admins and the lot's manager.
+/// opening hours are local "HH:mm". Audit ids (createdBy/updatedBy) are never serialized: no client reads them.
+/// The manager id is only filled for admins (the manager routes clear it) and, like the price and the distance
+/// (only set by the search), is omitted while null; no client compares these to null.
 /// </summary>
 public sealed record ParkingLotDto(
     Guid Id,
@@ -35,14 +37,14 @@ public sealed record ParkingLotDto(
     int TotalCapacity,
     LotSlotStatsDto Slots,
     DateTime CreatedAt,
-    Guid? CreatedBy,
+    [property: JsonIgnore] Guid? CreatedBy,
     DateTime? UpdatedAt,
-    Guid? UpdatedBy,
-    long? HourlyPrice = null,
-    double? DistanceMeters = null,
-    string? DistanceText = null,
+    [property: JsonIgnore] Guid? UpdatedBy,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? HourlyPrice = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? DistanceMeters = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DistanceText = null,
     bool HasEvCharging = false,
-    Guid? ManagerId = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ManagerId = null)
 {
     public static ParkingLotDto From(
         ParkingLot lot,

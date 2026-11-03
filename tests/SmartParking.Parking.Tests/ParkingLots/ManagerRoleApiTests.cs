@@ -70,7 +70,7 @@ public class ManagerRoleApiTests : ParkingApiTestBase
         var myLots = await GetAsync<PagedData<ParkingLotData>>($"{ManagerBase}?search={tag}", owner);
         myLots.Status.Should().Be(HttpStatusCode.OK, myLots.Body);
         myLots.Data!.Items.Select(x => x.Id).Should().Equal(mine.Id);
-        myLots.Data.Items[0].ManagerId.Should().Be(owner.UserId);
+        myLots.Body.Should().NotContain("managerId", "the caller is the manager: their own id is not echoed");
 
         (await GetAsync<ParkingLotData>(ManagerItemUrl(mine.Id), owner)).Status.Should().Be(HttpStatusCode.OK);
 

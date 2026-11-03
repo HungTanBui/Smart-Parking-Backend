@@ -33,6 +33,9 @@ public class ManagerParkingLotsController : ApiControllerBase
     {
     }
 
+    // The caller is the manager: their own id adds nothing (the admin lot list keeps it for assigning managers)
+    private static ParkingLotDto WithoutManager(ParkingLotDto lot) => lot with { ManagerId = null };
+
     /// <summary>Bãi của tôi (kể cả bãi Admin đã ngừng hoạt động).</summary>
     [HttpGet]
     [ProducesResponseType(typeof(ApiResponse<PagedResult<ParkingLotDto>>), StatusCodes.Status200OK)]
@@ -46,7 +49,7 @@ public class ManagerParkingLotsController : ApiControllerBase
         var result = await Sender.Send(
             new GetParkingLotsQuery(search, status, IncludeInactive: true, page, pageSize, CallerIsAdmin: true, ManagerId: GetUserId()),
             cancellationToken);
-        return Ok(ApiResponse<PagedResult<ParkingLotDto>>.Ok(result));
+        return Ok(ApiResponse<PagedResult<ParkingLotDto>>.Ok(result with { Items = result.Items.Select(WithoutManager).ToList() }));
     }
 
     /// <summary>Chi tiết bãi của tôi + thống kê chỗ.</summary>
@@ -56,7 +59,7 @@ public class ManagerParkingLotsController : ApiControllerBase
     public async Task<IActionResult> GetMyLot(Guid lotId, CancellationToken cancellationToken)
     {
         var result = await Sender.Send(new GetParkingLotByIdQuery(lotId, CallerIsAdmin: true), cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result)));
     }
 
     /// <summary>Sửa thông tin bãi (gửi đủ trường). Mã bãi không đổi được.</summary>
@@ -85,7 +88,7 @@ public class ManagerParkingLotsController : ApiControllerBase
             request.SupportedVehicleTypes);
 
         var result = await Sender.Send(command, cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Updated));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result), ParkingLotMessages.Updated));
     }
 
     /// <summary>Đổi trạng thái Open / Closed / Maintenance, kèm lý do tùy chọn.</summary>
@@ -96,7 +99,7 @@ public class ManagerParkingLotsController : ApiControllerBase
         var result = await Sender.Send(
             new ChangeParkingLotStatusCommand(lotId, GetUserId(), request.Status, request.Reason),
             cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.StatusChanged));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result), ParkingLotMessages.StatusChanged));
     }
 
     /// <summary>

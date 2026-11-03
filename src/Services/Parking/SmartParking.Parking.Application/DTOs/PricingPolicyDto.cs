@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using SmartParking.Parking.Domain.Entities;
 
 namespace SmartParking.Parking.Application.DTOs;
@@ -5,16 +6,17 @@ namespace SmartParking.Parking.Application.DTOs;
 /// <summary>
 /// One tariff version. Money in whole VND; effectiveFrom/createdAt UTC ("Z"); overnight times local "HH:mm".
 /// <see cref="IsCurrent"/>: the version in force now; <see cref="IsScheduled"/>: effective in the future.
-/// <see cref="CreatedBy"/> is only filled for admins.
+/// <see cref="CreatedBy"/> is only filled for admins. Lot id (in the path), the constant currency and the audit id
+/// are not serialized: no client reads them. <see cref="CreatedAt"/> is null (omitted) in the update response.
 /// </summary>
 public sealed record PricingPolicyDto(
     Guid Id,
-    Guid ParkingLotId,
+    [property: JsonIgnore] Guid ParkingLotId,
     int Version,
     DateTime EffectiveFrom,
     bool IsCurrent,
     bool IsScheduled,
-    string Currency,
+    [property: JsonIgnore] string Currency,
     int GraceMinutes,
     int RoundingMinutes,
     int FirstBlockMinutes,
@@ -27,8 +29,8 @@ public sealed record PricingPolicyDto(
     string OvernightEnd,
     long MonthlyFee,
     decimal MaxDynamicMultiplier,
-    DateTime CreatedAt,
-    Guid? CreatedBy)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? CreatedAt,
+    [property: JsonIgnore] Guid? CreatedBy)
 {
     public static PricingPolicyDto From(LotPricingPolicy p, DateTime nowUtc, Guid? currentPolicyId, bool includeAudit) => new(
         p.Id,
@@ -55,4 +57,41 @@ public sealed record PricingPolicyDto(
 
     private static DateTime Utc(DateTime value) =>
         value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+}
+
+/// <summary>
+/// Public "tariff in force" (GET pricing): only the version and the prices. Version id, current/scheduled flags and
+/// audit data belong to the history view.
+/// </summary>
+public sealed record EffectivePricingDto(
+    int Version,
+    DateTime EffectiveFrom,
+    int GraceMinutes,
+    int RoundingMinutes,
+    int FirstBlockMinutes,
+    long FirstBlockPrice,
+    long HourlyPrice,
+    int ExtendedBlockMinutes,
+    long ExtendedBlockPrice,
+    long OvernightFee,
+    string OvernightStart,
+    string OvernightEnd,
+    long MonthlyFee,
+    decimal MaxDynamicMultiplier)
+{
+    public static EffectivePricingDto From(PricingPolicyDto p) => new(
+        p.Version,
+        p.EffectiveFrom,
+        p.GraceMinutes,
+        p.RoundingMinutes,
+        p.FirstBlockMinutes,
+        p.FirstBlockPrice,
+        p.HourlyPrice,
+        p.ExtendedBlockMinutes,
+        p.ExtendedBlockPrice,
+        p.OvernightFee,
+        p.OvernightStart,
+        p.OvernightEnd,
+        p.MonthlyFee,
+        p.MaxDynamicMultiplier);
 }

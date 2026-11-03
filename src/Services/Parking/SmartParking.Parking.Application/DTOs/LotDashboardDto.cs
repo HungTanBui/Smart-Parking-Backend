@@ -1,14 +1,18 @@
+using System.Text.Json.Serialization;
+
 namespace SmartParking.Parking.Application.DTOs;
 
 /// <summary>
 /// Dashboard of one lot for its manager. Dates and hours are Vietnam time (UTC+7). Check-ins / check-outs come
 /// from the slot status history (a slot becomes Occupied = check-in, leaves Occupied = check-out).
 /// <see cref="Revenue"/> stays null until the payment module exists (see <see cref="RevenueNote"/>).
+/// The lot status is not serialized: the page already has it from the lot API. LotId (stale-response guard),
+/// LotName (CSV export) and Revenue (compared to null) are read by the FE and must stay.
 /// </summary>
 public sealed record LotDashboardDto(
     Guid LotId,
     string LotName,
-    string LotStatus,
+    [property: JsonIgnore] string LotStatus,
     string FromDate,
     string ToDate,
     LotSlotStatsDto Occupancy,

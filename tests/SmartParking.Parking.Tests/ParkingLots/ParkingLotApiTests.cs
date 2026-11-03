@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Infrastructure.Persistence.Seed;
 using SmartParking.Parking.Tests.Infrastructure;
+using SmartParking.Parking.Tests.Shared;
 
 namespace SmartParking.Parking.Tests.ParkingLots;
 
@@ -79,7 +80,9 @@ public class ParkingLotApiTests : ParkingApiTestBase
         lot.Amenities.Should().BeEquivalentTo("EvCharging", "Camera");
         lot.SupportedVehicleTypes.Should().Equal("Car");
         lot.SearchRadiusMeters.Should().Be(1500);
-        lot.CreatedBy.Should().Be(admin.UserId);
+        // Audit ids are stored but never serialized
+        (await Factory.WithDbAsync(db => db.ParkingLots.Where(l => l.Id == lot.Id).Select(l => new { l.CreatedBy, l.UpdatedBy, l.ManagerId }).SingleAsync())).CreatedBy.Should().Be(admin.UserId);
+        result.Body.Should().NotContain("createdBy").And.NotContain("updatedBy");
         lot.UpdatedAt.Should().BeNull();
         lot.Slots.Total.Should().Be(0);
         result.Body.Should().Contain("\"createdAt\":\"").And.MatchRegex("\"createdAt\":\"[^\"]+Z\"");
@@ -87,7 +90,7 @@ public class ParkingLotApiTests : ParkingApiTestBase
         var fetched = await GetLotAsync(lot.Id);
         fetched.Status.Should().Be(HttpStatusCode.OK);
         fetched.Data!.Name.Should().Be(lot.Name);
-        fetched.Data.CreatedBy.Should().BeNull("audit ids are only shown to admins");
+        fetched.Body.Should().NotContain("createdBy", "audit ids are never serialized");
 
         (await ListAsync($"?search={tag}")).Data!.Items.Should().ContainSingle(x => x.Id == lot.Id);
     }
@@ -242,11 +245,12 @@ public class ParkingLotApiTests : ParkingApiTestBase
         updated.Address.Should().Be("99 Hai Bà Trưng, Quận 1");
         updated.Amenities.Should().BeEmpty();
         updated.Code.Should().Be(lot.Code);
-        updated.CreatedBy.Should().Be(creator.UserId);
-        updated.UpdatedBy.Should().Be(editor.UserId);
+        var stored = (await Factory.WithDbAsync(db => db.ParkingLots.Where(l => l.Id == lot.Id).Select(l => new { l.CreatedBy, l.UpdatedBy, l.ManagerId }).SingleAsync()));
+        (stored.CreatedBy, stored.UpdatedBy, stored.ManagerId).Should().Be((creator.UserId, editor.UserId, editor.UserId));
         updated.UpdatedAt.Should().NotBeNull();
         updated.UpdatedAt!.Value.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
-        updated.ManagerId.Should().Be(editor.UserId);
+        ResponseShapeTests.AssertFields(JsonDocument.Parse(result.Body).RootElement.GetProperty("data"),
+            ["createdBy", "updatedBy", "managerId", "hourlyPrice", "distanceMeters", "distanceText"], ["createdAt", "updatedAt"]);
     }
 
     [Fact]
@@ -272,7 +276,8 @@ public class ParkingLotApiTests : ParkingApiTestBase
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
         result.Data!.Status.Should().Be("Closed");
         result.Data.StatusReason.Should().Be("Sửa đường ống");
-        result.Data.UpdatedBy.Should().Be(manager.UserId);
+        (await Factory.WithDbAsync(db => db.ParkingLots.Where(l => l.Id == lot.Id).Select(l => new { l.CreatedBy, l.UpdatedBy, l.ManagerId }).SingleAsync())).UpdatedBy.Should().Be(manager.UserId);
+        result.Body.Should().NotContain("updatedBy").And.NotContain("managerId");
 
         var list = await ListAsync($"?search={tag}");
         list.Data!.Items.Should().ContainSingle(x => x.Id == lot.Id && x.Status == "Closed");

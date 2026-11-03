@@ -12,12 +12,12 @@ namespace SmartParking.Parking.Application.Features.ParkingStructure.Slots;
 
 // ── Queries (public; a deactivated lot is only visible to admins) ────────
 
-public record GetZoneSlotsQuery(Guid LotId, Guid ZoneId, bool CallerIsAdmin) : IRequest<IReadOnlyList<ManagedSlotDto>>;
+public record GetZoneSlotsQuery(Guid LotId, Guid ZoneId, bool CallerIsAdmin) : IRequest<IReadOnlyList<ZoneSlotDto>>;
 
 public record GetSlotByIdQuery(Guid LotId, Guid SlotId, bool CallerIsAdmin) : IRequest<ManagedSlotDto>;
 
 public class SlotQueriesHandler :
-    IRequestHandler<GetZoneSlotsQuery, IReadOnlyList<ManagedSlotDto>>,
+    IRequestHandler<GetZoneSlotsQuery, IReadOnlyList<ZoneSlotDto>>,
     IRequestHandler<GetSlotByIdQuery, ManagedSlotDto>
 {
     private readonly IParkingLotRepository _lots;
@@ -31,13 +31,13 @@ public class SlotQueriesHandler :
         _slots = slots;
     }
 
-    public async Task<IReadOnlyList<ManagedSlotDto>> Handle(GetZoneSlotsQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ZoneSlotDto>> Handle(GetZoneSlotsQuery request, CancellationToken cancellationToken)
     {
         await StructureRules.GetVisibleLotAsync(_lots, request.LotId, request.CallerIsAdmin, cancellationToken);
         var zone = await _zones.GetAsync(request.LotId, request.ZoneId, cancellationToken) ?? throw StructureRules.ZoneNotFound();
 
         var slots = await _slots.GetByZoneAsync(zone.Id, cancellationToken);
-        return slots.Select(s => ManagedSlotDto.From(s, zone.ZoneCode)).ToList();
+        return slots.Select(ZoneSlotDto.From).ToList();
     }
 
     public async Task<ManagedSlotDto> Handle(GetSlotByIdQuery request, CancellationToken cancellationToken)
