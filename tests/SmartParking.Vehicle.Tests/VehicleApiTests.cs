@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Tests.Infrastructure;
@@ -38,7 +39,8 @@ public class VehicleApiTests : VehicleApiTestBase
         Assert.NotEqual(Guid.Empty, vehicle.Id);
         Assert.Equal($"{Base}/{vehicle.Id}", result.Raw.Headers.Location?.AbsolutePath);
         Assert.Equal("72K-345.67", vehicle.LicensePlate);
-        Assert.Equal("72K34567", vehicle.NormalizedLicensePlate);
+        using (var raw = JsonDocument.Parse(await result.Raw.Content.ReadAsStringAsync()))
+            Assert.False(raw.RootElement.GetProperty("data").TryGetProperty("normalizedLicensePlate", out _));
         Assert.Equal("veh-72k-34567", vehicle.VehicleCode);
         Assert.Equal("Car", vehicle.VehicleType);
         Assert.Equal("ev", vehicle.EngineType);
@@ -195,14 +197,14 @@ public class VehicleApiTests : VehicleApiTestBase
         Assert.Equal(HttpStatusCode.BadRequest, toOwnOther.Status);
         Assert.Equal(VehicleMessages.PlateAlreadyRegisteredByYou, toOwnOther.Message);
 
-        var toForeign = await UpdateAsync(first.Id, new { licensePlate = foreign.NormalizedLicensePlate }, user);
+        var toForeign = await UpdateAsync(first.Id, new { licensePlate = Normalized(foreign.LicensePlate) }, user);
         Assert.Equal(HttpStatusCode.BadRequest, toForeign.Status);
         Assert.Equal(VehicleMessages.PlateRegisteredByAnotherAccount, toForeign.Message);
 
         // Keeping its own plate (written differently) is fine; other fields are replaced
         var keep = await UpdateAsync(first.Id, new
         {
-            licensePlate = first.NormalizedLicensePlate!.ToLowerInvariant(),
+            licensePlate = Normalized(first.LicensePlate).ToLowerInvariant(),
             vehicleType = "Car",
             engineType = "hybrid",
             vehicleBrand = "Mazda",
@@ -224,7 +226,7 @@ public class VehicleApiTests : VehicleApiTestBase
         var change = await UpdateAsync(first.Id, new { licensePlate = newPlate }, user);
         Assert.Equal(HttpStatusCode.OK, change.Status);
         Assert.Equal(first.Id, change.Data!.Id);
-        Assert.Equal(Normalized(newPlate), change.Data.NormalizedLicensePlate);
+        Assert.Equal(Normalized(newPlate), Normalized(change.Data.LicensePlate));
         Assert.Equal($"veh-{Normalized(newPlate)[..3].ToLowerInvariant()}-{Normalized(newPlate)[3..]}", change.Data.VehicleCode);
         // Full update: omitted fields are cleared / defaulted, autoPayment omitted is kept
         Assert.Null(change.Data.VehicleBrand);

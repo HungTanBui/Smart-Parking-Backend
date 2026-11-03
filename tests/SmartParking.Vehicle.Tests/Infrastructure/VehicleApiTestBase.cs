@@ -9,7 +9,6 @@ public record VehicleData(
     Guid Id,
     string VehicleCode,
     string LicensePlate,
-    string? NormalizedLicensePlate,
     string VehicleType,
     string EngineType,
     string? VehicleBrand,

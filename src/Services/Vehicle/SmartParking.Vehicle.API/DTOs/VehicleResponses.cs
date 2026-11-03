@@ -1,4 +1,5 @@
 using SmartParking.Shared.Contracts.Responses;
+using System.Text.Json.Serialization;
 using SmartParking.Vehicle.Application.DTOs;
 
 namespace SmartParking.Vehicle.API.DTOs;
@@ -12,7 +13,8 @@ public record VehicleResponse(
     Guid Id,
     string VehicleCode,
     string LicensePlate,
-    string? NormalizedLicensePlate,
+    // Internal lookup key; clients only show LicensePlate.
+    [property: JsonIgnore] string? NormalizedLicensePlate,
     string VehicleType,
     string EngineType,
     string? VehicleBrand,
