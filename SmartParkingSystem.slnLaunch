@@ -21,6 +21,10 @@
       {
         "Path": "src\\Services\\Session\\SmartParking.Session.API\\SmartParking.Session.API.csproj",
         "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Payment\\SmartParking.Payment.API\\SmartParking.Payment.API.csproj",
+        "Action": "Start"
       }
     ]
   }

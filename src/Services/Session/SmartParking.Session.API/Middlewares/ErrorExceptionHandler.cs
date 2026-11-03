@@ -1,74 +1,135 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
-using SmartParking.Session.Application;
 using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Models.Exceptions;
 using SmartParking.Shared.Contracts.Errors;
 
-namespace SmartParking.Session.API.Middlewares;
-
-/// <summary>
-/// Maps exceptions to an HTTP status and an error body. The status comes only from the exception type:
-/// typed exceptions (<see cref="IAppError"/>) carry their kind and errorCode, and anything untyped is a 500.
-/// The team uses only 400, 401, 403, 404 and 500 for errors; errorCode tells cases apart.
-/// </summary>
-public class ErrorExceptionHandler
+namespace SmartParking.Session.API.Middlewares
 {
     /// <summary>
-    /// Handles an exception and maps it to an HTTP status code and structured ErrorMessage payload.
+    /// Centralized exception handler mapping domain and application exceptions to standard HTTP error responses.
+    /// Follows the Identity service pattern using registered dictionary dispatch and decoupled GetStatusCode.
     /// </summary>
-    /// <param name="exception">The thrown exception to handle.</param>
-    /// <returns>A tuple of status code and ErrorMessage.</returns>
-    public (int, ErrorMessage) HandleException(Exception exception)
+    public class ErrorExceptionHandler
     {
-        return exception switch
-        {
-            IAppError appError => (ErrorKinds.ToStatusCode(appError.Kind),
-                SingleError(exception.Message, appError.ErrorCode, appError.ErrorField)),
-            ValidationException validation => (StatusCodes.Status400BadRequest, HandleValidationException(validation)),
-            DbUpdateException => (StatusCodes.Status400BadRequest,
-                SingleError(Resources.DbUpdateExceptionMessage, CommonErrorCodes.BadRequest)),
-            KeyNotFoundException => (StatusCodes.Status404NotFound,
-                SingleError(exception.Message, CommonErrorCodes.NotFound)),
-            _ => (StatusCodes.Status500InternalServerError,
-                SingleError(SessionMessages.InternalServerError, CommonErrorCodes.UnexpectedError))
-        };
-    }
+        private readonly Dictionary<Type, Func<Exception, ErrorMessage>> ExceptionHandling;
 
-    private static ErrorMessage HandleValidationException(ValidationException validationException)
-    {
-        var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var group in validationException.Errors.GroupBy(e => ToCamelCase(e.PropertyName)))
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ErrorExceptionHandler"/> class and registers handlers for framework and persistence exceptions.
+        /// </summary>
+        public ErrorExceptionHandler()
         {
-            errorsDict[group.Key] = group.Select(e => e.ErrorMessage).ToArray();
+            ExceptionHandling = new Dictionary<Type, Func<Exception, ErrorMessage>>
+            {
+                { typeof(ValidationException), HandleValidationException },
+                { typeof(KeyNotFoundException), HandleKeyNotFoundException },
+                { typeof(DbUpdateException), HandleDbUpdateException }
+            };
         }
 
-        return new ErrorMessage
+        /// <summary>
+        /// Handles an exception and maps it to an HTTP status code and structured ErrorMessage payload.
+        /// </summary>
+        /// <param name="exception">The thrown exception to handle.</param>
+        /// <returns>A tuple of status code and ErrorMessage.</returns>
+        public (int, ErrorMessage) HandleException(Exception exception)
         {
-            Success = false,
-            Message = SessionMessages.ValidationFailed,
-            ErrorCode = CommonErrorCodes.ValidationError,
-            Errors = errorsDict
-        };
-    }
+            var errorMessage = exception is IAppError appError
+                ? HandleAppError(exception, appError)
+                : ExceptionHandling.TryGetValue(exception.GetType(), out var handler)
+                    ? handler(exception)
+                    : HandleGenericException(exception);
 
-    private static ErrorMessage SingleError(string message, string errorCode, string? errorField = null) => new()
-    {
-        Success = false,
-        Message = message,
-        ErrorCode = errorCode,
-        Errors = string.IsNullOrEmpty(errorField) ? null : new Dictionary<string, string[]>
-        {
-            [ToCamelCase(errorField)] = [message]
+            return (GetStatusCode(exception), errorMessage);
         }
-    };
 
-    private static string ToCamelCase(string str)
-    {
-        if (string.IsNullOrEmpty(str) || char.IsLower(str[0]))
-            return str;
+        /// <summary>
+        /// Determines the HTTP status code for an exception from its type only, never from its message.
+        /// Uses 400, 401, 403, 404, and 500.
+        /// </summary>
+        /// <param name="exception">The exception to inspect.</param>
+        /// <returns>The corresponding HTTP status code integer.</returns>
+        public static int GetStatusCode(Exception exception)
+        {
+            return exception switch
+            {
+                IAppError appError => ErrorKinds.ToStatusCode(appError.Kind),
+                ValidationException => StatusCodes.Status400BadRequest,
+                DbUpdateException => StatusCodes.Status400BadRequest,
+                KeyNotFoundException => StatusCodes.Status404NotFound,
+                _ => StatusCodes.Status500InternalServerError
+            };
+        }
 
-        return char.ToLowerInvariant(str[0]) + str[1..];
+        private static ErrorMessage HandleAppError(Exception exception, IAppError appError)
+        {
+            return new ErrorMessage
+            {
+                Success = false,
+                Message = exception.Message,
+                ErrorCode = appError.ErrorCode,
+                Errors = string.IsNullOrEmpty(appError.ErrorField) ? null : new Dictionary<string, string[]>
+                {
+                    [ToCamelCase(appError.ErrorField)] = [exception.Message]
+                }
+            };
+        }
+
+        private ErrorMessage HandleValidationException(Exception exception)
+        {
+            var validationException = (ValidationException)exception;
+            var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var group in validationException.Errors.GroupBy(e => ToCamelCase(e.PropertyName)))
+            {
+                errorsDict[group.Key] = group.Select(e => e.ErrorMessage).ToArray();
+            }
+
+            return new ErrorMessage
+            {
+                Success = false,
+                Message = ErrorCodes.MSG_VALIDATION_FAILED,
+                ErrorCode = ErrorCodes.CODE_VALIDATION_FAILED,
+                Errors = errorsDict
+            };
+        }
+
+        private ErrorMessage HandleKeyNotFoundException(Exception exception)
+        {
+            return new ErrorMessage
+            {
+                Success = false,
+                Message = exception.Message,
+                ErrorCode = ErrorCodes.CODE_NOT_FOUND
+            };
+        }
+
+        private ErrorMessage HandleDbUpdateException(Exception exception)
+        {
+            return new ErrorMessage
+            {
+                Success = false,
+                Message = ErrorCodes.MSG_DATABASE_OPERATION_FAILED,
+                ErrorCode = ErrorCodes.CODE_BAD_REQUEST
+            };
+        }
+
+        private ErrorMessage HandleGenericException(Exception exception)
+        {
+            return new ErrorMessage
+            {
+                Success = false,
+                Message = ErrorCodes.MSG_UNEXPECTED_ERROR,
+                ErrorCode = ErrorCodes.CODE_UNEXPECTED_ERROR
+            };
+        }
+
+        public static string ToCamelCase(string str)
+        {
+            if (string.IsNullOrEmpty(str) || char.IsLower(str[0]))
+                return str;
+
+            return char.ToLowerInvariant(str[0]) + str[1..];
+        }
     }
 }

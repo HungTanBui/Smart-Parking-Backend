@@ -1,10 +1,63 @@
+using SmartParking.Shared.Contracts.Errors;
+
 namespace SmartParking.Parking.Application.Common.Constants;
 
 /// <summary>
-/// Parking-specific error codes (UPPER_SNAKE_CASE). Generic codes are in
-/// <see cref="SmartParking.Shared.Contracts.Errors.CommonErrorCodes"/>.
+/// Machine-readable error code constants and message imports.
+/// Follows Phương án 2: UPPER_SNAKE_CASE naming convention (CODE_... and MSG_...).
+/// Acts as the single source of truth for the Parking service.
 /// </summary>
 public static class ErrorCodes
 {
-    public const string StaffAlreadyAssigned = "STAFF_ALREADY_ASSIGNED";
+    // ==========================================
+    // 1. MÃ LỖI ĐỊNH DANH (MACHINE-READABLE ERROR CODES - UPPER_SNAKE_CASE)
+    // ==========================================
+    public const string CODE_VALIDATION_FAILED = CommonErrorCodes.ValidationError;
+    public const string CODE_UNEXPECTED_ERROR = CommonErrorCodes.UnexpectedError;
+    public const string CODE_NOT_FOUND = CommonErrorCodes.NotFound;
+    public const string CODE_CONFLICT = CommonErrorCodes.Conflict;
+    public const string CODE_UNAUTHORIZED = CommonErrorCodes.Unauthorized;
+    public const string CODE_FORBIDDEN = CommonErrorCodes.Forbidden;
+    public const string CODE_BAD_REQUEST = CommonErrorCodes.BadRequest;
+    public const string CODE_STAFF_ALREADY_ASSIGNED = "STAFF_ALREADY_ASSIGNED";
+
+    // ==========================================
+    // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
+    // ==========================================
+    public const string MSG_PARKING_LOT_CREATED = ParkingLotMessages.Created;
+    public const string MSG_PARKING_LOT_UPDATED = ParkingLotMessages.Updated;
+    public const string MSG_PARKING_LOT_STATUS_CHANGED = ParkingLotMessages.StatusChanged;
+    public const string MSG_PARKING_LOT_DEACTIVATED = ParkingLotMessages.Deactivated;
+    public const string MSG_PARKING_LOT_ACTIVATED = ParkingLotMessages.Activated;
+    public const string MSG_MANAGER_ASSIGNED = ParkingLotMessages.ManagerAssigned;
+    public const string MSG_MANAGER_REMOVED = ParkingLotMessages.ManagerRemoved;
+
+    // ==========================================
+    // 3. IMPORT THÔNG ĐIỆP LỖI / NGOẠI LỆ (ERROR & EXCEPTION MESSAGES - UPPER_SNAKE_CASE)
+    // ==========================================
+    public const string MSG_VALIDATION_FAILED = CommonMessages.ValidationFailed;
+    public const string MSG_DATABASE_OPERATION_FAILED = CommonMessages.DatabaseOperationFailed;
+    public const string MSG_UNEXPECTED_ERROR = CommonMessages.UnexpectedError;
+
+    public const string MSG_LOT_NOT_FOUND = ParkingLotMessages.LotNotFound;
+    public const string MSG_CODE_EXISTS = ParkingLotMessages.CodeExists;
+    public const string MSG_NAME_ADDRESS_EXISTS = ParkingLotMessages.NameAddressExists;
+    public const string MSG_STATUS_UNCHANGED = ParkingLotMessages.StatusUnchanged;
+    public const string MSG_ALREADY_INACTIVE = ParkingLotMessages.AlreadyInactive;
+    public const string MSG_ALREADY_ACTIVE = ParkingLotMessages.AlreadyActive;
+    public const string MSG_STAFF_ALREADY_ASSIGNED = ParkingLotMessages.StaffAssignedToLot;
+    public const string MSG_STAFF_NOT_ASSIGNED_TO_LOT = ParkingLotMessages.StaffNotAssignedToLot;
+    public const string MSG_SLOT_NOT_FOUND = ParkingLotMessages.SlotNotFound;
+
+    // ==========================================
+    // 4. BACKWARD COMPATIBILITY ALIASES
+    // ==========================================
+    public const string StaffAlreadyAssigned = CODE_STAFF_ALREADY_ASSIGNED;
+    public const string ValidationFailed = CODE_VALIDATION_FAILED;
+    public const string UnexpectedError = CODE_UNEXPECTED_ERROR;
+    public const string NotFound = CODE_NOT_FOUND;
+    public const string Conflict = CODE_CONFLICT;
+    public const string Unauthorized = CODE_UNAUTHORIZED;
+    public const string Forbidden = CODE_FORBIDDEN;
+    public const string BadRequest = CODE_BAD_REQUEST;
 }
