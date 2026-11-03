@@ -1,4 +1,5 @@
-﻿using MediatR;
+﻿using System.Text.Json;
+using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Identity.API.Controllers;
@@ -13,11 +14,15 @@ using SmartParking.Identity.Application.Features.Auth.Commands.VerifyEmail;
 using SmartParking.Identity.Application.Features.Auth.Commands.ForgotPassword;
 using SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode;
 using SmartParking.Identity.Application.Features.Auth.Commands.ResetPassword;
+using SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
 
 public class AuthControllerTests
 {
+    private static JsonElement DataJson(object? apiResponse) =>
+        JsonDocument.Parse(JsonSerializer.Serialize(apiResponse, new JsonSerializerOptions(JsonSerializerDefaults.Web))).RootElement.GetProperty("data");
+
     private readonly Mock<ISender> _senderMock = new();
     private readonly AuthController _controller;
 
@@ -44,6 +49,42 @@ public class AuthControllerTests
         var objectResult = response as ObjectResult;
         objectResult.Should().NotBeNull();
         objectResult!.StatusCode.Should().Be(StatusCodes.Status201Created);
+        var data = DataJson(objectResult.Value);
+        data.TryGetProperty("role", out _).Should().BeFalse();
+        data.TryGetProperty("isEmailVerified", out _).Should().BeFalse();
+        data.GetProperty("email").GetString().Should().Be(request.Email);
+    }
+
+    [Fact]
+    public async Task VneidLogin_WhenSignedIn_ShouldOmitTicketFields()
+    {
+        var login = new LoginResult("acc_token", "ref_token", "Bearer", 900, new UserDto(Guid.NewGuid(), "test@gmail.com", "Test User", "User"));
+        _senderMock.Setup(s => s.Send(It.IsAny<VneidLoginCommand>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(new VneidLoginResult(login, null));
+
+        var response = await _controller.VneidLogin(new VneidLoginRequest("code", "verifier", "uri", "nonce", null, null), CancellationToken.None);
+
+        var data = DataJson(response.Should().BeOfType<OkObjectResult>().Subject.Value);
+        data.TryGetProperty("ticket", out _).Should().BeFalse();
+        data.TryGetProperty("ticketExpiresAt", out _).Should().BeFalse();
+        data.TryGetProperty("emailCodeSent", out _).Should().BeFalse();
+        data.GetProperty("login").GetProperty("accessToken").GetString().Should().Be("acc_token");
+    }
+
+    [Fact]
+    public async Task VneidLogin_WhenEmailRequired_ShouldKeepTicketFields()
+    {
+        var expiresAt = DateTimeOffset.UtcNow.AddMinutes(10);
+        _senderMock.Setup(s => s.Send(It.IsAny<VneidLoginCommand>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(new VneidLoginResult(null, "ticket-1", false, expiresAt));
+
+        var response = await _controller.VneidLogin(new VneidLoginRequest("code", "verifier", "uri", "nonce", null, null), CancellationToken.None);
+
+        var data = DataJson(response.Should().BeOfType<OkObjectResult>().Subject.Value);
+        data.GetProperty("requiresEmail").GetBoolean().Should().BeTrue();
+        data.GetProperty("ticket").GetString().Should().Be("ticket-1");
+        data.GetProperty("emailCodeSent").GetBoolean().Should().BeFalse();
+        data.TryGetProperty("ticketExpiresAt", out _).Should().BeTrue();
     }
 
     [Fact]

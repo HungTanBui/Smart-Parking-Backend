@@ -93,10 +93,10 @@ public class AdminUsersHandlerTests
         result.Should().NotBeNull();
         result.Should().HaveCount(3);
         result[0].Email.Should().Be("manager1@gmail.com");
-        result[0].Role.Should().Be("manager");
+        result[0].UserId.Should().Be(manager1.UserId.ToString());
+        result[0].FullName.Should().Be("Manager One");
         result[1].Email.Should().Be("manager2@gmail.com");
-        result[1].Role.Should().Be("manager");
-        result[2].Role.Should().Be("manager");
+        result[2].IsActive.Should().Be(manager3.Status);
     }
 
     [Fact]

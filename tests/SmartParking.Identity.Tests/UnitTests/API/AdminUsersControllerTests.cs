@@ -1,5 +1,6 @@
 ﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text.Json;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -95,8 +96,8 @@ public class AdminUsersControllerTests
     public async Task GetManagers_ShouldReturnOkWithManagersList()
     {
         // Arrange
-        var managerDto = CreateManagedUserDto(Guid.NewGuid(), "manager@gmail.com", "manager");
-        var list = new List<ManagedUserDto> { managerDto };
+        var managerId = Guid.NewGuid().ToString();
+        var list = new List<ManagerOptionDto> { new(managerId, "manager@gmail.com", "Manager One", true) };
 
         _senderMock
             .Setup(s => s.Send(It.IsAny<GetManagersQuery>(), It.IsAny<CancellationToken>()))
@@ -108,8 +109,15 @@ public class AdminUsersControllerTests
         // Assert
         var okResult = Assert.IsType<OkObjectResult>(result);
         okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
-        var response = Assert.IsType<ApiResponse<IReadOnlyList<ManagedUserDto>>>(okResult.Value);
+        var response = Assert.IsType<ApiResponse<IReadOnlyList<ManagerOptionDto>>>(okResult.Value);
         response.Data!.Should().HaveCount(1);
+        var item = JsonDocument.Parse(JsonSerializer.Serialize(response, new JsonSerializerOptions(JsonSerializerDefaults.Web)))
+            .RootElement.GetProperty("data")[0];
+        item.TryGetProperty("role", out _).Should().BeFalse();
+        item.TryGetProperty("createdAt", out _).Should().BeFalse();
+        item.TryGetProperty("roleName", out _).Should().BeFalse();
+        item.GetProperty("userId").GetString().Should().Be(managerId);
+        item.GetProperty("isActive").GetBoolean().Should().BeTrue();
     }
 
     /// <summary>

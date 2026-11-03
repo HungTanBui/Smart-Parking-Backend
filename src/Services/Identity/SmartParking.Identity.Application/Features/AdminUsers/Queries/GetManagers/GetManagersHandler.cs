@@ -8,7 +8,7 @@ namespace SmartParking.Identity.Application.Features.AdminUsers.Queries.GetManag
 /// <summary>
 /// Handler xử lý query lấy danh sách tất cả tài khoản có vai trò Quản lý (Manager).
 /// </summary>
-public class GetManagersHandler : IRequestHandler<GetManagersQuery, IReadOnlyList<ManagedUserDto>>
+public class GetManagersHandler : IRequestHandler<GetManagersQuery, IReadOnlyList<ManagerOptionDto>>
 {
     private readonly IUserRepository _userRepository;
 
@@ -24,19 +24,15 @@ public class GetManagersHandler : IRequestHandler<GetManagersQuery, IReadOnlyLis
     /// <summary>
     /// Thực thi lấy tất cả người dùng có vai trò Manager và chuyển sang DTO.
     /// </summary>
-    public async Task<IReadOnlyList<ManagedUserDto>> Handle(GetManagersQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ManagerOptionDto>> Handle(GetManagersQuery request, CancellationToken cancellationToken)
     {
         var users = await _userRepository.GetByRoleNameAsync(Roles.Manager, request.IsActiveOnly, cancellationToken);
 
-        return users.Select(u => new ManagedUserDto(
+        return users.Select(u => new ManagerOptionDto(
             u.UserId.ToString(),
             u.Email,
             u.FullName,
-            u.PhoneNumber,
-            u.Role?.RoleName?.ToLowerInvariant() ?? "manager",
-            u.Status,
-            u.AvatarUrl,
-            u.CreatedAt
+            u.Status
         )).ToList();
     }
 }

@@ -67,7 +67,9 @@ public class SessionAndLegacyFlowTests : ApiTestBase
         Assert.NotEqual(login.Data.RefreshToken, refreshed.Data!.RefreshToken);
         Assert.NotEqual(login.Data.AccessToken, refreshed.Data.AccessToken);
         Assert.Equal(login.Data.User.UserId, refreshed.Data.User.UserId);
-        Assert.Equal(86400, refreshed.Data.ExpiresIn);
+        // The lifetime comes from JwtSettings:ExpiryMinutes (differs per .env), so compare with the login instead of a fixed number
+        Assert.True(refreshed.Data.ExpiresIn > 0);
+        Assert.Equal(login.Data.ExpiresIn, refreshed.Data.ExpiresIn);
 
         var reused = await PostAsync<LoginData>("/api/auth/refresh-token", new { refreshToken = login.Data.RefreshToken });
         Assert.Equal(HttpStatusCode.Unauthorized, reused.Status);
