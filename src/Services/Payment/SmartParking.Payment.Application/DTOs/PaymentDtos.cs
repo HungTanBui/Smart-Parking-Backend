@@ -1,0 +1,83 @@
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+
+namespace SmartParking.Payment.Application.DTOs;
+
+/// <summary>
+/// Data transfer object representing a payment transaction.
+/// </summary>
+public record PaymentTransactionDto(
+    Guid Id,
+    string TransactionReference,
+    string? OrderReferenceId,
+    Guid? UserId,
+    decimal Amount,
+    PaymentMethod PaymentMethod,
+    PaymentType PaymentType,
+    PaymentStatus Status,
+    string OrderInfo,
+    string? VnpayTransactionNo,
+    string? BankCode,
+    string? BankTranNo,
+    string? CardType,
+    string? VnpayResponseCode,
+    DateTime? PayDate,
+    string? FailureReason,
+    DateTime CreatedAt,
+    DateTime? UpdatedAt)
+{
+    /// <summary>
+    /// Maps a PaymentTransaction entity to a PaymentTransactionDto.
+    /// </summary>
+    /// <param name="entity">Source entity.</param>
+    /// <returns>Mapped DTO.</returns>
+    public static PaymentTransactionDto FromEntity(PaymentTransaction entity)
+    {
+        return new PaymentTransactionDto(
+            entity.Id,
+            entity.TransactionReference,
+            entity.OrderReferenceId,
+            entity.UserId,
+            entity.Amount,
+            entity.PaymentMethod,
+            entity.PaymentType,
+            entity.Status,
+            entity.OrderInfo,
+            entity.VnpayTransactionNo,
+            entity.BankCode,
+            entity.BankTranNo,
+            entity.CardType,
+            entity.VnpayResponseCode,
+            entity.PayDate,
+            entity.FailureReason,
+            entity.CreatedAt,
+            entity.UpdatedAt);
+    }
+}
+
+/// <summary>
+/// Response returned after successfully generating a VNPAY payment gateway URL.
+/// </summary>
+public record CreatePaymentUrlResponseDto(
+    Guid PaymentId,
+    string TransactionReference,
+    string PaymentUrl,
+    decimal Amount,
+    string OrderInfo);
+
+/// <summary>
+/// Response returned for VNPAY IPN webhook requests.
+/// </summary>
+public record VnpayIpnResponseDto(
+    string RspCode,
+    string Message);
+
+/// <summary>
+/// Paginated list of payment transactions.
+/// </summary>
+public record PagedPaymentHistoryDto(
+    IReadOnlyList<PaymentTransactionDto> Items,
+    int TotalCount,
+    int Page,
+    int PageSize);
+

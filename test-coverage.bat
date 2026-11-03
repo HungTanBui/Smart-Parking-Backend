@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 title Smart Parking - Test and Code Coverage Runner
 echo =====================================================================
 echo    SMART PARKING SYSTEM - UNIT TEST AND CODE COVERAGE (TARGET: 90%+)
@@ -34,6 +34,12 @@ if %ERRORLEVEL% NEQ 0 (
 dotnet test tests/SmartParking.Session.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Session -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Session.Tests that bai!
+    exit /b %ERRORLEVEL%
+)
+
+dotnet test tests/SmartParking.Payment.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Payment -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Co test case trong SmartParking.Payment.Tests that bai!
     exit /b %ERRORLEVEL%
 )
 

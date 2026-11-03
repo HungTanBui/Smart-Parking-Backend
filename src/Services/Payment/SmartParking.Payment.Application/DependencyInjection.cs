@@ -1,0 +1,27 @@
+using System.Reflection;
+using FluentValidation;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace SmartParking.Payment.Application;
+
+/// <summary>
+/// Extension methods for registering Payment Application services.
+/// </summary>
+public static class DependencyInjection
+{
+    /// <summary>
+    /// Adds Payment Application dependencies including MediatR and FluentValidation.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The configured service collection.</returns>
+    public static IServiceCollection AddPaymentApplication(this IServiceCollection services)
+    {
+        var assembly = Assembly.GetExecutingAssembly();
+
+        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(assembly));
+        services.AddValidatorsFromAssembly(assembly);
+
+        return services;
+    }
+}
+

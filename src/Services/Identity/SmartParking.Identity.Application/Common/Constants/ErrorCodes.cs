@@ -3,208 +3,171 @@ using SmartParking.Shared.Contracts.Errors;
 namespace SmartParking.Identity.Application.Common.Constants;
 
 /// <summary>
-/// Centralized machine-readable error code constants adhering to UPPER_SNAKE_CASE naming convention.
-/// Acts as the single source of truth for the entire Identity service.
+/// Centralized machine-readable error code constants and message imports.
+/// Follows Phương án 2: UPPER_SNAKE_CASE naming convention (CODE_... and MSG_...).
+/// Acts as the single source of truth (Entry Point) for the entire Identity service.
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S2068:Hardcoded credentials", Justification = "Error and validation message constants")]
 public static class ErrorCodes
 {
+    // ==========================================
+    // 1. MÃ LỖI ĐỊNH DANH (MACHINE-READABLE ERROR CODES - UPPER_SNAKE_CASE)
+    // ==========================================
     // General / Validation
-    public const string ValidationFailed = CommonErrorCodes.ValidationError;
-    public const string UnexpectedError = CommonErrorCodes.UnexpectedError;
-    public const string NotFound = CommonErrorCodes.NotFound;
-    public const string Conflict = CommonErrorCodes.Conflict;
-    public const string Unauthorized = CommonErrorCodes.Unauthorized;
-    public const string Forbidden = CommonErrorCodes.Forbidden;
-    public const string BadRequest = CommonErrorCodes.BadRequest;
-    public const string TooManyRequests = CommonErrorCodes.RateLimited;
-    public const string ServiceUnavailable = CommonErrorCodes.ServiceUnavailable;
-    public const string StorageUnavailable = "STORAGE_UNAVAILABLE";
+    public const string CODE_VALIDATION_FAILED = CommonErrorCodes.ValidationError;
+    public const string CODE_UNEXPECTED_ERROR = CommonErrorCodes.UnexpectedError;
+    public const string CODE_NOT_FOUND = CommonErrorCodes.NotFound;
+    public const string CODE_CONFLICT = CommonErrorCodes.Conflict;
+    public const string CODE_UNAUTHORIZED = CommonErrorCodes.Unauthorized;
+    public const string CODE_FORBIDDEN = CommonErrorCodes.Forbidden;
+    public const string CODE_BAD_REQUEST = CommonErrorCodes.BadRequest;
+    public const string CODE_TOO_MANY_REQUESTS = CommonErrorCodes.RateLimited;
+    public const string CODE_SERVICE_UNAVAILABLE = CommonErrorCodes.ServiceUnavailable;
+    public const string CODE_STORAGE_UNAVAILABLE = "STORAGE_UNAVAILABLE";
 
     // Authentication Errors
-    public const string InvalidCredentials = "AUTH_INVALID_CREDENTIALS";
-    public const string EmailAlreadyInUse = "EMAIL_IN_USE";
-    public const string EmailNotVerified = "AUTH_EMAIL_NOT_VERIFIED";
-    public const string EmailAlreadyVerified = "AUTH_EMAIL_ALREADY_VERIFIED";
-    public const string AccountDeactivated = "AUTH_ACCOUNT_DEACTIVATED";
-    public const string AccountLocked = "AUTH_ACCOUNT_LOCKED";
-    public const string UserNotFound = "USER_NOT_FOUND";
-    public const string RoleNotFound = "AUTH_ROLE_NOT_FOUND";
-    public const string PasswordNotSet = "AUTH_PASSWORD_NOT_SET";
+    public const string CODE_INVALID_CREDENTIALS = "AUTH_INVALID_CREDENTIALS";
+    public const string CODE_EMAIL_ALREADY_IN_USE = "EMAIL_IN_USE";
+    public const string CODE_EMAIL_NOT_VERIFIED = "AUTH_EMAIL_NOT_VERIFIED";
+    public const string CODE_EMAIL_ALREADY_VERIFIED = "AUTH_EMAIL_ALREADY_VERIFIED";
+    public const string CODE_ACCOUNT_DEACTIVATED = "AUTH_ACCOUNT_DEACTIVATED";
+    public const string CODE_ACCOUNT_LOCKED = "AUTH_ACCOUNT_LOCKED";
+    public const string CODE_USER_NOT_FOUND = "USER_NOT_FOUND";
+    public const string CODE_ROLE_NOT_FOUND = "AUTH_ROLE_NOT_FOUND";
+    public const string CODE_PASSWORD_NOT_SET = "AUTH_PASSWORD_NOT_SET";
 
     // Verification Code Errors
-    public const string VerificationCodeInvalidOrExpired = "AUTH_CODE_INVALID";
-    public const string VerificationCodeFailedToSend = "AUTH_CODE_SEND_FAILED";
-    public const string VerificationCodeTooManyAttempts = "AUTH_CODE_TOO_MANY_ATTEMPTS";
-    public const string VerificationCodeTooManySends = "AUTH_CODE_TOO_MANY_SENDS";
-    public const string VerificationCodeResendTooSoon = "AUTH_CODE_RESEND_TOO_SOON";
+    public const string CODE_VERIFICATION_CODE_INVALID_OR_EXPIRED = "AUTH_CODE_INVALID";
+    public const string CODE_VERIFICATION_CODE_FAILED_TO_SEND = "AUTH_CODE_SEND_FAILED";
+    public const string CODE_VERIFICATION_CODE_TOO_MANY_ATTEMPTS = "AUTH_CODE_TOO_MANY_ATTEMPTS";
+    public const string CODE_VERIFICATION_CODE_TOO_MANY_SENDS = "AUTH_CODE_TOO_MANY_SENDS";
+    public const string CODE_VERIFICATION_CODE_RESEND_TOO_SOON = "AUTH_CODE_RESEND_TOO_SOON";
 
     // Refresh Token & External Sign-In
-    public const string RefreshTokenInvalid = "AUTH_REFRESH_TOKEN_INVALID";
-    public const string GoogleTokenInvalid = "AUTH_GOOGLE_TOKEN_INVALID";
-    public const string GoogleNotConfigured = "AUTH_GOOGLE_NOT_CONFIGURED";
-    public const string GoogleEmailNotVerified = "AUTH_GOOGLE_EMAIL_NOT_VERIFIED";
-    public const string VneidTokenInvalid = "AUTH_VNEID_TOKEN_INVALID";
-    public const string VneidNotConfigured = "AUTH_VNEID_NOT_CONFIGURED";
-    public const string VneidTicketExpired = "AUTH_VNEID_TICKET_EXPIRED";
-    public const string VneidAlreadyLinked = "AUTH_VNEID_ALREADY_LINKED";
+    public const string CODE_REFRESH_TOKEN_INVALID = "AUTH_REFRESH_TOKEN_INVALID";
+    public const string CODE_GOOGLE_TOKEN_INVALID = "AUTH_GOOGLE_TOKEN_INVALID";
+    public const string CODE_GOOGLE_NOT_CONFIGURED = "AUTH_GOOGLE_NOT_CONFIGURED";
+    public const string CODE_GOOGLE_EMAIL_NOT_VERIFIED = "AUTH_GOOGLE_EMAIL_NOT_VERIFIED";
+    public const string CODE_VNEID_TOKEN_INVALID = "AUTH_VNEID_TOKEN_INVALID";
+    public const string CODE_VNEID_NOT_CONFIGURED = "AUTH_VNEID_NOT_CONFIGURED";
+    public const string CODE_VNEID_TICKET_EXPIRED = "AUTH_VNEID_TICKET_EXPIRED";
+    public const string CODE_VNEID_ALREADY_LINKED = "AUTH_VNEID_ALREADY_LINKED";
 
     // Safeguards & Handover
-    public const string SelfActionForbidden = "SELF_ACTION_FORBIDDEN";
-    public const string HandoverRequired = "HANDOVER_REQUIRED";
+    public const string CODE_SELF_ACTION_FORBIDDEN = "SELF_ACTION_FORBIDDEN";
+    public const string CODE_HANDOVER_REQUIRED = "HANDOVER_REQUIRED";
 
     // Session Errors
-    public const string SessionTerminated = "SESSION_TERMINATED";
-    public const string SessionExpiredOrInvalid = "SESSION_EXPIRED_OR_INVALID";
-}
+    public const string CODE_SESSION_TERMINATED = "SESSION_TERMINATED";
+    public const string CODE_SESSION_EXPIRED_OR_INVALID = "SESSION_EXPIRED_OR_INVALID";
 
-/// <summary>
-/// Centralized Vietnamese messages for authentication, registration, password lifecycle, and sessions.
-/// Every message shown to end users is Vietnamese, ends with a period and says what to do next;
-/// clients should branch on <see cref="ErrorCodes"/>, never on these texts.
-/// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage("SonarQube", "S2068:Hardcoded credentials", Justification = "Error and validation message constants")]
-public static class AuthMessages
-{
-    // Full Name
-    public const string FullNameRequired = "Vui lòng nhập họ tên.";
-    public const string FullNameMinLength = "Họ tên phải có ít nhất 6 ký tự.";
-    public const string FullNameMaxLength = "Họ tên không được dài quá 200 ký tự.";
 
-    // Email
-    public const string EmailRequired = "Vui lòng nhập email.";
-    public const string EmailInvalidFormat = "Email không đúng định dạng.";
-    public const string EmailDomainNotSupported = "Chỉ hỗ trợ email Google (@gmail.com, @googlemail.com) và Microsoft (@outlook.com, @hotmail.com, @live.com, @msn.com).";
-    public const string EmailAlreadyInUse = "Email này đã được sử dụng. Vui lòng dùng email khác.";
-    public const string EmailNotVerified = "Email chưa được xác thực. Vui lòng xác thực email trước khi đăng nhập.";
-    public const string EmailAlreadyVerified = "Email đã được xác thực trước đó.";
+    // ==========================================
+    // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
+    // ==========================================
+    public const string MSG_REGISTRATION_SUCCESS = AuthMessages.RegistrationSuccess;
+    public const string MSG_VERIFICATION_SUCCESS = AuthMessages.VerificationSuccess;
+    public const string MSG_RESEND_CODE_SUCCESS = AuthMessages.ResendCodeSuccess;
+    public const string MSG_LOGIN_SUCCESS = AuthMessages.LoginSuccess;
+    public const string MSG_TOKEN_REFRESH_SUCCESS = AuthMessages.TokenRefreshSuccess;
+    public const string MSG_PASSWORD_RESET_CODE_SENT = AuthMessages.PasswordResetCodeSent;
+    public const string MSG_PASSWORD_RESET_CODE_VALID = AuthMessages.PasswordResetCodeValid;
+    public const string MSG_PASSWORD_RESET_SUCCESS = AuthMessages.PasswordResetSuccess;
+    public const string MSG_PASSWORD_CHANGE_SUCCESS = AuthMessages.PasswordChangeSuccess;
+    public const string MSG_LOGOUT_SUCCESS = AuthMessages.LogoutSuccess;
 
-    // Password
-    public const string PasswordRequired = "Vui lòng nhập mật khẩu.";
-    public const string PasswordMinLength = "Mật khẩu phải có ít nhất 8 ký tự.";
-    public const string PasswordRequiresUppercase = "Mật khẩu phải có ít nhất 1 chữ hoa.";
-    public const string PasswordRequiresLowercase = "Mật khẩu phải có ít nhất 1 chữ thường.";
-    public const string PasswordRequiresDigit = "Mật khẩu phải có ít nhất 1 chữ số.";
-    public const string PasswordRequiresSpecial = "Mật khẩu phải có ít nhất 1 ký tự đặc biệt.";
-    public const string ConfirmPasswordRequired = "Vui lòng nhập lại mật khẩu.";
-    public const string ConfirmPasswordMismatch = "Mật khẩu nhập lại không khớp.";
+    public const string MSG_PROFILE_RETRIEVED_SUCCESS = UserMessages.ProfileRetrievedSuccess;
+    public const string MSG_PROFILE_UPDATED_SUCCESS = UserMessages.ProfileUpdatedSuccess;
+    public const string MSG_STAFF_LIST_RETRIEVED_SUCCESS = UserMessages.StaffListRetrievedSuccess;
+    public const string MSG_STAFF_PROFILE_UPDATED_SUCCESS = UserMessages.StaffProfileUpdatedSuccess;
 
-    // Verification Code
-    public const string VerificationCodeRequired = "Vui lòng nhập mã xác thực.";
-    public const string VerificationCodeExactLength = "Mã xác thực phải gồm đúng 6 chữ số.";
-    public const string VerificationCodeNumericOnly = "Mã xác thực chỉ được chứa chữ số.";
-    public const string VerificationCodeInvalidOrExpired = "Mã xác thực không đúng hoặc đã hết hạn.";
-    public const string VerificationCodeTooManyAttempts = "Mã xác thực đã bị vô hiệu hóa do nhập sai quá nhiều lần. Vui lòng yêu cầu mã mới.";
+    public const string MSG_USER_LIST_RETRIEVED_SUCCESS = AdminUserMessages.UserListRetrievedSuccess;
+    public const string MSG_MANAGER_LIST_RETRIEVED_SUCCESS = AdminUserMessages.ManagerListRetrievedSuccess;
+    public const string MSG_USER_STATS_RETRIEVED_SUCCESS = AdminUserMessages.UserStatsRetrievedSuccess;
+    public const string MSG_USER_DETAILS_RETRIEVED_SUCCESS = AdminUserMessages.UserDetailsRetrievedSuccess;
+    public const string MSG_USER_CREATED_SUCCESS = AdminUserMessages.UserCreatedSuccess;
+    public const string MSG_USER_ROLE_UPDATED_SUCCESS = AdminUserMessages.UserRoleUpdatedSuccess;
+    public const string MSG_USER_ACTIVATED_SUCCESS = AdminUserMessages.UserActivatedSuccess;
+    public const string MSG_USER_DEACTIVATED_SUCCESS = AdminUserMessages.UserDeactivatedSuccess;
+    public const string MSG_USER_DELETED_SUCCESS = AdminUserMessages.UserDeletedSuccess;
 
-    // Account & Credentials
-    public const string InvalidCredentials = "Email hoặc mật khẩu không chính xác.";
-    public const string AccountDeactivated = "Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.";
-    public const string AccountLocked = "Tài khoản đã bị tạm khóa do nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.";
-    public const string UserNotFound = "Không tìm thấy tài khoản.";
-    public const string DefaultRoleNotFound = "Hệ thống chưa sẵn sàng để tạo tài khoản. Vui lòng thử lại sau hoặc liên hệ quản trị viên.";
-    public const string RoleNotFound = "Không tìm thấy vai trò.";
-    public const string PasswordNotSet = "Tài khoản này được tạo bằng Google hoặc VNeID và chưa có mật khẩu. Vui lòng đăng nhập bằng Google/VNeID hoặc dùng Quên mật khẩu để đặt mật khẩu.";
-    public const string ChangePasswordNotSet = "Tài khoản của bạn chưa có mật khẩu. Vui lòng dùng Quên mật khẩu để đặt mật khẩu.";
 
-    // Google Sign-In
-    public const string GoogleIdTokenRequired = "Thiếu thông tin đăng nhập Google. Vui lòng thử lại.";
-    public const string GoogleTokenInvalid = "Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.";
-    public const string GoogleEmailNotVerified = "Email Google của bạn chưa được xác thực. Vui lòng xác thực email với Google rồi thử lại.";
-    public const string GoogleLoginNotConfigured = "Đăng nhập Google chưa được cấu hình trên máy chủ. Vui lòng đăng nhập bằng email và mật khẩu, hoặc liên hệ quản trị viên.";
+    // ==========================================
+    // 3. IMPORT THÔNG ĐIỆP LỖI / NGOẠI LỆ (ERROR & EXCEPTION MESSAGES - UPPER_SNAKE_CASE)
+    // ==========================================
+    public const string MSG_VALIDATION_FAILED = CommonMessages.ValidationFailed;
+    public const string MSG_DATABASE_OPERATION_FAILED = CommonMessages.DatabaseOperationFailed;
+    public const string MSG_UNEXPECTED_ERROR = CommonMessages.UnexpectedError;
 
-    // Refresh Token
-    public const string RefreshTokenRequired = "Thiếu mã làm mới phiên đăng nhập. Vui lòng đăng nhập lại.";
-    public const string RefreshTokenInvalid = "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
+    public const string MSG_INVALID_CREDENTIALS = AuthMessages.InvalidCredentials;
+    public const string MSG_ACCOUNT_DEACTIVATED = AuthMessages.AccountDeactivated;
+    public const string MSG_ACCOUNT_LOCKED = AuthMessages.AccountLocked;
+    public const string MSG_USER_NOT_FOUND = AuthMessages.UserNotFound;
+    public const string MSG_DEFAULT_ROLE_NOT_FOUND = AuthMessages.DefaultRoleNotFound;
+    public const string MSG_ROLE_NOT_FOUND = AuthMessages.RoleNotFound;
+    public const string MSG_PASSWORD_NOT_SET = AuthMessages.PasswordNotSet;
+    public const string MSG_EMAIL_ALREADY_IN_USE = AuthMessages.EmailAlreadyInUse;
+    public const string MSG_EMAIL_NOT_VERIFIED = AuthMessages.EmailNotVerified;
+    public const string MSG_EMAIL_ALREADY_VERIFIED = AuthMessages.EmailAlreadyVerified;
+    public const string MSG_REFRESH_TOKEN_INVALID = AuthMessages.RefreshTokenInvalid;
+    public const string MSG_GOOGLE_TOKEN_INVALID = AuthMessages.GoogleTokenInvalid;
+    public const string MSG_GOOGLE_LOGIN_NOT_CONFIGURED = AuthMessages.GoogleLoginNotConfigured;
+    public const string MSG_SESSION_TERMINATED = AuthMessages.SessionTerminated;
+    public const string MSG_UNAUTHORIZED_ACCESS = AuthMessages.UnauthorizedAccess;
+    public const string MSG_FORBIDDEN_ACCESS = AuthMessages.ForbiddenAccess;
+    public const string MSG_VNEID_TOKEN_INVALID = AuthMessages.VneidTokenInvalid;
+    public const string MSG_VNEID_LOGIN_NOT_CONFIGURED = AuthMessages.VneidLoginNotConfigured;
+    public const string MSG_VNEID_TICKET_EXPIRED = AuthMessages.VneidTicketExpired;
+    public const string MSG_VNEID_ALREADY_LINKED = AuthMessages.VneidAlreadyLinked;
 
-    // Session
-    public const string SessionTerminated = "Tài khoản của bạn đã được đăng nhập từ một thiết bị hoặc vị trí khác. Phiên làm việc này đã kết thúc.";
-    public const string UnauthorizedAccess = "Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
-    public const string ForbiddenAccess = "Bạn không có quyền thực hiện thao tác này.";
+    public const string MSG_SELF_DELETION_FORBIDDEN = AdminUserMessages.SelfDeletionForbidden;
+    public const string MSG_SELF_DEACTIVATION_FORBIDDEN = AdminUserMessages.SelfDeactivationForbidden;
+    public const string MSG_SELF_DEMOTION_FORBIDDEN = AdminUserMessages.SelfDemotionForbidden;
+    public const string MSG_HANDOVER_REQUIRED = AdminUserMessages.HandoverRequired;
 
-    // VNeID Sign-In
-    public const string VneidCodeRequired = "Thiếu thông tin đăng nhập VNeID. Vui lòng thử lại.";
-    public const string VneidTokenInvalid = "Phiên đăng nhập VNeID không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.";
-    public const string VneidLoginNotConfigured = "Đăng nhập VNeID chưa được cấu hình trên máy chủ. Vui lòng dùng cách đăng nhập khác.";
-    public const string VneidTicketExpired = "Phiên đăng nhập VNeID đã hết hạn. Vui lòng đăng nhập VNeID lại.";
-    public const string VneidEmailRequired = "Vui lòng thiết lập email cho tài khoản SPACEIN.";
-    public const string VneidEmailCodeSent = "Đã gửi mã xác minh 6 số tới email của bạn.";
-    public const string VneidEmailCodeInvalid = "Mã xác minh không đúng hoặc đã hết hạn.";
-    public const string VneidEmailCodeTooManyAttempts = "Nhập sai mã quá 5 lần. Vui lòng đăng nhập VNeID lại.";
-    public const string VneidEmailCodeResendWait = "Vui lòng chờ {0} giây rồi gửi lại mã.";
-    public const string VneidEmailCodeTooManySends = "Đã gửi mã quá 5 lần. Vui lòng đăng nhập VNeID lại.";
-    public const string TooManyRequests = "Thao tác quá nhanh. Vui lòng thử lại sau ít phút.";
-    public const string VneidAlreadyLinked = "Tài khoản VNeID này đã liên kết với một tài khoản khác.";
-    public const string VneidLinkedSuccess = "Đã liên kết VNeID với tài khoản.";
 
-    // Success Messages
-    public const string RegistrationSuccess = "Đăng ký thành công. Vui lòng kiểm tra email để lấy mã xác thực 6 số.";
-    public const string VerificationSuccess = "Xác thực email thành công. Bạn có thể đăng nhập ngay.";
-    public const string ResendCodeSuccess = "Đã gửi mã xác thực mới tới email của bạn.";
-    public const string LoginSuccess = "Đăng nhập thành công.";
-    public const string TokenRefreshSuccess = "Đã làm mới phiên đăng nhập.";
-    public const string PasswordResetCodeSent = "Nếu email đã đăng ký, mã đặt lại mật khẩu đã được gửi tới email đó.";
-    public const string PasswordResetCodeValid = "Mã xác thực hợp lệ.";
-    public const string PasswordResetSuccess = "Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.";
-    public const string PasswordChangeSuccess = "Đổi mật khẩu thành công.";
-    public const string LogoutSuccess = "Đăng xuất thành công.";
-}
+    // ==========================================
+    // 4. BACKWARD COMPATIBILITY ALIASES
+    // ==========================================
+    public const string ValidationFailed = CODE_VALIDATION_FAILED;
+    public const string UnexpectedError = CODE_UNEXPECTED_ERROR;
+    public const string NotFound = CODE_NOT_FOUND;
+    public const string Conflict = CODE_CONFLICT;
+    public const string Unauthorized = CODE_UNAUTHORIZED;
+    public const string Forbidden = CODE_FORBIDDEN;
+    public const string BadRequest = CODE_BAD_REQUEST;
+    public const string TooManyRequests = CODE_TOO_MANY_REQUESTS;
+    public const string ServiceUnavailable = CODE_SERVICE_UNAVAILABLE;
+    public const string StorageUnavailable = CODE_STORAGE_UNAVAILABLE;
 
-/// <summary>
-/// Centralized Vietnamese messages for user profile management and password changes.
-/// </summary>
-public static class UserMessages
-{
-    public const string ProfileRetrievedSuccess = "Lấy thông tin tài khoản thành công.";
-    public const string ProfileUpdatedSuccess = "Cập nhật thông tin tài khoản thành công.";
-    public const string StaffListRetrievedSuccess = "Lấy danh sách nhân viên vận hành thành công.";
-    public const string StaffProfileUpdatedSuccess = "Cập nhật thông tin nhân viên thành công.";
-    public const string OnlyStaffCanBeManaged = "Quản lý bãi chỉ được cập nhật tài khoản nhân viên.";
-    public const string InvalidAvatarUrl = "Đường dẫn ảnh đại diện phải là liên kết HTTPS hợp lệ.";
-    public const string UnsupportedImageFormat = "Định dạng ảnh không được hỗ trợ. Vui lòng dùng ảnh JPEG, PNG, GIF hoặc WebP.";
-    public const string ImageStorageFailed = "Chưa lưu được ảnh lúc này. Vui lòng thử lại sau.";
-    public const string InvalidAvatarData = "Dữ liệu ảnh đại diện không hợp lệ. Vui lòng chọn lại ảnh.";
-    public const string AvatarTooLarge = "Ảnh đại diện không được lớn hơn 5 MB.";
-    public const string FullNameMinLength = "Họ tên phải có ít nhất 2 ký tự.";
-    public const string PhoneNumberInvalid = "Số điện thoại phải gồm 8 đến 15 chữ số.";
-    public const string EmailMaxLength = "Email không được dài quá 256 ký tự.";
-    public const string UserIdRequired = "Thiếu mã tài khoản. Vui lòng đăng nhập lại.";
-    public const string CurrentPasswordRequired = "Vui lòng nhập mật khẩu hiện tại.";
-    public const string CurrentPasswordIncorrect = "Mật khẩu hiện tại không chính xác.";
-    public const string NewPasswordCannotBeSame = "Mật khẩu mới phải khác mật khẩu hiện tại.";
-    public const string PasswordChangeSuccess = "Đổi mật khẩu thành công.";
-}
+    public const string InvalidCredentials = CODE_INVALID_CREDENTIALS;
+    public const string EmailAlreadyInUse = CODE_EMAIL_ALREADY_IN_USE;
+    public const string EmailNotVerified = CODE_EMAIL_NOT_VERIFIED;
+    public const string EmailAlreadyVerified = CODE_EMAIL_ALREADY_VERIFIED;
+    public const string AccountDeactivated = CODE_ACCOUNT_DEACTIVATED;
+    public const string AccountLocked = CODE_ACCOUNT_LOCKED;
+    public const string UserNotFound = CODE_USER_NOT_FOUND;
+    public const string RoleNotFound = CODE_ROLE_NOT_FOUND;
+    public const string PasswordNotSet = CODE_PASSWORD_NOT_SET;
 
-/// <summary>
-/// Centralized Vietnamese messages for administrative account management operations and safeguards.
-/// </summary>
-public static class AdminUserMessages
-{
-    public const string UserListRetrievedSuccess = "Lấy danh sách tài khoản thành công.";
-    public const string ManagerListRetrievedSuccess = "Lấy danh sách quản lý bãi thành công.";
-    public const string UserStatsRetrievedSuccess = "Lấy thống kê tài khoản thành công.";
-    public const string UserDetailsRetrievedSuccess = "Lấy thông tin tài khoản thành công.";
-    public const string UserCreatedSuccess = "Tạo tài khoản thành công.";
-    public const string UserRoleUpdatedSuccess = "Cập nhật vai trò thành công.";
-    public const string UserActivatedSuccess = "Đã kích hoạt tài khoản.";
-    public const string UserDeactivatedSuccess = "Đã vô hiệu hóa tài khoản.";
-    public const string UserDeletedSuccess = "Đã xóa tài khoản.";
-    public const string UserIdRequired = "Thiếu mã tài khoản.";
-    public const string RoleRequired = "Vui lòng chọn vai trò.";
-    public const string RoleInvalid = "Vai trò phải là một trong: admin, manager, staff, user.";
-    public const string SelfDeletionForbidden = "Bạn không thể xóa tài khoản quản trị của chính mình.";
-    public const string SelfDeactivationForbidden = "Bạn không thể vô hiệu hóa tài khoản quản trị của chính mình.";
-    public const string SelfDemotionForbidden = "Bạn không thể hạ vai trò quản trị của chính mình khi đang đăng nhập.";
-    public const string HandoverRequired = "Cần bàn giao công việc trước khi xóa tài khoản này.";
-}
+    public const string VerificationCodeInvalidOrExpired = CODE_VERIFICATION_CODE_INVALID_OR_EXPIRED;
+    public const string VerificationCodeFailedToSend = CODE_VERIFICATION_CODE_FAILED_TO_SEND;
+    public const string VerificationCodeTooManyAttempts = CODE_VERIFICATION_CODE_TOO_MANY_ATTEMPTS;
+    public const string VerificationCodeTooManySends = CODE_VERIFICATION_CODE_TOO_MANY_SENDS;
+    public const string VerificationCodeResendTooSoon = CODE_VERIFICATION_CODE_RESEND_TOO_SOON;
 
-/// <summary>
-/// Centralized Vietnamese messages produced by the global exception handler and request binding.
-/// </summary>
-public static class CommonMessages
-{
-    public const string ValidationFailed = "Dữ liệu không hợp lệ. Vui lòng kiểm tra lại.";
-    public const string InvalidInputValue = "Giá trị nhập không hợp lệ.";
-    public const string NotImplemented = "Chức năng này chưa được hỗ trợ.";
-    public const string DatabaseOperationFailed = "Không lưu được dữ liệu. Vui lòng kiểm tra lại thông tin và thử lại.";
-    public const string UnexpectedError = "Đã có lỗi xảy ra. Vui lòng thử lại sau.";
+    public const string RefreshTokenInvalid = CODE_REFRESH_TOKEN_INVALID;
+    public const string GoogleTokenInvalid = CODE_GOOGLE_TOKEN_INVALID;
+    public const string GoogleNotConfigured = CODE_GOOGLE_NOT_CONFIGURED;
+    public const string GoogleEmailNotVerified = CODE_GOOGLE_EMAIL_NOT_VERIFIED;
+    public const string VneidTokenInvalid = CODE_VNEID_TOKEN_INVALID;
+    public const string VneidNotConfigured = CODE_VNEID_NOT_CONFIGURED;
+    public const string VneidTicketExpired = CODE_VNEID_TICKET_EXPIRED;
+    public const string VneidAlreadyLinked = CODE_VNEID_ALREADY_LINKED;
+
+    public const string SelfActionForbidden = CODE_SELF_ACTION_FORBIDDEN;
+    public const string HandoverRequired = CODE_HANDOVER_REQUIRED;
+
+    public const string SessionTerminated = CODE_SESSION_TERMINATED;
+    public const string SessionExpiredOrInvalid = CODE_SESSION_EXPIRED_OR_INVALID;
 }

@@ -1,0 +1,64 @@
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+
+namespace SmartParking.Payment.Domain.Interfaces;
+
+/// <summary>
+/// Repository interface for managing PaymentTransaction entities.
+/// </summary>
+public interface IPaymentRepository
+{
+    /// <summary>
+    /// Gets a payment transaction by its primary key ID.
+    /// </summary>
+    /// <param name="id">The transaction GUID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The transaction if found, otherwise null.</returns>
+    Task<PaymentTransaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets a payment transaction by its unique external reference (vnp_TxnRef).
+    /// </summary>
+    /// <param name="transactionReference">Gateway reference code.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The transaction if found, otherwise null.</returns>
+    Task<PaymentTransaction?> GetByReferenceAsync(string transactionReference, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the most recent payment transaction associated with a business entity reference (e.g., SessionId).
+    /// </summary>
+    /// <param name="orderReferenceId">The business reference ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The transaction if found, otherwise null.</returns>
+    Task<PaymentTransaction?> GetByOrderReferenceIdAsync(string orderReferenceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets paginated payment transactions for a specific user.
+    /// </summary>
+    /// <param name="userId">The user GUID.</param>
+    /// <param name="status">Optional status filter.</param>
+    /// <param name="page">1-based page index.</param>
+    /// <param name="pageSize">Number of items per page.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A tuple of items and total count.</returns>
+    Task<(IReadOnlyList<PaymentTransaction> Items, int TotalCount)> GetByUserIdPagedAsync(
+        Guid userId,
+        PaymentStatus? status,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Adds a new payment transaction to tracking.
+    /// </summary>
+    /// <param name="transaction">The transaction entity to add.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task AddAsync(PaymentTransaction transaction, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Updates an existing payment transaction.
+    /// </summary>
+    /// <param name="transaction">The transaction entity to update.</param>
+    void Update(PaymentTransaction transaction);
+}
+

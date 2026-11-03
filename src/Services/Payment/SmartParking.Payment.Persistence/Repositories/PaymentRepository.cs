@@ -1,0 +1,116 @@
+using Microsoft.EntityFrameworkCore;
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Payment.Persistence.Context;
+
+namespace SmartParking.Payment.Persistence.Repositories;
+
+/// <summary>
+/// Repository implementation for PaymentTransaction entities using Entity Framework Core.
+/// </summary>
+public class PaymentRepository : IPaymentRepository
+{
+    private readonly PaymentDbContext _context;
+
+    /// <summary>
+    /// Initializes a new instance of PaymentRepository.
+    /// </summary>
+    /// <param name="context">The database context.</param>
+    public PaymentRepository(PaymentDbContext context)
+    {
+        _context = context;
+    }
+
+    /// <summary>
+    /// Gets a payment transaction by primary key ID.
+    /// </summary>
+    /// <param name="id">Transaction GUID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Transaction entity or null.</returns>
+    public async Task<PaymentTransaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+    }
+
+    /// <summary>
+    /// Gets a payment transaction by unique transaction reference.
+    /// </summary>
+    /// <param name="transactionReference">Gateway reference code.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Transaction entity or null.</returns>
+    public async Task<PaymentTransaction?> GetByReferenceAsync(string transactionReference, CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .FirstOrDefaultAsync(x => x.TransactionReference == transactionReference, cancellationToken);
+    }
+
+    /// <summary>
+    /// Gets the most recent payment transaction for an order reference ID.
+    /// </summary>
+    /// <param name="orderReferenceId">Business reference ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Transaction entity or null.</returns>
+    public async Task<PaymentTransaction?> GetByOrderReferenceIdAsync(string orderReferenceId, CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .Where(x => x.OrderReferenceId == orderReferenceId)
+            .OrderByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Gets paginated payment transactions for a user.
+    /// </summary>
+    /// <param name="userId">User GUID.</param>
+    /// <param name="status">Optional status filter.</param>
+    /// <param name="page">Page number.</param>
+    /// <param name="pageSize">Page size.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Paginated items and total count.</returns>
+    public async Task<(IReadOnlyList<PaymentTransaction> Items, int TotalCount)> GetByUserIdPagedAsync(
+        Guid userId,
+        PaymentStatus? status,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.PaymentTransactions.AsNoTracking().Where(x => x.UserId == userId);
+
+        if (status.HasValue)
+        {
+            query = query.Where(x => x.Status == status.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var items = await query
+            .OrderByDescending(x => x.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, totalCount);
+    }
+
+    /// <summary>
+    /// Adds a new payment transaction.
+    /// </summary>
+    /// <param name="transaction">Entity to add.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task AddAsync(PaymentTransaction transaction, CancellationToken cancellationToken = default)
+    {
+        await _context.PaymentTransactions.AddAsync(transaction, cancellationToken);
+    }
+
+    /// <summary>
+    /// Updates an existing payment transaction.
+    /// </summary>
+    /// <param name="transaction">Entity to update.</param>
+    public void Update(PaymentTransaction transaction)
+    {
+        _context.PaymentTransactions.Update(transaction);
+    }
+}
+
