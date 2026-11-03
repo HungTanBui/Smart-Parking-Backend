@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Moq;
 using SmartParking.Session.Application.Common.Interfaces;
@@ -77,7 +78,18 @@ public class RecognizeVehicleCommandHandlerTests
         result.AssignedSlot.Should().Be("G-A05");
         result.AutoAccepted.Should().BeTrue();
         result.BodyType.Should().Be("Sedan");
+
+        // Check-in must not echo the uploaded image or send check-out placeholders.
+        using var json = ToJson(result);
+        foreach (var key in new[] { "fullImageUrl", "entryLicensePlate", "checkOutDate", "checkOutTime", "totalDuration", "estimatedFee" })
+        {
+            json.RootElement.TryGetProperty(key, out _).Should().BeFalse(key);
+        }
+        json.RootElement.GetProperty("croppedPlateUrl").GetString().Should().Be("data:image/jpeg;base64,AQID");
     }
+
+    private static JsonDocument ToJson(RecognitionResponseDto dto) =>
+        JsonDocument.Parse(JsonSerializer.Serialize(dto, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 
     /// <summary>
     /// Tests that in check-in mode, if the vehicle already has an active session, status is set to needs_review.
@@ -215,6 +227,13 @@ public class RecognizeVehicleCommandHandlerTests
         result.AssignedSlot.Should().Be("G-B02");
         result.EstimatedFee.Should().Be(40_000);
         result.EntryFullImageUrl.Should().StartWith("data:image/jpeg;base64,");
+
+        using var json = ToJson(result);
+        json.RootElement.TryGetProperty("fullImageUrl", out _).Should().BeFalse();
+        foreach (var key in new[] { "entryLicensePlate", "checkOutDate", "checkOutTime", "totalDuration", "estimatedFee" })
+        {
+            json.RootElement.TryGetProperty(key, out _).Should().BeTrue(key);
+        }
     }
 
     /// <summary>
