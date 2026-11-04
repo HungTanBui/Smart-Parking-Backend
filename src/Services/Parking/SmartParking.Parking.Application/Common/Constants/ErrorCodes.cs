@@ -20,6 +20,7 @@ public static class ErrorCodes
     public const string CODE_FORBIDDEN = CommonErrorCodes.Forbidden;
     public const string CODE_BAD_REQUEST = CommonErrorCodes.BadRequest;
     public const string CODE_STAFF_ALREADY_ASSIGNED = "STAFF_ALREADY_ASSIGNED";
+    public const string CODE_SLOT_ALREADY_RESERVED = "SLOT_ALREADY_RESERVED";
 
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
@@ -48,6 +49,7 @@ public static class ErrorCodes
     public const string MSG_STAFF_ALREADY_ASSIGNED = ParkingLotMessages.StaffAssignedToLot;
     public const string MSG_STAFF_NOT_ASSIGNED_TO_LOT = ParkingLotMessages.StaffNotAssignedToLot;
     public const string MSG_SLOT_NOT_FOUND = ParkingLotMessages.SlotNotFound;
+    public const string MSG_SLOT_ALREADY_RESERVED = "Ô đỗ này vừa có người đặt trước. Vui lòng chọn ô khác.";
 
     // ==========================================
     // 4. BACKWARD COMPATIBILITY ALIASES
