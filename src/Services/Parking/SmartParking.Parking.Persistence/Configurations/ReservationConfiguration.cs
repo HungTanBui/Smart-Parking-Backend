@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SmartParking.Parking.Domain.Entities;
 
@@ -39,6 +39,15 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
         builder.Property(x => x.Status)
             .IsRequired()
             .HasConversion<byte>();
+
+        builder.Property(x => x.CancellationReason)
+            .HasMaxLength(500);
+
+        builder.Property(x => x.RefundStatus)
+            .HasMaxLength(30);
+
+        builder.Property(x => x.RefundAmount)
+            .HasDefaultValue(0L);
 
         builder.Property(x => x.TotalAmount)
             .IsRequired();

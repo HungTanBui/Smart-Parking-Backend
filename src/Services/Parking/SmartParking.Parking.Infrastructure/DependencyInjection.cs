@@ -31,6 +31,9 @@ public static class DependencyInjection
         // Distributed Lock Service (US-4.2 Anti Double-Booking)
         services.AddSingleton<IDistributedLockService, Services.RedisDistributedLockService>();
 
+        // Booking Timeout Service (US-4.3 Auto-release on 15m timeout)
+        services.AddSingleton<IBookingTimeoutService, Services.RedisBookingTimeoutService>();
+
         services.AddScoped<ILotStatusChangedNotifier, NoOpLotStatusChangedNotifier>();
 
         // Staff names come from Identity over gRPC (internal network, :5101). One channel for the app's lifetime.

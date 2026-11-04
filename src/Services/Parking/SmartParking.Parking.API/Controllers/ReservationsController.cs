@@ -17,7 +17,7 @@ using SmartParking.Shared.Contracts.Responses;
 namespace SmartParking.Parking.API.Controllers;
 
 /// <summary>
-/// Controller for managing parking spot reservations and the 15-minute pending hold lifecycle (US-4.1).
+/// Controller for managing parking spot reservations and the 15-minute pending hold lifecycle (US-4.1, US-4.3).
 /// </summary>
 [Route("api/v1/reservations")]
 [Authorize]
@@ -153,7 +153,53 @@ public class ReservationsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Cancels a pending reservation before payment or expiration and frees the reserved parking spot.
+    /// Cancels a booking proactively with refund rules (US-4.3).
+    /// URL: POST /api/v1/bookings/{booking_id}/cancel
+    /// If cancelled > 1 hour before start time: 100% refund.
+    /// If cancelled <= 1 hour before start time: 0% refund.
+    /// If cancelled in Pending state: no refund (not yet paid).
+    /// </summary>
+    /// <param name="bookingId">The booking identifier (GUID or ReservationCode like BK-992811 / RES-...).</param>
+    /// <param name="request">Optional request body containing cancellation reason.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>API response containing cancellation status, refund details and timestamps.</returns>
+    [HttpPost("/api/v1/bookings/{bookingId}/cancel")]
+    [HttpPost("{bookingId}/cancel")]
+    [ProducesResponseType(typeof(ApiResponse<CancelReservationResponseData>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> CancelBooking(
+        string bookingId,
+        [FromBody] CancelReservationRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+        var isStaffOrAdmin = User.IsInRole("Staff") || User.IsInRole("Manager") || IsAdmin();
+
+        var command = new CancelReservationCommand(
+            bookingId: bookingId,
+            userId: userId,
+            reason: request?.Reason,
+            isStaffOrAdmin: isStaffOrAdmin);
+
+        var result = await _sender.Send(command, cancellationToken);
+
+        // Broadcast real-time SignalR event to reflect available slot on maps
+        var slot = await _slotRepository.GetByIdAsync(result.SlotId, cancellationToken);
+        if (slot != null)
+        {
+            var slotDto = ParkingSlotDto.From(slot);
+            await _hubContext.Clients.Group($"floor_{slot.FloorId}").SlotStatusChanged(slotDto);
+            await _hubContext.Clients.All.SlotStatusChanged(slotDto);
+        }
+
+        return Ok(ApiResponse<CancelReservationResponseData>.Ok(result.Data, result.Message));
+    }
+
+    /// <summary>
+    /// Cancels a reservation before payment or expiration (backward compatibility PATCH endpoint).
     /// </summary>
     /// <param name="id">The GUID identifier of the reservation to cancel.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
@@ -171,7 +217,11 @@ public class ReservationsController : ApiControllerBase
         var userId = GetUserId();
         var isStaffOrAdmin = User.IsInRole("Staff") || User.IsInRole("Manager") || IsAdmin();
 
-        var command = new CancelReservationCommand(id, userId, isStaffOrAdmin);
+        var command = new CancelReservationCommand(
+            reservationId: id,
+            userId: userId,
+            isStaffOrAdmin: isStaffOrAdmin);
+
         var result = await _sender.Send(command, cancellationToken);
 
         // Broadcast real-time SignalR event to reflect available slot on maps
@@ -183,7 +233,6 @@ public class ReservationsController : ApiControllerBase
             await _hubContext.Clients.All.SlotStatusChanged(slotDto);
         }
 
-        return Ok(ApiResponse<ReservationDto>.Ok(result, ErrorCodes.MSG_RESERVATION_CANCELLED));
+        return Ok(ApiResponse<ReservationDto>.Ok(result.Reservation, result.Message));
     }
 }
-

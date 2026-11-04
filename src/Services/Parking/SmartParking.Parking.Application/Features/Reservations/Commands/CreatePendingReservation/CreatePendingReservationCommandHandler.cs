@@ -3,6 +3,7 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
@@ -20,17 +21,20 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     private readonly IParkingSlotRepository _slotRepository;
     private readonly ILotPricingRepository _pricingRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IBookingTimeoutService? _timeoutService;
 
     public CreatePendingReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotRepository slotRepository,
         ILotPricingRepository pricingRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IBookingTimeoutService? timeoutService = null)
     {
         _reservationRepository = reservationRepository;
         _slotRepository = slotRepository;
         _pricingRepository = pricingRepository;
         _unitOfWork = unitOfWork;
+        _timeoutService = timeoutService;
     }
 
     /// <summary>
@@ -111,6 +115,12 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         await _reservationRepository.AddAsync(reservation, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+        // 9. Lưu key timeout vào Redis với TTL 15 phút (900 giây) theo US-4.3
+        if (_timeoutService != null)
+        {
+            await _timeoutService.SetTimeoutAsync(reservation.Id, reservation.SlotId, TimeSpan.FromMinutes(15), cancellationToken);
+        }
+
         return ReservationDto.FromEntity(reservation, now);
     }
 
@@ -124,4 +134,3 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             : throw new BusinessRuleException(ErrorCodes.MSG_NO_SLOT_AVAILABLE, ErrorCodes.CODE_NO_SLOT_AVAILABLE);
     }
 }
-

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 
@@ -6,12 +7,6 @@ namespace SmartParking.Parking.Application.DTOs;
 /// <summary>
 /// Yêu cầu tạo một lượt giữ chỗ trước 15 phút (Pending Reservation).
 /// </summary>
-/// <param name="ParkingLotId">ID bãi đỗ xe.</param>
-/// <param name="SlotId">ID ô đỗ cần giữ chỗ.</param>
-/// <param name="PlateNumber">Biển số xe đỗ.</param>
-/// <param name="VehicleType">Loại phương tiện (mặc định car4 nếu không truyền).</param>
-/// <param name="StartTime">Thời điểm bắt đầu đỗ dự kiến (UTC).</param>
-/// <param name="EndTime">Thời điểm kết thúc đỗ dự kiến (UTC).</param>
 public sealed record CreateReservationRequest(
     Guid ParkingLotId,
     Guid? SlotId,
@@ -19,6 +14,43 @@ public sealed record CreateReservationRequest(
     string? VehicleType,
     DateTime StartTime,
     DateTime EndTime);
+
+/// <summary>
+/// Yêu cầu hủy lượt đặt chỗ (US-4.3).
+/// </summary>
+public sealed record CancelReservationRequest(
+    [property: JsonPropertyName("reason")] string? Reason = null);
+
+/// <summary>
+/// Dữ liệu phản hồi khi hủy đặt chỗ thành công theo chuẩn US-4.3.
+/// </summary>
+public sealed record CancelReservationResponseData
+{
+    [JsonPropertyName("booking_id")]
+    public string BookingId { get; init; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; init; } = "CANCELLED";
+
+    [JsonPropertyName("refund_status")]
+    public string RefundStatus { get; init; } = "NO_REFUND";
+
+    [JsonPropertyName("refund_amount")]
+    public long RefundAmount { get; init; }
+
+    [JsonPropertyName("cancelled_at")]
+    public DateTime CancelledAt { get; init; }
+}
+
+/// <summary>
+/// Kết quả tổng hợp trả về từ CancelReservationCommandHandler.
+/// </summary>
+public sealed record CancelReservationResult(
+    CancelReservationResponseData Data,
+    string Message,
+    Guid SlotId,
+    Guid FloorId,
+    ReservationDto Reservation);
 
 /// <summary>
 /// DTO chứa thông tin đặt chỗ được rút gọn (JSON Slimming), chỉ gồm các thông tin cần thiết cho Client.
@@ -36,14 +68,14 @@ public sealed record ReservationDto(
     DateTime HoldExpiresAt,
     int RemainingHoldSeconds,
     string Status,
-    long TotalAmount)
+    long TotalAmount,
+    string? CancellationReason = null,
+    string? RefundStatus = null,
+    long RefundAmount = 0)
 {
     /// <summary>
     /// Chuyển đổi từ Domain Entity sang ReservationDto với số giây đếm ngược còn lại tính động.
     /// </summary>
-    /// <param name="entity">Thực thể Reservation.</param>
-    /// <param name="nowUtc">Thời điểm UTC tính toán (mặc định UtcNow).</param>
-    /// <returns>Đối tượng <see cref="ReservationDto"/>.</returns>
     public static ReservationDto FromEntity(Reservation entity, DateTime? nowUtc = null)
     {
         var now = nowUtc ?? DateTime.UtcNow;
@@ -64,7 +96,9 @@ public sealed record ReservationDto(
             entity.HoldExpiresAt,
             remainingSeconds,
             entity.Status.ToString(),
-            entity.TotalAmount);
+            entity.TotalAmount,
+            entity.CancellationReason,
+            entity.RefundStatus,
+            entity.RefundAmount);
     }
 }
-

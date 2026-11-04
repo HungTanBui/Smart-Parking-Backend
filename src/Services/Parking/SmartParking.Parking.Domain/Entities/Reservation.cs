@@ -1,4 +1,4 @@
-using SmartParking.Parking.Domain.Enums;
+﻿using SmartParking.Parking.Domain.Enums;
 
 namespace SmartParking.Parking.Domain.Entities;
 
@@ -103,6 +103,21 @@ public class Reservation
     public DateTime? CancelledAt { get; private set; }
 
     /// <summary>
+    /// Lý do hủy lượt đặt chỗ (tùy chọn).
+    /// </summary>
+    public string? CancellationReason { get; private set; }
+
+    /// <summary>
+    /// Trạng thái hoàn tiền (FULL_REFUND, NO_REFUND, hoặc null).
+    /// </summary>
+    public string? RefundStatus { get; private set; }
+
+    /// <summary>
+    /// Số tiền được hoàn lại khi hủy (VND).
+    /// </summary>
+    public long RefundAmount { get; private set; }
+
+    /// <summary>
     /// Concurrency token chống ghi đè dữ liệu đồng thời.
     /// </summary>
     public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
@@ -183,15 +198,19 @@ public class Reservation
     /// <summary>
     /// Hủy bỏ yêu cầu giữ chỗ trước khi check-in hoặc hết hạn.
     /// </summary>
-    public void MarkAsCancelled()
+    public void MarkAsCancelled(string? reason = null, string? refundStatus = null, long refundAmount = 0, DateTime? cancelledAt = null)
     {
-        if (Status != ReservationStatus.Pending)
+        if (Status != ReservationStatus.Pending && Status != ReservationStatus.Confirmed)
         {
-            throw new InvalidOperationException($"Chỉ có thể hủy lượt đặt chỗ ở trạng thái Pending (hiện tại: {Status}).");
+            throw new InvalidOperationException($"Chỉ có thể hủy lượt đặt chỗ ở trạng thái Pending hoặc Confirmed (hiện tại: {Status}).");
         }
+        var now = cancelledAt ?? DateTime.UtcNow;
         Status = ReservationStatus.Cancelled;
-        CancelledAt = DateTime.UtcNow;
-        UpdatedAt = DateTime.UtcNow;
+        CancellationReason = reason;
+        RefundStatus = refundStatus;
+        RefundAmount = Math.Max(0, refundAmount);
+        CancelledAt = now;
+        UpdatedAt = now;
     }
 
     /// <summary>

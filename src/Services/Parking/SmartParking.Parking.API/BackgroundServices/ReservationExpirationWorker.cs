@@ -1,4 +1,8 @@
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using StackExchange.Redis;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Domain.Enums;
@@ -64,6 +68,7 @@ public class ReservationExpirationWorker : BackgroundService
         var slotRepository = scope.ServiceProvider.GetRequiredService<IParkingSlotRepository>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var hubContext = scope.ServiceProvider.GetRequiredService<IHubContext<ParkingHub, IParkingHubClient>>();
+        var redis = scope.ServiceProvider.GetService<IConnectionMultiplexer>();
 
         var now = DateTime.UtcNow;
         var expiredList = await reservationRepository.GetExpiredPendingReservationsAsync(now, limit: 50, cancellationToken);
@@ -92,6 +97,21 @@ public class ReservationExpirationWorker : BackgroundService
                 await hubContext.Clients.Group($"floor_{slot.FloorId}").SlotStatusChanged(slotDto);
                 await hubContext.Clients.All.SlotStatusChanged(slotDto);
             }
+
+            // Dọn dẹp key timeout trong Redis
+            if (redis != null && redis.IsConnected)
+            {
+                try
+                {
+                    var db = redis.GetDatabase();
+                    await db.KeyDeleteAsync($"booking:timeout:{reservation.Id}");
+                    await db.KeyDeleteAsync($"reservation:timeout:{reservation.Id}");
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Không thể xóa Redis timeout key cho reservation {Id}.", reservation.Id);
+                }
+            }
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -100,4 +120,3 @@ public class ReservationExpirationWorker : BackgroundService
         return expiredList.Count;
     }
 }
-

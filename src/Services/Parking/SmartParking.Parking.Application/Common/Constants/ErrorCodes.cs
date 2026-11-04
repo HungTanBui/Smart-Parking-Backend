@@ -1,4 +1,4 @@
-using SmartParking.Shared.Contracts.Errors;
+﻿using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Parking.Application.Common.Constants;
 
@@ -27,6 +27,10 @@ public static class ErrorCodes
     public const string CODE_RESERVATION_CANNOT_BE_CANCELLED = "RESERVATION_CANNOT_BE_CANCELLED";
     public const string CODE_SLOT_TIME_CONFLICT = "SLOT_TIME_CONFLICT";
     public const string CODE_NO_SLOT_AVAILABLE = "NO_SLOT_AVAILABLE";
+    public const string CODE_RESERVATION_ALREADY_CANCELLED = "RESERVATION_ALREADY_CANCELLED";
+    public const string CODE_RESERVATION_EXPIRED = "RESERVATION_EXPIRED";
+    public const string CODE_RESERVATION_ALREADY_COMPLETED = "RESERVATION_ALREADY_COMPLETED";
+    public const string CODE_RESERVATION_TIME_PASSED = "RESERVATION_TIME_PASSED";
 
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
@@ -40,6 +44,12 @@ public static class ErrorCodes
     public const string MSG_MANAGER_REMOVED = ParkingLotMessages.ManagerRemoved;
     public const string MSG_RESERVATION_PENDING_CREATED = "Tạm giữ chỗ thành công. Vui lòng thanh toán 100% tiền đỗ trong vòng 15 phút.";
     public const string MSG_RESERVATION_CANCELLED = "Hủy lượt giữ chỗ thành công.";
+    public const string MSG_RESERVATION_CANCEL_FULL_REFUND = "Hủy chỗ thành công. Số tiền được hoàn lại 100%.";
+    public const string MSG_RESERVATION_CANCEL_NO_REFUND = "Hủy chỗ thành công. Rất tiếc, booking này không được hoàn tiền do hủy sát giờ (<1h).";
+    public const string MSG_RESERVATION_ALREADY_CANCELLED = "Lượt đặt chỗ này đã được hủy trước đó.";
+    public const string MSG_RESERVATION_EXPIRED = "Lượt đặt chỗ đã hết hạn giữ chỗ và không thể hủy.";
+    public const string MSG_RESERVATION_ALREADY_COMPLETED = "Lượt đặt chỗ đã hoàn thành sử dụng và không thể hủy.";
+    public const string MSG_RESERVATION_TIME_PASSED = "Lượt đặt chỗ đã kết thúc thời gian và không thể hủy.";
 
     // ==========================================
     // 3. IMPORT THÔNG ĐIỆP LỖI / NGOẠI LỆ (ERROR & EXCEPTION MESSAGES - UPPER_SNAKE_CASE)

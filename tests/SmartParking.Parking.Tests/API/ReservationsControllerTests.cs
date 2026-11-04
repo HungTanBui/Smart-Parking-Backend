@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 using Moq;
 using SmartParking.Parking.API.Controllers;
 using SmartParking.Parking.API.Hubs;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CancelReservation;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CreatePendingReservation;
@@ -203,9 +204,23 @@ public class ReservationsControllerTests
             TotalAmount: 30_000L
         );
 
+        var cancelResult = new CancelReservationResult(
+            new CancelReservationResponseData
+            {
+                BookingId = "RES-20261104-123456",
+                Status = "CANCELLED",
+                RefundStatus = "FULL_REFUND",
+                RefundAmount = 30_000,
+                CancelledAt = DateTime.UtcNow
+            },
+            ErrorCodes.MSG_RESERVATION_CANCEL_FULL_REFUND,
+            slotId,
+            floorId,
+            returnedDto);
+
         _senderMock
             .Setup(s => s.Send(It.IsAny<CancelReservationCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(returnedDto);
+            .ReturnsAsync(cancelResult);
 
         var slot = ParkingSlot.Create(lotId, floorId, zoneId, "A-01", 1, 0, 0, 0, 0);
         _slotRepoMock
@@ -225,6 +240,54 @@ public class ReservationsControllerTests
         response!.Data!.Status.Should().Be("Cancelled");
 
         // Verify SignalR broadcast for available slot
+        _clientProxyMock.Verify(c => c.SlotStatusChanged(It.IsAny<ParkingSlotDto>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task CancelBooking_WhenCalled_ShouldReturn200OKWithCancelReservationResponseData()
+    {
+        // Arrange
+        var slotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var bookingId = "BK-992811";
+        var cancelResult = new CancelReservationResult(
+            new CancelReservationResponseData
+            {
+                BookingId = bookingId,
+                Status = "CANCELLED",
+                RefundStatus = "FULL_REFUND",
+                RefundAmount = 550_000,
+                CancelledAt = DateTime.UtcNow
+            },
+            ErrorCodes.MSG_RESERVATION_CANCEL_FULL_REFUND,
+            slotId,
+            floorId,
+            null!);
+
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<CancelReservationCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(cancelResult);
+
+        var slot = ParkingSlot.Create(Guid.NewGuid(), floorId, Guid.NewGuid(), "A-01", 1, 0, 0, 0, 0);
+        _slotRepoMock
+            .Setup(s => s.GetByIdAsync(slotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(slot);
+
+        // Act
+        var result = await _controller.CancelBooking(bookingId, new CancelReservationRequest("Đổi lịch trình"), CancellationToken.None);
+
+        // Assert
+        result.Should().BeOfType<OkObjectResult>();
+        var okResult = (OkObjectResult)result;
+        okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
+
+        var response = okResult.Value as ApiResponse<CancelReservationResponseData>;
+        response.Should().NotBeNull();
+        response!.Data!.BookingId.Should().Be(bookingId);
+        response.Data.RefundStatus.Should().Be("FULL_REFUND");
+        response.Data.RefundAmount.Should().Be(550_000);
+        response.Message.Should().Be(ErrorCodes.MSG_RESERVATION_CANCEL_FULL_REFUND);
+
         _clientProxyMock.Verify(c => c.SlotStatusChanged(It.IsAny<ParkingSlotDto>()), Times.Exactly(2));
     }
 
