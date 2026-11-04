@@ -188,6 +188,18 @@ public static class DotEnv
                 case "GOONG_ENABLE_FALLBACK":
                     Environment.SetEnvironmentVariable("GoongMaps__EnableFallback", val);
                     break;
+                case "VISION_BASE_URL":
+                    // AI vision-service: plate recognition (Session) and face attendance (Parking)
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("VisionService__BaseUrl", val);
+                    break;
+                case "VISION_API_KEY":
+                    Environment.SetEnvironmentVariable("VisionService__ApiKey", val);
+                    break;
+                case "FACE_TEMPLATE_KEY":
+                    // AES-256 key (base64, 32 bytes) that encrypts face templates in the Parking database
+                    Environment.SetEnvironmentVariable("FaceTemplate__EncryptionKey", val);
+                    break;
             }
         }
     }

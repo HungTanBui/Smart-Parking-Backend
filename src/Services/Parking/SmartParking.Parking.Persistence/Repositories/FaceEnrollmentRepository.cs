@@ -74,6 +74,13 @@ public class FaceEnrollmentRepository : IFaceEnrollmentRepository
             .ToListAsync(ct);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<FaceEnrollment>> GetActiveByStaffAsync(Guid staffUserId, CancellationToken ct = default) =>
+        await _context.FaceEnrollments
+            .Where(x => x.StaffUserId == staffUserId &&
+                (x.Status == FaceEnrollmentStatus.Approved || x.Status == FaceEnrollmentStatus.PendingApproval))
+            .ToListAsync(ct);
+
+    /// <inheritdoc />
     public async Task AddAsync(FaceEnrollment enrollment, CancellationToken ct = default)
     {
         await _context.FaceEnrollments.AddAsync(enrollment, ct);

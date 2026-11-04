@@ -33,6 +33,10 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
     public FakeStaffDirectory StaffDirectory { get; } = new();
     public FakeTimeProvider Clock { get; } = new();
     public FakeFaceVerifier FaceVerifier { get; } = new();
+    public FakeVisionFaceClient VisionFace { get; } = new();
+
+    /// <summary>Fixed AES key of the face template protector in tests (base64 of 32 bytes).</summary>
+    public const string FaceTemplateTestKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -65,6 +69,15 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
 
             RemoveAll(services, typeof(IFaceVerifier));
             services.AddSingleton<IFaceVerifier>(FaceVerifier);
+
+            RemoveAll(services, typeof(IVisionFaceClient));
+            services.AddSingleton<IVisionFaceClient>(VisionFace);
+            RemoveAll(services, typeof(IFaceTemplateProtector));
+            services.AddSingleton<IFaceTemplateProtector>(new SmartParking.Parking.Infrastructure.Face.AesGcmFaceTemplateProtector(
+                Microsoft.Extensions.Options.Options.Create(new SmartParking.Parking.Infrastructure.Face.FaceTemplateOptions
+                {
+                    EncryptionKey = FaceTemplateTestKey
+                })));
         });
     }
 

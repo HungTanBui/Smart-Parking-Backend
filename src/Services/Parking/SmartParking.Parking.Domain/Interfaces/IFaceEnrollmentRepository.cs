@@ -47,5 +47,8 @@ public interface IFaceEnrollmentRepository
     /// <param name="enrollment">The enrollment to add.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task representing the operation.</returns>
+    /// <summary>Approved and pending-approval enrollments of the staff member (withdrawal revokes them all).</summary>
+    Task<IReadOnlyList<FaceEnrollment>> GetActiveByStaffAsync(Guid staffUserId, CancellationToken ct = default);
+
     Task AddAsync(FaceEnrollment enrollment, CancellationToken ct = default);
 }

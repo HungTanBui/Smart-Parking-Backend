@@ -37,7 +37,13 @@ public static class DependencyInjection
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
         services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(GrpcChannel.ForAddress(identityGrpcUrl)));
         services.AddScoped<IStaffDirectory, IdentityStaffDirectory>();
-        services.TryAddScoped<IFaceVerifier, Face.NotConfiguredFaceVerifier>();
+        // Face check at clock-in/out + face enrollment (vision-service). Templates / photos are AES-GCM encrypted.
+        services.Configure<Face.VisionFaceOptions>(configuration.GetSection(Face.VisionFaceOptions.SectionName));
+        services.Configure<Face.FaceTemplateOptions>(configuration.GetSection(Face.FaceTemplateOptions.SectionName));
+        services.AddSingleton<IFaceTemplateProtector, Face.AesGcmFaceTemplateProtector>();
+        services.AddHttpClient<IVisionFaceClient, Face.VisionFaceClient>(client =>
+            client.Timeout = TimeSpan.FromSeconds(configuration.GetValue<int?>("VisionService:TimeoutSeconds") ?? 10));
+        services.TryAddScoped<IFaceVerifier, Application.Features.FaceEnrollment.VisionFaceVerifier>();
         // Memory Cache cho ETA Geo-bucket
         services.AddMemoryCache();
 
