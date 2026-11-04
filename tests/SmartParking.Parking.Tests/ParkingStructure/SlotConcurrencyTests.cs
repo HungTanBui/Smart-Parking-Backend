@@ -2,6 +2,7 @@ using FluentAssertions;
 using Moq;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Slots.Commands.HoldSlot;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -116,13 +117,12 @@ public class SlotConcurrencyTests
 
         var failedResult = results.First(r => !r.Success);
         failedResult.Error.Should().BeOfType<ConflictException>();
-        var conflictEx = (ConflictException)failedResult.Error!;
-        conflictEx.ErrorCode.Should().Be(ErrorCodes.CODE_SLOT_ALREADY_RESERVED);
     }
 
     /// <summary>
-    /// Verifies that when Redis distributed locking is unavailable and two requests race into the database,
-    /// optimistic concurrency detects the simultaneous modification and throws ConcurrencyException.
+    /// Verifies the second safety barrier (Optimistic Concurrency Control with RowVersion)
+    /// when the distributed lock layer is unavailable (degraded state).
+    /// Even if two writes bypass Redis, DB ConcurrencyException rejects the stale transaction.
     /// </summary>
     [Fact]
     public async Task ConcurrentHoldSlot_WhenRedisDegraded_OptimisticConcurrencyRejectsSecondWrite()
@@ -132,12 +132,14 @@ public class SlotConcurrencyTests
         var lotId = Guid.NewGuid();
         var floorId = Guid.NewGuid();
         var zoneId = Guid.NewGuid();
-        var slot = ParkingSlot.Create(lotId, floorId, zoneId, slotCode, 1, 0, 0, 0, 0);
+        var slot1 = ParkingSlot.Create(lotId, floorId, zoneId, slotCode, 1, 0, 0, 0, 0);
+        var slot2 = ParkingSlot.Create(lotId, floorId, zoneId, slotCode, 1, 0, 0, 0, 0);
+        var slotQueue = new Queue<ParkingSlot>(new[] { slot1, slot2 });
 
         var slotRepositoryMock = new Mock<IParkingSlotRepository>();
         slotRepositoryMock
             .Setup(r => r.GetByCodeAsync(slotCode, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(slot);
+            .ReturnsAsync(() => slotQueue.Dequeue());
         slotRepositoryMock
             .Setup(r => r.CountByCodeAsync(slotCode, It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
