@@ -33,6 +33,12 @@ public static class ErrorCodes
     public const string CODE_VNPAY_ORDER_ALREADY_CONFIRMED = "VNPAY_ORDER_ALREADY_CONFIRMED";
     public const string CODE_VNPAY_GATEWAY_ERROR = "VNPAY_GATEWAY_ERROR";
 
+    public const string CODE_PAYOS_SIGNATURE_INVALID = "PAYOS_SIGNATURE_INVALID";
+    public const string CODE_PAYOS_ORDER_NOT_FOUND = "PAYOS_ORDER_NOT_FOUND";
+    public const string CODE_PAYOS_AMOUNT_MISMATCH = "PAYOS_AMOUNT_MISMATCH";
+    public const string CODE_PAYOS_ORDER_ALREADY_CONFIRMED = "PAYOS_ORDER_ALREADY_CONFIRMED";
+    public const string CODE_PAYOS_GATEWAY_ERROR = "PAYOS_GATEWAY_ERROR";
+
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
     // ==========================================
@@ -42,6 +48,8 @@ public static class ErrorCodes
     public const string MSG_PAYMENT_HISTORY_RETRIEVED_SUCCESS = PaymentMessages.PaymentHistoryRetrievedSuccess;
     public const string MSG_VNPAY_IPN_SUCCESS = PaymentMessages.VnpayIpnSuccess;
     public const string MSG_VNPAY_RETURN_SUCCESS = PaymentMessages.VnpayReturnSuccess;
+    public const string MSG_PAYOS_URL_CREATED_SUCCESS = PaymentMessages.PayosUrlCreatedSuccess;
+    public const string MSG_PAYOS_WEBHOOK_SUCCESS = PaymentMessages.PayosWebhookSuccess;
 
     // ==========================================
     // 3. IMPORT THÔNG ĐIỆP LỖI / NGOẠI LỆ (ERROR & EXCEPTION MESSAGES - UPPER_SNAKE_CASE)
@@ -58,6 +66,9 @@ public static class ErrorCodes
     public const string MSG_PAYMENT_METHOD_NOT_SUPPORTED = PaymentMessages.PaymentMethodNotSupported;
     public const string MSG_VNPAY_SIGNATURE_INVALID = PaymentMessages.VnpaySignatureInvalid;
     public const string MSG_VNPAY_AMOUNT_MISMATCH = PaymentMessages.VnpayAmountMismatch;
+    public const string MSG_PAYOS_SIGNATURE_INVALID = PaymentMessages.PayosSignatureInvalid;
+    public const string MSG_PAYOS_AMOUNT_MISMATCH = PaymentMessages.PayosAmountMismatch;
+    public const string MSG_PAYOS_ORDER_NOT_FOUND = PaymentMessages.PayosOrderNotFound;
     public const string MSG_UNAUTHORIZED_ACCESS = PaymentMessages.UnauthorizedAccess;
     public const string MSG_FORBIDDEN_ACCESS = PaymentMessages.ForbiddenAccess;
 
@@ -84,5 +95,10 @@ public static class ErrorCodes
     public const string VnpayAmountMismatch = CODE_VNPAY_AMOUNT_MISMATCH;
     public const string VnpayOrderAlreadyConfirmed = CODE_VNPAY_ORDER_ALREADY_CONFIRMED;
     public const string VnpayGatewayError = CODE_VNPAY_GATEWAY_ERROR;
-}
 
+    public const string PayosSignatureInvalid = CODE_PAYOS_SIGNATURE_INVALID;
+    public const string PayosOrderNotFound = CODE_PAYOS_ORDER_NOT_FOUND;
+    public const string PayosAmountMismatch = CODE_PAYOS_AMOUNT_MISMATCH;
+    public const string PayosOrderAlreadyConfirmed = CODE_PAYOS_ORDER_ALREADY_CONFIRMED;
+    public const string PayosGatewayError = CODE_PAYOS_GATEWAY_ERROR;
+}

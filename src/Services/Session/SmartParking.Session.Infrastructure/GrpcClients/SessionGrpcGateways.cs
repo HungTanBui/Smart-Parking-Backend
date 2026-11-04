@@ -44,17 +44,10 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
                 },
                 cancellationToken: cancellationToken);
 
-            var pricing = new SessionPricingSnapshot(
-                GraceMinutes: response.GraceMinutes > 0 ? response.GraceMinutes : 15,
-                RoundingMinutes: response.RoundingMinutes > 0 ? response.RoundingMinutes : 15,
-                FirstBlockMinutes: response.FirstBlockMinutes > 0 ? response.FirstBlockMinutes : 90,
-                FirstBlockPriceVnd: response.FirstBlockPriceVnd > 0 ? response.FirstBlockPriceVnd : 30_000,
-                HourlyPriceVnd: response.HourlyPriceVnd > 0 ? response.HourlyPriceVnd : 10_000,
-                OvernightFeeVnd: response.OvernightFeeVnd >= 0 ? response.OvernightFeeVnd : 50_000,
-                ExtendedBlockMinutes: response.ExtendedBlockMinutes > 0 ? response.ExtendedBlockMinutes : 720,
-                ExtendedBlockPriceVnd: response.ExtendedBlockPriceVnd > 0 ? response.ExtendedBlockPriceVnd : 75_000,
-                OvernightStart: !string.IsNullOrWhiteSpace(response.OvernightStart) ? response.OvernightStart : "22:00",
-                OvernightEnd: !string.IsNullOrWhiteSpace(response.OvernightEnd) ? response.OvernightEnd : "06:00");
+            var pricing = SessionPricingSnapshotMapper.FromTariff(
+                response.GraceMinutes, response.RoundingMinutes, response.FirstBlockMinutes, response.FirstBlockPriceVnd,
+                response.HourlyPriceVnd, response.OvernightFeeVnd, response.ExtendedBlockMinutes, response.ExtendedBlockPriceVnd,
+                response.OvernightStart, response.OvernightEnd);
 
             return new SlotAvailabilityResult(
                 IsAvailable: response.IsAvailable,
@@ -105,17 +98,10 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
                 },
                 cancellationToken: cancellationToken);
 
-            var pricing = new SessionPricingSnapshot(
-                GraceMinutes: response.GraceMinutes > 0 ? response.GraceMinutes : 15,
-                RoundingMinutes: response.RoundingMinutes > 0 ? response.RoundingMinutes : 15,
-                FirstBlockMinutes: response.FirstBlockMinutes > 0 ? response.FirstBlockMinutes : 90,
-                FirstBlockPriceVnd: response.FirstBlockPriceVnd > 0 ? response.FirstBlockPriceVnd : 30_000,
-                HourlyPriceVnd: response.HourlyPriceVnd > 0 ? response.HourlyPriceVnd : 10_000,
-                OvernightFeeVnd: response.OvernightFeeVnd >= 0 ? response.OvernightFeeVnd : 50_000,
-                ExtendedBlockMinutes: response.ExtendedBlockMinutes > 0 ? response.ExtendedBlockMinutes : 720,
-                ExtendedBlockPriceVnd: response.ExtendedBlockPriceVnd > 0 ? response.ExtendedBlockPriceVnd : 75_000,
-                OvernightStart: !string.IsNullOrWhiteSpace(response.OvernightStart) ? response.OvernightStart : "22:00",
-                OvernightEnd: !string.IsNullOrWhiteSpace(response.OvernightEnd) ? response.OvernightEnd : "06:00");
+            var pricing = SessionPricingSnapshotMapper.FromTariff(
+                response.GraceMinutes, response.RoundingMinutes, response.FirstBlockMinutes, response.FirstBlockPriceVnd,
+                response.HourlyPriceVnd, response.OvernightFeeVnd, response.ExtendedBlockMinutes, response.ExtendedBlockPriceVnd,
+                response.OvernightStart, response.OvernightEnd);
 
             return new OccupySlotResult(
                 Success: response.Success,
@@ -252,5 +238,52 @@ public class VehicleGrpcGateway : IVehicleGrpcGateway
             _logger.LogDebug(ex, "VehicleGrpc.GetVehicleByPlate skipped or unavailable for plate {Plate}.", licensePlate);
             return null;
         }
+    }
+}
+
+/// <summary>
+/// Builds the pricing snapshot from the tariff fields Parking sends over gRPC.
+/// </summary>
+public static class SessionPricingSnapshotMapper
+{
+    /// <summary>
+    /// Maps raw tariff values to a snapshot. Prices of 0 are a free tariff set by the lot owner and are kept;
+    /// only negative prices, non-positive minute settings and empty overnight times fall back to the defaults.
+    /// </summary>
+    /// <param name="graceMinutes">Free minutes after entry.</param>
+    /// <param name="roundingMinutes">Rounding step in minutes.</param>
+    /// <param name="firstBlockMinutes">Length of the first block in minutes.</param>
+    /// <param name="firstBlockPriceVnd">Price of the first block in VND.</param>
+    /// <param name="hourlyPriceVnd">Price per started hour after the first block in VND.</param>
+    /// <param name="overnightFeeVnd">Fee per overnight window in VND.</param>
+    /// <param name="extendedBlockMinutes">Length of each block after 24 hours in minutes.</param>
+    /// <param name="extendedBlockPriceVnd">Price of each block after 24 hours in VND.</param>
+    /// <param name="overnightStart">Start of the overnight window ("HH:mm").</param>
+    /// <param name="overnightEnd">End of the overnight window ("HH:mm").</param>
+    /// <returns>The snapshot stored on the session at check-in.</returns>
+    public static SessionPricingSnapshot FromTariff(
+        int graceMinutes,
+        int roundingMinutes,
+        int firstBlockMinutes,
+        long firstBlockPriceVnd,
+        long hourlyPriceVnd,
+        long overnightFeeVnd,
+        int extendedBlockMinutes,
+        long extendedBlockPriceVnd,
+        string? overnightStart,
+        string? overnightEnd)
+    {
+        var fallback = SessionPricingSnapshot.Default;
+        return new SessionPricingSnapshot(
+            GraceMinutes: graceMinutes > 0 ? graceMinutes : fallback.GraceMinutes,
+            RoundingMinutes: roundingMinutes > 0 ? roundingMinutes : fallback.RoundingMinutes,
+            FirstBlockMinutes: firstBlockMinutes > 0 ? firstBlockMinutes : fallback.FirstBlockMinutes,
+            FirstBlockPriceVnd: firstBlockPriceVnd >= 0 ? firstBlockPriceVnd : fallback.FirstBlockPriceVnd,
+            HourlyPriceVnd: hourlyPriceVnd >= 0 ? hourlyPriceVnd : fallback.HourlyPriceVnd,
+            OvernightFeeVnd: overnightFeeVnd >= 0 ? overnightFeeVnd : fallback.OvernightFeeVnd,
+            ExtendedBlockMinutes: extendedBlockMinutes > 0 ? extendedBlockMinutes : fallback.ExtendedBlockMinutes,
+            ExtendedBlockPriceVnd: extendedBlockPriceVnd >= 0 ? extendedBlockPriceVnd : fallback.ExtendedBlockPriceVnd,
+            OvernightStart: !string.IsNullOrWhiteSpace(overnightStart) ? overnightStart : fallback.OvernightStart,
+            OvernightEnd: !string.IsNullOrWhiteSpace(overnightEnd) ? overnightEnd : fallback.OvernightEnd);
     }
 }

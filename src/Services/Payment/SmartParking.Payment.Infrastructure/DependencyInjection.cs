@@ -51,9 +51,29 @@ public static class DependencyInjection
             if (!string.IsNullOrWhiteSpace(envLocale)) options.Locale = envLocale;
         });
 
+        services.Configure<PayosSettings>(options =>
+        {
+            configuration.GetSection(PayosSettings.SectionName).Bind(options);
+
+            var envClientId = configuration["PAYOS_CLIENT_ID"] ?? Environment.GetEnvironmentVariable("PAYOS_CLIENT_ID");
+            if (!string.IsNullOrWhiteSpace(envClientId)) options.ClientId = envClientId;
+
+            var envApiKey = configuration["PAYOS_API_KEY"] ?? Environment.GetEnvironmentVariable("PAYOS_API_KEY");
+            if (!string.IsNullOrWhiteSpace(envApiKey)) options.ApiKey = envApiKey;
+
+            var envChecksumKey = configuration["PAYOS_CHECKSUM_KEY"] ?? Environment.GetEnvironmentVariable("PAYOS_CHECKSUM_KEY");
+            if (!string.IsNullOrWhiteSpace(envChecksumKey)) options.ChecksumKey = envChecksumKey;
+
+            var envReturnUrl = configuration["PAYOS_RETURN_URL"] ?? Environment.GetEnvironmentVariable("PAYOS_RETURN_URL");
+            if (!string.IsNullOrWhiteSpace(envReturnUrl)) options.ReturnUrl = envReturnUrl;
+
+            var envCancelUrl = configuration["PAYOS_CANCEL_URL"] ?? Environment.GetEnvironmentVariable("PAYOS_CANCEL_URL");
+            if (!string.IsNullOrWhiteSpace(envCancelUrl)) options.CancelUrl = envCancelUrl;
+        });
+
         services.AddScoped<IVnpayService, VnpayService>();
+        services.AddScoped<IPayosService, PayosService>();
 
         return services;
     }
 }
-

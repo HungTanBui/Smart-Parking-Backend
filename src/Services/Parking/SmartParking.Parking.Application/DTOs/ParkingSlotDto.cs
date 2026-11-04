@@ -74,3 +74,9 @@ public record UpdateSlotStatusRequest(
     DateTime? ReservedUntil = null,
     string? Reason = null
 );
+
+/// <summary>
+/// DTO chứa thông tin yêu cầu tạm giữ ô đỗ xe trong 15 phút (US-4.1 & US-4.2).
+/// </summary>
+/// <param name="PlateNumber">Biển số xe của người đặt (tùy chọn).</param>
+public record HoldSlotRequest(string? PlateNumber = null);

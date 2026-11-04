@@ -97,8 +97,11 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
             .HasDefaultValue(720)
             .IsRequired();
 
+        // A lot may set this price to 0 (free). With a database default, EF treats 0 as "not set" and the column
+        // would silently become 75 000 on insert, so only -1 is the "not set" value.
         builder.Property(x => x.ExtendedBlockPriceVnd)
             .HasDefaultValue(75000L)
+            .HasSentinel(-1L)
             .IsRequired();
 
         builder.Property(x => x.RowVersion)
