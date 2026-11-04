@@ -2,6 +2,7 @@ using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
@@ -19,22 +20,37 @@ public record UpdateSlotStatusCommand(
 ) : IRequest<ParkingSlotDto>;
 
 /// <summary>
-/// Xử lý lệnh cập nhật trạng thái của ô đỗ xe (Trống, Đặt trước, Đã đỗ, Bảo trì).
+/// Handles updating the status of a parking slot (Available, Reserved, Occupied, Maintenance).
+/// Uses Redis Distributed Locking and Optimistic Concurrency to prevent race conditions and double-booking.
 /// </summary>
 public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, ParkingSlotDto>
 {
     private readonly IParkingSlotRepository _slotRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IDistributedLockService? _lockService;
 
-    public UpdateSlotStatusHandler(IParkingSlotRepository slotRepository, IUnitOfWork unitOfWork)
+    /// <summary>
+    /// Initializes a new instance of the <see cref="UpdateSlotStatusHandler"/> class.
+    /// </summary>
+    /// <param name="slotRepository">Repository access for parking slots.</param>
+    /// <param name="unitOfWork">Unit of work for transactional commits.</param>
+    /// <param name="lockService">Optional distributed lock service for concurrency control.</param>
+    public UpdateSlotStatusHandler(
+        IParkingSlotRepository slotRepository,
+        IUnitOfWork unitOfWork,
+        IDistributedLockService? lockService = null)
     {
         _slotRepository = slotRepository;
         _unitOfWork = unitOfWork;
+        _lockService = lockService;
     }
 
     /// <summary>
-    /// Thực thi cập nhật trạng thái ô đỗ xe, lưu lịch sử thay đổi trạng thái và xác nhận giao dịch qua Unit of Work.
+    /// Executes the parking slot status update, creates a status history entry, and commits changes within a transactional boundary.
     /// </summary>
+    /// <param name="request">The update slot status command request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated parking slot DTO.</returns>
     public async Task<ParkingSlotDto> Handle(UpdateSlotStatusCommand request, CancellationToken cancellationToken)
     {
         ParkingSlot? slot;
@@ -64,57 +80,79 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
             throw new ConflictException(string.Format(ParkingStructureMessages.SlotCodeAmbiguous, slot.SlotCode));
         }
 
-        // A floor under maintenance takes no new car or booking; cars already there can still leave
-        if (slot.Floor?.Status == FloorStatus.Maintenance &&
-            request.NewStatus is SlotStatus.Reserved or SlotStatus.Occupied &&
-            !slot.IsInUse)
+        // Distributed Lock: acquire lock when reserving or occupying a slot to prevent double-booking
+        IAsyncDisposable? lockHandle = null;
+        if (_lockService != null && request.NewStatus is SlotStatus.Reserved or SlotStatus.Occupied)
         {
-            throw new ConflictException(string.Format(ParkingStructureMessages.FloorUnderMaintenance, slot.Floor.Name));
+            var lockKey = $"lock:slot:{slot.Id}";
+            lockHandle = await _lockService.TryAcquireLockAsync(lockKey, TimeSpan.FromSeconds(5));
+            if (lockHandle == null)
+            {
+                throw new ConflictException(ParkingStructureMessages.SlotInUse, ErrorCodes.CODE_SLOT_ALREADY_RESERVED);
+            }
         }
 
-        var oldStatus = slot.Status;
-        var finalStatus = request.NewStatus;
-
-        // Safety Switch Auto-Release (OR-LOT-05):
-        // When a vehicle exits and the slot is released to Available, check if PendingStatus is armed.
-        if (request.NewStatus == SlotStatus.Available && slot.PendingStatus.HasValue)
+        try
         {
-            finalStatus = slot.PendingStatus.Value;
-            slot.UpdateStatus(finalStatus, null, null, null);
+            // A floor under maintenance takes no new car or booking; cars already there can still leave
+            if (slot.Floor?.Status == FloorStatus.Maintenance &&
+                request.NewStatus is SlotStatus.Reserved or SlotStatus.Occupied &&
+                !slot.IsInUse)
+            {
+                throw new ConflictException(string.Format(ParkingStructureMessages.FloorUnderMaintenance, slot.Floor.Name));
+            }
 
-            var safetySwitchHistory = SlotStatusHistory.Create(
-                slot.Id,
-                oldStatus,
-                finalStatus,
-                request.Reason ?? $"SafetySwitch auto-transition to {finalStatus}",
-                "SafetySwitch",
-                request.PlateNumber
-            );
-            slot.StatusHistories.Add(safetySwitchHistory);
+            var oldStatus = slot.Status;
+            var finalStatus = request.NewStatus;
+
+            // Safety Switch Auto-Release (OR-LOT-05):
+            // When a vehicle exits and the slot is released to Available, check if PendingStatus is armed.
+            if (request.NewStatus == SlotStatus.Available && slot.PendingStatus.HasValue)
+            {
+                finalStatus = slot.PendingStatus.Value;
+                slot.UpdateStatus(finalStatus, null, null, null);
+
+                var safetySwitchHistory = SlotStatusHistory.Create(
+                    slot.Id,
+                    oldStatus,
+                    finalStatus,
+                    request.Reason ?? $"SafetySwitch auto-transition to {finalStatus}",
+                    "SafetySwitch",
+                    request.PlateNumber
+                );
+                slot.StatusHistories.Add(safetySwitchHistory);
+            }
+            else if (slot.IsInUse && request.NewStatus is SlotStatus.Maintenance or SlotStatus.Unavailable)
+            {
+                // Safety Switch Arming: if Occupied/Reserved and targeted for Maintenance/Unavailable, queue PendingStatus
+                slot.SetPendingStatus(request.NewStatus);
+            }
+            else
+            {
+                slot.UpdateStatus(request.NewStatus, request.PlateNumber, request.ReservedByUserId, request.ReservedUntil);
+
+                var history = SlotStatusHistory.Create(
+                    slot.Id,
+                    oldStatus,
+                    request.NewStatus,
+                    request.Reason,
+                    request.ReservedByUserId?.ToString() ?? "System/Sensor",
+                    request.PlateNumber
+                );
+                slot.StatusHistories.Add(history);
+            }
+
+            await _slotRepository.UpdateAsync(slot, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            return ParkingSlotDto.From(slot);
         }
-        else if (slot.IsInUse && request.NewStatus is SlotStatus.Maintenance or SlotStatus.Unavailable)
+        finally
         {
-            // Safety Switch Arming: if Occupied/Reserved and targeted for Maintenance/Unavailable, queue PendingStatus
-            slot.SetPendingStatus(request.NewStatus);
+            if (lockHandle != null)
+            {
+                await lockHandle.DisposeAsync();
+            }
         }
-        else
-        {
-            slot.UpdateStatus(request.NewStatus, request.PlateNumber, request.ReservedByUserId, request.ReservedUntil);
-
-            var history = SlotStatusHistory.Create(
-                slot.Id,
-                oldStatus,
-                request.NewStatus,
-                request.Reason,
-                request.ReservedByUserId?.ToString() ?? "System/Sensor",
-                request.PlateNumber
-            );
-            slot.StatusHistories.Add(history);
-        }
-
-        await _slotRepository.UpdateAsync(slot, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return ParkingSlotDto.From(slot);
     }
 }

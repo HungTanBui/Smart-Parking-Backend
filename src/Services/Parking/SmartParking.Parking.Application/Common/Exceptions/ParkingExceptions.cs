@@ -35,3 +35,14 @@ public class UniqueConstraintViolationException : Exception
     public UniqueConstraintViolationException(Exception innerException)
         : base("A unique constraint was violated.", innerException) { }
 }
+
+/// <summary>
+/// Thrown when an optimistic concurrency token conflict occurs during save (e.g. DbUpdateConcurrencyException).
+/// </summary>
+public class ConcurrencyException : ConflictException
+{
+    public ConcurrencyException(string message = "Dữ liệu vừa được cập nhật bởi thao tác khác. Vui lòng thử lại.", Exception? innerException = null)
+        : base(message, "SLOT_ALREADY_RESERVED")
+    {
+    }
+}
