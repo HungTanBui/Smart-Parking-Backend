@@ -10,6 +10,7 @@ using SmartParking.Parking.Application.Features.Reservations.Commands.CancelRese
 using SmartParking.Parking.Application.Features.Reservations.Commands.CreatePendingReservation;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetActiveReservationByUser;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetReservationById;
+using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Shared.Contracts.Responses;
 
@@ -106,6 +107,32 @@ public class ReservationsController : ApiControllerBase
         var result = await _sender.Send(query, cancellationToken);
 
         return Ok(ApiResponse<ReservationDto>.Ok(result));
+    }
+
+    /// <summary>
+    /// Lists slots of a lot that can be reserved for the window [startTime, endTime) (UTC).
+    /// </summary>
+    /// <param name="lotId">The parking lot identifier.</param>
+    /// <param name="startTime">Window start (UTC, ISO 8601).</param>
+    /// <param name="endTime">Window end (UTC, ISO 8601).</param>
+    /// <param name="floor">Optional floor number filter.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Bookable slots ordered by floor and slot code.</returns>
+    [HttpGet("availability")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ParkingSlotDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetAvailability(
+        [FromQuery] Guid lotId,
+        [FromQuery] DateTime startTime,
+        [FromQuery] DateTime endTime,
+        [FromQuery] int? floor,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new GetSlotAvailabilityQuery(lotId, startTime.ToUniversalTime(), endTime.ToUniversalTime(), floor), cancellationToken);
+
+        return Ok(ApiResponse<IReadOnlyList<ParkingSlotDto>>.Ok(result));
     }
 
     /// <summary>

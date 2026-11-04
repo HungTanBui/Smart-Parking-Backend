@@ -16,7 +16,7 @@ public class CreatePendingReservationCommandValidator : AbstractValidator<Create
             .NotEmpty().WithMessage("ID bãi đỗ xe không được để trống.");
 
         RuleFor(x => x.SlotId)
-            .NotEmpty().WithMessage("ID ô đỗ không được để trống.");
+            .NotEqual(Guid.Empty).When(x => x.SlotId.HasValue).WithMessage("ID ô đỗ không hợp lệ.");
 
         RuleFor(x => x.PlateNumber)
             .NotEmpty().WithMessage("Biển số xe không được để trống.")

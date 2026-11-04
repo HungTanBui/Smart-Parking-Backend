@@ -77,7 +77,7 @@ public class ReservationsControllerTests
             Id: Guid.NewGuid(),
             ReservationCode: "RES-20261104-123456",
             ParkingLotId: request.ParkingLotId,
-            SlotId: request.SlotId,
+            SlotId: request.SlotId!.Value,
             SlotCode: "A-01",
             PlateNumber: request.PlateNumber,
             VehicleType: "car4",
@@ -95,7 +95,7 @@ public class ReservationsControllerTests
 
         var slot = ParkingSlot.Create(request.ParkingLotId, floorId, zoneId, "A-01", 1, 0, 0, 0, 0);
         _slotRepoMock
-            .Setup(s => s.GetByIdAsync(request.SlotId, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetByIdAsync(request.SlotId!.Value, It.IsAny<CancellationToken>()))
             .ReturnsAsync(slot);
 
         // Act

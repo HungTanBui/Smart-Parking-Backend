@@ -46,6 +46,16 @@ public interface IReservationRepository
     /// <param name="limit">Số lượng bản ghi tối đa lấy mỗi lần quét.</param>
     /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
     /// <returns>Danh sách các đặt chỗ quá hạn.</returns>
+    /// <summary>
+    /// Whether the slot already has an unexpired Pending or a Confirmed reservation overlapping [startUtc, endUtc).
+    /// </summary>
+    Task<bool> HasOverlappingReservationAsync(Guid slotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ids of the lot's slots that have an unexpired Pending or a Confirmed reservation overlapping [startUtc, endUtc).
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Reservation>> GetExpiredPendingReservationsAsync(DateTime nowUtc, int limit = 50, CancellationToken cancellationToken = default);
 
     /// <summary>

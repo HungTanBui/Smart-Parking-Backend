@@ -2,6 +2,7 @@ using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
@@ -45,7 +46,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         }
 
         // 2. Tìm kiếm và kiểm tra ô đỗ xe
-        var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
+        var slotId = request.SlotId ?? await PickFreeSlotIdAsync(request, cancellationToken);
+        var slot = await _slotRepository.GetByIdAsync(slotId, cancellationToken);
         if (slot == null)
         {
             throw new KeyNotFoundException(ErrorCodes.MSG_SLOT_NOT_FOUND);
@@ -72,6 +74,11 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         if (slot.Status != SlotStatus.Available || isSlotCurrentlyHeld)
         {
             throw new BusinessRuleException(ErrorCodes.MSG_SLOT_NOT_AVAILABLE, ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
+        }
+
+        if (await _reservationRepository.HasOverlappingReservationAsync(slot.Id, request.StartTime, request.EndTime, cancellationToken))
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_SLOT_TIME_CONFLICT, ErrorCodes.CODE_SLOT_TIME_CONFLICT);
         }
 
         // 4. Lấy chính sách giá hiệu lực của bãi đỗ để tính 100% tiền phí
@@ -105,6 +112,16 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return ReservationDto.FromEntity(reservation, now);
+    }
+
+    private async Task<Guid> PickFreeSlotIdAsync(CreatePendingReservationCommand request, CancellationToken cancellationToken)
+    {
+        var free = await SlotAvailability.FindFreeSlotsAsync(
+            _slotRepository, _reservationRepository, request.ParkingLotId, request.StartTime, request.EndTime, null, cancellationToken);
+
+        return free.Count > 0
+            ? free[0].Id
+            : throw new BusinessRuleException(ErrorCodes.MSG_NO_SLOT_AVAILABLE, ErrorCodes.CODE_NO_SLOT_AVAILABLE);
     }
 }
 
