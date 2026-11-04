@@ -37,6 +37,7 @@ public static class DependencyInjection
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
         services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(GrpcChannel.ForAddress(identityGrpcUrl)));
         services.AddScoped<IStaffDirectory, IdentityStaffDirectory>();
+        services.TryAddScoped<IFaceVerifier, Face.NotConfiguredFaceVerifier>();
         // Memory Cache cho ETA Geo-bucket
         services.AddMemoryCache();
 
