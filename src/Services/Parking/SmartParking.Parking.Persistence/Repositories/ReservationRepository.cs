@@ -1,0 +1,87 @@
+using Microsoft.EntityFrameworkCore;
+using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Enums;
+using SmartParking.Parking.Domain.Interfaces;
+using SmartParking.Parking.Infrastructure.Persistence.Context;
+
+namespace SmartParking.Parking.Infrastructure.Persistence.Repositories;
+
+/// <summary>
+/// Cài đặt Repository lưu trữ và truy vấn thực thể <see cref="Reservation"/> sử dụng EF Core.
+/// </summary>
+public class ReservationRepository : IReservationRepository
+{
+    private readonly ParkingDbContext _context;
+
+    public ReservationRepository(ParkingDbContext context)
+    {
+        _context = context;
+    }
+
+    /// <inheritdoc/>
+    public async Task<Reservation?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.Reservations
+            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<Reservation?> GetByCodeAsync(string reservationCode, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(reservationCode)) return null;
+
+        var normalizedCode = reservationCode.Trim().ToUpperInvariant();
+        return await _context.Reservations
+            .FirstOrDefaultAsync(r => r.ReservationCode == normalizedCode, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<Reservation?> GetActiveByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+
+        return await _context.Reservations
+            .Where(r => r.UserId == userId &&
+                ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
+                 r.Status == ReservationStatus.Confirmed))
+            .OrderByDescending(r => r.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasActivePendingReservationAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+
+        return await _context.Reservations
+            .AnyAsync(r => r.UserId == userId &&
+                           r.Status == ReservationStatus.Pending &&
+                           r.HoldExpiresAt > now, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Reservation>> GetExpiredPendingReservationsAsync(
+        DateTime nowUtc,
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.Reservations
+            .Where(r => r.Status == ReservationStatus.Pending && r.HoldExpiresAt <= nowUtc)
+            .OrderBy(r => r.HoldExpiresAt)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task AddAsync(Reservation reservation, CancellationToken cancellationToken = default)
+    {
+        await _context.Reservations.AddAsync(reservation, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public void Update(Reservation reservation)
+    {
+        _context.Reservations.Update(reservation);
+    }
+}
+

@@ -1,0 +1,64 @@
+using SmartParking.Parking.Domain.Entities;
+
+namespace SmartParking.Parking.Domain.Interfaces;
+
+/// <summary>
+/// Interface truy xuất và quản lý lưu trữ thực thể đặt chỗ trước (Reservation).
+/// </summary>
+public interface IReservationRepository
+{
+    /// <summary>
+    /// Lấy thông tin đặt chỗ theo ID.
+    /// </summary>
+    /// <param name="id">Mã GUID của lượt đặt chỗ.</param>
+    /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
+    /// <returns>Thực thể <see cref="Reservation"/> hoặc null nếu không tìm thấy.</returns>
+    Task<Reservation?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy thông tin đặt chỗ theo mã hiển thị thân thiện (ReservationCode).
+    /// </summary>
+    /// <param name="reservationCode">Mã đặt chỗ (ví dụ: RES-20261104-123456).</param>
+    /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
+    /// <returns>Thực thể <see cref="Reservation"/> hoặc null nếu không tìm thấy.</returns>
+    Task<Reservation?> GetByCodeAsync(string reservationCode, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy lượt đặt chỗ đang có hiệu lực gần nhất của người dùng (Pending hoặc Confirmed).
+    /// </summary>
+    /// <param name="userId">ID người dùng.</param>
+    /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
+    /// <returns>Thực thể <see cref="Reservation"/> active gần nhất hoặc null.</returns>
+    Task<Reservation?> GetActiveByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Kiểm tra người dùng có đang giữ lượt đặt chỗ nào ở trạng thái Pending chưa hoàn tất thanh toán không.
+    /// </summary>
+    /// <param name="userId">ID người dùng.</param>
+    /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
+    /// <returns>True nếu đang có Pending reservation còn hạn.</returns>
+    Task<bool> HasActivePendingReservationAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy danh sách các lượt đặt chỗ Pending đã quá hạn 15 phút để Background Worker xử lý thu hồi.
+    /// </summary>
+    /// <param name="nowUtc">Thời điểm hiện tại (UTC).</param>
+    /// <param name="limit">Số lượng bản ghi tối đa lấy mỗi lần quét.</param>
+    /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
+    /// <returns>Danh sách các đặt chỗ quá hạn.</returns>
+    Task<IReadOnlyList<Reservation>> GetExpiredPendingReservationsAsync(DateTime nowUtc, int limit = 50, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Thêm mới một lượt đặt chỗ vào cơ sở dữ liệu.
+    /// </summary>
+    /// <param name="reservation">Thực thể đặt chỗ cần thêm.</param>
+    /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
+    Task AddAsync(Reservation reservation, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Đánh dấu cập nhật thực thể đặt chỗ.
+    /// </summary>
+    /// <param name="reservation">Thực thể đặt chỗ cần cập nhật.</param>
+    void Update(Reservation reservation);
+}
+
