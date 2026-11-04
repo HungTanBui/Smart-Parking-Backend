@@ -35,6 +35,8 @@ public static class SessionFeeCalculator
 {
     /// <summary>
     /// Computes parking duration, total fee in VND, and human-readable duration string according to SRS 3.5.1 pricing rules.
+    /// A price of 0 is a valid free tariff set by the lot owner; only negative prices and non-positive minute settings
+    /// fall back to the default tariff.
     /// </summary>
     /// <param name="entryTimeUtc">The UTC timestamp when the vehicle entered.</param>
     /// <param name="exitTimeUtc">The UTC timestamp when the vehicle exited.</param>
@@ -58,11 +60,12 @@ public static class SessionFeeCalculator
         var rounding = pricing.RoundingMinutes > 0 ? pricing.RoundingMinutes : 15;
         var roundedMinutes = (int)(Math.Ceiling(rawMinutes / (double)rounding) * rounding);
 
+        // Minute settings must stay positive (they divide); prices may be 0 because the pricing API allows a free tariff.
         var firstBlockMins = pricing.FirstBlockMinutes > 0 ? pricing.FirstBlockMinutes : 90;
-        var firstBlockPrice = pricing.FirstBlockPriceVnd > 0 ? pricing.FirstBlockPriceVnd : 30_000;
-        var hourlyPrice = pricing.HourlyPriceVnd > 0 ? pricing.HourlyPriceVnd : 10_000;
+        var firstBlockPrice = pricing.FirstBlockPriceVnd >= 0 ? pricing.FirstBlockPriceVnd : 30_000;
+        var hourlyPrice = pricing.HourlyPriceVnd >= 0 ? pricing.HourlyPriceVnd : 10_000;
         var extendedBlockMins = pricing.ExtendedBlockMinutes > 0 ? pricing.ExtendedBlockMinutes : 720;
-        var extendedBlockPrice = pricing.ExtendedBlockPriceVnd > 0 ? pricing.ExtendedBlockPriceVnd : 75_000;
+        var extendedBlockPrice = pricing.ExtendedBlockPriceVnd >= 0 ? pricing.ExtendedBlockPriceVnd : 75_000;
         var overnightFee = pricing.OvernightFeeVnd >= 0 ? pricing.OvernightFeeVnd : 50_000;
 
         long baseDurationFee;

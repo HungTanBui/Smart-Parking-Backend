@@ -5,20 +5,24 @@ using SmartParking.Payment.API.Controllers.Base;
 using SmartParking.Payment.API.DTOs;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
+using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Application.Features.Payments.Commands.CreatePayosPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPaymentUrl;
+using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWebhook;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayReturn;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentHistory;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPayosPaymentByOrderCode;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Payment.API.Controllers;
 
 /// <summary>
-/// Controller for managing parking payment transactions and VNPAY gateway interactions.
+/// Controller for managing parking payment transactions, VNPAY, and PayOS gateway interactions.
 /// Inherits ApiControllerBase for unified JWT claims extraction and MediatR dispatching.
 /// </summary>
 [ApiController]
@@ -109,6 +113,81 @@ public class PaymentsController : ApiControllerBase
             : $"Giao dịch không thành công: {result.FailureReason ?? "Lỗi từ cổng thanh toán"}";
 
         return Ok(ApiResponse<PaymentTransactionDto>.Ok(result, message));
+    }
+
+    /// <summary>
+    /// Generates a PayOS checkout link and VietQR code for open banking payment.
+    /// </summary>
+    /// <param name="request">PayOS initialization parameters.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>PayOS payment link details and QR code.</returns>
+    [HttpPost("create-payos-url")]
+    [ProducesResponseType(typeof(ApiResponse<CreatePayosPaymentUrlResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> CreatePayosPaymentUrl(
+        [FromBody] CreatePayosPaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+
+        var command = new CreatePayosPaymentUrlCommand(
+            Amount: request.Amount,
+            OrderInfo: request.OrderInfo,
+            PaymentType: request.PaymentType,
+            OrderReferenceId: request.OrderReferenceId,
+            UserId: userId,
+            ReturnUrl: request.ReturnUrl,
+            CancelUrl: request.CancelUrl,
+            BuyerName: request.BuyerName,
+            BuyerEmail: request.BuyerEmail,
+            BuyerPhone: request.BuyerPhone);
+
+        var result = await Sender.Send(command, cancellationToken);
+        return Ok(ApiResponse<CreatePayosPaymentUrlResponseDto>.Ok(result, PaymentMessages.PayosUrlCreatedSuccess));
+    }
+
+    /// <summary>
+    /// Receives asynchronous Server-to-Server Webhook notifications from PayOS gateway.
+    /// </summary>
+    /// <param name="payload">Payload containing transaction details and cryptographic signature.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Standard PayOS acknowledgment JSON.</returns>
+    [HttpPost("payos-webhook")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(PayosWebhookResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ProcessPayosWebhook(
+        [FromBody] PayosWebhookPayload payload,
+        CancellationToken cancellationToken)
+    {
+        var command = new ProcessPayosWebhookCommand(payload);
+        var result = await Sender.Send(command, cancellationToken);
+
+        _logger.LogInformation("PayOS webhook processed: {Message}", result.Message);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Retrieves payment transaction status by PayOS OrderCode, synchronizing with PayOS in real time if Pending.
+    /// </summary>
+    /// <param name="orderCode">64-bit integer order code.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Payment transaction outcome DTO.</returns>
+    [HttpGet("payos/status/{orderCode:long}")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(ApiResponse<PaymentTransactionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPayosPaymentStatus(
+        long orderCode,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetPayosPaymentByOrderCodeQuery(orderCode), cancellationToken);
+        if (result == null)
+        {
+            throw new NotFoundException(PaymentMessages.PaymentNotFound);
+        }
+
+        return Ok(ApiResponse<PaymentTransactionDto>.Ok(result, PaymentMessages.PaymentRetrievedSuccess));
     }
 
     /// <summary>

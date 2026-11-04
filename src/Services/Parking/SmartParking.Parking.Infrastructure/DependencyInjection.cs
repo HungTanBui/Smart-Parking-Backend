@@ -28,6 +28,9 @@ public static class DependencyInjection
                 StackExchange.Redis.ConnectionMultiplexer.Connect(redisOptions));
         }
 
+        // Distributed Lock Service (US-4.2 Anti Double-Booking)
+        services.AddSingleton<IDistributedLockService, Services.RedisDistributedLockService>();
+
         services.AddScoped<ILotStatusChangedNotifier, NoOpLotStatusChangedNotifier>();
 
         // Staff names come from Identity over gRPC (internal network, :5101). One channel for the app's lifetime.

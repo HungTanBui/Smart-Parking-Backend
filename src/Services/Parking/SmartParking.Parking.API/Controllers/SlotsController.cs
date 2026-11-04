@@ -1,13 +1,13 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Slots.Commands.HoldSlot;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetSlotsByFloor;
-
 using SmartParking.Parking.API.Controllers.Base;
 
 namespace SmartParking.Parking.API.Controllers;
@@ -65,6 +65,37 @@ public class SlotsController : ApiControllerBase
     {
         var result = await _sender.Send(new GetSlotsByFloorQuery(floorId), cancellationToken);
         return Ok(ApiResponse<IEnumerable<ParkingSlotDto>>.Ok(result));
+    }
+
+    /// <summary>
+    /// Holds a parking slot for 15 minutes for an authenticated customer (US-4.1 &amp; US-4.2).
+    /// Uses Redis Distributed Locking and DB Optimistic Concurrency to prevent double-booking.
+    /// </summary>
+    /// <param name="slotCode">The code or GUID identifier of the target slot.</param>
+    /// <param name="request">Optional request containing the vehicle plate number.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="lotId">Optional parking lot identifier when slot codes are shared across lots.</param>
+    /// <returns>The updated slot data wrapped in an API response.</returns>
+    [HttpPost("{slotCode}/hold")]
+    [Authorize]
+    public async Task<IActionResult> HoldSlot(
+        string slotCode,
+        [FromBody] HoldSlotRequest? request,
+        CancellationToken cancellationToken,
+        [FromQuery] Guid? lotId = null)
+    {
+        var userId = GetUserId();
+        var command = new HoldSlotCommand(slotCode, lotId, userId, request?.PlateNumber);
+        var updatedSlot = await _sender.Send(command, cancellationToken);
+
+        // Broadcast real-time SignalR event tới các client đang kết nối
+        await _hubContext.Clients.Group($"floor_{updatedSlot.FloorId}")
+            .SlotStatusChanged(updatedSlot);
+
+        await _hubContext.Clients.All
+            .SlotStatusChanged(updatedSlot);
+
+        return Ok(ApiResponse<ParkingSlotDto>.Ok(updatedSlot, "Tạm giữ chỗ thành công trong vòng 15 phút."));
     }
 
     /// <summary>

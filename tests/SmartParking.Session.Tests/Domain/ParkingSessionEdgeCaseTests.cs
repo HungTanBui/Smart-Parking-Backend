@@ -96,27 +96,27 @@ public class ParkingSessionEdgeCaseTests
     }
 
     /// <summary>
-    /// Tests that SessionFeeCalculator safely handles non-positive pricing fields with default fallbacks.
+    /// Tests that zero minute settings fall back to defaults (no division by zero) while a zero price stays free.
     /// </summary>
     [Fact]
-    public void SessionFeeCalculator_WithZeroOrNegativeTariffValues_UsesFallbacks()
+    public void SessionFeeCalculator_WithZeroTariffValues_UsesMinuteFallbacksAndKeepsFreePrices()
     {
-        // Arrange
+        // Arrange: minutes 0 -> defaults (15 rounding, 90 first block); first block price 0 stays free
         var invalidPricing = new SessionPricingSnapshot(
             GraceMinutes: 0,
             RoundingMinutes: 0,
             FirstBlockMinutes: 0,
             FirstBlockPriceVnd: 0,
-            HourlyPriceVnd: 0,
+            HourlyPriceVnd: 10_000,
             OvernightFeeVnd: 0);
 
         var entry = new DateTime(2026, 10, 20, 1, 0, 0, DateTimeKind.Utc); // 08:00 VN daytime
-        var exit = entry.AddMinutes(45);
+        var exit = entry.AddMinutes(120);
 
         // Act
         var result = SessionFeeCalculator.Calculate(entry, exit, invalidPricing);
 
-        // Assert
-        result.FeeVnd.Should().Be(30_000); // Falls back to default first block price
+        // Assert: free 90-minute default first block + 1 started hour; without the minute fallback it would be 2 hours
+        result.FeeVnd.Should().Be(10_000);
     }
 }

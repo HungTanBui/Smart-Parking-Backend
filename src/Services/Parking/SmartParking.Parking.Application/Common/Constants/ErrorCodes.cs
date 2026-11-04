@@ -20,6 +20,7 @@ public static class ErrorCodes
     public const string CODE_FORBIDDEN = CommonErrorCodes.Forbidden;
     public const string CODE_BAD_REQUEST = CommonErrorCodes.BadRequest;
     public const string CODE_STAFF_ALREADY_ASSIGNED = "STAFF_ALREADY_ASSIGNED";
+    public const string CODE_SLOT_ALREADY_RESERVED = "SLOT_ALREADY_RESERVED";
     public const string CODE_SLOT_NOT_AVAILABLE = "SLOT_NOT_AVAILABLE";
     public const string CODE_ACTIVE_RESERVATION_EXISTS = "ACTIVE_RESERVATION_EXISTS";
     public const string CODE_RESERVATION_NOT_FOUND = "RESERVATION_NOT_FOUND";
@@ -54,6 +55,7 @@ public static class ErrorCodes
     public const string MSG_STAFF_ALREADY_ASSIGNED = ParkingLotMessages.StaffAssignedToLot;
     public const string MSG_STAFF_NOT_ASSIGNED_TO_LOT = ParkingLotMessages.StaffNotAssignedToLot;
     public const string MSG_SLOT_NOT_FOUND = ParkingLotMessages.SlotNotFound;
+    public const string MSG_SLOT_ALREADY_RESERVED = "Ô đỗ này vừa có người đặt trước. Vui lòng chọn ô khác.";
     public const string MSG_SLOT_NOT_AVAILABLE = "Vị trí ô đỗ hiện không khả dụng để đặt trước.";
     public const string MSG_ACTIVE_RESERVATION_EXISTS = "Bạn đang có một lượt giữ chỗ chưa hoàn tất thanh toán. Vui lòng thanh toán hoặc hủy trước khi đặt lượt mới.";
     public const string MSG_RESERVATION_NOT_FOUND = "Không tìm thấy thông tin đặt chỗ.";

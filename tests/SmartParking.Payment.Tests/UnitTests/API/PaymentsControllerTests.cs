@@ -9,13 +9,17 @@ using SmartParking.Payment.API.Controllers;
 using SmartParking.Payment.API.DTOs;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
+using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Application.Features.Payments.Commands.CreatePayosPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPaymentUrl;
+using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWebhook;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayReturn;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentHistory;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPayosPaymentByOrderCode;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Shared.Contracts.Responses;
 
@@ -140,6 +144,134 @@ public class PaymentsControllerTests
         envelope.Should().NotBeNull();
         envelope!.Success.Should().BeTrue();
         envelope.Data!.Status.Should().Be(PaymentStatus.Completed);
+    }
+
+    [Fact]
+    public async Task CreatePayosPaymentUrl_ShouldReturnOkWithResponse()
+    {
+        // Arrange
+        var request = new CreatePayosPaymentRequest
+        {
+            Amount = 45000m,
+            OrderInfo = "PayOS booking deposit",
+            OrderReferenceId = "BOOK_PAYOS_1"
+        };
+
+        var responseDto = new CreatePayosPaymentUrlResponseDto(
+            PaymentId: Guid.NewGuid(),
+            OrderCode: 1730000000005,
+            TransactionReference: "1730000000005",
+            PaymentUrl: "https://pay.payos.vn/web/test-order",
+            QrCode: "00020101021238...",
+            Amount: 45000m,
+            OrderInfo: "PayOS booking deposit",
+            PaymentLinkId: "link_payos_1");
+
+        _senderMock.Setup(x => x.Send(It.IsAny<CreatePayosPaymentUrlCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(responseDto);
+
+        // Act
+        var actionResult = await _controller.CreatePayosPaymentUrl(request, CancellationToken.None);
+
+        // Assert
+        var okResult = actionResult as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var envelope = okResult!.Value as ApiResponse<CreatePayosPaymentUrlResponseDto>;
+        envelope.Should().NotBeNull();
+        envelope!.Success.Should().BeTrue();
+        envelope.Data!.PaymentUrl.Should().Be("https://pay.payos.vn/web/test-order");
+        envelope.Message.Should().Be(PaymentMessages.PayosUrlCreatedSuccess);
+    }
+
+    [Fact]
+    public async Task ProcessPayosWebhook_ShouldReturnOkWithAcknowledgment()
+    {
+        // Arrange
+        var payload = new PayosWebhookPayload(
+            Code: "00",
+            Desc: "success",
+            Data: new PayosWebhookData(
+                OrderCode: 1730000000006,
+                Amount: 20000,
+                Description: "Parking test",
+                AccountNumber: "123",
+                Reference: "REF1",
+                TransactionDateTime: "2026-11-04",
+                Currency: "VND",
+                PaymentLinkId: "link_1",
+                Code: "00",
+                Desc: "Success"),
+            Signature: "valid_sig");
+
+        var responseDto = new PayosWebhookResponseDto(true, PaymentMessages.PayosWebhookSuccess);
+
+        _senderMock.Setup(x => x.Send(It.IsAny<ProcessPayosWebhookCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(responseDto);
+
+        // Act
+        var actionResult = await _controller.ProcessPayosWebhook(payload, CancellationToken.None);
+
+        // Assert
+        var okResult = actionResult as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var result = okResult!.Value as PayosWebhookResponseDto;
+        result.Should().NotBeNull();
+        result!.Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetPayosPaymentStatus_WhenFound_ShouldReturnOk()
+    {
+        // Arrange
+        const long orderCode = 1730000000007;
+        var transactionDto = new PaymentTransactionDto(
+            Id: Guid.NewGuid(),
+            TransactionReference: orderCode.ToString(),
+            OrderReferenceId: "BOOKING_2",
+            UserId: Guid.NewGuid(),
+            Amount: 25000m,
+            PaymentMethod: PaymentMethod.PayOs,
+            PaymentType: PaymentType.SessionFee,
+            Status: PaymentStatus.Completed,
+            OrderInfo: "PayOS status query",
+            VnpayTransactionNo: "pl_1",
+            BankCode: "VietQR",
+            BankTranNo: orderCode.ToString(),
+            CardType: "VietQR",
+            VnpayResponseCode: "00",
+            PayDate: DateTime.UtcNow,
+            FailureReason: null,
+            CreatedAt: DateTime.UtcNow,
+            UpdatedAt: DateTime.UtcNow);
+
+        _senderMock.Setup(x => x.Send(It.IsAny<GetPayosPaymentByOrderCodeQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(transactionDto);
+
+        // Act
+        var actionResult = await _controller.GetPayosPaymentStatus(orderCode, CancellationToken.None);
+
+        // Assert
+        var okResult = actionResult as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var envelope = okResult!.Value as ApiResponse<PaymentTransactionDto>;
+        envelope.Should().NotBeNull();
+        envelope!.Success.Should().BeTrue();
+        envelope.Data!.Status.Should().Be(PaymentStatus.Completed);
+    }
+
+    [Fact]
+    public async Task GetPayosPaymentStatus_WhenNotFound_ShouldThrowNotFoundException()
+    {
+        // Arrange
+        _senderMock.Setup(x => x.Send(It.IsAny<GetPayosPaymentByOrderCodeQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PaymentTransactionDto?)null);
+
+        // Act
+        var act = async () => await _controller.GetPayosPaymentStatus(999999999999, CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<NotFoundException>();
+        ex.Which.Message.Should().Be(PaymentMessages.PaymentNotFound);
     }
 
     [Fact]
