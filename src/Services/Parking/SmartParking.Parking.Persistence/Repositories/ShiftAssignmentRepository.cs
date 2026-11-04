@@ -21,6 +21,22 @@ public class ShiftAssignmentRepository : IShiftAssignmentRepository
         _context.ShiftAssignments.Include(x => x.Shift).FirstOrDefaultAsync(x => x.Id == id, ct);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ShiftAssignment>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        return await _context.ShiftAssignments
+            .Include(x => x.Shift)
+            .Where(x => ids.Contains(x.Id))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ShiftAssignment>> GetByLotAndDateRangeAsync(
         Guid parkingLotId,
         DateOnly from,

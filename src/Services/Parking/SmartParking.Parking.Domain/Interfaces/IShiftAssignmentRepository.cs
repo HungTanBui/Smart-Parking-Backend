@@ -10,6 +10,12 @@ public interface IShiftAssignmentRepository
     /// <returns>The assignment when found; otherwise null.</returns>
     Task<ShiftAssignment?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
+    /// <summary>Gets assignments by identifiers, including their shifts.</summary>
+    /// <param name="ids">The assignment identifiers.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The matching assignments.</returns>
+    Task<IReadOnlyList<ShiftAssignment>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
     /// <summary>Gets lot assignments whose work dates fall in the inclusive range.</summary>
     /// <param name="parkingLotId">The parking lot identifier.</param>
     /// <param name="from">The first work date.</param>
