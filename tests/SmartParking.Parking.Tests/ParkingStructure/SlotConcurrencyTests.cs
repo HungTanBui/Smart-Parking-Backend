@@ -2,6 +2,7 @@ using FluentAssertions;
 using Moq;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Slots.Commands.HoldSlot;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -33,7 +34,7 @@ public class SlotConcurrencyTests
         var slotRepositoryMock = new Mock<IParkingSlotRepository>();
         slotRepositoryMock
             .Setup(r => r.GetByCodeAsync(slotCode, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(slot);
+            .ReturnsAsync(() => ParkingSlot.Create(lotId, floorId, zoneId, slotCode, 1, 0, 0, 0, 0));
         slotRepositoryMock
             .Setup(r => r.CountByCodeAsync(slotCode, It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
@@ -137,7 +138,7 @@ public class SlotConcurrencyTests
         var slotRepositoryMock = new Mock<IParkingSlotRepository>();
         slotRepositoryMock
             .Setup(r => r.GetByCodeAsync(slotCode, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(slot);
+            .ReturnsAsync(() => ParkingSlot.Create(lotId, floorId, zoneId, slotCode, 1, 0, 0, 0, 0));
         slotRepositoryMock
             .Setup(r => r.CountByCodeAsync(slotCode, It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
