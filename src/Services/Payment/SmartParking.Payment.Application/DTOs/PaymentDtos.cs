@@ -66,10 +66,30 @@ public record CreatePaymentUrlResponseDto(
     string OrderInfo);
 
 /// <summary>
+/// Response returned after successfully generating a PayOS payment gateway URL and QR code.
+/// </summary>
+public record CreatePayosPaymentUrlResponseDto(
+    Guid PaymentId,
+    long OrderCode,
+    string TransactionReference,
+    string PaymentUrl,
+    string QrCode,
+    decimal Amount,
+    string OrderInfo,
+    string PaymentLinkId);
+
+/// <summary>
 /// Response returned for VNPAY IPN webhook requests.
 /// </summary>
 public record VnpayIpnResponseDto(
     string RspCode,
+    string Message);
+
+/// <summary>
+/// Response returned for PayOS webhook confirmation requests.
+/// </summary>
+public record PayosWebhookResponseDto(
+    bool Success,
     string Message);
 
 /// <summary>
@@ -80,4 +100,3 @@ public record PagedPaymentHistoryDto(
     int TotalCount,
     int Page,
     int PageSize);
-
