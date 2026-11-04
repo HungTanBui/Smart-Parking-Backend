@@ -13,6 +13,8 @@ public static class PaymentMessages
     public const string PaymentHistoryRetrievedSuccess = "Lấy lịch sử giao dịch thanh toán thành công.";
     public const string VnpayIpnSuccess = "Xác nhận kết quả thanh toán từ VNPAY thành công.";
     public const string VnpayReturnSuccess = "Xử lý kết quả giao dịch thanh toán VNPAY thành công.";
+    public const string PayosUrlCreatedSuccess = "Tạo liên kết thanh toán PayOS VietQR thành công.";
+    public const string PayosWebhookSuccess = "Xác nhận kết quả thanh toán từ PayOS thành công.";
 
     // Failure / Error Messages
     public const string PaymentNotFound = "Không tìm thấy thông tin giao dịch thanh toán.";
@@ -23,9 +25,11 @@ public static class PaymentMessages
     public const string PaymentMethodNotSupported = "Phương thức thanh toán yêu cầu chưa được hỗ trợ.";
     public const string VnpaySignatureInvalid = "Chữ ký bảo mật VNPAY (checksum) không hợp lệ.";
     public const string VnpayAmountMismatch = "Số tiền thanh toán từ VNPAY không khớp với số tiền của đơn hàng.";
+    public const string PayosSignatureInvalid = "Chữ ký bảo mật PayOS không hợp lệ.";
+    public const string PayosAmountMismatch = "Số tiền thanh toán từ PayOS không khớp với số tiền của đơn hàng.";
+    public const string PayosOrderNotFound = "Không tìm thấy mã đơn hàng PayOS tương ứng.";
     public const string UnauthorizedAccess = "Bạn chưa đăng nhập hoặc phiên làm việc đã hết hạn.";
     public const string ForbiddenAccess = "Bạn không có quyền thực hiện thao tác này.";
     public const string InternalServerError = "Đã xảy ra lỗi trong quá trình xử lý giao dịch. Vui lòng thử lại sau.";
     public const string ValidationFailed = "Dữ liệu đầu vào không hợp lệ. Vui lòng kiểm tra lại.";
 }
-
