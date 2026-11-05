@@ -51,6 +51,34 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
     }
 
     /// <summary>
+    /// Tra cứu người dùng qua số điện thoại phục vụ tính năng chuyển tiền ví nội bộ.
+    /// </summary>
+    public override async Task<GetUserByIdResponse> GetUserByPhone(GetUserByPhoneRequest request, ServerCallContext context)
+    {
+        if (string.IsNullOrWhiteSpace(request.PhoneNumber))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "phone_number must not be empty."));
+        }
+
+        var user = await _sender.Send(new GetUserByPhoneQuery(request.PhoneNumber.Trim()), context.CancellationToken);
+        if (user == null)
+        {
+            _logger.LogInformation("gRPC GetUserByPhone: phone {Phone} not found", request.PhoneNumber);
+            throw new RpcException(new Status(StatusCode.NotFound, $"User with phone '{request.PhoneNumber}' not found."));
+        }
+
+        return new GetUserByIdResponse
+        {
+            UserId = user.UserId.ToString(),
+            Email = string.Empty,
+            FullName = user.FullName,
+            PhoneNumber = user.PhoneNumber ?? string.Empty,
+            IsActive = user.IsActive,
+            Role = user.Role
+        };
+    }
+
+    /// <summary>
     /// Lists every Staff account that is not locked (name and phone only, no email), sorted by name.
     /// Parking uses it to offer lot owners the staff they can assign.
     /// </summary>
@@ -68,8 +96,4 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
             }));
         return response;
     }
-
-    /// <summary>Token validation stays with the shared JWT + session middleware; this RPC is not offered.</summary>
-    public override Task<ValidateTokenResponse> ValidateToken(ValidateTokenRequest request, ServerCallContext context) =>
-        throw new RpcException(new Status(StatusCode.Unimplemented, "ValidateToken is not available; validate JWTs locally."));
 }

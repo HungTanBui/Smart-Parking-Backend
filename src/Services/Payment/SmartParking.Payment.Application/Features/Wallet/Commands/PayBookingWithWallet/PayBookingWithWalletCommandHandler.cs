@@ -1,0 +1,205 @@
+using MediatR;
+using Microsoft.Extensions.Logging;
+using SmartParking.Payment.Application.Common.Constants;
+using SmartParking.Payment.Application.Common.Exceptions;
+using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Domain.Interfaces;
+
+namespace SmartParking.Payment.Application.Features.Wallet.Commands.PayBookingWithWallet;
+
+/// <summary>
+/// Xử lý thanh toán trực tiếp từ ví cho lượt đặt trước chỗ đỗ (Booking/Reservation).
+/// </summary>
+public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWithWalletCommand, PayBookingWithWalletResponseDto>
+{
+    private readonly IWalletRepository _walletRepository;
+    private readonly IPaymentRepository _paymentRepository;
+    private readonly IBookingServiceGateway _bookingServiceGateway;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IPinHasher? _pinHasher;
+    private readonly ILogger<PayBookingWithWalletCommandHandler> _logger;
+
+    public PayBookingWithWalletCommandHandler(
+        IWalletRepository walletRepository,
+        IPaymentRepository paymentRepository,
+        IBookingServiceGateway bookingServiceGateway,
+        IUnitOfWork unitOfWork,
+        ILogger<PayBookingWithWalletCommandHandler> logger,
+        IPinHasher? pinHasher = null)
+    {
+        _walletRepository = walletRepository;
+        _paymentRepository = paymentRepository;
+        _bookingServiceGateway = bookingServiceGateway;
+        _unitOfWork = unitOfWork;
+        _logger = logger;
+        _pinHasher = pinHasher;
+    }
+
+    public async Task<PayBookingWithWalletResponseDto> Handle(PayBookingWithWalletCommand request, CancellationToken cancellationToken)
+    {
+        // 1. Kiểm tra ví người dùng
+        var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
+        if (wallet == null)
+        {
+            throw new NotFoundException(PaymentMessages.WalletNotFound);
+        }
+
+        if (wallet.Status != WalletStatus.Active)
+        {
+            throw new BadRequestException(PaymentMessages.WalletLocked, ErrorCodes.CODE_WALLET_LOCKED);
+        }
+
+        // 2. Tra cứu thông tin lượt đặt chỗ từ Parking Service
+        var booking = await _bookingServiceGateway.GetBookingDetailsAsync(request.BookingId, cancellationToken);
+        if (booking == null)
+        {
+            throw new NotFoundException(PaymentMessages.BookingNotFound);
+        }
+
+        if (booking.UserId != Guid.Empty && booking.UserId != request.UserId)
+        {
+            throw new ForbiddenException("Bạn không có quyền thanh toán cho lượt đặt chỗ này.", ErrorCodes.CODE_FORBIDDEN);
+        }
+
+        if (!booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BadRequestException(
+                $"Lượt đặt chỗ không ở trạng thái chờ thanh toán (hiện tại: {booking.Status}).",
+                ErrorCodes.CODE_BOOKING_ALREADY_CONFIRMED);
+        }
+
+        var now = DateTime.UtcNow;
+        if (booking.IsHoldExpired || booking.HoldExpiresAt <= now)
+        {
+            throw new BadRequestException(PaymentMessages.BookingExpired, ErrorCodes.CODE_BOOKING_EXPIRED);
+        }
+
+        // 3. Kiểm tra hạn mức chi tiêu trong ngày
+        var totalAmount = booking.TotalAmount;
+        var todaySpent = await _walletRepository.GetDailySpentAmountAsync(wallet.Id, DateTime.UtcNow.Date, cancellationToken);
+        if (wallet.DailySpendingLimit > 0 && todaySpent + totalAmount > wallet.DailySpendingLimit)
+        {
+            throw new BadRequestException(
+                string.Format(PaymentMessages.DailySpendingLimitExceeded, wallet.DailySpendingLimit, todaySpent),
+                ErrorCodes.CODE_DAILY_SPENDING_LIMIT_EXCEEDED);
+        }
+
+        // 4. Kiểm tra hạn mức thanh toán không cần PIN
+        if (wallet.PinFreePaymentLimit > 0 && totalAmount > wallet.PinFreePaymentLimit)
+        {
+            if (string.IsNullOrWhiteSpace(request.Pin))
+            {
+                throw new BadRequestException(
+                    string.Format(PaymentMessages.PinRequiredForAmount, totalAmount, wallet.PinFreePaymentLimit),
+                    ErrorCodes.CODE_PIN_REQUIRED);
+            }
+
+            if (!wallet.HasPin)
+            {
+                throw new BadRequestException(PaymentMessages.WalletPinNotSet, ErrorCodes.CODE_WALLET_PIN_NOT_SET);
+            }
+
+            if (_pinHasher != null)
+            {
+                var isPinValid = _pinHasher.VerifyPin(request.Pin, wallet.PinHash!);
+                if (!isPinValid)
+                {
+                    wallet.RecordFailedPinAttempt();
+                    await _walletRepository.UpdateAsync(wallet, cancellationToken);
+                    await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                    var remainingAttempts = Math.Max(0, 5 - wallet.FailedPinAttempts);
+                    var errorMsg = wallet.Status == WalletStatus.Locked
+                        ? PaymentMessages.WalletLocked
+                        : $"Mã PIN không chính xác. Bạn còn {remainingAttempts} lần thử.";
+
+                    throw new BadRequestException(errorMsg, ErrorCodes.CODE_INVALID_WALLET_PIN);
+                }
+
+                wallet.ResetFailedPinAttempts();
+            }
+        }
+
+        // 5. Kiểm tra số dư ví
+        if (wallet.Balance < totalAmount)
+        {
+            throw new BadRequestException(
+                $"Số dư ví không đủ ({wallet.Balance:N0} VND) để thanh toán lượt đặt chỗ ({totalAmount:N0} VND). Vui lòng nạp thêm tiền vào ví.",
+                ErrorCodes.CODE_INSUFFICIENT_WALLET_BALANCE);
+        }
+
+        // 6. Trừ tiền ví
+        var balanceBefore = wallet.Balance;
+        var description = string.IsNullOrWhiteSpace(request.Note)
+            ? $"Thanh toán đặt chỗ ô {booking.SlotCode} ({booking.Code})"
+            : request.Note.Trim();
+
+        wallet.Deduct(totalAmount, description);
+        await _walletRepository.UpdateAsync(wallet, cancellationToken);
+
+        // 7. Ghi nhận giao dịch ví (WalletTransaction)
+        var txnRef = "PAY_RES_" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "_" + Random.Shared.Next(1000, 9999);
+        var walletTx = WalletTransaction.CreatePayment(
+            walletId: wallet.Id,
+            userId: request.UserId,
+            amount: totalAmount,
+            balanceBefore: balanceBefore,
+            description: description,
+            referenceId: request.BookingId.ToString());
+
+        await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);
+
+        // 8. Ghi nhận bản ghi thanh toán (PaymentTransaction)
+        var paymentTx = PaymentTransaction.Create(
+            transactionReference: txnRef,
+            amount: totalAmount,
+            orderInfo: description,
+            paymentMethod: PaymentMethod.Wallet,
+            paymentType: PaymentType.BookingDeposit,
+            orderReferenceId: request.BookingId.ToString(),
+            userId: request.UserId);
+
+        paymentTx.MarkAsCompleted(
+            vnpayTransactionNo: txnRef,
+            bankCode: "WALLET",
+            bankTranNo: txnRef,
+            cardType: "INTERNAL_WALLET",
+            responseCode: "00",
+            payDate: now);
+
+        await _paymentRepository.AddAsync(paymentTx, cancellationToken);
+
+        // 9. Gọi Parking Service để xác nhận đặt chỗ (ConfirmReservation)
+        var confirmed = await _bookingServiceGateway.ConfirmBookingAsync(request.BookingId, paymentTx.Id, cancellationToken);
+        if (!confirmed)
+        {
+            _logger.LogWarning("Xác nhận đặt chỗ {BookingId} với Parking service trả về false.", request.BookingId);
+        }
+
+        // 10. Commit lưu toàn bộ thay đổi
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var isLowBalance = wallet.IsLowBalance;
+        var lowBalanceAlert = isLowBalance
+            ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
+            : null;
+
+        _logger.LogInformation(
+            "Người dùng {UserId} thanh toán thành công {Amount} VND cho đặt chỗ {BookingId} ({BookingCode}). Số dư ví còn lại: {RemainingBalance}",
+            request.UserId, totalAmount, request.BookingId, booking.Code, wallet.Balance);
+
+        return new PayBookingWithWalletResponseDto(
+            PaymentId: paymentTx.Id,
+            BookingId: request.BookingId,
+            BookingCode: booking.Code,
+            AmountPaid: totalAmount,
+            RemainingBalance: wallet.Balance,
+            Status: "Completed",
+            PaidAt: now,
+            IsLowBalance: isLowBalance,
+            LowBalanceAlert: lowBalanceAlert);
+    }
+}

@@ -1,7 +1,7 @@
 namespace SmartParking.Payment.Application.Common.Constants;
 
 /// <summary>
-/// Centralized Vietnamese message strings for Payment service operations.
+/// Centralized Vietnamese message strings for Payment and Wallet service operations.
 /// Every message shown to end users is in Vietnamese and provides clear guidance.
 /// </summary>
 public static class PaymentMessages
@@ -15,6 +15,20 @@ public static class PaymentMessages
     public const string VnpayReturnSuccess = "Xử lý kết quả giao dịch thanh toán VNPAY thành công.";
     public const string PayosUrlCreatedSuccess = "Tạo liên kết thanh toán PayOS VietQR thành công.";
     public const string PayosWebhookSuccess = "Xác nhận kết quả thanh toán từ PayOS thành công.";
+
+    // Wallet Success Messages
+    public const string WalletRetrievedSuccess = "Lấy thông tin ví thành công.";
+    public const string WalletTransactionsRetrievedSuccess = "Lấy lịch sử giao dịch ví thành công.";
+    public const string WalletTopupSuccess = "Nạp tiền vào ví thành công.";
+    public const string WalletWithdrawSuccess = "Rút tiền từ ví thành công.";
+    public const string WalletPayBookingSuccess = "Thanh toán đặt chỗ bằng ví thành công.";
+    public const string WalletPinSetSuccess = "Thiết lập mã PIN ví thành công.";
+    public const string WalletPinChangedSuccess = "Đổi mã PIN ví thành công.";
+    public const string WalletPinResetSuccess = "Đặt lại mã PIN ví thành công. Bạn đã có thể sử dụng mã PIN mới.";
+    public const string WalletPinOtpSentSuccess = "Mã OTP xác thực đặt lại mã PIN đã được gửi thành công.";
+    public const string WalletTransferSuccess = "Chuyển tiền ví thành công.";
+    public const string WalletSettingsUpdatedSuccess = "Cập nhật cài đặt và hạn mức ví thành công.";
+    public const string WalletLockStatusUpdatedSuccess = "Cập nhật trạng thái khóa ví thành công.";
 
     // Failure / Error Messages
     public const string PaymentNotFound = "Không tìm thấy thông tin giao dịch thanh toán.";
@@ -32,4 +46,40 @@ public static class PaymentMessages
     public const string ForbiddenAccess = "Bạn không có quyền thực hiện thao tác này.";
     public const string InternalServerError = "Đã xảy ra lỗi trong quá trình xử lý giao dịch. Vui lòng thử lại sau.";
     public const string ValidationFailed = "Dữ liệu đầu vào không hợp lệ. Vui lòng kiểm tra lại.";
+
+    // Wallet Failure / Error Messages
+    public const string WalletNotFound = "Không tìm thấy ví người dùng.";
+    public const string WalletLocked = "Ví của bạn đang bị tạm khóa. Vui lòng liên hệ hỗ trợ.";
+    public const string InsufficientWalletBalance = "Số dư ví không đủ để thực hiện giao dịch.";
+    public const string InvalidWithdrawAmount = "Số tiền rút không hợp lệ (tối thiểu 50,000 VND).";
+    public const string InvalidTopupAmount = "Số tiền nạp không hợp lệ (tối thiểu 10,000 VND).";
+    public const string BankInfoRequired = "Vui lòng nhập đầy đủ thông tin ngân hàng thụ hưởng.";
+    public const string BookingNotFound = "Không tìm thấy thông tin lượt đặt chỗ.";
+    public const string BookingAlreadyConfirmed = "Lượt đặt chỗ này đã được thanh toán hoặc xác nhận trước đó.";
+    public const string BookingExpired = "Lượt đặt chỗ đã quá hạn tạm giữ 15 phút và không thể thanh toán.";
+    public const string BookingConfirmFailed = "Không thể xác nhận đặt chỗ với hệ thống bãi xe. Vui lòng liên hệ hỗ trợ.";
+    public const string WalletPinNotSet = "Ví chưa thiết lập mã PIN. Vui lòng tạo mã PIN trước khi thực hiện giao dịch.";
+    public const string WalletPinAlreadySet = "Ví đã có mã PIN. Vui lòng sử dụng chức năng đổi mã PIN.";
+    public const string InvalidWalletPin = "Mã PIN không chính xác.";
+    public const string InvalidPinFormat = "Mã PIN phải gồm đúng 6 chữ số.";
+    public const string PinConfirmationMismatch = "Mã PIN xác nhận không khớp.";
+    public const string NewPinMustBeDifferent = "Mã PIN mới không được trùng với mã PIN cũ.";
+    public const string CannotTransferToSelf = "Không thể tự chuyển tiền cho chính mình.";
+    public const string ReceiverWalletNotFound = "Không tìm thấy ví của người nhận.";
+    public const string ReceiverWalletLocked = "Ví của người nhận đang bị tạm khóa.";
+    public const string InvalidTransferAmount = "Số tiền chuyển không hợp lệ (tối thiểu 10,000 VND).";
+    public const string InvalidWalletPinOtp = "Mã OTP không chính xác. Bạn còn {0} lần thử.";
+    public const string WalletPinOtpExpired = "Mã OTP không tồn tại hoặc đã hết hạn. Vui lòng yêu cầu mã mới.";
+    public const string OtpChannelNotSupported = "Kênh gửi OTP không được hỗ trợ. Vui lòng chọn 'Email' hoặc 'Sms'.";
+    public const string NoContactInfoFound = "Không tìm thấy thông tin Email hoặc Số điện thoại để gửi mã OTP.";
+    public const string InvalidOtpFormat = "Mã OTP phải gồm đúng 6 chữ số.";
+    public const string DailySpendingLimitExceeded = "Giao dịch vượt quá hạn mức chi tiêu tối đa trong ngày ({0:N0} VND). Hôm nay bạn đã chi tiêu {1:N0} VND.";
+    public const string PinRequiredForAmount = "Giao dịch ({0:N0} VND) vượt quá hạn mức thanh toán không cần PIN ({1:N0} VND). Vui lòng nhập mã PIN ví để xác thực.";
+    public const string LowBalanceAlertFormat = "Số dư ví hiện tại ({0:N0} VND) đã xuống dưới ngưỡng cảnh báo ({1:N0} VND). Vui lòng nạp thêm tiền để không gián đoạn giao dịch.";
+    public const string InvalidSettingsLimit = "Hạn mức cài đặt phải lớn hơn hoặc bằng 0.";
+    public const string WalletQrFetchedSuccess = "Lấy mã QR ví thành công.";
+    public const string RecipientFoundSuccess = "Tìm thấy thông tin người nhận.";
+    public const string RecipientNotFound = "Không tìm thấy người dùng nhận tiền trong hệ thống.";
+    public const string InvalidQrCode = "Mã QR ví không hợp lệ hoặc không đúng định dạng.";
+    public const string ReceiverPhoneOrIdRequired = "Vui lòng nhập số điện thoại hoặc chọn người nhận.";
 }

@@ -12,6 +12,8 @@ service ParkingLotGrpc {
   rpc ReleaseSlot (ReleaseSlotRequest) returns (ReleaseSlotResponse);
   rpc CheckStaffLotAssignment (CheckStaffLotAssignmentRequest) returns (CheckStaffLotAssignmentResponse);
   rpc GetActiveStaffAssignments (GetActiveStaffAssignmentsRequest) returns (GetActiveStaffAssignmentsResponse);
+  rpc GetReservationById (GetReservationRequest) returns (GetReservationResponse);
+  rpc ConfirmReservation (ConfirmReservationRequest) returns (ConfirmReservationResponse);
 }
 
 message GetParkingLotByIdRequest {
@@ -124,4 +126,33 @@ message GetActiveStaffAssignmentsRequest {
 
 message GetActiveStaffAssignmentsResponse {
   repeated StaffAssignmentInfo assignments = 1;
+}
+
+message GetReservationRequest {
+  string reservation_id = 1;
+}
+
+message GetReservationResponse {
+  bool exists = 1;
+  string reservation_id = 2;
+  string reservation_code = 3;
+  string user_id = 4;
+  string parking_lot_id = 5;
+  string slot_id = 6;
+  string slot_code = 7;
+  string plate_number = 8;
+  string status = 9;
+  int64 total_amount = 10;
+  bool is_hold_expired = 11;
+  string hold_expires_at = 12;
+}
+
+message ConfirmReservationRequest {
+  string reservation_id = 1;
+  string payment_transaction_id = 2;
+}
+
+message ConfirmReservationResponse {
+  bool success = 1;
+  string message = 2;
 }

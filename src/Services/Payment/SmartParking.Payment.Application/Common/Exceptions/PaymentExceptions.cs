@@ -13,9 +13,9 @@ public class NotFoundException : Exception, IAppError
     public string? ErrorMessage { get; set; }
     public ErrorKind Kind => ErrorKind.NotFound;
 
-    public NotFoundException(string message) : base(message)
+    public NotFoundException(string message, string errorCode = ErrorCodes.PaymentNotFound) : base(message)
     {
-        ErrorCode = ErrorCodes.PaymentNotFound;
+        ErrorCode = errorCode;
         ErrorMessage = message;
     }
 
@@ -58,7 +58,7 @@ public class UnauthorizedException(string message = PaymentMessages.Unauthorized
 }
 
 /// <summary>
-/// Thrown when the authenticated user lacks permission for the payment resource (HTTP 403).
+/// Thrown when an authenticated user does not have permission for the requested action (HTTP 403).
 /// </summary>
 public class ForbiddenException(string message = PaymentMessages.ForbiddenAccess, string errorCode = ErrorCodes.Forbidden) : Exception(message), IAppError
 {
@@ -68,12 +68,12 @@ public class ForbiddenException(string message = PaymentMessages.ForbiddenAccess
 }
 
 /// <summary>
-/// Thrown when a payment gateway communication or checksum failure occurs (HTTP 500 / 400).
+/// Thrown when an external payment gateway (VNPAY, PayOS) returns an unrecoverable communication error.
 /// </summary>
-public class PaymentGatewayException(string message, string errorCode = ErrorCodes.VnpayGatewayError, ErrorKind kind = ErrorKind.BadRequest) : Exception(message), IAppError
+public class PaymentGatewayException(string message, string errorCode = ErrorCodes.VnpayGatewayError, Exception? innerException = null)
+    : Exception(message, innerException), IAppError
 {
-    public ErrorKind Kind { get; } = kind;
+    public ErrorKind Kind => ErrorKind.BadRequest;
     public string ErrorCode { get; } = errorCode;
     public string? ErrorField => null;
 }
-
