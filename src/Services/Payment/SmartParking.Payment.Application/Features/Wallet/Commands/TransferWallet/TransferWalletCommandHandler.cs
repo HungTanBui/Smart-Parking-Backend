@@ -133,16 +133,67 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
             throw new BadRequestException(PaymentMessages.ReceiverWalletLocked, ErrorCodes.CODE_RECEIVER_WALLET_LOCKED);
         }
 
-        // 7. Điều chuyển số dư (Trừ ví gửi, cộng ví nhận)
+        // 7. Tra cứu thông tin hiển thị người nhận và người gửi
+        string receiverDisplayName = "bạn bè";
+        if (_userContactGateway != null)
+        {
+            try
+            {
+                var receiverContact = await _userContactGateway.GetUserContactAsync(targetReceiverUserId, cancellationToken);
+                if (receiverContact != null && !string.IsNullOrWhiteSpace(receiverContact.FullName))
+                {
+                    receiverDisplayName = receiverContact.FullName;
+                }
+                else if (receiverContact != null && !string.IsNullOrWhiteSpace(receiverContact.PhoneNumber))
+                {
+                    receiverDisplayName = receiverContact.PhoneNumber;
+                }
+                else if (!string.IsNullOrWhiteSpace(request.ReceiverPhone))
+                {
+                    receiverDisplayName = request.ReceiverPhone.Trim();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Không thể tra cứu thông tin người nhận {ReceiverUserId}", targetReceiverUserId);
+                if (!string.IsNullOrWhiteSpace(request.ReceiverPhone)) receiverDisplayName = request.ReceiverPhone.Trim();
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(request.ReceiverPhone))
+        {
+            receiverDisplayName = request.ReceiverPhone.Trim();
+        }
+
+        string senderDisplayName = "người dùng SPACEIN";
+        if (_userContactGateway != null)
+        {
+            try
+            {
+                var senderContact = await _userContactGateway.GetUserContactAsync(request.SenderUserId, cancellationToken);
+                if (senderContact != null && !string.IsNullOrWhiteSpace(senderContact.FullName))
+                {
+                    senderDisplayName = senderContact.FullName;
+                }
+                else if (senderContact != null && !string.IsNullOrWhiteSpace(senderContact.PhoneNumber))
+                {
+                    senderDisplayName = senderContact.PhoneNumber;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Không thể tra cứu thông tin người gửi {SenderUserId}", request.SenderUserId);
+            }
+        }
+
         var senderBalanceBefore = senderWallet.Balance;
         var receiverBalanceBefore = receiverWallet.Balance;
 
-        var note = string.IsNullOrWhiteSpace(request.Note)
-            ? "Chuyển tiền qua ví"
-            : request.Note.Trim();
+        var noteSuffix = !string.IsNullOrWhiteSpace(request.Note) ? $": {request.Note.Trim()}" : "";
+        var senderDescription = $"Chuyển tiền đến {receiverDisplayName}{noteSuffix}";
+        var receiverDescription = $"Nhận tiền từ {senderDisplayName}{noteSuffix}";
 
-        senderWallet.Deduct(request.Amount, $"Chuyển tiền: {note}");
-        receiverWallet.Deposit(request.Amount, $"Nhận tiền: {note}");
+        senderWallet.Deduct(request.Amount, senderDescription);
+        receiverWallet.Deposit(request.Amount, receiverDescription);
 
         var txnRef = "TRANSFER_" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "_" + Random.Shared.Next(1000, 9999);
 
@@ -153,7 +204,7 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
             amount: request.Amount,
             balanceBefore: senderBalanceBefore,
             receiverUserId: targetReceiverUserId,
-            description: note,
+            description: senderDescription,
             referenceId: txnRef);
 
         var receiverTx = WalletTransaction.CreateTransferIn(
@@ -162,7 +213,7 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
             amount: request.Amount,
             balanceBefore: receiverBalanceBefore,
             senderUserId: request.SenderUserId,
-            description: note,
+            description: receiverDescription,
             referenceId: txnRef);
 
         await _walletRepository.AddTransactionAsync(senderTx, cancellationToken);

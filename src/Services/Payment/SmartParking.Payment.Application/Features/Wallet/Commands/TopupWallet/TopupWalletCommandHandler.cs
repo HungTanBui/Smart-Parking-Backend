@@ -54,8 +54,12 @@ public class TopupWalletCommandHandler : IRequestHandler<TopupWalletCommand, Top
             throw new BadRequestException(PaymentMessages.WalletLocked, ErrorCodes.CODE_WALLET_LOCKED);
         }
 
-        var description = string.IsNullOrWhiteSpace(request.Description)
-            ? $"Nạp tiền vào ví SmartParking ({request.Amount:N0} VND)"
+        var description = string.IsNullOrWhiteSpace(request.Description) || request.Description.Contains("SmartParking")
+            ? (request.PaymentMethod.Equals("Payos", StringComparison.OrdinalIgnoreCase)
+                ? "Nạp tiền từ ngân hàng qua chuyển khoản VietQR"
+                : request.PaymentMethod.Equals("Vnpay", StringComparison.OrdinalIgnoreCase)
+                    ? "Nạp tiền từ tài khoản ngân hàng qua VNPAY"
+                    : "Nạp tiền từ ngân hàng liên kết vào ví")
             : request.Description.Trim();
 
         // 1. Nạp tiền trực tiếp (Direct Top-up)

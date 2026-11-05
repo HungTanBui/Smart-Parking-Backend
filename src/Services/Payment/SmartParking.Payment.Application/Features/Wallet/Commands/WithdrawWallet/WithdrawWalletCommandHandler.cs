@@ -79,7 +79,7 @@ public class WithdrawWalletCommandHandler : IRequestHandler<WithdrawWalletComman
 
         var balanceBefore = wallet.Balance;
         var description = string.IsNullOrWhiteSpace(request.Note)
-            ? $"Rút {request.Amount:N0} VND về tài khoản {request.BankName} ({request.BankAccountNumber})"
+            ? $"Rút tiền về tài khoản ngân hàng {request.BankName} ({request.BankAccountNumber} - {request.BankAccountHolder})"
             : request.Note.Trim();
 
         wallet.Withdraw(request.Amount, description);

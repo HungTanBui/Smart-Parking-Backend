@@ -84,7 +84,9 @@ public class ProcessVnpayReturnHandler : IRequestHandler<ProcessVnpayReturnComma
                     if (wallet != null)
                     {
                         var balanceBefore = wallet.Balance;
-                        wallet.Deposit(transaction.Amount, $"Nạp tiền qua VNPAY ({validation.TransactionReference})");
+                        var bankInfo = !string.IsNullOrWhiteSpace(validation.BankCode) ? $" ({validation.BankCode})" : "";
+                        var topupDesc = $"Nạp tiền từ ngân hàng{bankInfo} qua VNPAY";
+                        wallet.Deposit(transaction.Amount, topupDesc);
                         await _walletRepository.UpdateAsync(wallet, cancellationToken);
 
                         var walletTx = WalletTransaction.CreateTopup(
@@ -92,7 +94,7 @@ public class ProcessVnpayReturnHandler : IRequestHandler<ProcessVnpayReturnComma
                             userId: transaction.UserId.Value,
                             amount: transaction.Amount,
                             balanceBefore: balanceBefore,
-                            description: $"Nạp tiền qua VNPAY ({validation.TransactionReference})",
+                            description: topupDesc,
                             referenceId: validation.TransactionReference);
 
                         await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);

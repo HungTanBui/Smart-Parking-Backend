@@ -100,7 +100,8 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
                 if (wallet != null)
                 {
                     var balanceBefore = wallet.Balance;
-                    wallet.Deposit(transaction.Amount, $"Nạp tiền qua PayOS VietQR ({orderCodeStr})");
+                    var topupDesc = $"Nạp tiền từ ngân hàng qua chuyển khoản VietQR ({orderCodeStr})";
+                    wallet.Deposit(transaction.Amount, topupDesc);
                     await _walletRepository.UpdateAsync(wallet, cancellationToken);
 
                     var walletTx = WalletTransaction.CreateTopup(
@@ -108,7 +109,7 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
                         userId: transaction.UserId.Value,
                         amount: transaction.Amount,
                         balanceBefore: balanceBefore,
-                        description: $"Nạp tiền qua PayOS VietQR ({orderCodeStr})",
+                        description: topupDesc,
                         referenceId: orderCodeStr);
 
                     await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);

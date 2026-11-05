@@ -133,9 +133,13 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
 
         // 6. Trừ tiền ví
         var balanceBefore = wallet.Balance;
-        var description = string.IsNullOrWhiteSpace(request.Note)
-            ? $"Thanh toán đặt chỗ ô {booking.SlotCode} ({booking.Code})"
-            : request.Note.Trim();
+        var slotInfo = !string.IsNullOrWhiteSpace(booking.SlotCode) ? $" - Ô {booking.SlotCode}" : "";
+        var codeInfo = !string.IsNullOrWhiteSpace(booking.Code) ? $" ({booking.Code})" : "";
+        var baseDesc = $"Thanh toán đỗ xe{slotInfo}{codeInfo}";
+
+        var description = string.IsNullOrWhiteSpace(request.Note) || request.Note.Trim().StartsWith("Thanh toán")
+            ? baseDesc
+            : $"{baseDesc} - {request.Note.Trim()}";
 
         wallet.Deduct(totalAmount, description);
         await _walletRepository.UpdateAsync(wallet, cancellationToken);
