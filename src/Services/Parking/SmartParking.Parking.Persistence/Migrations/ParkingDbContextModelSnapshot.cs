@@ -435,6 +435,11 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<byte>("BookingType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint")
+                        .HasDefaultValue((byte)0);
+
                     b.Property<DateTime?>("CancelledAt")
                         .HasColumnType("datetime2");
 

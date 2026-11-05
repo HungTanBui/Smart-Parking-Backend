@@ -26,7 +26,12 @@ public class CreatePendingReservationCommandValidator : AbstractValidator<Create
             .Must(BeValidStartTime).WithMessage("Thời gian bắt đầu đặt chỗ không được ở quá xa trong quá khứ.");
 
         RuleFor(x => x.EndTime)
-            .GreaterThan(x => x.StartTime).WithMessage("Thời gian kết thúc đặt chỗ phải lớn hơn thời gian bắt đầu.");
+            .GreaterThan(x => x.StartTime).WithMessage("Thời gian kết thúc đặt chỗ phải lớn hơn thời gian bắt đầu.")
+            .When(x => !x.IsMonthly);
+
+        RuleFor(x => x.BookingType)
+            .Must(t => string.IsNullOrWhiteSpace(t) || Enum.TryParse<Domain.Enums.BookingType>(t, ignoreCase: true, out _))
+            .WithMessage("Loại đặt chỗ chỉ nhận Hourly hoặc Monthly.");
     }
 
     private static bool BeValidStartTime(DateTime startTime)

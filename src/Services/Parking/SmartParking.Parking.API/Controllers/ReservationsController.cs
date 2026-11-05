@@ -69,7 +69,8 @@ public class ReservationsController : ApiControllerBase
             PlateNumber: request.PlateNumber,
             VehicleType: request.VehicleType,
             StartTime: request.StartTime,
-            EndTime: request.EndTime);
+            EndTime: request.EndTime,
+            BookingType: request.BookingType);
 
         var result = await _sender.Send(command, cancellationToken);
 

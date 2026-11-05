@@ -103,6 +103,41 @@ public class ReservationsApiTests : ParkingApiTestBase
     }
 
     [Fact]
+    public async Task MonthlyBooking_KeepsTheSlotForACalendarMonth_AtTheMonthlyFee()
+    {
+        var (lot, slots) = await LotWithSlotsAsync(1);
+        var start = new DateTime(2027, 1, 31, 1, 0, 0, DateTimeKind.Utc);
+
+        // The client's EndTime is ignored: the server owns the one-month window.
+        var monthly = await PostAsync<ReservationData>($"{ReservationsBase}/pending", new
+        {
+            parkingLotId = lot.Id, slotId = slots[0].Id, plateNumber = "51K-999.88", vehicleType = "car4",
+            startTime = start, endTime = start.AddHours(1), bookingType = "monthly"
+        }, NewUser());
+
+        monthly.Status.Should().Be(HttpStatusCode.Created, monthly.Body);
+        monthly.Data!.EndTime.Should().Be(new DateTime(2027, 2, 28, 1, 0, 0, DateTimeKind.Utc));
+        monthly.Data.TotalAmount.Should().Be(1_600_000);
+        monthly.Body.Should().Contain("\"bookingType\":\"Monthly\"");
+
+        var midMonth = await ReserveAsync(NewUser(), lot.Id, start.AddDays(10), start.AddDays(10).AddHours(2), slots[0].Id);
+        midMonth.Status.Should().Be(HttpStatusCode.BadRequest);
+        midMonth.ErrorCode.Should().Be("SLOT_TIME_CONFLICT");
+    }
+
+    [Fact]
+    public async Task UnknownBookingType_IsRejected()
+    {
+        var (lot, _) = await LotWithSlotsAsync(1);
+        var result = await PostAsync<object>($"{ReservationsBase}/pending", new
+        {
+            parkingLotId = lot.Id, plateNumber = "51A-123.45", startTime = TomorrowAt(2), endTime = TomorrowAt(3), bookingType = "yearly"
+        }, NewUser());
+
+        result.Status.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Mine_CapsPageSize_AndRequiresSignIn()
     {
         var page = await GetAsync<ReservationPage>($"{ReservationsBase}/mine?page=0&pageSize=500", NewUser());

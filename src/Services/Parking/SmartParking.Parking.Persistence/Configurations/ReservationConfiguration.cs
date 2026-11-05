@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Enums;
 
 namespace SmartParking.Parking.Infrastructure.Persistence.Configurations;
 
@@ -42,6 +43,11 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
 
         builder.Property(x => x.TotalAmount)
             .IsRequired();
+
+        builder.Property(x => x.BookingType)
+            .IsRequired()
+            .HasConversion<byte>()
+            .HasDefaultValue(BookingType.Hourly);
 
         builder.Property(x => x.StartTime)
             .IsRequired();
