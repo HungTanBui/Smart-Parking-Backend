@@ -64,6 +64,44 @@ public class ReservationsApiTests : ParkingApiTestBase
         byCode.Data!.Items.Should().ContainSingle().Which.Id.Should().Be(second.Data.Id);
     }
 
+    private Task<ApiResult<object>> SetSlotStatusAsync(Guid lotId, string code, int status) =>
+        PatchAsync<object>($"/api/v1/slots/{code}/status?lotId={lotId}", new { status, plateNumber = "51K12345" }, NewAdmin());
+
+    [Fact]
+    public async Task FutureBooking_DoesNotLockTheSlotNow_AndIgnoresTheCarParkedThereNow()
+    {
+        var (lot, slots) = await LotWithSlotsAsync(2);
+        var occupied = slots[0];
+        var free = slots[1];
+        (await SetSlotStatusAsync(lot.Id, occupied.SlotCode, 2)).Status.Should().Be(HttpStatusCode.OK);
+
+        // A car is parked on the slot now, but it will have left by tomorrow.
+        var tomorrow = await ReserveAsync(NewUser(), lot.Id, TomorrowAt(2), TomorrowAt(4), occupied.Id);
+        tomorrow.Status.Should().Be(HttpStatusCode.Created, tomorrow.Body);
+
+        // Booking the free slot for tomorrow must not stop someone else using it right now.
+        (await ReserveAsync(NewUser(), lot.Id, TomorrowAt(2), TomorrowAt(4), free.Id)).Status.Should().Be(HttpStatusCode.Created);
+        var now = await ReserveAsync(NewUser(), lot.Id, DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddMinutes(65), free.Id);
+        now.Status.Should().Be(HttpStatusCode.Created, now.Body);
+    }
+
+    [Fact]
+    public async Task BookingThatStartsNow_StillNeedsTheSlotFree_AndOverlapsAreRejected()
+    {
+        var (lot, slots) = await LotWithSlotsAsync(1);
+        var slot = slots[0];
+
+        (await ReserveAsync(NewUser(), lot.Id, TomorrowAt(2), TomorrowAt(4), slot.Id)).Status.Should().Be(HttpStatusCode.Created);
+        var overlap = await ReserveAsync(NewUser(), lot.Id, TomorrowAt(3), TomorrowAt(5), slot.Id);
+        overlap.Status.Should().Be(HttpStatusCode.BadRequest);
+        overlap.ErrorCode.Should().Be("SLOT_TIME_CONFLICT");
+
+        (await SetSlotStatusAsync(lot.Id, slot.SlotCode, 2)).Status.Should().Be(HttpStatusCode.OK);
+        var startsNow = await ReserveAsync(NewUser(), lot.Id, DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddMinutes(65), slot.Id);
+        startsNow.Status.Should().Be(HttpStatusCode.BadRequest);
+        startsNow.ErrorCode.Should().Be("SLOT_NOT_AVAILABLE");
+    }
+
     [Fact]
     public async Task Mine_CapsPageSize_AndRequiresSignIn()
     {

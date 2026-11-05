@@ -23,7 +23,7 @@ public class SlotSelectionTests
 
     private readonly Guid _lotId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
-    private readonly DateTime _start = DateTime.UtcNow.AddHours(1);
+    private readonly DateTime _start = DateTime.UtcNow.AddMinutes(5); // starts soon, so the slot is taken now
     private readonly DateTime _end = DateTime.UtcNow.AddHours(3);
 
     private CreatePendingReservationCommandHandler CreateHandler() =>

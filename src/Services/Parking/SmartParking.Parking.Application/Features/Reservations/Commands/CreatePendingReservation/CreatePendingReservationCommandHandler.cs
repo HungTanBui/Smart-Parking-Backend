@@ -71,7 +71,10 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         // 3. Kiểm tra tính khả dụng của ô đỗ (Anti-race condition)
         var now = DateTime.UtcNow;
         var isSlotCurrentlyHeld = slot.Status == SlotStatus.Reserved && slot.ReservedUntil.HasValue && slot.ReservedUntil.Value > now;
-        if (slot.Status != SlotStatus.Available || isSlotCurrentlyHeld)
+        // Only a booking that starts soon cares who is on the slot right now; later ones rely on the overlap check below.
+        var startsSoon = SlotAvailability.StartsSoon(request.StartTime, now);
+        if (slot.Status is SlotStatus.Maintenance or SlotStatus.Unavailable ||
+            (startsSoon && (slot.Status != SlotStatus.Available || isSlotCurrentlyHeld)))
         {
             throw new BusinessRuleException(ErrorCodes.MSG_SLOT_NOT_AVAILABLE, ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
         }
@@ -104,8 +107,11 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             holdDurationMinutes: 15);
 
         // 7. Cập nhật trạng thái ô đỗ sang Reserved
-        slot.MarkAsReserved(request.UserId, request.PlateNumber, reservation.HoldExpiresAt);
-        await _slotRepository.UpdateAsync(slot, cancellationToken);
+        if (startsSoon)
+        {
+            slot.MarkAsReserved(request.UserId, request.PlateNumber, reservation.HoldExpiresAt);
+            await _slotRepository.UpdateAsync(slot, cancellationToken);
+        }
 
         // 8. Lưu Reservation và xác nhận giao dịch qua UnitOfWork
         await _reservationRepository.AddAsync(reservation, cancellationToken);

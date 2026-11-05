@@ -48,10 +48,18 @@ public class GetSlotAvailabilityQueryHandler : IRequestHandler<GetSlotAvailabili
 public static class SlotAvailability
 {
     /// <summary>
-    /// Slots are locked as soon as they are reserved (Khôi 04/11), so a slot must be Available now as well as have no overlapping reservation.
+    /// A booking whose window starts within this many minutes takes the slot now (it must be Available and is marked
+    /// Reserved); a later booking only needs no overlapping reservation, because the car parked there now will be gone
+    /// by then. Same length as the payment hold.
     /// </summary>
-    public static bool IsBookable(ParkingSlot slot) =>
-        slot.IsActive && slot.DeletedAt == null && slot.Floor?.Status != FloorStatus.Maintenance && slot.Status == SlotStatus.Available;
+    public const int NearStartMinutes = 15;
+
+    public static bool StartsSoon(DateTime startUtc, DateTime nowUtc) => startUtc <= nowUtc.AddMinutes(NearStartMinutes);
+
+    public static bool IsBookable(ParkingSlot slot, DateTime startUtc, DateTime nowUtc) =>
+        slot.IsActive && slot.DeletedAt == null && slot.Floor?.Status != FloorStatus.Maintenance &&
+        slot.Status is not (SlotStatus.Maintenance or SlotStatus.Unavailable) &&
+        (!StartsSoon(startUtc, nowUtc) || slot.Status == SlotStatus.Available);
 
     public static async Task<IReadOnlyList<ParkingSlot>> FindFreeSlotsAsync(
         IParkingSlotRepository slotRepository,
@@ -64,9 +72,10 @@ public static class SlotAvailability
     {
         var slots = await slotRepository.GetSlotsOfLotAsync(lotId, floorNumber, cancellationToken);
         var busy = await reservationRepository.GetBusySlotIdsAsync(lotId, startUtc, endUtc, cancellationToken);
+        var now = DateTime.UtcNow;
 
         return slots
-            .Where(s => !busy.Contains(s.Id) && IsBookable(s))
+            .Where(s => !busy.Contains(s.Id) && IsBookable(s, startUtc, now))
             .OrderBy(s => s.Floor?.FloorNumber)
             .ThenBy(s => s.SlotCode, StringComparer.Ordinal)
             .ToList();
