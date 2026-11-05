@@ -1,4 +1,5 @@
 using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Enums;
 
 namespace SmartParking.Parking.Domain.Interfaces;
 
@@ -55,6 +56,12 @@ public interface IReservationRepository
     /// Ids of the lot's slots that have an unexpired Pending or a Confirmed reservation overlapping [startUtc, endUtc).
     /// </summary>
     Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One page of a user's reservations, newest first, with the parking lot loaded for its name.
+    /// </summary>
+    Task<(IReadOnlyList<Reservation> Items, int TotalCount)> GetPagedByUserAsync(
+        Guid userId, ReservationStatus? status, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<Reservation>> GetExpiredPendingReservationsAsync(DateTime nowUtc, int limit = 50, CancellationToken cancellationToken = default);
 

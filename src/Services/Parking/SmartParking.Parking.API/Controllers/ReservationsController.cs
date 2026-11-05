@@ -8,7 +8,10 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CancelReservation;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CreatePendingReservation;
+using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetActiveReservationByUser;
+using SmartParking.Parking.Application.Features.Reservations.Queries.GetMyReservations;
+using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetReservationById;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Domain.Interfaces;
@@ -150,6 +153,29 @@ public class ReservationsController : ApiControllerBase
         var result = await _sender.Send(query, cancellationToken);
 
         return Ok(ApiResponse<ReservationDto?>.Ok(result));
+    }
+
+    /// <summary>
+    /// Booking history of the current user, newest first. <paramref name="pageSize"/> is capped at 50.
+    /// </summary>
+    /// <param name="page">1-based page number.</param>
+    /// <param name="pageSize">Items per page (1–50).</param>
+    /// <param name="status">Optional status filter (Pending, Confirmed, Cancelled, Expired, Completed); omit for all.</param>
+    /// <param name="search">Optional text matched against reservation code, plate number and slot code.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>One page of the user's reservations.</returns>
+    [HttpGet("mine")]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<ReservationDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetMyReservations(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        [FromQuery] ReservationStatus? status = null,
+        [FromQuery] string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _sender.Send(new GetMyReservationsQuery(GetUserId(), page, pageSize, status, search), cancellationToken);
+        return Ok(ApiResponse<PagedResult<ReservationDto>>.Ok(result));
     }
 
     /// <summary>

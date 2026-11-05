@@ -90,6 +90,31 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<(IReadOnlyList<Reservation> Items, int TotalCount)> GetPagedByUserAsync(
+        Guid userId, ReservationStatus? status, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var query = _context.Reservations.AsNoTracking().Where(r => r.UserId == userId);
+        if (status.HasValue)
+        {
+            query = query.Where(r => r.Status == status.Value);
+        }
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(r => r.ReservationCode.Contains(term) || r.PlateNumber.Contains(term) || r.SlotCode.Contains(term));
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .Include(r => r.ParkingLot)
+            .OrderByDescending(r => r.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+        return (items, total);
+    }
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<Reservation>> GetExpiredPendingReservationsAsync(
         DateTime nowUtc,
         int limit = 50,

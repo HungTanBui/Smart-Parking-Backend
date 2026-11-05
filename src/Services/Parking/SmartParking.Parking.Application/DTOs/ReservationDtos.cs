@@ -36,7 +36,10 @@ public sealed record ReservationDto(
     DateTime HoldExpiresAt,
     int RemainingHoldSeconds,
     string Status,
-    long TotalAmount)
+    long TotalAmount,
+    DateTime? ConfirmedAt = null,
+    DateTime? CancelledAt = null,
+    string? ParkingLotName = null)
 {
     /// <summary>
     /// Chuyển đổi từ Domain Entity sang ReservationDto với số giây đếm ngược còn lại tính động.
@@ -64,7 +67,11 @@ public sealed record ReservationDto(
             entity.HoldExpiresAt,
             remainingSeconds,
             entity.Status.ToString(),
-            entity.TotalAmount);
+            entity.TotalAmount,
+            entity.ConfirmedAt,
+            entity.CancelledAt,
+            // The navigation is only loaded by list queries; other callers leave it null.
+            entity.ParkingLot?.Name);
     }
 }
 
