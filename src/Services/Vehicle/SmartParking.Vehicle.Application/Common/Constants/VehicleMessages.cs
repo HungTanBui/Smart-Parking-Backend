@@ -30,6 +30,8 @@ public static class VehicleMessages
     public const string CertificateInvalid = "Ảnh cà-vẹt phải là JPG hoặc PNG và không quá 5MB.";
     public const string CertificateUnreadable = "Không đọc được thông tin từ ảnh cà-vẹt, vui lòng nhập tay.";
 
+    public const string OcrServiceUnavailable = "Dịch vụ đọc giấy đăng ký xe đang bận, vui lòng thử lại sau hoặc nhập tay.";
+
     // General
     public const string Unauthenticated = "Bạn chưa đăng nhập.";
     public const string InvalidInputValue = "Giá trị nhập không hợp lệ.";

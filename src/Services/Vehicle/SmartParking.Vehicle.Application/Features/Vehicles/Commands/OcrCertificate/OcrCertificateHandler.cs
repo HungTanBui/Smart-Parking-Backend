@@ -21,6 +21,10 @@ public class OcrCertificateHandler : IRequestHandler<OcrCertificateCommand, OcrV
         _certificateRepository = certificateRepository;
     }
 
+    /// <summary>Reads a certificate and saves the four extracted values.</summary>
+    /// <param name="request">The certificate image and owner.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The extracted values and fields needing review.</returns>
     public async Task<OcrVehicleResult> Handle(OcrCertificateCommand request, CancellationToken cancellationToken)
     {
         var result = await _ocrService.ExtractCertificateAsync(
@@ -41,10 +45,10 @@ public class OcrCertificateHandler : IRequestHandler<OcrCertificateCommand, OcrV
             vehicleBrand: result.VehicleBrand,
             vehicleModel: result.VehicleModel,
             vehicleColor: result.VehicleColor,
-            engineNumber: result.EngineNumber,
-            chassisNumber: result.ChassisNumber,
+            engineNumber: null,
+            chassisNumber: null,
             imageUrl: null,
-            rawOcrData: result.RawText
+            rawOcrData: null
         );
 
         await _certificateRepository.AddAsync(certificateRecord, cancellationToken);

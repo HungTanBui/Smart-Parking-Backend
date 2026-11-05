@@ -32,6 +32,7 @@ public class VehicleApiFactory : WebApplicationFactory<VehiclesController>, IAsy
     public FakeSessionStore Sessions { get; } = new();
     public InMemoryVehicleImageStorage Images { get; } = new();
     public FakeVehicleUsageChecker Usage { get; } = new();
+    public FakeOcrService Ocr { get; } = new();
 
     /// <summary>Value of SessionValidation:AllowWhenRedisUnavailable for this host.</summary>
     public bool AllowWhenRedisUnavailable { get; init; }
@@ -61,6 +62,9 @@ public class VehicleApiFactory : WebApplicationFactory<VehiclesController>, IAsy
 
             RemoveAll(services, typeof(IVehicleUsageChecker));
             services.AddSingleton<IVehicleUsageChecker>(Usage);
+
+            RemoveAll(services, typeof(IOcrService));
+            services.AddSingleton<IOcrService>(Ocr);
 
             services.PostConfigure<SessionValidationOptions>(o => o.AllowWhenRedisUnavailable = AllowWhenRedisUnavailable);
         });

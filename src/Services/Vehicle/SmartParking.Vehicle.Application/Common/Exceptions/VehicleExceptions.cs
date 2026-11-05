@@ -1,3 +1,4 @@
+using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Vehicle.Application.Common.Exceptions;
@@ -60,4 +61,11 @@ public sealed class DuplicatePlateNumberException : Exception
 {
     public DuplicatePlateNumberException(Exception innerException)
         : base("Duplicate active plate number.", innerException) { }
+}
+
+/// <summary>The registration OCR dependency is unavailable (HTTP 500).</summary>
+public sealed class OcrServiceUnavailableException() : VehicleException(
+    VehicleMessages.OcrServiceUnavailable, "OCR_SERVICE_UNAVAILABLE")
+{
+    public override ErrorKind Kind => ErrorKind.ServerError;
 }

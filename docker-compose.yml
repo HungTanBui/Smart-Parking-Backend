@@ -105,6 +105,8 @@
       - ConnectionStrings__Redis=redis:6379
       - JwtSettings__Secret=${JWT_SECRET}
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
+      - VisionService__ApiKey=${VISION_API_KEY:-}
       - VehicleSettings__MaxVehiclesPerUser=${VEHICLE_MAX_PER_USER:-10}
       - VehicleSettings__SeedOwnerUserId=${VEHICLE_SEED_OWNER_USER_ID:-}
       - SupabaseSettings__Url=${SUPABASE_URL}

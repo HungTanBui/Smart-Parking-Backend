@@ -1,91 +1,102 @@
-using System.Net;
+﻿using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Vehicle.Application.Common.Constants;
+using SmartParking.Vehicle.Application.DTOs;
 using SmartParking.Vehicle.Tests.Infrastructure;
 
 namespace SmartParking.Vehicle.Tests;
 
-public record OcrData(string LicensePlate, string? VehicleBrand, string? VehicleModel, string? VehicleColor);
+public record OcrData(string? LicensePlate, string? VehicleBrand, string? VehicleModel, string? VehicleColor, IReadOnlyList<string> NeedsReview);
 
-/// <summary>POST /api/vehicles/certificate/ocr (placeholder OCR: no real engine, no made-up data).</summary>
 [Collection(VehicleApiCollection.Name)]
-public class CertificateOcrApiTests : VehicleApiTestBase
+public class CertificateOcrApiTests : VehicleApiTestBase, IDisposable
 {
-    public CertificateOcrApiTests(VehicleApiFactory factory) : base(factory) { }
+    public CertificateOcrApiTests(VehicleApiFactory factory) : base(factory) => factory.Ocr.Reset();
 
-    private Task<int> CertificateCountAsync(Guid userId) =>
-        Factory.WithDbAsync(db => db.Certificates.CountAsync(c => c.UserId == userId));
+    public void Dispose() => Factory.Ocr.Reset();
 
-    /// <summary>A JPEG whose bytes embed readable certificate text (stands in for what a real OCR would read).</summary>
-    private static byte[] JpegWithText(string text)
+    [Fact]
+    public async Task ReadableReturnsValuesAndSavesOnlyFourFields()
     {
-        var header = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10 };
-        return header.Concat(Encoding.UTF8.GetBytes(" " + text + " ")).Concat(new byte[] { 0xFF, 0xD9 }).ToArray();
+        var user = NewUser();
+        Factory.Ocr.Answer = new OcrVehicleResult("71F-000.76", "Hyundai", "SOLATI", "Silver", ["vehicleModel"]);
+        var result = await PostFileAsync<OcrData>(OcrUrl, JpegBytes(), "cavet.jpg", "image/jpeg", user);
+        result.Status.Should().Be(HttpStatusCode.OK);
+        result.Data.Should().BeEquivalentTo(new OcrData("71F-000.76", "Hyundai", "SOLATI", "Silver", ["vehicleModel"]));
+        var saved = await Factory.WithDbAsync(db => db.Certificates.SingleAsync(c => c.UserId == user.UserId));
+        saved.LicensePlate.Should().Be("71F-000.76");
+        saved.VehicleBrand.Should().Be("Hyundai");
+        saved.VehicleModel.Should().Be("SOLATI");
+        saved.VehicleColor.Should().Be("Silver");
+        saved.EngineNumber.Should().BeNull();
+        saved.ChassisNumber.Should().BeNull();
+        saved.RawOcrData.Should().BeNull();
+        saved.ImageUrl.Should().BeNull();
     }
 
     [Fact]
-    public async Task Readable_Returns200_AndSavesRecord()
+    public async Task UnreadableReturns400AndSavesNothing()
     {
         var user = NewUser();
-
-        var result = await PostFileAsync<OcrData>(OcrUrl,
-            JpegWithText("BIEN SO: 30G-555.66 NHAN HIEU: Toyota SO LOAI: Vios MAU SON: Bạc"), "cavet.jpg", "image/jpeg", user);
-
-        Assert.Equal(HttpStatusCode.OK, result.Status);
-        Assert.Equal("30G-555.66", result.Data!.LicensePlate);
-        Assert.Equal("Toyota", result.Data.VehicleBrand);
-        Assert.Equal("Vios", result.Data.VehicleModel);
-        Assert.Equal("Bạc", result.Data.VehicleColor);
-        Assert.Equal(1, await CertificateCountAsync(user.UserId));
+        var result = await PostFileAsync<OcrData>(OcrUrl, JpegBytes(), "cavet.jpg", "image/jpeg", user);
+        result.Status.Should().Be(HttpStatusCode.BadRequest);
+        result.ErrorCode.Should().Be(CommonErrorCodes.BadRequest);
+        result.Message.Should().Be(VehicleMessages.CertificateUnreadable);
+        result.Data.Should().BeNull();
+        (await Factory.WithDbAsync(db => db.Certificates.CountAsync(c => c.UserId == user.UserId))).Should().Be(0);
     }
 
     [Fact]
-    public async Task Unreadable_Returns400_NoMadeUpData_NoRecordSaved()
+    public async Task UnavailableReturns500AndSavesNothing()
     {
         var user = NewUser();
-
-        var result = await PostFileAsync<OcrData>(OcrUrl, JpegBytes(4096), "cavet.jpg", "image/jpeg", user);
-
-        Assert.Equal(HttpStatusCode.BadRequest, result.Status);
-        Assert.Equal(VehicleMessages.CertificateUnreadable, result.Message);
-        Assert.Null(result.Data);
-        Assert.Equal(0, await CertificateCountAsync(user.UserId));
+        Factory.Ocr.Unavailable = true;
+        var result = await PostFileAsync<OcrData>(OcrUrl, JpegBytes(), "cavet.jpg", "image/jpeg", user);
+        result.Status.Should().Be(HttpStatusCode.InternalServerError);
+        result.ErrorCode.Should().Be("OCR_SERVICE_UNAVAILABLE");
+        result.Message.Should().Be(VehicleMessages.OcrServiceUnavailable);
+        (await Factory.WithDbAsync(db => db.Certificates.CountAsync(c => c.UserId == user.UserId))).Should().Be(0);
     }
 
     [Fact]
-    public async Task NotAnImage_Returns400()
+    public async Task NoFileReturns400()
     {
         var user = NewUser();
-
-        // Text file named .jpg that even contains a plate: rejected by content (magic bytes)
-        var result = await PostFileAsync<OcrData>(OcrUrl, Encoding.UTF8.GetBytes("BIEN SO 30G-555.66"), "cavet.jpg", "image/jpeg", user);
-
-        Assert.Equal(HttpStatusCode.BadRequest, result.Status);
-        Assert.Equal(VehicleMessages.CertificateInvalid, result.Message);
-        Assert.Equal(0, await CertificateCountAsync(user.UserId));
+        using var request = new HttpRequestMessage(HttpMethod.Post, OcrUrl) { Content = new MultipartFormDataContent() };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", user.Token);
+        using var response = await Client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
-    public async Task Over5MB_Returns400_PngAccepted()
+    public async Task InvalidImageReturns400()
+    {
+        var result = await PostFileAsync<OcrData>(OcrUrl, Encoding.UTF8.GetBytes("not an image"), "cavet.jpg", "image/jpeg", NewUser());
+        result.Status.Should().Be(HttpStatusCode.BadRequest);
+        result.Message.Should().Be(VehicleMessages.CertificateInvalid);
+    }
+
+    [Fact]
+    public async Task Over5MbReturns400AndPngIsAccepted()
     {
         var user = NewUser();
-
         var tooBig = await PostFileAsync<OcrData>(OcrUrl, JpegBytes(5 * 1024 * 1024 + 1), "big.jpg", "image/jpeg", user);
-        Assert.Equal(HttpStatusCode.BadRequest, tooBig.Status);
-        Assert.Equal(VehicleMessages.CertificateInvalid, tooBig.Message);
-
-        // A PNG is accepted (then unreadable here -> 422, not 400)
+        tooBig.Status.Should().Be(HttpStatusCode.BadRequest);
+        tooBig.Message.Should().Be(VehicleMessages.CertificateInvalid);
+        Factory.Ocr.Answer = new OcrVehicleResult(null, null, null, "Silver", ["licensePlate", "vehicleBrand", "vehicleModel"]);
         var png = await PostFileAsync<OcrData>(OcrUrl, PngBytes(), "cavet.png", "image/png", user);
-        Assert.Equal(HttpStatusCode.BadRequest, png.Status);
+        png.Status.Should().Be(HttpStatusCode.OK);
+        png.Data!.LicensePlate.Should().BeNull();
     }
 
     [Fact]
-    public async Task NotSignedIn_Returns401()
+    public async Task NotSignedInReturns401()
     {
         using var form = new MultipartFormDataContent { { new ByteArrayContent(JpegBytes()), "file", "cavet.jpg" } };
         using var response = await Client.PostAsync(OcrUrl, form);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 }
