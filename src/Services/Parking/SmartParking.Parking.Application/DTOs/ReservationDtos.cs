@@ -14,7 +14,7 @@ namespace SmartParking.Parking.Application.DTOs;
 /// <param name="EndTime">Thời điểm kết thúc đỗ dự kiến (UTC).</param>
 public sealed record CreateReservationRequest(
     Guid ParkingLotId,
-    Guid SlotId,
+    Guid? SlotId,
     string PlateNumber,
     string? VehicleType,
     DateTime StartTime,

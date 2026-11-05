@@ -25,6 +25,8 @@ public static class ErrorCodes
     public const string CODE_ACTIVE_RESERVATION_EXISTS = "ACTIVE_RESERVATION_EXISTS";
     public const string CODE_RESERVATION_NOT_FOUND = "RESERVATION_NOT_FOUND";
     public const string CODE_RESERVATION_CANNOT_BE_CANCELLED = "RESERVATION_CANNOT_BE_CANCELLED";
+    public const string CODE_SLOT_TIME_CONFLICT = "SLOT_TIME_CONFLICT";
+    public const string CODE_NO_SLOT_AVAILABLE = "NO_SLOT_AVAILABLE";
 
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
@@ -59,6 +61,8 @@ public static class ErrorCodes
     public const string MSG_SLOT_NOT_AVAILABLE = "Vị trí ô đỗ hiện không khả dụng để đặt trước.";
     public const string MSG_ACTIVE_RESERVATION_EXISTS = "Bạn đang có một lượt giữ chỗ chưa hoàn tất thanh toán. Vui lòng thanh toán hoặc hủy trước khi đặt lượt mới.";
     public const string MSG_RESERVATION_NOT_FOUND = "Không tìm thấy thông tin đặt chỗ.";
+    public const string MSG_SLOT_TIME_CONFLICT = "Ô đỗ đã có người đặt trong khung giờ này. Vui lòng chọn ô hoặc giờ khác.";
+    public const string MSG_NO_SLOT_AVAILABLE = "Bãi đỗ không còn ô trống trong khung giờ này.";
     public const string MSG_RESERVATION_CANNOT_BE_CANCELLED = "Chỉ có thể hủy lượt đặt chỗ khi đang ở trạng thái chờ thanh toán.";
 
     // ==========================================

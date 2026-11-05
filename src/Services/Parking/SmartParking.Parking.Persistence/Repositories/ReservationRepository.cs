@@ -60,6 +60,36 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasOverlappingReservationAsync(Guid slotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+
+        return await _context.Reservations
+            .AnyAsync(r => r.SlotId == slotId &&
+                           ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
+                            r.Status == ReservationStatus.Confirmed) &&
+                           r.StartTime < endUtc && r.EndTime > startUtc, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+
+        var ids = await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.ParkingLotId == lotId &&
+                        ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
+                         r.Status == ReservationStatus.Confirmed) &&
+                        r.StartTime < endUtc && r.EndTime > startUtc)
+            .Select(r => r.SlotId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return ids.ToHashSet();
+    }
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<Reservation>> GetExpiredPendingReservationsAsync(
         DateTime nowUtc,
         int limit = 50,
