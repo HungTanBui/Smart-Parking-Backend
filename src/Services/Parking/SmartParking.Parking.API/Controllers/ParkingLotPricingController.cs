@@ -32,6 +32,18 @@ public class ParkingLotPricingController : ApiControllerBase
     public async Task<IActionResult> GetCurrent(Guid lotId, CancellationToken cancellationToken) =>
         Ok(ApiResponse<EffectivePricingDto>.Ok(await Sender.Send(new GetEffectivePricingQuery(lotId, DateTime.UtcNow, CanSeeLotInternals()), cancellationToken)));
 
+    /// <summary>
+    /// Dynamic pricing in force right now (public, US-6.2): the lot page warns customers before they drive in.
+    /// </summary>
+    /// <param name="lotId">Lot id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Whether the multiplier applies now, its value and reason, the peak window, the occupancy rate and threshold.</returns>
+    [HttpGet("/api/v1/parking-lots/{lotId:guid}/dynamic-pricing")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(ApiResponse<DynamicPricingStatusDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetDynamicPricing(Guid lotId, CancellationToken cancellationToken) =>
+        Ok(ApiResponse<DynamicPricingStatusDto>.Ok(await Sender.Send(new GetCurrentDynamicPricingQuery(lotId, DateTime.UtcNow, CanSeeLotInternals()), cancellationToken)));
+
     /// <summary>Lịch sử các phiên bản bảng giá, mới nhất trước (quản lý bãi).</summary>
     [HttpGet("history")]
     [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<PricingPolicyDto>>), StatusCodes.Status200OK)]
@@ -58,7 +70,15 @@ public class ParkingLotPricingController : ApiControllerBase
             request.OvernightStart,
             request.OvernightEnd,
             request.MonthlyFee,
-            request.MaxDynamicMultiplier), cancellationToken);
+            request.MaxDynamicMultiplier,
+            request.PeakStart,
+            request.PeakEnd,
+            request.OccupancyThresholdPercent,
+            request.SecondPeakStart,
+            request.SecondPeakEnd,
+            request.PeakWeekdaysOnly,
+            request.PeakMultiplier,
+            request.OccupancyMultiplier), cancellationToken);
         return Ok(ApiResponse<PricingPolicyDto>.Ok(result, PricingMessages.PricingUpdated));
     }
 }

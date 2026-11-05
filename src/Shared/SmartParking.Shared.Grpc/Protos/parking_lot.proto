@@ -84,6 +84,9 @@ message OccupySlotResponse {
   int64 extended_block_price_vnd = 13;
   string overnight_start = 14;
   string overnight_end = 15;
+  // Dynamic pricing (US-6.2) locked at check-in; 0 (older Parking) means 1.0.
+  double dynamic_multiplier = 16;
+  string dynamic_pricing_reason = 17;
 }
 
 message ReleaseSlotRequest {

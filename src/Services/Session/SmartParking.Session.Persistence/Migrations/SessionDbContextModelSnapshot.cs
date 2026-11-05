@@ -46,6 +46,12 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<decimal>("DynamicMultiplier")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3, 2)
+                        .HasColumnType("decimal(3,2)")
+                        .HasDefaultValue(1.0m);
+
                     b.Property<bool>("EntryAutoAccepted")
                         .HasColumnType("bit");
 

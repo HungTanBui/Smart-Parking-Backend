@@ -50,6 +50,7 @@ public class ParkingSession
     public long ExtendedBlockPriceVnd { get; private set; } = 75_000;
     public string OvernightStart { get; private set; } = "22:00";
     public string OvernightEnd { get; private set; } = "06:00";
+    public decimal DynamicMultiplier { get; private set; } = 1.0m;
 
     public int? TotalDurationMinutes { get; private set; }
     public long TotalFeeVnd { get; private set; }
@@ -119,13 +120,14 @@ public class ParkingSession
             ExtendedBlockPriceVnd = pricing.ExtendedBlockPriceVnd,
             OvernightStart = pricing.OvernightStart,
             OvernightEnd = pricing.OvernightEnd,
+            DynamicMultiplier = pricing.DynamicMultiplier,
             TotalFeeVnd = 0
         };
     }
 
     public SessionPricingSnapshot GetPricingSnapshot() =>
         new(GraceMinutes, RoundingMinutes, FirstBlockMinutes, FirstBlockPriceVnd, HourlyPriceVnd, OvernightFeeVnd,
-            ExtendedBlockMinutes, ExtendedBlockPriceVnd, OvernightStart, OvernightEnd);
+            ExtendedBlockMinutes, ExtendedBlockPriceVnd, OvernightStart, OvernightEnd, DynamicMultiplier);
 
     public (int TotalMinutes, long FeeVnd, string FormattedDuration) EstimateFeeAt(DateTime checkOutTimeUtc) =>
         SessionFeeCalculator.Calculate(EntryTimeUtc, checkOutTimeUtc, GetPricingSnapshot());
