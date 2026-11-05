@@ -7,6 +7,7 @@ using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CancelReservation;
+using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CreatePendingReservation;
 using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetActiveReservationByUser;
@@ -211,6 +212,24 @@ public class ReservationsController : ApiControllerBase
         }
 
         return Ok(ApiResponse<ReservationDto>.Ok(result, ErrorCodes.MSG_RESERVATION_CANCELLED));
+    }
+
+    /// <summary>
+    /// Confirms the caller's pending reservation after Parking checks with Payment Service that it was paid in full.
+    /// Call it after the VNPay/PayOS return page; calling it again after success returns the same confirmed reservation.
+    /// </summary>
+    /// <param name="id">The GUID identifier of the reservation (used as the payment's orderReferenceId).</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The confirmed reservation.</returns>
+    [HttpPost("{id:guid}/confirm-payment")]
+    [ProducesResponseType(typeof(ApiResponse<ReservationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ConfirmPayment(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(new ConfirmReservationPaymentCommand(id, GetUserId()), cancellationToken);
+        return Ok(ApiResponse<ReservationDto>.Ok(result));
     }
 }
 

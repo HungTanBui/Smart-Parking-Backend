@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Hubs;
+using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 
@@ -75,8 +78,26 @@ public class ReservationExpirationWorker : BackgroundService
 
         _logger.LogInformation("Phát hiện {Count} lượt đặt chỗ quá hạn cần thu hồi.", expiredList.Count);
 
+        var payments = scope.ServiceProvider.GetRequiredService<IPaymentStatusClient>();
         foreach (var reservation in expiredList)
         {
+            // A payment can land after the hold ends (slow IPN, user on the bank app); never expire a paid booking.
+            PaymentStatusInfo? payment;
+            try
+            {
+                payment = await payments.GetLatestForReservationAsync(reservation.Id, cancellationToken);
+            }
+            catch (ServiceUnavailableException)
+            {
+                continue; // Unknown payment state: keep it pending and look again on the next tick.
+            }
+
+            if (PaymentCheck.IsPaidInFull(payment, reservation))
+            {
+                await PaymentCheck.ConfirmAsync(reservation, reservationRepository, slotRepository, cancellationToken);
+                continue;
+            }
+
             reservation.MarkAsExpired();
             reservationRepository.Update(reservation);
 
