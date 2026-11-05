@@ -2,6 +2,7 @@ using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 
@@ -64,7 +65,7 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
 
         // Giải phóng ô đỗ nếu ô vẫn đang được giữ bởi lượt đặt chỗ này
         var slot = await _slotRepository.GetByIdAsync(reservation.SlotId, cancellationToken);
-        if (slot != null && slot.Status == SlotStatus.Reserved && slot.ReservedByUserId == reservation.UserId)
+        if (slot != null && SlotAvailability.IsHeldBy(slot, reservation))
         {
             slot.MarkAsAvailable();
             await _slotRepository.UpdateAsync(slot, cancellationToken);

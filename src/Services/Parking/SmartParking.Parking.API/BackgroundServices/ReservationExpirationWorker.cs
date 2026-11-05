@@ -3,6 +3,7 @@ using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
+using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
@@ -18,6 +19,8 @@ public class ReservationExpirationWorker : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<ReservationExpirationWorker> _logger;
     private readonly TimeSpan _period = TimeSpan.FromSeconds(30);
+    /// <summary>How long past the hold a reservation stays pending while Payment cannot be reached.</summary>
+    public const int PaymentOutageGraceMinutes = 15;
 
     public ReservationExpirationWorker(
         IServiceScopeFactory scopeFactory,
@@ -79,23 +82,39 @@ public class ReservationExpirationWorker : BackgroundService
         _logger.LogInformation("Phát hiện {Count} lượt đặt chỗ quá hạn cần thu hồi.", expiredList.Count);
 
         var payments = scope.ServiceProvider.GetRequiredService<IPaymentStatusClient>();
+        var paymentDown = false;
         foreach (var reservation in expiredList)
         {
             // A payment can land after the hold ends (slow IPN, user on the bank app); never expire a paid booking.
-            PaymentStatusInfo? payment;
-            try
+            PaymentStatusInfo? payment = null;
+            if (!paymentDown)
             {
-                payment = await payments.GetLatestForReservationAsync(reservation.Id, cancellationToken);
-            }
-            catch (ServiceUnavailableException)
-            {
-                continue; // Unknown payment state: keep it pending and look again on the next tick.
+                try
+                {
+                    payment = await payments.GetLatestForReservationAsync(reservation.Id, cancellationToken);
+                }
+                catch (ServiceUnavailableException)
+                {
+                    paymentDown = true; // One timeout is enough; don't spend 3 s per reservation for the rest of the batch.
+                }
             }
 
-            if (PaymentCheck.IsPaidInFull(payment, reservation))
+            if (paymentDown)
             {
-                await PaymentCheck.ConfirmAsync(reservation, reservationRepository, slotRepository, cancellationToken);
-                continue;
+                // Unknown payment state: wait a grace period, then free the slot anyway so an outage can't hold it forever.
+                if (now < reservation.HoldExpiresAt.AddMinutes(PaymentOutageGraceMinutes))
+                {
+                    continue;
+                }
+                _logger.LogWarning("Reservation {ReservationId} expired while Payment was unreachable; check for a late payment to refund", reservation.Id);
+            }
+            else if (PaymentCheck.IsPaidInFull(payment, reservation))
+            {
+                if (await PaymentCheck.TryConfirmAsync(reservation, reservationRepository, slotRepository, cancellationToken))
+                {
+                    continue;
+                }
+                _logger.LogWarning("Reservation {ReservationId} was paid after its hold lapsed and the slot is booked by someone else; refund needed", reservation.Id);
             }
 
             reservation.MarkAsExpired();
@@ -103,7 +122,7 @@ public class ReservationExpirationWorker : BackgroundService
 
             // Thu hồi ô đỗ nếu vẫn đang bị khóa bởi lượt đặt chỗ này
             var slot = await slotRepository.GetByIdAsync(reservation.SlotId, cancellationToken);
-            if (slot != null && slot.Status == SlotStatus.Reserved && slot.ReservedByUserId == reservation.UserId)
+            if (slot != null && SlotAvailability.IsHeldBy(slot, reservation))
             {
                 slot.MarkAsAvailable();
                 await slotRepository.UpdateAsync(slot, cancellationToken);

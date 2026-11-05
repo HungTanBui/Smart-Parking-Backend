@@ -84,7 +84,7 @@ public class ReservationExpirationWorkerTests
             DateTime.UtcNow.AddHours(-2), DateTime.UtcNow.AddHours(-1), 30_000);
 
         var slot = ParkingSlot.Create(lotId, floorId, zoneId, "E-01", 1, 0, 0, 0, 0);
-        slot.MarkAsReserved(userId, "51A-12345", DateTime.UtcNow.AddMinutes(-1));
+        slot.MarkAsReserved(userId, "51A-12345", reservation.HoldExpiresAt);
 
         _reservationRepoMock
             .Setup(r => r.GetExpiredPendingReservationsAsync(It.IsAny<DateTime>(), 50, It.IsAny<CancellationToken>()))
@@ -113,7 +113,7 @@ public class ReservationExpirationWorkerTests
         _clientProxyMock.Verify(c => c.SlotStatusChanged(It.IsAny<ParkingSlotDto>()), Times.Exactly(2)); // Floor group + All
     }
 
-    private (Reservation Reservation, ParkingSlot Slot) ExpiredHoldOnReservedSlot()
+    private (Reservation Reservation, ParkingSlot Slot) ExpiredHoldOnReservedSlot(int holdMinutes = -1)
     {
         var userId = Guid.NewGuid();
         var lotId = Guid.NewGuid();
@@ -122,8 +122,8 @@ public class ReservationExpirationWorkerTests
         var slot = ParkingSlot.Create(lotId, floorId, zoneId, "E-02", 2, 0, 0, 0, 0);
         var reservation = Reservation.CreatePending(
             lotId, floorId, zoneId, slot.Id, "E-02", userId, "51A-12345", "car4",
-            DateTime.UtcNow.AddMinutes(10), DateTime.UtcNow.AddHours(2), 30_000, holdDurationMinutes: -1);
-        slot.MarkAsReserved(userId, "51A-12345", DateTime.UtcNow.AddMinutes(-1));
+            DateTime.UtcNow.AddMinutes(10), DateTime.UtcNow.AddHours(2), 30_000, holdDurationMinutes: holdMinutes);
+        slot.MarkAsReserved(userId, "51A-12345", reservation.HoldExpiresAt);
 
         _reservationRepoMock
             .Setup(r => r.GetExpiredPendingReservationsAsync(It.IsAny<DateTime>(), 50, It.IsAny<CancellationToken>()))
@@ -171,6 +171,69 @@ public class ReservationExpirationWorkerTests
         await _worker.ProcessExpiredReservationsAsync(CancellationToken.None);
 
         reservation.Status.Should().Be(ReservationStatus.Pending);
+        slot.Status.Should().Be(SlotStatus.Reserved);
+    }
+
+    [Fact]
+    public async Task ProcessExpiredReservationsAsync_WhenPaymentStaysDownPastTheGrace_ExpiresAndFreesTheSlot()
+    {
+        var (reservation, slot) = ExpiredHoldOnReservedSlot(holdMinutes: -(ReservationExpirationWorker.PaymentOutageGraceMinutes + 1));
+        _paymentsMock
+            .Setup(p => p.GetLatestForReservationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ServiceUnavailableException("down"));
+
+        await _worker.ProcessExpiredReservationsAsync(CancellationToken.None);
+
+        reservation.Status.Should().Be(ReservationStatus.Expired);
+        slot.Status.Should().Be(SlotStatus.Available);
+    }
+
+    [Fact]
+    public async Task ProcessExpiredReservationsAsync_WhenPaymentIsDown_AsksItOnlyOncePerBatch()
+    {
+        var (first, _) = ExpiredHoldOnReservedSlot();
+        var second = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "E-03", Guid.NewGuid(), "51A-54321", "car4",
+            DateTime.UtcNow.AddHours(1), DateTime.UtcNow.AddHours(2), 30_000, holdDurationMinutes: -1);
+        _reservationRepoMock
+            .Setup(r => r.GetExpiredPendingReservationsAsync(It.IsAny<DateTime>(), 50, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<Reservation> { first, second });
+        _paymentsMock
+            .Setup(p => p.GetLatestForReservationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ServiceUnavailableException("down"));
+
+        await _worker.ProcessExpiredReservationsAsync(CancellationToken.None);
+
+        _paymentsMock.Verify(p => p.GetLatestForReservationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+        second.Status.Should().Be(ReservationStatus.Pending);
+    }
+
+    [Fact]
+    public async Task ProcessExpiredReservationsAsync_PaidLate_ButSlotNowBookedBySomeoneElse_ExpiresForRefund()
+    {
+        var (reservation, _) = ExpiredHoldOnReservedSlot();
+        _paymentsMock
+            .Setup(p => p.GetLatestForReservationAsync(reservation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PaymentStatusInfo("Completed", 30_000, DateTime.UtcNow));
+        _reservationRepoMock
+            .Setup(r => r.HasOverlappingReservationAsync(reservation.SlotId, reservation.StartTime, reservation.EndTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        await _worker.ProcessExpiredReservationsAsync(CancellationToken.None);
+
+        reservation.Status.Should().Be(ReservationStatus.Expired);
+    }
+
+    [Fact]
+    public async Task ProcessExpiredReservationsAsync_DoesNotFreeASlotTheUserHoldsForAnotherBooking()
+    {
+        var (reservation, slot) = ExpiredHoldOnReservedSlot();
+        // Same user, same slot, but held by their current confirmed booking until it ends.
+        slot.MarkAsReserved(reservation.UserId, "51A-12345", DateTime.UtcNow.AddHours(3));
+
+        await _worker.ProcessExpiredReservationsAsync(CancellationToken.None);
+
+        reservation.Status.Should().Be(ReservationStatus.Expired);
         slot.Status.Should().Be(SlotStatus.Reserved);
     }
 }

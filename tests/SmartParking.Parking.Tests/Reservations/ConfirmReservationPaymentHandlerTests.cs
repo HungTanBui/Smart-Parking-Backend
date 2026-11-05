@@ -103,6 +103,32 @@ public class ConfirmReservationPaymentHandlerTests
     }
 
     [Fact]
+    public async Task PaidAfterTheHoldLapsed_ButSomeoneElseBookedTheSlot_IsReportedForRefund_NotDoubleBooked()
+    {
+        var reservation = Pending(holdMinutes: -1); // still Pending: the worker has not run yet
+        Paid(reservation, "Completed", 50_000);
+        _reservations
+            .Setup(r => r.HasOverlappingReservationAsync(reservation.SlotId, reservation.StartTime, reservation.EndTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var act = () => Handler().Handle(new ConfirmReservationPaymentCommand(reservation.Id, _userId), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<BusinessRuleException>()).Which.ErrorCode.Should().Be("RESERVATION_EXPIRED_PAID");
+        reservation.Status.Should().Be(ReservationStatus.Pending);
+    }
+
+    [Fact]
+    public async Task PaidAfterTheHoldLapsed_SlotStillFree_IsConfirmed()
+    {
+        var reservation = Pending(holdMinutes: -1);
+        Paid(reservation, "Completed", 50_000);
+
+        var result = await Handler().Handle(new ConfirmReservationPaymentCommand(reservation.Id, _userId), CancellationToken.None);
+
+        result.Status.Should().Be("Confirmed");
+    }
+
+    [Fact]
     public async Task PaidAfterTheHoldExpired_IsReportedForRefund()
     {
         var reservation = Pending(holdMinutes: -1);

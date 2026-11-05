@@ -56,6 +56,14 @@ public static class SlotAvailability
 
     public static bool StartsSoon(DateTime startUtc, DateTime nowUtc) => startUtc <= nowUtc.AddMinutes(NearStartMinutes);
 
+    /// <summary>
+    /// The slot is held by this reservation's own payment hold, not by another booking of the same user
+    /// (e.g. the car parked there now while a booking for tomorrow is cancelled).
+    /// </summary>
+    public static bool IsHeldBy(ParkingSlot slot, Reservation reservation) =>
+        slot.Status == SlotStatus.Reserved && slot.ReservedByUserId == reservation.UserId &&
+        slot.ReservedUntil.HasValue && Math.Abs((slot.ReservedUntil.Value - reservation.HoldExpiresAt).TotalSeconds) < 1;
+
     public static bool IsBookable(ParkingSlot slot, DateTime startUtc, DateTime nowUtc) =>
         slot.IsActive && slot.DeletedAt == null && slot.Floor?.Status != FloorStatus.Maintenance &&
         slot.Status is not (SlotStatus.Maintenance or SlotStatus.Unavailable) &&

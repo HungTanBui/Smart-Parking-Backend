@@ -4,6 +4,7 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Interfaces;
+using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
@@ -81,7 +82,11 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
             throw new BusinessRuleException(ErrorCodes.MSG_PAYMENT_AMOUNT_MISMATCH, ErrorCodes.CODE_PAYMENT_AMOUNT_MISMATCH);
         }
 
-        await PaymentCheck.ConfirmAsync(reservation, _reservationRepository, _slotRepository, cancellationToken);
+        if (!await PaymentCheck.TryConfirmAsync(reservation, _reservationRepository, _slotRepository, cancellationToken))
+        {
+            _logger.LogWarning("Reservation {ReservationId} was paid after its hold lapsed and the slot is now booked by someone else; refund needed", reservation.Id);
+            throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_EXPIRED_PAID, ErrorCodes.CODE_RESERVATION_EXPIRED_PAID);
+        }
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return ReservationDto.FromEntity(reservation);
     }
@@ -93,17 +98,31 @@ public static class PaymentCheck
     public static bool IsPaidInFull(PaymentStatusInfo? payment, Reservation reservation) =>
         payment is { IsCompleted: true } && payment.Amount == reservation.TotalAmount;
 
-    /// <summary>Marks the reservation confirmed; a slot it already holds stays held until the booking ends.</summary>
-    public static async Task ConfirmAsync(Reservation reservation, IReservationRepository reservations, IParkingSlotRepository slots, CancellationToken cancellationToken)
+    /// <summary>
+    /// Marks the reservation confirmed; a slot it already holds stays held until the booking ends.
+    /// Returns false, changing nothing, when the hold has lapsed and someone else has since booked an overlapping
+    /// window on the slot: confirming then would double-book it, so the payment goes to refund instead.
+    /// </summary>
+    public static async Task<bool> TryConfirmAsync(Reservation reservation, IReservationRepository reservations, IParkingSlotRepository slots, CancellationToken cancellationToken)
     {
+        // A lapsed hold no longer counts in the overlap check, so this finds only other people's bookings.
+        if (reservation.HoldExpiresAt <= DateTime.UtcNow &&
+            await reservations.HasOverlappingReservationAsync(reservation.SlotId, reservation.StartTime, reservation.EndTime, cancellationToken))
+        {
+            return false;
+        }
+
+        var slot = await slots.GetByIdAsync(reservation.SlotId, cancellationToken);
+        var heldByThisBooking = slot != null && SlotAvailability.IsHeldBy(slot, reservation);
+
         reservation.MarkAsConfirmed();
         reservations.Update(reservation);
 
-        var slot = await slots.GetByIdAsync(reservation.SlotId, cancellationToken);
-        if (slot is { Status: SlotStatus.Reserved } && slot.ReservedByUserId == reservation.UserId)
+        if (heldByThisBooking)
         {
-            slot.MarkAsReserved(reservation.UserId, reservation.PlateNumber, reservation.EndTime);
+            slot!.MarkAsReserved(reservation.UserId, reservation.PlateNumber, reservation.EndTime);
             await slots.UpdateAsync(slot, cancellationToken);
         }
+        return true;
     }
 }
