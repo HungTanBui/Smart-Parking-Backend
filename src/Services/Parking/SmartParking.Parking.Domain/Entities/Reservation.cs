@@ -103,6 +103,11 @@ public class Reservation
     public DateTime? CancelledAt { get; private set; }
 
     /// <summary>
+    /// Hourly (priced by duration) or Monthly (EndTime = StartTime + 1 month, priced at the monthly fee).
+    /// </summary>
+    public BookingType BookingType { get; private set; } = BookingType.Hourly;
+
+    /// <summary>
     /// Concurrency token chống ghi đè dữ liệu đồng thời.
     /// </summary>
     public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
@@ -140,7 +145,8 @@ public class Reservation
         DateTime startTime,
         DateTime endTime,
         long totalAmount,
-        int holdDurationMinutes = 15)
+        int holdDurationMinutes = 15,
+        BookingType bookingType = BookingType.Hourly)
     {
         var now = DateTime.UtcNow;
         var code = GenerateReservationCode(now);
@@ -162,6 +168,7 @@ public class Reservation
             HoldExpiresAt = now.AddMinutes(holdDurationMinutes),
             Status = ReservationStatus.Pending,
             TotalAmount = Math.Max(0, totalAmount),
+            BookingType = bookingType,
             CreatedAt = now
         };
     }

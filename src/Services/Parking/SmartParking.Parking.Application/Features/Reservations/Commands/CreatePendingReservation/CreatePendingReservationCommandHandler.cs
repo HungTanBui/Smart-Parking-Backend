@@ -45,6 +45,12 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             throw new BusinessRuleException(ErrorCodes.MSG_ACTIVE_RESERVATION_EXISTS, ErrorCodes.CODE_ACTIVE_RESERVATION_EXISTS);
         }
 
+        // A monthly booking keeps the slot 24/7 for a calendar month; the server owns that window so every check below covers it.
+        if (request.IsMonthly)
+        {
+            request = request with { EndTime = request.StartTime.AddMonths(1) };
+        }
+
         // 2. Tìm kiếm và kiểm tra ô đỗ xe
         var slotId = request.SlotId ?? await PickFreeSlotIdAsync(request, cancellationToken);
         var slot = await _slotRepository.GetByIdAsync(slotId, cancellationToken);
@@ -71,7 +77,10 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         // 3. Kiểm tra tính khả dụng của ô đỗ (Anti-race condition)
         var now = DateTime.UtcNow;
         var isSlotCurrentlyHeld = slot.Status == SlotStatus.Reserved && slot.ReservedUntil.HasValue && slot.ReservedUntil.Value > now;
-        if (slot.Status != SlotStatus.Available || isSlotCurrentlyHeld)
+        // Only a booking that starts soon cares who is on the slot right now; later ones rely on the overlap check below.
+        var startsSoon = SlotAvailability.StartsSoon(request.StartTime, now);
+        if (slot.Status is SlotStatus.Maintenance or SlotStatus.Unavailable ||
+            (startsSoon && (slot.Status != SlotStatus.Available || isSlotCurrentlyHeld)))
         {
             throw new BusinessRuleException(ErrorCodes.MSG_SLOT_NOT_AVAILABLE, ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
         }
@@ -86,7 +95,9 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         var pricingTerms = policy?.Terms ?? PricingTerms.Default;
 
         // 5. Tính toán 100% tiền gửi xe theo thời gian đặt chỗ
-        var (_, totalAmount, _) = ReservationFeeCalculator.Calculate(request.StartTime, request.EndTime, pricingTerms);
+        var totalAmount = request.IsMonthly
+            ? pricingTerms.MonthlyFee
+            : ReservationFeeCalculator.Calculate(request.StartTime, request.EndTime, pricingTerms).TotalAmount;
 
         // 6. Tạo thực thể Reservation với thời gian giữ chỗ 15 phút
         var reservation = Reservation.CreatePending(
@@ -101,11 +112,15 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             request.StartTime,
             request.EndTime,
             totalAmount,
-            holdDurationMinutes: 15);
+            holdDurationMinutes: 15,
+            bookingType: request.IsMonthly ? BookingType.Monthly : BookingType.Hourly);
 
         // 7. Cập nhật trạng thái ô đỗ sang Reserved
-        slot.MarkAsReserved(request.UserId, request.PlateNumber, reservation.HoldExpiresAt);
-        await _slotRepository.UpdateAsync(slot, cancellationToken);
+        if (startsSoon)
+        {
+            slot.MarkAsReserved(request.UserId, request.PlateNumber, reservation.HoldExpiresAt);
+            await _slotRepository.UpdateAsync(slot, cancellationToken);
+        }
 
         // 8. Lưu Reservation và xác nhận giao dịch qua UnitOfWork
         await _reservationRepository.AddAsync(reservation, cancellationToken);
