@@ -1,0 +1,80 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using SmartParking.Notification.Application.Features.Email;
+using SmartParking.Notification.Domain.Entities;
+using SmartParking.Notification.Domain.Enums;
+
+namespace SmartParking.Notification.Tests.Application;
+
+/// <summary>
+/// Email template encoding and delivery outcomes.
+/// </summary>
+public class NotificationEmailTests
+{
+    private static UserNotification Notification(string title = "Đặt chỗ", string body = "Ô A-01", string? link = "/reservations/1") =>
+        UserNotification.Create(Guid.NewGuid(), NotificationCategory.Booking, title, body, link, null, "k", EmailDeliveryStatus.Pending, DateTime.UtcNow);
+
+    [Fact]
+    public void Build_ShouldHtmlEncodeNameTitleAndBody()
+    {
+        // Arrange
+        var n = Notification(title: "<script>alert(1)</script>", body: "<img src=x onerror=alert(1)>");
+        var recipient = new EmailRecipient("a@example.com", "<b>Mallory</b>", true);
+
+        // Act
+        var mail = NotificationEmailTemplate.Build(n, recipient, "http://localhost:5173/");
+
+        // Assert
+        mail.HtmlBody.Should().NotContain("<script>").And.NotContain("<img").And.NotContain("<b>Mallory");
+        mail.HtmlBody.Should().Contain("&lt;script&gt;").And.Contain("&lt;b&gt;Mallory&lt;/b&gt;");
+        mail.HtmlBody.Should().Contain("http://localhost:5173/reservations/1");
+    }
+
+    [Fact]
+    public void Build_TitleWithLineBreak_ShouldNotBreakSubjectHeader()
+    {
+        var mail = NotificationEmailTemplate.Build(Notification(title: "A\r\nBcc: x@y.z"), new EmailRecipient("a@example.com", "A", true), "http://x");
+
+        mail.Subject.Should().NotContain("\n").And.NotContain("\r");
+    }
+
+    [Fact]
+    public async Task Deliver_WhenSent_ShouldStoreSent()
+    {
+        var (status, _) = await Deliver(sender => { });
+        status.Should().Be(EmailDeliveryStatus.Sent);
+    }
+
+    [Fact]
+    public async Task Deliver_WhenSmtpThrows_ShouldStoreFailedAndNotThrow()
+    {
+        var (status, _) = await Deliver(sender =>
+            sender.Setup(s => s.SendAsync(It.IsAny<EmailMessage>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("smtp")));
+        status.Should().Be(EmailDeliveryStatus.Failed);
+    }
+
+    [Fact]
+    public async Task Deliver_WhenSmtpNotConfigured_ShouldSkipWithoutLookup()
+    {
+        var (status, directory) = await Deliver(sender => sender.Setup(s => s.IsConfigured).Returns(false));
+        status.Should().Be(EmailDeliveryStatus.Skipped);
+        directory.Verify(d => d.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static async Task<(EmailDeliveryStatus? Status, Mock<IRecipientDirectory> Directory)> Deliver(Action<Mock<IEmailSender>> arrange)
+    {
+        var repo = new FakeNotificationRepository();
+        var n = Notification();
+        repo.Rows.Add(n);
+        var directory = new Mock<IRecipientDirectory>();
+        directory.Setup(d => d.GetAsync(n.UserId, It.IsAny<CancellationToken>())).ReturnsAsync(new EmailRecipient("a@example.com", "A", true));
+        var sender = new Mock<IEmailSender>();
+        sender.Setup(s => s.IsConfigured).Returns(true);
+        arrange(sender);
+
+        var status = await new NotificationEmailDelivery(repo, repo, directory.Object, sender.Object, NullLogger<NotificationEmailDelivery>.Instance)
+            .DeliverAsync(n.Id, "http://localhost:5173", CancellationToken.None);
+
+        n.EmailStatus.Should().Be(status!.Value);
+        return (status, directory);
+    }
+}

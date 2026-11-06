@@ -39,6 +39,13 @@
     <Project Path="src/Services/Payment/SmartParking.Payment.Persistence/SmartParking.Payment.Persistence.csproj" />
     <Project Path="src/Services/Payment/SmartParking.Payment.Infrastructure/SmartParking.Payment.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Services/Notification/">
+    <Project Path="src/Services/Notification/SmartParking.Notification.API/SmartParking.Notification.API.csproj" />
+    <Project Path="src/Services/Notification/SmartParking.Notification.Application/SmartParking.Notification.Application.csproj" />
+    <Project Path="src/Services/Notification/SmartParking.Notification.Domain/SmartParking.Notification.Domain.csproj" />
+    <Project Path="src/Services/Notification/SmartParking.Notification.Persistence/SmartParking.Notification.Persistence.csproj" />
+    <Project Path="src/Services/Notification/SmartParking.Notification.Infrastructure/SmartParking.Notification.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/SmartParking.Shared.Contracts/SmartParking.Shared.Contracts.csproj" />
     <Project Path="src/Shared/SmartParking.Shared.Grpc/SmartParking.Shared.Grpc.csproj" />
@@ -50,5 +57,6 @@
     <Project Path="tests/SmartParking.Vehicle.Tests/SmartParking.Vehicle.Tests.csproj" />
     <Project Path="tests/SmartParking.Session.Tests/SmartParking.Session.Tests.csproj" />
     <Project Path="tests/SmartParking.Payment.Tests/SmartParking.Payment.Tests.csproj" />
+    <Project Path="tests/SmartParking.Notification.Tests/SmartParking.Notification.Tests.csproj" />
   </Folder>
 </Solution>
