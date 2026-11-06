@@ -98,6 +98,7 @@ builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthori
 builder.Services.AddParkingApplication();
 builder.Services.AddParkingInfrastructure(builder.Configuration);
 builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.ReservationExpirationWorker>();
+builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.OccupancySurgeWorker>();
 
 // CORS for Frontend & SignalR
 builder.Services.AddCors(options =>

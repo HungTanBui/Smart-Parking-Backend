@@ -7,6 +7,7 @@ using SmartParking.Parking.Infrastructure.Identity;
 using SmartParking.Parking.Infrastructure.Notifications;
 using SmartParking.Parking.Persistence;
 using SmartParking.Shared.Grpc.Identity;
+using SmartParking.Shared.Grpc.Payment;
 
 namespace SmartParking.Parking.Infrastructure;
 
@@ -44,6 +45,11 @@ public static class DependencyInjection
         services.AddHttpClient<IVisionFaceClient, Face.VisionFaceClient>(client =>
             client.Timeout = TimeSpan.FromSeconds(configuration.GetValue<int?>("VisionService:TimeoutSeconds") ?? 10));
         services.TryAddScoped<IFaceVerifier, Application.Features.FaceEnrollment.VisionFaceVerifier>();
+
+        // Whether a reservation is paid comes from Payment over gRPC (:5107), never from the browser.
+        var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
+        services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(GrpcChannel.ForAddress(paymentGrpcUrl)));
+        services.AddScoped<IPaymentStatusClient, Payment.PaymentStatusGrpcClient>();
         // Memory Cache cho ETA Geo-bucket
         services.AddMemoryCache();
 

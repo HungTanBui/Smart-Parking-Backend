@@ -7,8 +7,12 @@ using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CancelReservation;
+using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CreatePendingReservation;
+using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetActiveReservationByUser;
+using SmartParking.Parking.Application.Features.Reservations.Queries.GetMyReservations;
+using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetReservationById;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Domain.Interfaces;
@@ -66,7 +70,8 @@ public class ReservationsController : ApiControllerBase
             PlateNumber: request.PlateNumber,
             VehicleType: request.VehicleType,
             StartTime: request.StartTime,
-            EndTime: request.EndTime);
+            EndTime: request.EndTime,
+            BookingType: request.BookingType);
 
         var result = await _sender.Send(command, cancellationToken);
 
@@ -153,6 +158,29 @@ public class ReservationsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Booking history of the current user, newest first. <paramref name="pageSize"/> is capped at 50.
+    /// </summary>
+    /// <param name="page">1-based page number.</param>
+    /// <param name="pageSize">Items per page (1–50).</param>
+    /// <param name="status">Optional status filter (Pending, Confirmed, Cancelled, Expired, Completed); omit for all.</param>
+    /// <param name="search">Optional text matched against reservation code, plate number and slot code.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>One page of the user's reservations.</returns>
+    [HttpGet("mine")]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<ReservationDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetMyReservations(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        [FromQuery] ReservationStatus? status = null,
+        [FromQuery] string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _sender.Send(new GetMyReservationsQuery(GetUserId(), page, pageSize, status, search), cancellationToken);
+        return Ok(ApiResponse<PagedResult<ReservationDto>>.Ok(result));
+    }
+
+    /// <summary>
     /// Cancels a pending reservation before payment or expiration and frees the reserved parking spot.
     /// </summary>
     /// <param name="id">The GUID identifier of the reservation to cancel.</param>
@@ -184,6 +212,24 @@ public class ReservationsController : ApiControllerBase
         }
 
         return Ok(ApiResponse<ReservationDto>.Ok(result, ErrorCodes.MSG_RESERVATION_CANCELLED));
+    }
+
+    /// <summary>
+    /// Confirms the caller's pending reservation after Parking checks with Payment Service that it was paid in full.
+    /// Call it after the VNPay/PayOS return page; calling it again after success returns the same confirmed reservation.
+    /// </summary>
+    /// <param name="id">The GUID identifier of the reservation (used as the payment's orderReferenceId).</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The confirmed reservation.</returns>
+    [HttpPost("{id:guid}/confirm-payment")]
+    [ProducesResponseType(typeof(ApiResponse<ReservationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ConfirmPayment(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(new ConfirmReservationPaymentCommand(id, GetUserId()), cancellationToken);
+        return Ok(ApiResponse<ReservationDto>.Ok(result));
     }
 }
 

@@ -66,8 +66,8 @@ public class CreatePendingReservationHandlerTests
             SlotId: slotId,
             PlateNumber: "51A-12345",
             VehicleType: "car4",
-            StartTime: now.AddHours(1),
-            EndTime: now.AddHours(2)
+            StartTime: now.AddMinutes(5),
+            EndTime: now.AddMinutes(65)
         );
 
         // Act
@@ -290,7 +290,7 @@ public class CreatePendingReservationHandlerTests
             SlotId: slotId,
             PlateNumber: "51A-12345",
             VehicleType: "car4",
-            StartTime: DateTime.UtcNow.AddHours(1),
+            StartTime: DateTime.UtcNow.AddMinutes(5),
             EndTime: DateTime.UtcNow.AddHours(2)
         );
 

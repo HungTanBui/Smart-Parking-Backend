@@ -27,6 +27,10 @@ public static class ErrorCodes
     public const string CODE_RESERVATION_CANNOT_BE_CANCELLED = "RESERVATION_CANNOT_BE_CANCELLED";
     public const string CODE_SLOT_TIME_CONFLICT = "SLOT_TIME_CONFLICT";
     public const string CODE_NO_SLOT_AVAILABLE = "NO_SLOT_AVAILABLE";
+    public const string CODE_RESERVATION_NOT_PENDING = "RESERVATION_NOT_PENDING";
+    public const string CODE_PAYMENT_NOT_COMPLETED = "PAYMENT_NOT_COMPLETED";
+    public const string CODE_PAYMENT_AMOUNT_MISMATCH = "PAYMENT_AMOUNT_MISMATCH";
+    public const string CODE_RESERVATION_EXPIRED_PAID = "RESERVATION_EXPIRED_PAID";
 
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
@@ -64,6 +68,10 @@ public static class ErrorCodes
     public const string MSG_SLOT_TIME_CONFLICT = "Ô đỗ đã có người đặt trong khung giờ này. Vui lòng chọn ô hoặc giờ khác.";
     public const string MSG_NO_SLOT_AVAILABLE = "Bãi đỗ không còn ô trống trong khung giờ này.";
     public const string MSG_RESERVATION_CANNOT_BE_CANCELLED = "Chỉ có thể hủy lượt đặt chỗ khi đang ở trạng thái chờ thanh toán.";
+    public const string MSG_RESERVATION_NOT_PENDING = "Lượt đặt chỗ này không còn chờ thanh toán.";
+    public const string MSG_PAYMENT_NOT_COMPLETED = "Chưa nhận được thanh toán cho lượt đặt chỗ này. Nếu bạn vừa trả tiền, vui lòng thử lại sau ít giây.";
+    public const string MSG_PAYMENT_AMOUNT_MISMATCH = "Số tiền đã thanh toán không khớp với tiền đặt chỗ. Vui lòng liên hệ hỗ trợ.";
+    public const string MSG_RESERVATION_EXPIRED_PAID = "Lượt giữ chỗ đã hết hạn trước khi nhận được tiền. Chúng tôi sẽ hoàn tiền cho bạn; vui lòng liên hệ hỗ trợ nếu cần.";
 
     // ==========================================
     // 4. BACKWARD COMPATIBILITY ALIASES

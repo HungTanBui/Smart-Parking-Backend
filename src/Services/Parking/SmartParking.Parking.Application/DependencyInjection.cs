@@ -24,6 +24,7 @@ public static class DependencyInjection
 
         services.AddValidatorsFromAssembly(assembly);
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<Features.Pricing.OccupancySurgeTracker>();
 
         return services;
     }

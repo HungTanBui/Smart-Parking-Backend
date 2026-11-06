@@ -11,14 +11,16 @@ namespace SmartParking.Parking.Application.DTOs;
 /// <param name="PlateNumber">Biển số xe đỗ.</param>
 /// <param name="VehicleType">Loại phương tiện (mặc định car4 nếu không truyền).</param>
 /// <param name="StartTime">Thời điểm bắt đầu đỗ dự kiến (UTC).</param>
-/// <param name="EndTime">Thời điểm kết thúc đỗ dự kiến (UTC).</param>
+/// <param name="EndTime">Thời điểm kết thúc đỗ dự kiến (UTC). Ignored for a monthly booking.</param>
+/// <param name="BookingType">"Hourly" (default) or "Monthly".</param>
 public sealed record CreateReservationRequest(
     Guid ParkingLotId,
     Guid? SlotId,
     string PlateNumber,
     string? VehicleType,
     DateTime StartTime,
-    DateTime EndTime);
+    DateTime EndTime,
+    string? BookingType = null);
 
 /// <summary>
 /// DTO chứa thông tin đặt chỗ được rút gọn (JSON Slimming), chỉ gồm các thông tin cần thiết cho Client.
@@ -36,7 +38,11 @@ public sealed record ReservationDto(
     DateTime HoldExpiresAt,
     int RemainingHoldSeconds,
     string Status,
-    long TotalAmount)
+    long TotalAmount,
+    DateTime? ConfirmedAt = null,
+    DateTime? CancelledAt = null,
+    string? ParkingLotName = null,
+    string BookingType = "Hourly")
 {
     /// <summary>
     /// Chuyển đổi từ Domain Entity sang ReservationDto với số giây đếm ngược còn lại tính động.
@@ -64,7 +70,12 @@ public sealed record ReservationDto(
             entity.HoldExpiresAt,
             remainingSeconds,
             entity.Status.ToString(),
-            entity.TotalAmount);
+            entity.TotalAmount,
+            entity.ConfirmedAt,
+            entity.CancelledAt,
+            // The navigation is only loaded by list queries; other callers leave it null.
+            entity.ParkingLot?.Name,
+            entity.BookingType.ToString());
     }
 }
 

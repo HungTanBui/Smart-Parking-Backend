@@ -2,6 +2,7 @@ namespace SmartParking.Session.Domain.ValueObjects;
 
 /// <summary>
 /// Snapshot of the parking lot tariff locked at vehicle entry time (BR-PAY-05).
+/// <see cref="DynamicMultiplier"/> is the dynamic price factor decided by Parking at check-in (US-6.2), 1.0 = normal price.
 /// </summary>
 public sealed record SessionPricingSnapshot(
     int GraceMinutes,
@@ -13,7 +14,8 @@ public sealed record SessionPricingSnapshot(
     int ExtendedBlockMinutes = 720,
     long ExtendedBlockPriceVnd = 75_000,
     string OvernightStart = "22:00",
-    string OvernightEnd = "06:00")
+    string OvernightEnd = "06:00",
+    decimal DynamicMultiplier = 1.0m)
 {
     public static readonly SessionPricingSnapshot Default = new(
         GraceMinutes: 15,
@@ -25,7 +27,8 @@ public sealed record SessionPricingSnapshot(
         ExtendedBlockMinutes: 720,
         ExtendedBlockPriceVnd: 75_000,
         OvernightStart: "22:00",
-        OvernightEnd: "06:00");
+        OvernightEnd: "06:00",
+        DynamicMultiplier: 1.0m);
 }
 
 /// <summary>
@@ -36,7 +39,8 @@ public static class SessionFeeCalculator
     /// <summary>
     /// Computes parking duration, total fee in VND, and human-readable duration string according to SRS 3.5.1 pricing rules.
     /// A price of 0 is a valid free tariff set by the lot owner; only negative prices and non-positive minute settings
-    /// fall back to the default tariff.
+    /// fall back to the default tariff. A dynamic multiplier above 1.0 scales the time-based fee (first block, hours,
+    /// extended blocks) and rounds it up to a multiple of 1 000 VND; the overnight fee is never scaled.
     /// </summary>
     /// <param name="entryTimeUtc">The UTC timestamp when the vehicle entered.</param>
     /// <param name="exitTimeUtc">The UTC timestamp when the vehicle exited.</param>
@@ -86,11 +90,30 @@ public static class SessionFeeCalculator
             baseDurationFee = fee24h + extraBlocks * extendedBlockPrice;
         }
 
+        baseDurationFee = ApplyDynamicMultiplier(baseDurationFee, pricing.DynamicMultiplier);
+
         // Overnight surcharge for parking durations intersecting overnight windows (e.g. 22:00 to 06:00 Vietnam time)
         var overnightCount = CountOvernightPeriods(entryTimeUtc, exitTimeUtc, pricing.OvernightStart, pricing.OvernightEnd);
         var totalFee = baseDurationFee + (overnightCount * overnightFee);
 
         return (rawMinutes, totalFee, formattedDuration);
+    }
+
+    /// <summary>
+    /// Scales a time-based fee by the dynamic multiplier and rounds it up to a multiple of 1 000 VND.
+    /// </summary>
+    /// <param name="feeVnd">Time-based fee before dynamic pricing.</param>
+    /// <param name="multiplier">Multiplier locked at check-in; 1.0 or less leaves the fee unchanged.</param>
+    /// <returns>The scaled fee in whole VND.</returns>
+    public static long ApplyDynamicMultiplier(long feeVnd, decimal multiplier)
+    {
+        if (multiplier <= 1.0m || feeVnd <= 0)
+        {
+            return feeVnd;
+        }
+
+        // Round up to 1 000 VND so the customer never sees amounts such as 45 500 VND
+        return (long)(Math.Ceiling(feeVnd * multiplier / 1000m) * 1000m);
     }
 
     /// <summary>

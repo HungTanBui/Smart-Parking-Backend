@@ -83,6 +83,7 @@
       - GoongMaps__CacheMinutes=${GOONG_CACHE_MINUTES:-10}
       - GoongMaps__EnableFallback=${GOONG_ENABLE_FALLBACK:-true}
       - GrpcServices__IdentityUrl=http://identity-service:5101
+      - GrpcServices__PaymentUrl=http://payment-service:5107
     depends_on:
       - sqlserver
       - redis

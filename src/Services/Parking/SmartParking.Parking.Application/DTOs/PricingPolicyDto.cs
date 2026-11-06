@@ -4,7 +4,7 @@ using SmartParking.Parking.Domain.Entities;
 namespace SmartParking.Parking.Application.DTOs;
 
 /// <summary>
-/// One tariff version. Money in whole VND; effectiveFrom/createdAt UTC ("Z"); overnight times local "HH:mm".
+/// One tariff version. Money in whole VND; effectiveFrom/createdAt UTC ("Z"); overnight and peak times local "HH:mm".
 /// <see cref="IsCurrent"/>: the version in force now; <see cref="IsScheduled"/>: effective in the future.
 /// <see cref="CreatedBy"/> is only filled for admins. Lot id (in the path), the constant currency and the audit id
 /// are not serialized: no client reads them. <see cref="CreatedAt"/> is null (omitted) in the update response.
@@ -29,6 +29,14 @@ public sealed record PricingPolicyDto(
     string OvernightEnd,
     long MonthlyFee,
     decimal MaxDynamicMultiplier,
+    string PeakStart,
+    string PeakEnd,
+    int OccupancyThresholdPercent,
+    string? SecondPeakStart,
+    string? SecondPeakEnd,
+    bool PeakWeekdaysOnly,
+    decimal PeakMultiplier,
+    decimal OccupancyMultiplier,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? CreatedAt,
     [property: JsonIgnore] Guid? CreatedBy)
 {
@@ -52,6 +60,14 @@ public sealed record PricingPolicyDto(
         p.OvernightEnd.ToString("HH:mm"),
         p.MonthlyFee,
         p.MaxDynamicMultiplier,
+        p.PeakStart.ToString("HH:mm"),
+        p.PeakEnd.ToString("HH:mm"),
+        p.OccupancyThresholdPercent,
+        p.SecondPeakStart?.ToString("HH:mm"),
+        p.SecondPeakEnd?.ToString("HH:mm"),
+        p.PeakWeekdaysOnly,
+        p.PeakMultiplier,
+        p.OccupancyMultiplier,
         Utc(p.CreatedAt),
         includeAudit ? p.CreatedBy : null);
 
@@ -77,7 +93,15 @@ public sealed record EffectivePricingDto(
     string OvernightStart,
     string OvernightEnd,
     long MonthlyFee,
-    decimal MaxDynamicMultiplier)
+    decimal MaxDynamicMultiplier,
+    string PeakStart,
+    string PeakEnd,
+    int OccupancyThresholdPercent,
+    string? SecondPeakStart,
+    string? SecondPeakEnd,
+    bool PeakWeekdaysOnly,
+    decimal PeakMultiplier,
+    decimal OccupancyMultiplier)
 {
     public static EffectivePricingDto From(PricingPolicyDto p) => new(
         p.Version,
@@ -93,5 +117,13 @@ public sealed record EffectivePricingDto(
         p.OvernightStart,
         p.OvernightEnd,
         p.MonthlyFee,
-        p.MaxDynamicMultiplier);
+        p.MaxDynamicMultiplier,
+        p.PeakStart,
+        p.PeakEnd,
+        p.OccupancyThresholdPercent,
+        p.SecondPeakStart,
+        p.SecondPeakEnd,
+        p.PeakWeekdaysOnly,
+        p.PeakMultiplier,
+        p.OccupancyMultiplier);
 }

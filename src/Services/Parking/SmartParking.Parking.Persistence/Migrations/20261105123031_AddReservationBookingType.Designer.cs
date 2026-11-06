@@ -12,8 +12,8 @@ using SmartParking.Parking.Infrastructure.Persistence.Context;
 namespace SmartParking.Parking.Infrastructure.Migrations
 {
     [DbContext(typeof(ParkingDbContext))]
-    [Migration("20261104034617_AddShiftManager")]
-    partial class AddShiftManager
+    [Migration("20261105123031_AddReservationBookingType")]
+    partial class AddReservationBookingType
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -24,275 +24,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.Attendance", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset?>("ClockInAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<double?>("ClockInDistanceMeters")
-                        .HasColumnType("float");
-
-                    b.Property<string>("ClockInFace")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<double?>("ClockInFaceScore")
-                        .HasColumnType("float");
-
-                    b.Property<decimal?>("ClockInLatitude")
-                        .HasPrecision(9, 6)
-                        .HasColumnType("decimal(9,6)");
-
-                    b.Property<decimal?>("ClockInLongitude")
-                        .HasPrecision(9, 6)
-                        .HasColumnType("decimal(9,6)");
-
-                    b.Property<bool>("ClockInOutsideGeofence")
-                        .HasColumnType("bit");
-
-                    b.Property<DateTimeOffset?>("ClockOutAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<double?>("ClockOutDistanceMeters")
-                        .HasColumnType("float");
-
-                    b.Property<string>("ClockOutFace")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<double?>("ClockOutFaceScore")
-                        .HasColumnType("float");
-
-                    b.Property<decimal?>("ClockOutLatitude")
-                        .HasPrecision(9, 6)
-                        .HasColumnType("decimal(9,6)");
-
-                    b.Property<decimal?>("ClockOutLongitude")
-                        .HasPrecision(9, 6)
-                        .HasColumnType("decimal(9,6)");
-
-                    b.Property<bool>("ClockOutOutsideGeofence")
-                        .HasColumnType("bit");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid>("ParkingLotId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("ReviewNote")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<string>("ReviewStatus")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<DateTimeOffset?>("ReviewedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid?>("ReviewedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("ShiftAssignmentId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("StaffUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ShiftAssignmentId")
-                        .IsUnique();
-
-                    b.HasIndex("ParkingLotId", "ReviewStatus");
-
-                    b.ToTable("Attendances", (string)null);
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.AttendanceChangeLog", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("ChangedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid>("ChangedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset?>("NewClockIn")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset?>("NewClockOut")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset?>("OldClockIn")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset?>("OldClockOut")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<Guid>("ShiftAssignmentId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Source")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("nvarchar(30)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ShiftAssignmentId", "ChangedAt");
-
-                    b.ToTable("AttendanceChangeLogs", (string)null);
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.AttendanceCorrection", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid>("ParkingLotId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<DateTimeOffset?>("RequestedClockIn")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset?>("RequestedClockOut")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("ReviewNote")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<DateTimeOffset?>("ReviewedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid?>("ReviewedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("ShiftAssignmentId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("StaffUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ShiftAssignmentId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_AttendanceCorrections_Assignment_Pending")
-                        .HasFilter("[Status] = N'Pending'");
-
-                    b.HasIndex("ParkingLotId", "Status");
-
-                    b.ToTable("AttendanceCorrections", (string)null);
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.AttendancePeriodLock", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateOnly>("FromDate")
-                        .HasColumnType("date");
-
-                    b.Property<DateTimeOffset>("LockedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid>("LockedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("ParkingLotId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateOnly>("ToDate")
-                        .HasColumnType("date");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ParkingLotId", "FromDate", "ToDate");
-
-                    b.ToTable("AttendancePeriodLocks", (string)null);
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.FaceEnrollment", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("ConsentAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("EncryptedPhotos")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EncryptedTemplate")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("RejectReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<DateTimeOffset?>("ReviewedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid?>("ReviewedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("StaffUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("StaffUserId", "CreatedAt");
-
-                    b.HasIndex("StaffUserId", "Status");
-
-                    b.ToTable("FaceEnrollments", (string)null);
-                });
 
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.LotPricingPolicy", b =>
                 {
@@ -707,6 +438,11 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<byte>("BookingType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint")
+                        .HasDefaultValue((byte)0);
+
                     b.Property<DateTime?>("CancelledAt")
                         .HasColumnType("datetime2");
 
@@ -797,95 +533,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.ToTable("Reservations", (string)null);
                 });
 
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.Shift", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("BreakMinutes")
-                        .HasColumnType("int");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<TimeOnly>("EndTime")
-                        .HasColumnType("time");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<Guid>("ParkingLotId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<TimeOnly>("StartTime")
-                        .HasColumnType("time");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ParkingLotId", "IsActive");
-
-                    b.ToTable("Shifts", (string)null);
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ShiftAssignment", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("AssignedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("BreakMinutes")
-                        .HasColumnType("int");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset>("EndsAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<Guid>("ParkingLotId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Position")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<Guid>("ShiftId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("StaffUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("StartsAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateOnly>("WorkDate")
-                        .HasColumnType("date");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ShiftId");
-
-                    b.HasIndex("ParkingLotId", "WorkDate");
-
-                    b.HasIndex("StaffUserId", "StartsAt");
-
-                    b.ToTable("ShiftAssignments", (string)null);
-                });
-
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.SlotStatusHistory", b =>
                 {
                     b.Property<long>("Id")
@@ -965,50 +612,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasDatabaseName("IX_StaffAssignments_StaffUserId_IsActive");
 
                     b.ToTable("StaffAssignments", (string)null);
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.Attendance", b =>
-                {
-                    b.HasOne("SmartParking.Parking.Domain.Entities.ShiftAssignment", "ShiftAssignment")
-                        .WithOne()
-                        .HasForeignKey("SmartParking.Parking.Domain.Entities.Attendance", "ShiftAssignmentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("ShiftAssignment");
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.AttendanceChangeLog", b =>
-                {
-                    b.HasOne("SmartParking.Parking.Domain.Entities.ShiftAssignment", "ShiftAssignment")
-                        .WithMany()
-                        .HasForeignKey("ShiftAssignmentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("ShiftAssignment");
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.AttendanceCorrection", b =>
-                {
-                    b.HasOne("SmartParking.Parking.Domain.Entities.ShiftAssignment", "ShiftAssignment")
-                        .WithMany()
-                        .HasForeignKey("ShiftAssignmentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("ShiftAssignment");
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.AttendancePeriodLock", b =>
-                {
-                    b.HasOne("SmartParking.Parking.Domain.Entities.ParkingLot", "ParkingLot")
-                        .WithMany()
-                        .HasForeignKey("ParkingLotId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("ParkingLot");
                 });
 
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.LotPricingPolicy", b =>
@@ -1096,28 +699,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Navigation("ParkingLot");
 
                     b.Navigation("Slot");
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.Shift", b =>
-                {
-                    b.HasOne("SmartParking.Parking.Domain.Entities.ParkingLot", "ParkingLot")
-                        .WithMany()
-                        .HasForeignKey("ParkingLotId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("ParkingLot");
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ShiftAssignment", b =>
-                {
-                    b.HasOne("SmartParking.Parking.Domain.Entities.Shift", "Shift")
-                        .WithMany()
-                        .HasForeignKey("ShiftId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Shift");
                 });
 
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.SlotStatusHistory", b =>
