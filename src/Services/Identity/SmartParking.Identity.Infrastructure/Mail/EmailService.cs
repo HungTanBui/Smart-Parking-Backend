@@ -1,5 +1,7 @@
+using System.Net;
 using MailKit.Net.Smtp;
 using MailKit.Security;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
@@ -12,11 +14,19 @@ public class EmailService : IEmailService
 {
     private readonly MailSettings _mailSettings;
     private readonly ILogger<EmailService> _logger;
+    private readonly IHostEnvironment _environment;
 
-    public EmailService(IOptions<MailSettings> mailSettings, ILogger<EmailService> logger)
+    /// <summary>
+    /// Creates the SMTP email sender.
+    /// </summary>
+    /// <param name="mailSettings">SMTP settings.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="environment">Host environment; OTP fallback logging is allowed only in Development.</param>
+    public EmailService(IOptions<MailSettings> mailSettings, ILogger<EmailService> logger, IHostEnvironment environment)
     {
         _mailSettings = mailSettings.Value;
         _logger = logger;
+        _environment = environment;
     }
 
     public async Task SendVerificationEmailAsync(string toEmail, string fullName, string verificationCode, CancellationToken cancellationToken = default)
@@ -37,6 +47,17 @@ public class EmailService : IEmailService
         await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Password Reset", resetCode, cancellationToken);
     }
 
+    /// <summary>
+    /// Sends one transactional email over SMTP; failures are logged and swallowed.
+    /// </summary>
+    /// <param name="toEmail">Recipient address.</param>
+    /// <param name="fullName">Recipient display name.</param>
+    /// <param name="subject">Mail subject.</param>
+    /// <param name="textBody">Plain-text body.</param>
+    /// <param name="htmlBody">HTML body.</param>
+    /// <param name="actionName">Action label used in logs.</param>
+    /// <param name="code">The one-time code, logged only in Development fallbacks.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     private async Task SendEmailCoreAsync(
         string toEmail,
         string fullName,
@@ -47,6 +68,9 @@ public class EmailService : IEmailService
         string code,
         CancellationToken cancellationToken)
     {
+        // A live OTP in a shared log is as good as the code itself, so only Development logs it.
+        var fallbackCode = _environment.IsDevelopment() ? code : "(hidden outside Development)";
+
         // 1. Check if developer has not yet configured actual Gmail credentials in appsettings.json
         if (IsPlaceholderCredentials(_mailSettings.SenderEmail, _mailSettings.Password))
         {
@@ -58,7 +82,7 @@ public class EmailService : IEmailService
                 "  Target: {Email} ({FullName})\n" +
                 "  >>> {ActionName} OTP CODE IS: [{Code}] <<<\n" +
                 "========================================================================================",
-                _mailSettings.SenderEmail, actionName, toEmail, fullName, actionName, code);
+                _mailSettings.SenderEmail, actionName, toEmail, fullName, actionName, fallbackCode);
             return;
         }
 
@@ -111,7 +135,7 @@ public class EmailService : IEmailService
             await smtp.SendAsync(message, cancellationToken);
             await smtp.DisconnectAsync(true, cancellationToken);
 
-            _logger.LogInformation("{Action} email successfully sent to {Email}. Code: {Code}", actionName, toEmail, code);
+            _logger.LogInformation("{Action} email successfully sent to {Email}.", actionName, toEmail);
         }
         catch (AuthenticationException authEx)
         {
@@ -119,14 +143,14 @@ public class EmailService : IEmailService
                 authEx,
                 "[GMAIL SMTP AUTHENTICATION FAILED] Could not log in with {SenderEmail}. Reason: {Msg}.\n" +
                 "DEV FALLBACK OTP for {Email}: [{Code}]",
-                _mailSettings.SenderEmail, authEx.Message, toEmail, code);
+                _mailSettings.SenderEmail, authEx.Message, toEmail, fallbackCode);
         }
         catch (Exception ex)
         {
             _logger.LogError(
                 ex,
                 "[SMTP SEND ERROR] Failed to send {Action} email to {Email}. Reason: {Msg}.\nDEV FALLBACK OTP: [{Code}]",
-                actionName, toEmail, ex.Message, code);
+                actionName, toEmail, ex.Message, fallbackCode);
         }
     }
 
@@ -165,8 +189,16 @@ public class EmailService : IEmailService
         """;
     }
 
+    /// <summary>
+    /// Builds the HTML body of the verification mail.
+    /// </summary>
+    /// <param name="fullName">Recipient name (HTML-encoded here).</param>
+    /// <param name="code">The one-time code.</param>
+    /// <returns>The HTML body.</returns>
     private static string BuildVerificationHtmlBody(string fullName, string code)
     {
+        // The name is user-typed; encode it so it cannot inject markup into the mail.
+        fullName = WebUtility.HtmlEncode(fullName);
         return $$"""
         <!DOCTYPE html>
         <html lang="en">
@@ -269,8 +301,16 @@ public class EmailService : IEmailService
         """;
     }
 
+    /// <summary>
+    /// Builds the HTML body of the password reset mail.
+    /// </summary>
+    /// <param name="fullName">Recipient name (HTML-encoded here).</param>
+    /// <param name="code">The one-time code.</param>
+    /// <returns>The HTML body.</returns>
     private static string BuildPasswordResetHtmlBody(string fullName, string code)
     {
+        // The name is user-typed; encode it so it cannot inject markup into the mail.
+        fullName = WebUtility.HtmlEncode(fullName);
         return $$"""
         <!DOCTYPE html>
         <html lang="vi">
