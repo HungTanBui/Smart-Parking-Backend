@@ -53,7 +53,7 @@ public class PaymentTransaction
     public string OrderInfo { get; private set; } = string.Empty;
 
     /// <summary>
-    /// Gets the transaction reference number provided by VNPAY.
+    /// Gets the transaction reference number provided by VNPAY or PayOS.
     /// </summary>
     public string? VnpayTransactionNo { get; private set; }
 
@@ -68,7 +68,7 @@ public class PaymentTransaction
     public string? BankTranNo { get; private set; }
 
     /// <summary>
-    /// Gets the card or payment instrument type (e.g., ATM, QR, Credit).
+    /// Gets the card or payment instrument type (e.g., ATM, QR, Credit, VietQR).
     /// </summary>
     public string? CardType { get; private set; }
 
@@ -86,6 +86,21 @@ public class PaymentTransaction
     /// Gets the error or cancellation reason if payment did not succeed.
     /// </summary>
     public string? FailureReason { get; private set; }
+
+    /// <summary>
+    /// Gets the number of processing/reconciliation retry attempts.
+    /// </summary>
+    public int RetryCount { get; private set; } = 0;
+
+    /// <summary>
+    /// Gets the UTC timestamp when this record was last retried.
+    /// </summary>
+    public DateTime? LastRetryAtUtc { get; private set; }
+
+    /// <summary>
+    /// Gets the UTC timestamp when this transaction expired.
+    /// </summary>
+    public DateTime? ExpiredAtUtc { get; private set; }
 
     /// <summary>
     /// Gets the UTC timestamp when this record was created.
@@ -156,14 +171,8 @@ public class PaymentTransaction
     }
 
     /// <summary>
-    /// Marks the payment transaction as completed with gateway transaction details.
+    /// Marks the payment transaction as completed/success with gateway transaction details.
     /// </summary>
-    /// <param name="vnpayTransactionNo">Transaction ID from VNPAY.</param>
-    /// <param name="bankCode">Bank code.</param>
-    /// <param name="bankTranNo">Bank transaction reference.</param>
-    /// <param name="cardType">Card type used.</param>
-    /// <param name="responseCode">Gateway response code (e.g. "00").</param>
-    /// <param name="payDate">Time payment was completed.</param>
     public void MarkAsCompleted(
         string? vnpayTransactionNo,
         string? bankCode,
@@ -172,7 +181,7 @@ public class PaymentTransaction
         string? responseCode,
         DateTime? payDate)
     {
-        Status = PaymentStatus.Completed;
+        Status = PaymentStatus.Success;
         VnpayTransactionNo = vnpayTransactionNo;
         BankCode = bankCode;
         BankTranNo = bankTranNo;
@@ -180,6 +189,20 @@ public class PaymentTransaction
         VnpayResponseCode = responseCode ?? "00";
         PayDate = payDate ?? DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Marks the payment transaction as success (standard naming per Microsoft MassTransit patterns).
+    /// </summary>
+    public void MarkAsSuccess(
+        string? gatewayTransactionNo,
+        string? bankCode,
+        string? bankTranNo,
+        string? cardType,
+        string? responseCode,
+        DateTime? payDate)
+    {
+        MarkAsCompleted(gatewayTransactionNo, bankCode, bankTranNo, cardType, responseCode, payDate);
     }
 
     /// <summary>
@@ -201,9 +224,44 @@ public class PaymentTransaction
     /// <param name="reason">Cancellation explanation.</param>
     public void MarkAsCancelled(string reason)
     {
-        Status = PaymentStatus.Cancelled;
+        Status = PaymentStatus.Canceled;
         FailureReason = reason;
         UpdatedAt = DateTime.UtcNow;
     }
-}
 
+    /// <summary>
+    /// Records a retry attempt for resilient webhook processing.
+    /// </summary>
+    public void RecordRetryAttempt(string? reason = null)
+    {
+        RetryCount++;
+        LastRetryAtUtc = DateTime.UtcNow;
+        if (!string.IsNullOrWhiteSpace(reason))
+        {
+            FailureReason = reason;
+        }
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Marks the payment transaction as canceled due to persistent network failure after max retries.
+    /// </summary>
+    public void MarkAsCanceledDueToNetwork(int retryCount, string reason)
+    {
+        Status = PaymentStatus.Canceled;
+        RetryCount = retryCount;
+        FailureReason = $"Hủy do mất kết nối mạng sau {retryCount} lần thử lại: {reason}";
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Marks the payment transaction as expired after the checkout timeout (e.g. 15 minutes).
+    /// </summary>
+    public void MarkAsExpired(string reason = "Giao dịch hết hạn thanh toán sau 15 phút")
+    {
+        Status = PaymentStatus.Expired;
+        FailureReason = reason;
+        ExpiredAtUtc = DateTime.UtcNow;
+        UpdatedAt = DateTime.UtcNow;
+    }
+}

@@ -33,6 +33,28 @@ public interface IPaymentRepository
     Task<PaymentTransaction?> GetByOrderReferenceIdAsync(string orderReferenceId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets the most recent payment transaction associated with an order reference and payment type.
+    /// </summary>
+    /// <param name="orderReferenceId">The business reference ID (e.g. SessionId).</param>
+    /// <param name="paymentType">The payment category (e.g. DebtSettlement).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The transaction if found, otherwise null.</returns>
+    Task<PaymentTransaction?> GetLatestByOrderReferenceIdAndTypeAsync(
+        string orderReferenceId,
+        PaymentType paymentType,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets all transactions in Pending status that were created prior to cutoffUtc.
+    /// </summary>
+    /// <param name="cutoffUtc">Cutoff timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of expired pending transactions.</returns>
+    Task<IReadOnlyList<PaymentTransaction>> GetExpiredPendingTransactionsAsync(
+        DateTime cutoffUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets paginated payment transactions for a specific user.
     /// </summary>
     /// <param name="userId">The user GUID.</param>
@@ -61,4 +83,3 @@ public interface IPaymentRepository
     /// <param name="transaction">The transaction entity to update.</param>
     void Update(PaymentTransaction transaction);
 }
-

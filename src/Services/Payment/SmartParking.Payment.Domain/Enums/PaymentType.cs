@@ -26,8 +26,12 @@ public enum PaymentType
     WalletTopup = 4,
 
     /// <summary>
+    /// Settlement of an overdue parking session fee or debt.
+    /// </summary>
+    DebtSettlement = 5,
+
+    /// <summary>
     /// General or miscellaneous fee payment.
     /// </summary>
     Other = 99
 }
-
