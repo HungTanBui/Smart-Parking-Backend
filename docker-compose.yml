@@ -203,6 +203,7 @@
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GrpcServices__IdentityUrl=http://identity-service:5101
       - Notification__AppBaseUrl=${NOTIFICATION_APP_BASE_URL:-http://localhost:5173}
+      - Notification__RetentionDays=${NOTIFICATION_RETENTION_DAYS:-90}
       - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL}
       - MailSettings__Password=${MAIL_PASSWORD}
     depends_on:

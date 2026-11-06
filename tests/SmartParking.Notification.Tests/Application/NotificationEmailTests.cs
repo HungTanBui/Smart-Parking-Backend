@@ -60,6 +60,49 @@ public class NotificationEmailTests
         directory.Verify(d => d.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public void Build_ShouldBoldMarkersAfterEncoding_AndStripThemFromSubjectAndText()
+    {
+        var n = Notification(title: "Đặt chỗ **ABC123**", body: "Ô **A-01** lúc **08:00 06/11**");
+
+        var mail = NotificationEmailTemplate.Build(n, new EmailRecipient("a@example.com", "A", true), "http://x");
+
+        mail.HtmlBody.Should().Contain("<strong>A-01</strong>").And.Contain("<strong>08:00 06/11</strong>").And.Contain("<strong>ABC123</strong>");
+        mail.Subject.Should().Be("[Smart Parking] Đặt chỗ ABC123");
+        mail.TextBody.Should().NotContain("**").And.Contain("Ô A-01 lúc 08:00 06/11");
+    }
+
+    [Fact]
+    public void Build_MarkerAroundMarkup_ShouldStayEncoded()
+    {
+        var n = Notification(body: "**<img src=x onerror=alert(1)>** and ** <b>x</b> **");
+
+        var mail = NotificationEmailTemplate.Build(n, new EmailRecipient("a@example.com", "A", true), "http://x");
+
+        mail.HtmlBody.Should().Contain("<strong>&lt;img src=x onerror=alert(1)&gt;</strong>");
+        mail.HtmlBody.Should().NotContain("<img").And.NotContain("<b>");
+    }
+
+    [Theory]
+    [InlineData(EmailDeliveryStatus.Sent)]
+    [InlineData(EmailDeliveryStatus.Disabled)]
+    public async Task Deliver_WhenNotPending_ShouldNotSendAgain(EmailDeliveryStatus current)
+    {
+        // A restart re-queue may hand the worker an id that Send already queued and the worker already sent.
+        var repo = new FakeNotificationRepository();
+        var n = Notification();
+        n.SetEmailStatus(current);
+        repo.Rows.Add(n);
+        var sender = new Mock<IEmailSender>();
+        sender.Setup(s => s.IsConfigured).Returns(true);
+
+        var status = await new NotificationEmailDelivery(repo, repo, Mock.Of<IRecipientDirectory>(), sender.Object, NullLogger<NotificationEmailDelivery>.Instance)
+            .DeliverAsync(n.Id, "http://x", CancellationToken.None);
+
+        status.Should().Be(current);
+        sender.Verify(s => s.SendAsync(It.IsAny<EmailMessage>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private static async Task<(EmailDeliveryStatus? Status, Mock<IRecipientDirectory> Directory)> Deliver(Action<Mock<IEmailSender>> arrange)
     {
         var repo = new FakeNotificationRepository();

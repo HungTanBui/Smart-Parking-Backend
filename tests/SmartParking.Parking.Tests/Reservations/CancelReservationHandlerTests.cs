@@ -74,7 +74,8 @@ public class CancelReservationHandlerTests
         reservation.Status.Should().Be(ReservationStatus.Cancelled);
         slot.Status.Should().Be(SlotStatus.Available);
         _notificationsMock.Verify(n => n.SendAsync(
-            It.Is<NotificationMessage>(m => m.UserId == userId && m.DedupKey == $"reservation:{reservation.Id}:cancelled"),
+            It.Is<NotificationMessage>(m => m.UserId == userId && m.DedupKey == $"reservation:{reservation.Id}:cancelled"
+                && m.Body.Contains($"**{reservation.ReservationCode}**") && m.Body.Contains($"**{reservation.SlotCode}**") && m.LinkUrl == null),
             It.IsAny<CancellationToken>()), Times.Once);
         slot.ReservedByUserId.Should().BeNull();
 

@@ -66,7 +66,7 @@ public class ConfirmReservationPaymentHandlerTests
         _payments.Verify(p => p.GetLatestForReservationAsync(reservation.Id, It.IsAny<CancellationToken>()), Times.Once);
         // Only the real status change notifies.
         _notifications.Verify(n => n.SendAsync(
-            It.Is<NotificationMessage>(m => m.DedupKey == $"reservation:{reservation.Id}:confirmed" && m.UserId == _userId),
+            It.Is<NotificationMessage>(m => m.DedupKey == $"reservation:{reservation.Id}:confirmed" && m.UserId == _userId && m.LinkUrl == "/history"),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

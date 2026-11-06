@@ -83,6 +83,22 @@ public interface INotificationRepository
     /// </summary>
     /// <param name="preference">The preference.</param>
     void AddPreference(NotificationPreference preference);
+
+    /// <summary>
+    /// Ids of notifications whose email is still Pending, oldest first.
+    /// </summary>
+    /// <param name="max">Upper bound on the number of ids.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>At most <paramref name="max"/> ids.</returns>
+    Task<IReadOnlyList<Guid>> GetPendingEmailIdsAsync(int max, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes every notification created strictly before the cutoff, directly in the database.
+    /// </summary>
+    /// <param name="cutoff">Cutoff (UTC).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Rows deleted.</returns>
+    Task<int> DeleteCreatedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

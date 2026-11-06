@@ -33,11 +33,11 @@ builder.Services.AddControllers()
     {
         options.InvalidModelStateResponseFactory = context =>
         {
+            // An empty body reports both "" and "request"; group so both land under one key instead of throwing.
             var errors = context.ModelState
                 .Where(e => e.Value?.Errors.Count > 0)
-                .ToDictionary(
-                    e => string.IsNullOrEmpty(e.Key) ? "request" : char.ToLowerInvariant(e.Key[0]) + e.Key[1..],
-                    e => e.Value!.Errors.Select(x => x.ErrorMessage).ToArray());
+                .GroupBy(e => string.IsNullOrEmpty(e.Key) ? "request" : char.ToLowerInvariant(e.Key[0]) + e.Key[1..])
+                .ToDictionary(g => g.Key, g => g.SelectMany(e => e.Value!.Errors.Select(x => x.ErrorMessage)).ToArray());
             return new BadRequestObjectResult(ApiResponse<object>.Fail(NotificationMessages.ValidationFailed, CommonErrorCodes.ValidationError, errors));
         };
     });
@@ -93,7 +93,7 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<NotificationHub>(NotificationHub.Path, options => options.CloseOnAuthenticationExpiration = true);
 // Internal only: answer gRPC on the gRPC port, which compose exposes to the network but never publishes.
-app.MapGrpcService<NotificationGrpcService>().RequireHost("*:5109");
+app.MapGrpcService<NotificationGrpcService>().RequireHost($"*:{NotificationGrpcService.GrpcPort(app.Configuration)}");
 app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "Notification" }));
 
 await app.RunAsync();

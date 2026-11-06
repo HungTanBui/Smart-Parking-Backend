@@ -1,4 +1,5 @@
 using SmartParking.Notification.Domain.Entities;
+using SmartParking.Notification.Domain.Enums;
 using SmartParking.Notification.Domain.Interfaces;
 
 namespace SmartParking.Notification.Tests;
@@ -64,6 +65,15 @@ public class FakeNotificationRepository : INotificationRepository, IUnitOfWork
 
     /// <inheritdoc />
     public void AddPreference(NotificationPreference preference) => Preferences.Add(preference);
+
+    /// <inheritdoc />
+    public virtual Task<IReadOnlyList<Guid>> GetPendingEmailIdsAsync(int max, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>>(Rows.Where(x => x.EmailStatus == EmailDeliveryStatus.Pending)
+            .OrderBy(x => x.CreatedAt).Select(x => x.Id).Take(max).ToList());
+
+    /// <inheritdoc />
+    public virtual Task<int> DeleteCreatedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Rows.RemoveAll(x => x.CreatedAt < cutoff));
 
     /// <inheritdoc />
     public virtual Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

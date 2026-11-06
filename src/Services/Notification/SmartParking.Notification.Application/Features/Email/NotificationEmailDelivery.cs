@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using SmartParking.Notification.Domain.Entities;
 using SmartParking.Notification.Domain.Enums;
@@ -49,7 +50,7 @@ public interface IEmailSender
 /// <summary>
 /// Builds the notification email. Every variable is HTML-encoded because titles and bodies come from other services.
 /// </summary>
-public static class NotificationEmailTemplate
+public static partial class NotificationEmailTemplate
 {
     /// <summary>Where the app runs, for the "open in app" button.</summary>
     public const string DefaultAppBaseUrl = "http://localhost:5173";
@@ -64,8 +65,8 @@ public static class NotificationEmailTemplate
     public static EmailMessage Build(UserNotification notification, EmailRecipient recipient, string appBaseUrl)
     {
         var name = WebUtility.HtmlEncode(recipient.FullName);
-        var title = WebUtility.HtmlEncode(notification.Title);
-        var body = WebUtility.HtmlEncode(notification.Body);
+        var title = Highlight(WebUtility.HtmlEncode(notification.Title));
+        var body = Highlight(WebUtility.HtmlEncode(notification.Body));
         var link = notification.LinkUrl == null ? null : appBaseUrl.TrimEnd('/') + notification.LinkUrl;
         var button = link == null
             ? string.Empty
@@ -81,14 +82,31 @@ public static class NotificationEmailTemplate
             <p style="color:#64748b;font-size:12px">Bạn có thể tắt email thông báo trong Hồ sơ &gt; Thông báo.</p>
             </body></html>
             """;
-        var text = $"Xin chào {recipient.FullName},\n\n{notification.Title}\n{notification.Body}\n" +
+        var text = $"Xin chào {recipient.FullName},\n\n{StripMarkers(notification.Title)}\n{StripMarkers(notification.Body)}\n" +
                    (link == null ? string.Empty : $"\n{link}\n") +
                    "\nBạn có thể tắt email thông báo trong Hồ sơ > Thông báo.";
 
         // Subject is a header, not HTML; strip line breaks so it cannot add headers.
-        var subject = $"[Smart Parking] {notification.Title.ReplaceLineEndings(" ")}";
+        var subject = $"[Smart Parking] {StripMarkers(notification.Title).ReplaceLineEndings(" ")}";
         return new EmailMessage(recipient.Email, recipient.FullName, subject, text, html);
     }
+
+    /// <summary>
+    /// Turns **fact** markers into bold. Call it only on already HTML-encoded text, so a marker can add nothing but &lt;strong&gt;.
+    /// </summary>
+    /// <param name="encoded">HTML-encoded text.</param>
+    /// <returns>The text with markers as &lt;strong&gt;.</returns>
+    public static string Highlight(string encoded) => MarkerRegex().Replace(encoded, "<strong>$1</strong>");
+
+    /// <summary>
+    /// Removes the ** markers for plain-text places (subject, text body).
+    /// </summary>
+    /// <param name="value">Text with markers.</param>
+    /// <returns>The text without markers.</returns>
+    public static string StripMarkers(string value) => value.Replace("**", string.Empty);
+
+    [GeneratedRegex(@"\*\*(.+?)\*\*", RegexOptions.Singleline)]
+    private static partial Regex MarkerRegex();
 }
 
 /// <summary>
@@ -130,13 +148,19 @@ public class NotificationEmailDelivery
     /// <param name="notificationId">Notification id.</param>
     /// <param name="appBaseUrl">Frontend base URL for links.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The final email status, or null when the notification is gone.</returns>
+    /// <returns>The final email status (unchanged when it was not Pending), or null when the notification is gone.</returns>
     public async Task<EmailDeliveryStatus?> DeliverAsync(Guid notificationId, string appBaseUrl, CancellationToken cancellationToken)
     {
         var notification = await _repository.GetByIdAsync(notificationId, cancellationToken);
         if (notification == null)
         {
             return null;
+        }
+
+        // The startup re-queue can queue an id that Send also queued; only the first pass sends.
+        if (notification.EmailStatus != EmailDeliveryStatus.Pending)
+        {
+            return notification.EmailStatus;
         }
 
         EmailDeliveryStatus status;

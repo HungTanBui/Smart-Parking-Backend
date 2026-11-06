@@ -114,7 +114,7 @@ public class ReservationExpirationWorkerTests
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         _clientProxyMock.Verify(c => c.SlotStatusChanged(It.IsAny<ParkingSlotDto>()), Times.Exactly(2)); // Floor group + All
         _notificationsMock.Verify(n => n.SendAsync(
-            It.Is<NotificationMessage>(m => m.DedupKey == $"reservation:{reservation.Id}:expired" && m.UserId == userId && !m.Body.Contains("51A")),
+            It.Is<NotificationMessage>(m => m.DedupKey == $"reservation:{reservation.Id}:expired" && m.UserId == userId && !m.Body.Contains("51A") && m.LinkUrl == null),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

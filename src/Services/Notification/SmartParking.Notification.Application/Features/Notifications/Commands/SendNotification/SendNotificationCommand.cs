@@ -127,7 +127,7 @@ public class SendNotificationCommandHandler : IRequestHandler<SendNotificationCo
         if (request.SendEmail)
         {
             var preference = await _repository.GetPreferenceAsync(userId, cancellationToken);
-            emailStatus = preference is { EmailEnabled: false } ? EmailDeliveryStatus.Skipped : EmailDeliveryStatus.Pending;
+            emailStatus = preference is { EmailEnabled: false } ? EmailDeliveryStatus.Disabled : EmailDeliveryStatus.Pending;
         }
 
         var notification = UserNotification.Create(

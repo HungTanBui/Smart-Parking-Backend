@@ -23,7 +23,7 @@ public enum EmailDeliveryStatus
     /// <summary>The caller did not ask for an email.</summary>
     NotRequested,
 
-    /// <summary>The user turned email off, or there is no usable address or SMTP setup.</summary>
+    /// <summary>No usable address (unknown, locked or blank) or SMTP is not configured.</summary>
     Skipped,
 
     /// <summary>Queued for the background sender.</summary>
@@ -33,5 +33,8 @@ public enum EmailDeliveryStatus
     Sent,
 
     /// <summary>Sending failed; no retry yet.</summary>
-    Failed
+    Failed,
+
+    /// <summary>The user turned notification email off.</summary>
+    Disabled
 }

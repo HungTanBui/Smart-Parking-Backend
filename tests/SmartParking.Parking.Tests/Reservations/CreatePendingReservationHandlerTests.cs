@@ -93,7 +93,7 @@ public class CreatePendingReservationHandlerTests
 
         _notificationsMock.Verify(n => n.SendAsync(
             It.Is<NotificationMessage>(m => m.UserId == userId && m.Category == "Booking" && !m.SendEmail
-                && m.DedupKey == $"reservation:{result.Id}:created" && !m.Body.Contains("51A")),
+                && m.DedupKey == $"reservation:{result.Id}:created" && !m.Body.Contains("51A") && m.LinkUrl == "/booking?tab=history"),
             It.IsAny<CancellationToken>()), Times.Once);
         _slotRepoMock.Verify(s => s.UpdateAsync(slot, It.IsAny<CancellationToken>()), Times.Once);
         _reservationRepoMock.Verify(r => r.AddAsync(It.IsAny<Reservation>(), It.IsAny<CancellationToken>()), Times.Once);

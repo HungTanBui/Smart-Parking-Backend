@@ -1,6 +1,7 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Notification.Domain.Entities;
+using SmartParking.Notification.Domain.Enums;
 using SmartParking.Notification.Domain.Interfaces;
 using SmartParking.Notification.Persistence.Context;
 
@@ -86,6 +87,19 @@ public class NotificationRepository : INotificationRepository
 
     /// <inheritdoc />
     public void AddPreference(NotificationPreference preference) => _context.NotificationPreferences.Add(preference);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> GetPendingEmailIdsAsync(int max, CancellationToken cancellationToken = default) =>
+        await _context.Notifications.AsNoTracking()
+            .Where(x => x.EmailStatus == EmailDeliveryStatus.Pending)
+            .OrderBy(x => x.CreatedAt)
+            .Select(x => x.Id)
+            .Take(max)
+            .ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> DeleteCreatedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default) =>
+        _context.Notifications.Where(x => x.CreatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
 }
 
 /// <summary>

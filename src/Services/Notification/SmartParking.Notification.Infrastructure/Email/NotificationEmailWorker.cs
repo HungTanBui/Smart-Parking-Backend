@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SmartParking.Notification.Application.Common.Interfaces;
 using SmartParking.Notification.Application.Features.Email;
+using SmartParking.Notification.Application.Features.Maintenance;
 
 namespace SmartParking.Notification.Infrastructure.Email;
 
@@ -13,7 +14,7 @@ namespace SmartParking.Notification.Infrastructure.Email;
 /// </summary>
 public class NotificationEmailQueue : INotificationEmailQueue
 {
-    // shortcut: in-memory, so queued emails are lost on restart (they stay Pending); move to a broker if that matters.
+    // shortcut: in-memory; rows left Pending by a restart are re-queued at startup (bounded). Move to a broker if load grows.
     private readonly Channel<Guid> _channel = Channel.CreateBounded<Guid>(new BoundedChannelOptions(1000)
     {
         SingleReader = true,
@@ -66,6 +67,8 @@ public class NotificationEmailWorker : BackgroundService
     /// <param name="stoppingToken">Shutdown token.</param>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await RequeuePendingAsync(stoppingToken);
+
         await foreach (var id in _queue.Reader.ReadAllAsync(stoppingToken))
         {
             try
@@ -77,6 +80,27 @@ public class NotificationEmailWorker : BackgroundService
             {
                 _logger.LogError(ex, "Email worker failed for notification {NotificationId}", id);
             }
+        }
+    }
+
+    /// <summary>
+    /// Queues again the emails a restart left Pending. Never throws: a down database must not stop the host.
+    /// </summary>
+    /// <param name="stoppingToken">Shutdown token.</param>
+    private async Task RequeuePendingAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var count = await scope.ServiceProvider.GetRequiredService<NotificationMaintenance>().RequeuePendingEmailsAsync(stoppingToken);
+            if (count > 0)
+            {
+                _logger.LogInformation("Re-queued {Count} pending notification emails", count);
+            }
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Re-queueing pending notification emails failed");
         }
     }
 }

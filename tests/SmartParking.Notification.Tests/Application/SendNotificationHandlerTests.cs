@@ -84,7 +84,7 @@ public class SendNotificationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenUserTurnedEmailOff_ShouldSkipEmail()
+    public async Task Handle_WhenUserTurnedEmailOff_ShouldMarkEmailDisabled()
     {
         // Arrange
         var userId = Guid.NewGuid();
@@ -94,7 +94,7 @@ public class SendNotificationHandlerTests
         await Handler().Handle(Command(userId.ToString()), CancellationToken.None);
 
         // Assert
-        _repo.Rows.Single().EmailStatus.Should().Be(EmailDeliveryStatus.Skipped);
+        _repo.Rows.Single().EmailStatus.Should().Be(EmailDeliveryStatus.Disabled);
         _queue.Verify(q => q.TryEnqueue(It.IsAny<Guid>()), Times.Never);
     }
 

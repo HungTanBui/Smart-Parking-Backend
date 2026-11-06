@@ -17,7 +17,8 @@ namespace SmartParking.Notification.API.Controllers;
 /// <summary>
 /// Body of PUT /api/v1/notifications/preferences.
 /// </summary>
-public record UpdatePreferencesRequest([property: Required] bool? EmailEnabled);
+// The attribute targets the constructor parameter: MVC rejects validation metadata on a positional record's property.
+public record UpdatePreferencesRequest([Required] bool? EmailEnabled);
 
 /// <summary>
 /// The signed-in user's notifications. The user id always comes from the JWT, never from the request.

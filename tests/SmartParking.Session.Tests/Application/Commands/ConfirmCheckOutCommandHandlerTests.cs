@@ -130,7 +130,7 @@ public class ConfirmCheckOutCommandHandlerTests
         // Assert
         _notificationsMock.Verify(n => n.SendAsync(
             It.Is<NotificationMessage>(m => m.UserId == ownerId && m.DedupKey == $"session:{session.Id}:checkout"
-                && m.SendEmail && !m.Body.Contains("882")),
+                && m.SendEmail && !m.Body.Contains("882") && m.Body.Contains("**G-A01**") && m.Body.Contains("30") && m.LinkUrl == null),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

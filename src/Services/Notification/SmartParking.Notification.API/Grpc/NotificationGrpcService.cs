@@ -1,6 +1,7 @@
 using FluentValidation;
 using Grpc.Core;
 using MediatR;
+using Microsoft.AspNetCore.Http;
 using SmartParking.Notification.Application.Features.Notifications.Commands.SendNotification;
 using SmartParking.Shared.Grpc.Notification;
 
@@ -11,13 +12,33 @@ namespace SmartParking.Notification.API.Grpc;
 /// </summary>
 public class NotificationGrpcService : NotificationGrpc.NotificationGrpcBase
 {
+    /// <summary>Port of the gRPC endpoint when Kestrel:Endpoints:gRpc:Url is not set.</summary>
+    public const int DefaultGrpcPort = 5109;
+
     private readonly ISender _sender;
+    private readonly int _grpcPort;
 
     /// <summary>
     /// Creates the service.
     /// </summary>
     /// <param name="sender">MediatR sender.</param>
-    public NotificationGrpcService(ISender sender) => _sender = sender;
+    /// <param name="configuration">Configuration (Kestrel:Endpoints:gRpc:Url).</param>
+    public NotificationGrpcService(ISender sender, IConfiguration configuration)
+    {
+        _sender = sender;
+        _grpcPort = GrpcPort(configuration);
+    }
+
+    /// <summary>
+    /// The port the gRPC endpoint listens on, from Kestrel:Endpoints:gRpc:Url.
+    /// </summary>
+    /// <param name="configuration">Configuration.</param>
+    /// <returns>The port.</returns>
+    public static int GrpcPort(IConfiguration configuration)
+    {
+        var url = configuration["Kestrel:Endpoints:gRpc:Url"];
+        return string.IsNullOrWhiteSpace(url) ? DefaultGrpcPort : BindingAddress.Parse(url).Port;
+    }
 
     /// <summary>
     /// Stores and delivers one notification; a repeated dedup key returns the first one with created=false.
@@ -27,6 +48,12 @@ public class NotificationGrpcService : NotificationGrpc.NotificationGrpcBase
     /// <returns>The notification id and whether it was new.</returns>
     public override async Task<SendNotificationResponse> Send(SendNotificationRequest request, ServerCallContext context)
     {
+        // RequireHost only matches the Host header, which a caller on the public REST port can forge; the socket port cannot be.
+        if (context.GetHttpContext().Connection.LocalPort != _grpcPort)
+        {
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "Internal endpoint."));
+        }
+
         try
         {
             var result = await _sender.Send(new SendNotificationCommand(

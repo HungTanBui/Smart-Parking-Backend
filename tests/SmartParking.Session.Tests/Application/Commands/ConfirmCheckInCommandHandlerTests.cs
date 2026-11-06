@@ -257,7 +257,7 @@ public class ConfirmCheckInCommandHandlerTests
         addedSession.OwnerUserId.Should().Be(ownerId);
         _notificationsMock.Verify(n => n.SendAsync(
             It.Is<NotificationMessage>(m => m.UserId == ownerId && m.Category == "Session"
-                && m.DedupKey == $"session:{addedSession.Id}:checkin" && !m.Body.Contains("882")),
+                && m.DedupKey == $"session:{addedSession.Id}:checkin" && !m.Body.Contains("882") && m.LinkUrl == null),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

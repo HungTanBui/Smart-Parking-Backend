@@ -27,6 +27,8 @@ public interface INotificationSender
 
 /// <summary>
 /// Check-in/check-out notification texts (US-7.2). No plate number: the body may end up in an email.
+/// Key facts are wrapped in **…** so the app and the email can highlight them.
+/// No link: check-in/out is informational, the user has nothing to do.
 /// </summary>
 public static class SessionNotifications
 {
@@ -35,16 +37,16 @@ public static class SessionNotifications
     /// <returns>The notification or null.</returns>
     public static NotificationMessage? CheckedIn(ParkingSession s) => s.OwnerUserId is not { } owner ? null : new(
         owner, "Session", "Xe của bạn đã vào bãi",
-        $"Xe đã vào bãi lúc {Local(s.EntryTimeUtc)}, đỗ tại ô {s.SlotCode}.",
-        "/history", s.Id.ToString(), $"session:{s.Id}:checkin", true);
+        $"Xe đã vào bãi lúc {Bold(Local(s.EntryTimeUtc))}, đỗ tại ô {Bold(s.SlotCode)}.",
+        null, s.Id.ToString(), $"session:{s.Id}:checkin", true);
 
     /// <summary>Vehicle left; null when the vehicle has no registered owner.</summary>
     /// <param name="s">The session.</param>
     /// <returns>The notification or null.</returns>
     public static NotificationMessage? CheckedOut(ParkingSession s) => s.OwnerUserId is not { } owner ? null : new(
         owner, "Session", "Xe của bạn đã ra khỏi bãi",
-        $"Xe đã ra lúc {Local(s.ExitTimeUtc ?? DateTime.UtcNow)} từ ô {s.SlotCode}. Phí gửi xe: {s.TotalFeeVnd:N0} đ.",
-        "/history", s.Id.ToString(), $"session:{s.Id}:checkout", true);
+        $"Xe đã ra lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} từ ô {Bold(s.SlotCode)}. Phí gửi xe: {Bold($"{s.TotalFeeVnd:N0} đ")}.",
+        null, s.Id.ToString(), $"session:{s.Id}:checkout", true);
 
     /// <summary>
     /// Formats a UTC time in Vietnam time (UTC+7, no daylight saving).
@@ -52,4 +54,11 @@ public static class SessionNotifications
     /// <param name="utc">UTC time.</param>
     /// <returns>"HH:mm dd/MM".</returns>
     private static string Local(DateTime utc) => utc.AddHours(7).ToString("HH:mm dd/MM");
+
+    /// <summary>
+    /// Marks a fact for highlighting. Stars are removed from the value (slot codes are typed by managers) so data cannot add or break markers.
+    /// </summary>
+    /// <param name="value">The fact.</param>
+    /// <returns>"**value**".</returns>
+    public static string Bold(string value) => $"**{value.Replace("*", string.Empty)}**";
 }
