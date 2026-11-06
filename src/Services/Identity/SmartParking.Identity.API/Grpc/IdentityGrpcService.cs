@@ -22,8 +22,8 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
     }
 
     /// <summary>
-    /// Returns the name, phone number and active flag of one user. Email is never returned (empty string)
-    /// so callers cannot collect it. Unknown or malformed ids fail with NotFound / InvalidArgument.
+    /// Returns the email, name, phone number and active flag of one user (internal port only; Notification needs
+    /// the email to send notification mail). Unknown or malformed ids fail with NotFound / InvalidArgument.
     /// </summary>
     public override async Task<GetUserByIdResponse> GetUserById(GetUserByIdRequest request, ServerCallContext context)
     {
@@ -42,7 +42,7 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
         return new GetUserByIdResponse
         {
             UserId = user.UserId.ToString(),
-            Email = string.Empty,
+            Email = user.Email,
             FullName = user.FullName,
             PhoneNumber = user.PhoneNumber ?? string.Empty,
             IsActive = user.IsActive,

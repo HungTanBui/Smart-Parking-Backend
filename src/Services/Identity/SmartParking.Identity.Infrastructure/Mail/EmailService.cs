@@ -1,11 +1,11 @@
 using System.Net;
 using MailKit.Net.Smtp;
 using MailKit.Security;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
 using MimeKit.Utils;
+using SmartParking.Identity.Application.Common.Helpers;
 using SmartParking.Identity.Application.Interfaces.Mail;
 
 namespace SmartParking.Identity.Infrastructure.Mail;
@@ -14,19 +14,16 @@ public class EmailService : IEmailService
 {
     private readonly MailSettings _mailSettings;
     private readonly ILogger<EmailService> _logger;
-    private readonly IHostEnvironment _environment;
 
     /// <summary>
     /// Creates the SMTP email sender.
     /// </summary>
     /// <param name="mailSettings">SMTP settings.</param>
     /// <param name="logger">Logger.</param>
-    /// <param name="environment">Host environment; OTP fallback logging is allowed only in Development.</param>
-    public EmailService(IOptions<MailSettings> mailSettings, ILogger<EmailService> logger, IHostEnvironment environment)
+    public EmailService(IOptions<MailSettings> mailSettings, ILogger<EmailService> logger)
     {
         _mailSettings = mailSettings.Value;
         _logger = logger;
-        _environment = environment;
     }
 
     public async Task SendVerificationEmailAsync(string toEmail, string fullName, string verificationCode, CancellationToken cancellationToken = default)
@@ -35,7 +32,7 @@ public class EmailService : IEmailService
         var textBody = BuildVerificationPlainTextBody(fullName, verificationCode);
         var htmlBody = BuildVerificationHtmlBody(fullName, verificationCode);
 
-        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Verification", verificationCode, cancellationToken);
+        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Verification", cancellationToken);
     }
 
     public async Task SendPasswordResetEmailAsync(string toEmail, string fullName, string resetCode, CancellationToken cancellationToken = default)
@@ -44,7 +41,7 @@ public class EmailService : IEmailService
         var textBody = BuildPasswordResetPlainTextBody(fullName, resetCode);
         var htmlBody = BuildPasswordResetHtmlBody(fullName, resetCode);
 
-        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Password Reset", resetCode, cancellationToken);
+        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Password Reset", cancellationToken);
     }
 
     /// <summary>
@@ -56,7 +53,6 @@ public class EmailService : IEmailService
     /// <param name="textBody">Plain-text body.</param>
     /// <param name="htmlBody">HTML body.</param>
     /// <param name="actionName">Action label used in logs.</param>
-    /// <param name="code">The one-time code, logged only in Development fallbacks.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     private async Task SendEmailCoreAsync(
         string toEmail,
@@ -65,11 +61,10 @@ public class EmailService : IEmailService
         string textBody,
         string htmlBody,
         string actionName,
-        string code,
         CancellationToken cancellationToken)
     {
-        // A live OTP in a shared log is as good as the code itself, so only Development logs it.
-        var fallbackCode = _environment.IsDevelopment() ? code : "(hidden outside Development)";
+        // Never log the OTP (a live code in a log is as good as the code) nor the full address; devs read codes from Redis.
+        var maskedEmail = EmailMasker.Mask(toEmail);
 
         // 1. Check if developer has not yet configured actual Gmail credentials in appsettings.json
         if (IsPlaceholderCredentials(_mailSettings.SenderEmail, _mailSettings.Password))
@@ -79,10 +74,10 @@ public class EmailService : IEmailService
                 "[SMTP NOTICE - DEV MODE] Email credentials in appsettings.json are still placeholders!\n" +
                 "  SenderEmail: {Sender}\n" +
                 "  Action: {Action}\n" +
-                "  Target: {Email} ({FullName})\n" +
-                "  >>> {ActionName} OTP CODE IS: [{Code}] <<<\n" +
+                "  Target: {Email}\n" +
+                "  OTP is not logged; read it from Redis key email_verification:<email>.\n" +
                 "========================================================================================",
-                _mailSettings.SenderEmail, actionName, toEmail, fullName, actionName, fallbackCode);
+                EmailMasker.Mask(_mailSettings.SenderEmail), actionName, maskedEmail);
             return;
         }
 
@@ -135,22 +130,21 @@ public class EmailService : IEmailService
             await smtp.SendAsync(message, cancellationToken);
             await smtp.DisconnectAsync(true, cancellationToken);
 
-            _logger.LogInformation("{Action} email successfully sent to {Email}.", actionName, toEmail);
+            _logger.LogInformation("{Action} email successfully sent to {Email}.", actionName, maskedEmail);
         }
         catch (AuthenticationException authEx)
         {
             _logger.LogError(
                 authEx,
-                "[GMAIL SMTP AUTHENTICATION FAILED] Could not log in with {SenderEmail}. Reason: {Msg}.\n" +
-                "DEV FALLBACK OTP for {Email}: [{Code}]",
-                _mailSettings.SenderEmail, authEx.Message, toEmail, fallbackCode);
+                "[GMAIL SMTP AUTHENTICATION FAILED] Could not log in with {SenderEmail}. Reason: {Msg}. Recipient: {Email}",
+                EmailMasker.Mask(_mailSettings.SenderEmail), authEx.Message, maskedEmail);
         }
         catch (Exception ex)
         {
             _logger.LogError(
                 ex,
-                "[SMTP SEND ERROR] Failed to send {Action} email to {Email}. Reason: {Msg}.\nDEV FALLBACK OTP: [{Code}]",
-                actionName, toEmail, ex.Message, fallbackCode);
+                "[SMTP SEND ERROR] Failed to send {Action} email to {Email}. Reason: {Msg}.",
+                actionName, maskedEmail, ex.Message);
         }
     }
 
