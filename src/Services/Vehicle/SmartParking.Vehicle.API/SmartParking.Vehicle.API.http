@@ -65,7 +65,7 @@ Content-Type: application/json
   "autoPayment": true
 }
 
-### 6. Read a registration certificate (cà-vẹt) - JPG/PNG <= 5MB; 422 when unreadable
+### 6. Read a registration certificate (cà-vẹt) - JPG/PNG <= 5MB; 400 when unreadable; 500 when vision-service is unavailable; model is the card model code
 POST {{HostAddress}}/certificate/ocr
 Authorization: Bearer {{Token}}
 Content-Type: multipart/form-data; boundary=CertificateBoundary

@@ -6,6 +6,10 @@ namespace SmartParking.Parking.Infrastructure.Persistence.Context;
 
 public class ParkingDbContext : DbContext
 {
+    /// <summary>
+    /// Initializes a parking database context.
+    /// </summary>
+    /// <param name="options">The configured context options.</param>
     public ParkingDbContext(DbContextOptions<ParkingDbContext> options) : base(options)
     {
     }
@@ -18,6 +22,13 @@ public class ParkingDbContext : DbContext
     public DbSet<LotPricingPolicy> LotPricingPolicies => Set<LotPricingPolicy>();
     public DbSet<StaffAssignment> StaffAssignments => Set<StaffAssignment>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
+    public DbSet<Shift> Shifts => Set<Shift>();
+    public DbSet<ShiftAssignment> ShiftAssignments => Set<ShiftAssignment>();
+    public DbSet<Attendance> Attendances => Set<Attendance>();
+    public DbSet<AttendanceCorrection> AttendanceCorrections => Set<AttendanceCorrection>();
+    public DbSet<AttendanceChangeLog> AttendanceChangeLogs => Set<AttendanceChangeLog>();
+    public DbSet<AttendancePeriodLock> AttendancePeriodLocks => Set<AttendancePeriodLock>();
+    public DbSet<FaceEnrollment> FaceEnrollments => Set<FaceEnrollment>();
 
     /// <summary>
     /// Configures global conventions for entity properties.
@@ -30,6 +41,10 @@ public class ParkingDbContext : DbContext
         configurationBuilder.Properties<DateTime?>().HaveConversion<UtcDateTimeConverter>();
     }
 
+    /// <summary>
+    /// Configures warnings for relationships involving soft-delete query filters.
+    /// </summary>
+    /// <param name="optionsBuilder">The context options builder.</param>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         // Floors, zones and slots have a soft-delete query filter. SlotStatusHistory (required link to its slot)
@@ -38,6 +53,10 @@ public class ParkingDbContext : DbContext
             w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
     }
 
+    /// <summary>
+    /// Applies entity configurations from the persistence assembly.
+    /// </summary>
+    /// <param name="modelBuilder">The model builder.</param>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ParkingDbContext).Assembly);

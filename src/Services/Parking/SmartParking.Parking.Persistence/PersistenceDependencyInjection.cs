@@ -11,6 +11,12 @@ namespace SmartParking.Parking.Persistence;
 
 public static class PersistenceDependencyInjection
 {
+    /// <summary>
+    /// Registers the parking database context and persistence repositories.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <returns>The same service collection.</returns>
     public static IServiceCollection AddParkingPersistence(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddDbContext<ParkingDbContext>(options =>
@@ -31,6 +37,13 @@ public static class PersistenceDependencyInjection
         services.AddScoped<IReservationRepository, ReservationRepository>();
         services.AddScoped<IStaffAssignmentRepository, Repositories.StaffAssignmentRepository>();
         services.AddScoped<IStaffAssignmentWriter, Repositories.StaffAssignmentWriter>();
+        services.AddScoped<IShiftRepository, Repositories.ShiftRepository>();
+        services.AddScoped<IShiftAssignmentRepository, Repositories.ShiftAssignmentRepository>();
+        services.AddScoped<IAttendanceRepository, Repositories.AttendanceRepository>();
+        services.AddScoped<IAttendanceCorrectionRepository, Repositories.AttendanceCorrectionRepository>();
+        services.AddScoped<IAttendanceChangeLogRepository, Repositories.AttendanceChangeLogRepository>();
+        services.AddScoped<IAttendancePeriodLockRepository, Repositories.AttendancePeriodLockRepository>();
+        services.AddScoped<IFaceEnrollmentRepository, Repositories.FaceEnrollmentRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         return services;

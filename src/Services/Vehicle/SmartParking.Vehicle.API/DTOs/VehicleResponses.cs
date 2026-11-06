@@ -50,8 +50,9 @@ public record VehicleResponse(
 }
 
 public record CertificateOcrResponse(
-    string LicensePlate,
+    string? LicensePlate,
     string? VehicleBrand,
     string? VehicleModel,
-    string? VehicleColor
+    string? VehicleColor,
+    IReadOnlyList<string> NeedsReview
 );
