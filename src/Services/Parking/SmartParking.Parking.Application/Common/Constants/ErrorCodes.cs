@@ -44,6 +44,7 @@ public static class ErrorCodes
     public const string MSG_MANAGER_REMOVED = ParkingLotMessages.ManagerRemoved;
     public const string MSG_RESERVATION_PENDING_CREATED = "Tạm giữ chỗ thành công. Vui lòng thanh toán 100% tiền đỗ trong vòng 15 phút.";
     public const string MSG_RESERVATION_CANCELLED = "Hủy lượt giữ chỗ thành công.";
+    public const string MSG_RESERVATION_CONFIRMED = "Xác nhận đặt chỗ thành công.";
 
     // ==========================================
     // 3. IMPORT THÔNG ĐIỆP LỖI / NGOẠI LỆ (ERROR & EXCEPTION MESSAGES - UPPER_SNAKE_CASE)

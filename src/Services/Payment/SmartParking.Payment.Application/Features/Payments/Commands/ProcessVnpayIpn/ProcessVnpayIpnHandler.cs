@@ -1,14 +1,16 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
+using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
 
 namespace SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
 
 /// <summary>
-/// Handler for processing VNPAY IPN webhook requests with signature validation and idempotency protection.
+/// Handler for processing VNPAY Instant Payment Notification (IPN) callbacks.
 /// </summary>
 public class ProcessVnpayIpnHandler : IRequestHandler<ProcessVnpayIpnCommand, VnpayIpnResponseDto>
 {
@@ -16,39 +18,29 @@ public class ProcessVnpayIpnHandler : IRequestHandler<ProcessVnpayIpnCommand, Vn
     private readonly IUnitOfWork _unitOfWork;
     private readonly IVnpayService _vnpayService;
     private readonly ILogger<ProcessVnpayIpnHandler> _logger;
+    private readonly IWalletRepository? _walletRepository;
 
-    /// <summary>
-    /// Initializes a new instance of the ProcessVnpayIpnHandler.
-    /// </summary>
-    /// <param name="paymentRepository">The payment repository.</param>
-    /// <param name="unitOfWork">The unit of work.</param>
-    /// <param name="vnpayService">The VNPAY gateway service.</param>
-    /// <param name="logger">The logger.</param>
     public ProcessVnpayIpnHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
         IVnpayService vnpayService,
-        ILogger<ProcessVnpayIpnHandler> logger)
+        ILogger<ProcessVnpayIpnHandler> logger,
+        IWalletRepository? walletRepository = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _vnpayService = vnpayService;
         _logger = logger;
+        _walletRepository = walletRepository;
     }
 
-    /// <summary>
-    /// Handles the IPN webhook request from VNPAY.
-    /// </summary>
-    /// <param name="request">The IPN query parameters.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Standard VNPAY IPN JSON response code and message.</returns>
     public async Task<VnpayIpnResponseDto> Handle(ProcessVnpayIpnCommand request, CancellationToken cancellationToken)
     {
         var validation = _vnpayService.ValidateCallback(request.QueryParameters);
 
         if (!validation.IsValidSignature)
         {
-            _logger.LogWarning("VNPAY IPN validation failed: Invalid signature for TxnRef {TxnRef}", validation.TransactionReference);
+            _logger.LogWarning("VNPAY IPN signature validation failed.");
             return new VnpayIpnResponseDto("97", "Invalid Checksum");
         }
 
@@ -83,16 +75,39 @@ public class ProcessVnpayIpnHandler : IRequestHandler<ProcessVnpayIpnCommand, Vn
                 responseCode: validation.ResponseCode,
                 payDate: validation.PayDate);
 
+            // Nạp tiền vào ví nếu giao dịch có loại là WalletTopup
+            if (transaction.PaymentType == PaymentType.WalletTopup && transaction.UserId.HasValue && _walletRepository != null)
+            {
+                var wallet = await _walletRepository.GetByUserIdAsync(transaction.UserId.Value, cancellationToken);
+                if (wallet != null)
+                {
+                    var balanceBefore = wallet.Balance;
+                    var bankInfo = !string.IsNullOrWhiteSpace(validation.BankCode) ? $" ({validation.BankCode})" : "";
+                    var topupDesc = $"Nạp tiền từ ngân hàng{bankInfo} qua VNPAY";
+                    wallet.Deposit(transaction.Amount, topupDesc);
+                    await _walletRepository.UpdateAsync(wallet, cancellationToken);
+
+                    var walletTx = WalletTransaction.CreateTopup(
+                        walletId: wallet.Id,
+                        userId: transaction.UserId.Value,
+                        amount: transaction.Amount,
+                        balanceBefore: balanceBefore,
+                        description: topupDesc,
+                        referenceId: validation.TransactionReference);
+
+                    await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);
+                }
+            }
+
             _logger.LogInformation("VNPAY IPN payment succeeded: TxnRef {TxnRef}, Amount {Amount}", validation.TransactionReference, validation.Amount);
         }
         else
         {
             transaction.MarkAsFailed(
-                reason: validation.ErrorMessage ?? "Payment failed",
+                reason: $"Thanh toán thất bại từ VNPAY (Mã lỗi: {validation.ResponseCode})",
                 responseCode: validation.ResponseCode);
 
-            _logger.LogWarning("VNPAY IPN payment failed: TxnRef {TxnRef}, Code {Code}, Reason {Reason}",
-                validation.TransactionReference, validation.ResponseCode, validation.ErrorMessage);
+            _logger.LogWarning("VNPAY IPN payment failed: TxnRef {TxnRef}, ResponseCode {Code}", validation.TransactionReference, validation.ResponseCode);
         }
 
         _paymentRepository.Update(transaction);
