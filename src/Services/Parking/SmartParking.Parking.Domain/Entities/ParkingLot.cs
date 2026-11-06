@@ -42,6 +42,13 @@ public class ParkingLot
     /// <summary>Manager (lot owner) who runs this lot; assigned by an admin. Null = not assigned yet.</summary>
     public Guid? ManagerId { get; private set; }
 
+    /// <summary>
+    /// Dynamic pricing "nearly full" state (SRS 3.5.2 hysteresis): set above the tariff's occupancy threshold, cleared
+    /// only at or below 5 points under it. Kept by <c>OccupancySurgeTracker</c>; written with a bulk update, not through
+    /// this entity, so it never races with lot edits.
+    /// </summary>
+    public bool OccupancySurgeActive { get; private set; }
+
     // 3D model dimensions
     public float Width { get; private set; }
     public float Depth { get; private set; }

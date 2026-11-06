@@ -61,6 +61,40 @@ public class PaymentRepository : IPaymentRepository
     }
 
     /// <summary>
+    /// Gets the most recent payment transaction associated with an order reference and payment type.
+    /// </summary>
+    /// <param name="orderReferenceId">The business reference ID (e.g. SessionId).</param>
+    /// <param name="paymentType">The payment category (e.g. DebtSettlement).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The transaction if found, otherwise null.</returns>
+    public async Task<PaymentTransaction?> GetLatestByOrderReferenceIdAndTypeAsync(
+        string orderReferenceId,
+        PaymentType paymentType,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .Where(x => x.OrderReferenceId == orderReferenceId && x.PaymentType == paymentType)
+            .OrderByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Gets all transactions in Pending status that were created prior to cutoffUtc.
+    /// </summary>
+    /// <param name="cutoffUtc">Cutoff timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of expired pending transactions.</returns>
+    public async Task<IReadOnlyList<PaymentTransaction>> GetExpiredPendingTransactionsAsync(
+        DateTime cutoffUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .Where(x => x.Status == PaymentStatus.Pending && x.CreatedAt <= cutoffUtc)
+            .OrderBy(x => x.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Gets paginated payment transactions for a user.
     /// </summary>
     /// <param name="userId">User GUID.</param>
@@ -113,4 +147,3 @@ public class PaymentRepository : IPaymentRepository
         _context.PaymentTransactions.Update(transaction);
     }
 }
-

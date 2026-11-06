@@ -11,7 +11,7 @@ public enum PaymentStatus
     Pending = 0,
 
     /// <summary>
-    /// Transaction is currently being processed by the payment provider.
+    /// Transaction is currently being processed by the payment provider or message bus.
     /// </summary>
     Processing = 1,
 
@@ -21,13 +21,27 @@ public enum PaymentStatus
     Completed = 2,
 
     /// <summary>
+    /// Alias for Completed per MassTransit/Microsoft naming conventions.
+    /// </summary>
+    Success = 2,
+
+    /// <summary>
     /// Payment failed due to user cancellation, insufficient funds, or gateway errors.
     /// </summary>
     Failed = 3,
 
     /// <summary>
-    /// Transaction was cancelled by user or expired before completion.
+    /// Transaction was cancelled by user or cancelled due to network loss after retry.
     /// </summary>
-    Cancelled = 4
-}
+    Cancelled = 4,
 
+    /// <summary>
+    /// Alias for Cancelled.
+    /// </summary>
+    Canceled = 4,
+
+    /// <summary>
+    /// Transaction expired before completion (e.g., after 15 minutes of inactivity).
+    /// </summary>
+    Expired = 5
+}

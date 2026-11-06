@@ -32,7 +32,31 @@ public class LotPricingPolicy
     public TimeOnly OvernightStart { get; private set; }
     public TimeOnly OvernightEnd { get; private set; }
     public long MonthlyFee { get; private set; }
+    /// <summary>Cap of every dynamic multiplier (BR-PAY-05: at most 150% of the base rate).</summary>
     public decimal MaxDynamicMultiplier { get; private set; }
+
+    /// <summary>Local (Vietnam) start of the first peak window for dynamic pricing.</summary>
+    public TimeOnly PeakStart { get; private set; }
+
+    /// <summary>Local (Vietnam) end of the peak window (exclusive); before <see cref="PeakStart"/> = crosses midnight.</summary>
+    public TimeOnly PeakEnd { get; private set; }
+
+    /// <summary>Dynamic pricing applies when strictly more than this percentage of usable slots is in use.</summary>
+    public int OccupancyThresholdPercent { get; private set; }
+
+    /// <summary>Optional second peak window (both null = none).</summary>
+    public TimeOnly? SecondPeakStart { get; private set; }
+
+    public TimeOnly? SecondPeakEnd { get; private set; }
+
+    /// <summary>Peak windows only apply Monday to Friday (Vietnam calendar day).</summary>
+    public bool PeakWeekdaysOnly { get; private set; }
+
+    /// <summary>Multiplier for entering during a peak window.</summary>
+    public decimal PeakMultiplier { get; private set; }
+
+    /// <summary>Multiplier for entering while the lot is nearly full.</summary>
+    public decimal OccupancyMultiplier { get; private set; }
 
     public ParkingLot ParkingLot { get; private set; } = null!;
 
@@ -59,7 +83,15 @@ public class LotPricingPolicy
             OvernightStart = terms.OvernightStart,
             OvernightEnd = terms.OvernightEnd,
             MonthlyFee = terms.MonthlyFee,
-            MaxDynamicMultiplier = terms.MaxDynamicMultiplier
+            MaxDynamicMultiplier = terms.MaxDynamicMultiplier,
+            PeakStart = terms.PeakStart,
+            PeakEnd = terms.PeakEnd,
+            OccupancyThresholdPercent = terms.OccupancyThresholdPercent,
+            SecondPeakStart = terms.SecondPeakStart,
+            SecondPeakEnd = terms.SecondPeakEnd,
+            PeakWeekdaysOnly = terms.PeakWeekdaysOnly,
+            PeakMultiplier = terms.PeakMultiplier,
+            OccupancyMultiplier = terms.OccupancyMultiplier
         };
     }
 
@@ -70,5 +102,6 @@ public class LotPricingPolicy
     public PricingTerms Terms => new(
         GraceMinutes, RoundingMinutes, FirstBlockMinutes, FirstBlockPrice, HourlyPrice,
         ExtendedBlockMinutes, ExtendedBlockPrice, OvernightFee, OvernightStart, OvernightEnd,
-        MonthlyFee, MaxDynamicMultiplier);
+        MonthlyFee, MaxDynamicMultiplier, PeakStart, PeakEnd, OccupancyThresholdPercent,
+        SecondPeakStart, SecondPeakEnd, PeakWeekdaysOnly, PeakMultiplier, OccupancyMultiplier);
 }

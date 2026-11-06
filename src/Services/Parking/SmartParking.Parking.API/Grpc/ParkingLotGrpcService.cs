@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Pricing;
 using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservation;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Enums;
@@ -213,6 +214,11 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 };
             }
 
+            var effectiveLotId = lot?.Id ?? Guid.Empty;
+            var pricing = await GetEffectivePricingAsync(effectiveLotId, context.CancellationToken);
+            var dynamicPricing = await EvaluateDynamicPricingAsync(
+                effectiveLotId, lot?.OccupancySurgeActive ?? false, slotCodeToUse, pricing, request.SessionId, context.CancellationToken);
+
             var updated = await _sender.Send(
                 new UpdateSlotStatusCommand(
                     slotCodeToUse,
@@ -223,9 +229,6 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 context.CancellationToken);
 
             await BroadcastSlotChangedAsync(updated);
-
-            var effectiveLotId = lot?.Id ?? Guid.Empty;
-            var pricing = await GetEffectivePricingAsync(effectiveLotId, context.CancellationToken);
 
             return new OccupySlotResponse
             {
@@ -243,7 +246,9 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
                 ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
                 OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
-                OvernightEnd = pricing.OvernightEnd.ToString("HH:mm")
+                OvernightEnd = pricing.OvernightEnd.ToString("HH:mm"),
+                DynamicMultiplier = (double)dynamicPricing.Multiplier,
+                DynamicPricingReason = dynamicPricing.Reason.ToString()
             };
         }
         catch (Exception ex)
@@ -304,6 +309,52 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
     }
 
     /// <summary>
+    /// Returns the tariff in force for an active lot so Session can estimate a fee without picking a slot. A lot
+    /// without any tariff version gets the default tariff, the same one check-in would lock.
+    /// </summary>
+    /// <param name="request">The gRPC request containing the lot id (Guid only; codes and the default lot are not used).</param>
+    /// <param name="context">The gRPC server call context.</param>
+    /// <returns>The tariff fields, or <c>Found = false</c> when the lot does not exist or is not active.</returns>
+    public override async Task<GetLotPricingResponse> GetLotPricing(
+        GetLotPricingRequest request,
+        ServerCallContext context)
+    {
+        // An estimate must never fall back to another lot, unlike ResolveLotAsync
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) || lotId == Guid.Empty)
+        {
+            return new GetLotPricingResponse { Found = false };
+        }
+
+        // Read-only lookup without floors and zones: only the lot state and its tariff matter here
+        var lot = await _lotRepository.GetSummaryAsync(lotId, context.CancellationToken);
+        if (lot == null || !lot.IsActive)
+        {
+            return new GetLotPricingResponse { Found = false };
+        }
+
+        var policy = await _pricingRepository.GetEffectiveAsync(lot.Id, DateTime.UtcNow, context.CancellationToken);
+        var pricing = policy?.Terms ?? PricingTerms.Default;
+
+        return new GetLotPricingResponse
+        {
+            Found = true,
+            HasTariff = policy != null,
+            ParkingLotId = lot.Id.ToString(),
+            GraceMinutes = pricing.GraceMinutes,
+            RoundingMinutes = pricing.RoundingMinutes,
+            FirstBlockMinutes = pricing.FirstBlockMinutes,
+            FirstBlockPriceVnd = pricing.FirstBlockPrice,
+            HourlyPriceVnd = pricing.HourlyPrice,
+            OvernightFeeVnd = pricing.OvernightFee,
+            ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
+            ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
+            OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
+            OvernightEnd = pricing.OvernightEnd.ToString("HH:mm"),
+            MaxDynamicMultiplier = (double)pricing.MaxDynamicMultiplier
+        };
+    }
+
+    /// <summary>
     /// Resolves a parking lot entity by its ID, code, or falls back to the default lot.
     /// </summary>
     /// <param name="lotIdOrCode">The lot ID (Guid) or lot code string.</param>
@@ -324,6 +375,57 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
 
         var allLots = await _lotRepository.GetAllAsync(cancellationToken);
         return allLots.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Decides the dynamic price multiplier for a car entering now (SRS 3.5.2: peak hours, or the lot nearly full with
+    /// hysteresis) and logs it so the fee can be explained later. A car taking the slot booked for it keeps ×1.0: its
+    /// price was locked when the booking was confirmed (FR-PAY-004). Never blocks the check-in: on any failure the
+    /// normal price applies.
+    /// </summary>
+    /// <param name="lotId">Lot the car enters; <see cref="Guid.Empty"/> when unknown.</param>
+    /// <param name="wasNearlyFull">Nearly-full state stored for the lot.</param>
+    /// <param name="slotCode">Slot the car is about to take.</param>
+    /// <param name="pricing">Tariff in force for the lot.</param>
+    /// <param name="sessionId">Session being checked in (for the log).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The multiplier and the rule that triggered it.</returns>
+    private async Task<DynamicPricingDecision> EvaluateDynamicPricingAsync(
+        Guid lotId, bool wasNearlyFull, string slotCode, PricingTerms pricing, string? sessionId, CancellationToken cancellationToken)
+    {
+        if (lotId == Guid.Empty)
+        {
+            return DynamicPricingDecision.Standard;
+        }
+
+        try
+        {
+            var target = await _slotRepository.GetByCodeInLotAsync(lotId, slotCode, cancellationToken);
+            if (target?.Status == SlotStatus.Reserved && target.ReservedByUserId.HasValue)
+            {
+                _logger.LogInformation(
+                    "Dynamic pricing for session {SessionId} in lot {LotId}: x1.0 (booked slot {SlotCode}, price locked at booking)",
+                    sessionId, lotId, slotCode);
+                return DynamicPricingDecision.Standard;
+            }
+
+            // Counted before this car takes its slot, so the car that fills the lot is not charged for it
+            var counts = (await _slotRepository.GetStatusCountsByLotsAsync([lotId], cancellationToken))?.GetValueOrDefault(lotId)
+                ?? LotSlotCounts.Empty;
+            var nearlyFull = await new OccupancySurgeTracker(_lotRepository, _slotRepository, _pricingRepository)
+                .RefreshAsync(lotId, wasNearlyFull, pricing, counts, cancellationToken);
+
+            var decision = DynamicPricingPolicy.Evaluate(pricing, DateTime.UtcNow, nearlyFull);
+            _logger.LogInformation(
+                "Dynamic pricing for session {SessionId} in lot {LotId}: x{Multiplier} ({Reason})",
+                sessionId, lotId, decision.Multiplier, decision.Reason);
+            return decision;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Dynamic pricing failed for lot {LotId}; the normal price applies.", lotId);
+            return DynamicPricingDecision.Standard;
+        }
     }
 
     /// <summary>

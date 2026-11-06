@@ -153,14 +153,19 @@ public class VehiclesController : ApiControllerBase
 
     /// <summary>
     /// Read a registration certificate (cà-vẹt) image to pre-fill vehicle details.
-    /// Multipart field "file", JPG/PNG up to 5MB. 422 when nothing can be read.
+    /// Multipart field "file", JPG/PNG up to 5MB. The model field holds the Số loại (model code) printed on the card.
+    /// Returns 400 when nothing can be read.
     /// </summary>
+    /// <param name="request">The uploaded certificate image.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The extracted certificate values.</returns>
     [HttpPost("certificate/ocr")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxCertificateRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxCertificateRequestBytes)]
     [ProducesResponseType(typeof(ApiResponse<CertificateOcrResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> ReadCertificate(
         [FromForm] VehicleFileUploadRequest request,
         CancellationToken cancellationToken)
@@ -184,7 +189,8 @@ public class VehiclesController : ApiControllerBase
             LicensePlate: ocrResult.LicensePlate,
             VehicleBrand: ocrResult.VehicleBrand,
             VehicleModel: ocrResult.VehicleModel,
-            VehicleColor: ocrResult.VehicleColor);
+            VehicleColor: ocrResult.VehicleColor,
+            NeedsReview: ocrResult.NeedsReview);
 
         return Ok(ApiResponse<CertificateOcrResponse>.Ok(response, "Đọc giấy đăng ký xe thành công."));
     }

@@ -23,7 +23,7 @@ namespace SmartParking.Parking.Tests.Infrastructure;
 /// </summary>
 public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, IAsyncLifetime
 {
-    public const string TestDatabaseName = "SmartParking_Parking_Tests";
+    public static readonly string TestDatabaseName = ResolveTestDatabaseName();
 
     public static readonly string TestConnectionString =
         $@"Server=(localdb)\MSSQLLocalDB;Database={TestDatabaseName};Trusted_Connection=True;TrustServerCertificate=true;MultipleActiveResultSets=true";
@@ -31,6 +31,12 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
     public FakeSessionStore Sessions { get; } = new();
     public RecordingLotStatusNotifier Notifier { get; } = new();
     public FakeStaffDirectory StaffDirectory { get; } = new();
+    public FakeTimeProvider Clock { get; } = new();
+    public FakeFaceVerifier FaceVerifier { get; } = new();
+    public FakeVisionFaceClient VisionFace { get; } = new();
+
+    /// <summary>Fixed AES key of the face template protector in tests (base64 of 32 bytes).</summary>
+    public const string FaceTemplateTestKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -57,6 +63,21 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
             // Staff names: no Identity gRPC in tests
             RemoveAll(services, typeof(IStaffDirectory));
             services.AddSingleton<IStaffDirectory>(StaffDirectory);
+
+            RemoveAll(services, typeof(TimeProvider));
+            services.AddSingleton<TimeProvider>(Clock);
+
+            RemoveAll(services, typeof(IFaceVerifier));
+            services.AddSingleton<IFaceVerifier>(FaceVerifier);
+
+            RemoveAll(services, typeof(IVisionFaceClient));
+            services.AddSingleton<IVisionFaceClient>(VisionFace);
+            RemoveAll(services, typeof(IFaceTemplateProtector));
+            services.AddSingleton<IFaceTemplateProtector>(new SmartParking.Parking.Infrastructure.Face.AesGcmFaceTemplateProtector(
+                Microsoft.Extensions.Options.Options.Create(new SmartParking.Parking.Infrastructure.Face.FaceTemplateOptions
+                {
+                    EncryptionKey = FaceTemplateTestKey
+                })));
         });
     }
 
@@ -121,6 +142,28 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
         {
             services.Remove(d);
         }
+    }
+
+    /// <summary>
+    /// Resolves and validates the dedicated Parking integration-test database name.
+    /// </summary>
+    /// <returns>The safe test database name.</returns>
+    private static string ResolveTestDatabaseName()
+    {
+        var configuredName = Environment.GetEnvironmentVariable("PARKING_TEST_DB");
+        if (configuredName is null)
+        {
+            return "SmartParking_Parking_Tests";
+        }
+
+        if (!configuredName.StartsWith("SP_Parking_Tests", StringComparison.Ordinal) &&
+            !string.Equals(configuredName, "SmartParking_Parking_Tests", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "PARKING_TEST_DB must start with 'SP_Parking_Tests' or equal 'SmartParking_Parking_Tests'.");
+        }
+
+        return configuredName;
     }
 }
 

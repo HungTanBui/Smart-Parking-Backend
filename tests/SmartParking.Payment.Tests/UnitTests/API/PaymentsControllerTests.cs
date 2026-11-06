@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using FluentAssertions;
+using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -11,11 +12,13 @@ using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Application.Features.Payments.Commands.CreateDebtPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.CreatePayosPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWebhook;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayReturn;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetDebtPaymentBySession;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentHistory;
@@ -28,12 +31,14 @@ namespace SmartParking.Payment.Tests.UnitTests.API;
 public class PaymentsControllerTests
 {
     private readonly Mock<ISender> _senderMock;
+    private readonly Mock<IPublishEndpoint> _publishEndpointMock;
     private readonly PaymentsController _controller;
 
     public PaymentsControllerTests()
     {
         _senderMock = new Mock<ISender>();
-        _controller = new PaymentsController(_senderMock.Object, NullLogger<PaymentsController>.Instance);
+        _publishEndpointMock = new Mock<IPublishEndpoint>();
+        _controller = new PaymentsController(_senderMock.Object, _publishEndpointMock.Object, NullLogger<PaymentsController>.Instance);
 
         var httpContext = new DefaultHttpContext();
         httpContext.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("127.0.0.1");
@@ -420,5 +425,100 @@ public class PaymentsControllerTests
         envelope.Should().NotBeNull();
         envelope!.Success.Should().BeTrue();
         envelope.Message.Should().Be(PaymentMessages.PaymentHistoryRetrievedSuccess);
+    }
+
+    [Fact]
+    public async Task CreateDebtPaymentUrl_ShouldReturnOkWithResponse()
+    {
+        // Arrange
+        var request = new CreateDebtPaymentRequest
+        {
+            SessionId = "SES-20261105-01",
+            LicensePlate = "51A-123.45",
+            Amount = 50000m,
+            PaymentMethod = PaymentMethod.PayOs
+        };
+
+        var responseDto = new CreateDebtPaymentUrlResponseDto(
+            PaymentId: Guid.NewGuid(),
+            TransactionReference: "DEBT_REF_1",
+            PaymentUrl: "https://pay.payos.vn/123",
+            QrCode: "qr-data",
+            OrderCode: 123456L,
+            Amount: 50000m,
+            SessionId: "SES-20261105-01",
+            PaymentMethod: PaymentMethod.PayOs);
+
+        _senderMock.Setup(x => x.Send(It.IsAny<CreateDebtPaymentUrlCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(responseDto);
+
+        // Act
+        var actionResult = await _controller.CreateDebtPaymentUrl(request, CancellationToken.None);
+
+        // Assert
+        var okResult = actionResult as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var envelope = okResult!.Value as ApiResponse<CreateDebtPaymentUrlResponseDto>;
+        envelope.Should().NotBeNull();
+        envelope!.Success.Should().BeTrue();
+        envelope.Message.Should().Be(PaymentMessages.DebtPaymentUrlCreatedSuccess);
+        envelope.Data!.SessionId.Should().Be("SES-20261105-01");
+        envelope.Data.PaymentUrl.Should().Be("https://pay.payos.vn/123");
+    }
+
+    [Fact]
+    public async Task GetDebtPaymentBySession_WhenFound_ShouldReturnOk()
+    {
+        // Arrange
+        var transactionDto = new PaymentTransactionDto(
+            Id: Guid.NewGuid(),
+            TransactionReference: "DEBT_REF_1",
+            OrderReferenceId: "SES-20261105-01",
+            UserId: null,
+            Amount: 50000m,
+            PaymentMethod: PaymentMethod.PayOs,
+            PaymentType: PaymentType.DebtSettlement,
+            Status: PaymentStatus.Success,
+            OrderInfo: "Thanh toan no",
+            VnpayTransactionNo: null,
+            BankCode: null,
+            BankTranNo: null,
+            CardType: null,
+            VnpayResponseCode: null,
+            PayDate: DateTime.UtcNow,
+            FailureReason: null,
+            CreatedAt: DateTime.UtcNow,
+            UpdatedAt: null);
+
+        _senderMock.Setup(x => x.Send(It.Is<GetDebtPaymentBySessionQuery>(q => q.SessionId == "SES-20261105-01"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(transactionDto);
+
+        // Act
+        var actionResult = await _controller.GetDebtPaymentBySession("SES-20261105-01", CancellationToken.None);
+
+        // Assert
+        var okResult = actionResult as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var envelope = okResult!.Value as ApiResponse<PaymentTransactionDto>;
+        envelope.Should().NotBeNull();
+        envelope!.Success.Should().BeTrue();
+        envelope.Message.Should().Be(PaymentMessages.DebtPaymentRetrievedSuccess);
+        envelope.Data!.OrderReferenceId.Should().Be("SES-20261105-01");
+    }
+
+    [Fact]
+    public async Task GetDebtPaymentBySession_WhenNotFound_ShouldThrowNotFoundException()
+    {
+        // Arrange
+        _senderMock.Setup(x => x.Send(It.IsAny<GetDebtPaymentBySessionQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PaymentTransactionDto?)null);
+
+        // Act
+        var act = async () => await _controller.GetDebtPaymentBySession("SES-NONEXISTENT", CancellationToken.None);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<NotFoundException>();
+        ex.Which.Message.Should().Be(PaymentMessages.DebtPaymentNotFound);
+        ex.Which.ErrorCode.Should().Be(ErrorCodes.DebtPaymentNotFound);
     }
 }

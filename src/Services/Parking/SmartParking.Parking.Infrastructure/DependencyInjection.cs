@@ -7,6 +7,7 @@ using SmartParking.Parking.Infrastructure.Identity;
 using SmartParking.Parking.Infrastructure.Notifications;
 using SmartParking.Parking.Persistence;
 using SmartParking.Shared.Grpc.Identity;
+using SmartParking.Shared.Grpc.Payment;
 
 namespace SmartParking.Parking.Infrastructure;
 
@@ -37,6 +38,18 @@ public static class DependencyInjection
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
         services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(GrpcChannel.ForAddress(identityGrpcUrl)));
         services.AddScoped<IStaffDirectory, IdentityStaffDirectory>();
+        // Face check at clock-in/out + face enrollment (vision-service). Templates / photos are AES-GCM encrypted.
+        services.Configure<Face.VisionFaceOptions>(configuration.GetSection(Face.VisionFaceOptions.SectionName));
+        services.Configure<Face.FaceTemplateOptions>(configuration.GetSection(Face.FaceTemplateOptions.SectionName));
+        services.AddSingleton<IFaceTemplateProtector, Face.AesGcmFaceTemplateProtector>();
+        services.AddHttpClient<IVisionFaceClient, Face.VisionFaceClient>(client =>
+            client.Timeout = TimeSpan.FromSeconds(configuration.GetValue<int?>("VisionService:TimeoutSeconds") ?? 10));
+        services.TryAddScoped<IFaceVerifier, Application.Features.FaceEnrollment.VisionFaceVerifier>();
+
+        // Whether a reservation is paid comes from Payment over gRPC (:5107), never from the browser.
+        var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
+        services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(GrpcChannel.ForAddress(paymentGrpcUrl)));
+        services.AddScoped<IPaymentStatusClient, Payment.PaymentStatusGrpcClient>();
         // Memory Cache cho ETA Geo-bucket
         services.AddMemoryCache();
 

@@ -39,6 +39,11 @@ public static class ErrorCodes
     public const string CODE_PAYOS_ORDER_ALREADY_CONFIRMED = "PAYOS_ORDER_ALREADY_CONFIRMED";
     public const string CODE_PAYOS_GATEWAY_ERROR = "PAYOS_GATEWAY_ERROR";
 
+    public const string CODE_DEBT_PAYMENT_NOT_FOUND = "DEBT_PAYMENT_NOT_FOUND";
+    public const string CODE_DEBT_PAYMENT_METHOD_INVALID = "DEBT_PAYMENT_METHOD_INVALID";
+    public const string CODE_SESSION_ID_REQUIRED = "SESSION_ID_REQUIRED";
+    public const string CODE_LICENSE_PLATE_REQUIRED = "LICENSE_PLATE_REQUIRED";
+
     // Wallet Error Codes
     public const string CODE_WALLET_NOT_FOUND = "WALLET_NOT_FOUND";
     public const string CODE_WALLET_LOCKED = "WALLET_LOCKED";
@@ -75,6 +80,8 @@ public static class ErrorCodes
     public const string MSG_VNPAY_RETURN_SUCCESS = PaymentMessages.VnpayReturnSuccess;
     public const string MSG_PAYOS_URL_CREATED_SUCCESS = PaymentMessages.PayosUrlCreatedSuccess;
     public const string MSG_PAYOS_WEBHOOK_SUCCESS = PaymentMessages.PayosWebhookSuccess;
+    public const string MSG_DEBT_PAYMENT_URL_CREATED_SUCCESS = PaymentMessages.DebtPaymentUrlCreatedSuccess;
+    public const string MSG_DEBT_PAYMENT_RETRIEVED_SUCCESS = PaymentMessages.DebtPaymentRetrievedSuccess;
 
     // Wallet Success Messages
     public const string MSG_WALLET_RETRIEVED_SUCCESS = PaymentMessages.WalletRetrievedSuccess;
@@ -91,6 +98,11 @@ public static class ErrorCodes
     public const string MSG_UNEXPECTED_ERROR = PaymentMessages.InternalServerError;
 
     public const string MSG_PAYMENT_NOT_FOUND = PaymentMessages.PaymentNotFound;
+    public const string MSG_DEBT_PAYMENT_NOT_FOUND = PaymentMessages.DebtPaymentNotFound;
+    public const string MSG_SESSION_ID_REQUIRED = PaymentMessages.SessionIdRequired;
+    public const string MSG_LICENSE_PLATE_REQUIRED = PaymentMessages.LicensePlateRequired;
+    public const string MSG_DEBT_AMOUNT_MUST_BE_POSITIVE = PaymentMessages.DebtAmountMustBePositive;
+    public const string MSG_DEBT_PAYMENT_METHOD_INVALID = PaymentMessages.DebtPaymentMethodInvalid;
     public const string MSG_PAYMENT_AMOUNT_MUST_BE_POSITIVE = PaymentMessages.PaymentAmountMustBePositive;
     public const string MSG_ORDER_INFO_REQUIRED = PaymentMessages.OrderInfoRequired;
     public const string MSG_ORDER_INFO_MAX_LENGTH = PaymentMessages.OrderInfoMaxLength;
@@ -145,4 +157,9 @@ public static class ErrorCodes
     public const string PayosAmountMismatch = CODE_PAYOS_AMOUNT_MISMATCH;
     public const string PayosOrderAlreadyConfirmed = CODE_PAYOS_ORDER_ALREADY_CONFIRMED;
     public const string PayosGatewayError = CODE_PAYOS_GATEWAY_ERROR;
+
+    public const string DebtPaymentNotFound = CODE_DEBT_PAYMENT_NOT_FOUND;
+    public const string DebtPaymentMethodInvalid = CODE_DEBT_PAYMENT_METHOD_INVALID;
+    public const string SessionIdRequired = CODE_SESSION_ID_REQUIRED;
+    public const string LicensePlateRequired = CODE_LICENSE_PLATE_REQUIRED;
 }

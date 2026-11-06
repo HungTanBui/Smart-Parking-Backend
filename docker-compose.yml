@@ -73,13 +73,17 @@
       - ConnectionStrings__Redis=redis:6379
       - JwtSettings__Secret=${JWT_SECRET}
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
-      - GoogleMaps__ApiKey=${GOOGLE_MAPS_API_KEY}
+      - GoogleMaps__ApiKey=${GOOGLE_MAPS_API_KEY:-}
       - GoogleMaps__CacheMinutes=${GOOGLE_MAPS_CACHE_MINUTES:-10}
       - GoogleMaps__EnableFallback=${GOOGLE_MAPS_ENABLE_FALLBACK:-true}
       - GoongMaps__ApiKey=${GOONG_API_KEY}
+      - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
+      - VisionService__ApiKey=${VISION_API_KEY:-}
+      - FaceTemplate__EncryptionKey=${FACE_TEMPLATE_KEY:-}
       - GoongMaps__CacheMinutes=${GOONG_CACHE_MINUTES:-10}
       - GoongMaps__EnableFallback=${GOONG_ENABLE_FALLBACK:-true}
       - GrpcServices__IdentityUrl=http://identity-service:5101
+      - GrpcServices__PaymentUrl=http://payment-service:5107
     depends_on:
       - sqlserver
       - redis
@@ -102,8 +106,10 @@
       - ConnectionStrings__Redis=redis:6379
       - JwtSettings__Secret=${JWT_SECRET}
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
+      - VisionService__ApiKey=${VISION_API_KEY:-}
       - VehicleSettings__MaxVehiclesPerUser=${VEHICLE_MAX_PER_USER:-10}
-      - VehicleSettings__SeedOwnerUserId=${VEHICLE_SEED_OWNER_USER_ID}
+      - VehicleSettings__SeedOwnerUserId=${VEHICLE_SEED_OWNER_USER_ID:-}
       - SupabaseSettings__Url=${SUPABASE_URL}
       - SupabaseSettings__ServiceRoleKey=${SUPABASE_SERVICE_ROLE_KEY}
       - SupabaseSettings__VehicleBucket=${SUPABASE_VEHICLE_BUCKET}
@@ -143,6 +149,35 @@
       - sqlserver
       - redis
       - parking-service
+    networks:
+      - smartparking-net
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: src/Services/Payment/SmartParking.Payment.API/Dockerfile
+    ports:
+      - "5007:5007"   # REST
+      - "5107:5107"   # gRPC
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - Kestrel__Endpoints__Http__Url=http://+:5007
+      - Kestrel__Endpoints__gRpc__Url=http://+:5107
+      - ConnectionStrings__PaymentDb=Server=sqlserver;Database=SmartParking_Payment;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379
+      - JwtSettings__Secret=${JWT_SECRET}
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - Vnpay__TmnCode=${VNPAY_TMN_CODE:-}
+      - Vnpay__HashSecret=${VNPAY_HASH_SECRET:-}
+      - Vnpay__BaseUrl=${VNPAY_BASE_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      - Vnpay__ReturnUrl=${VNPAY_RETURN_URL:-http://localhost:5173/payment/vnpay-return}
+      - Vnpay__Version=${VNPAY_VERSION:-2.1.0}
+      - Vnpay__Command=${VNPAY_COMMAND:-pay}
+      - Vnpay__CurrCode=${VNPAY_CURR_CODE:-VND}
+      - Vnpay__Locale=${VNPAY_LOCALE:-vn}
+    depends_on:
+      - sqlserver
+      - redis
     networks:
       - smartparking-net
 
