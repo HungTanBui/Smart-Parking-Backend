@@ -83,3 +83,44 @@ public class CreatePayosPaymentRequest
     /// </summary>
     public string? BuyerPhone { get; set; }
 }
+
+/// <summary>
+/// Request payload to generate a debt settlement payment link.
+/// </summary>
+public class CreateDebtPaymentRequest
+{
+    /// <summary>
+    /// Identifier of the unpaid parking session.
+    /// </summary>
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// License plate of the debtor vehicle.
+    /// </summary>
+    public string LicensePlate { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Amount to settle in VND.
+    /// </summary>
+    public decimal Amount { get; set; }
+
+    /// <summary>
+    /// Payment method: PayOs (VietQR) or Vnpay.
+    /// </summary>
+    public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.PayOs;
+
+    /// <summary>
+    /// Optional order info / note.
+    /// </summary>
+    public string? OrderInfo { get; set; }
+
+    /// <summary>
+    /// Optional custom return URL.
+    /// </summary>
+    public string? ReturnUrl { get; set; }
+
+    /// <summary>
+    /// Optional custom cancel URL.
+    /// </summary>
+    public string? CancelUrl { get; set; }
+}

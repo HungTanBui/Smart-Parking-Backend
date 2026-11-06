@@ -19,6 +19,12 @@ public class NotFoundException : Exception, IAppError
         ErrorMessage = message;
     }
 
+    public NotFoundException(string message, string errorCode) : base(message)
+    {
+        ErrorCode = errorCode;
+        ErrorMessage = message;
+    }
+
     public NotFoundException(string? errorCode, string? errorField, string? errorMessage) : base(errorMessage)
     {
         ErrorCode = errorCode ?? ErrorCodes.PaymentNotFound;

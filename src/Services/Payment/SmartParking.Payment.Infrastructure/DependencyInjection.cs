@@ -1,18 +1,22 @@
+using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Infrastructure.BackgroundServices;
 using SmartParking.Payment.Infrastructure.Configuration;
+using SmartParking.Payment.Infrastructure.Consumers;
 using SmartParking.Payment.Infrastructure.Services;
 
 namespace SmartParking.Payment.Infrastructure;
 
 /// <summary>
-/// Extension methods for registering Payment infrastructure services.
+/// Extension methods for registering Payment infrastructure services and MassTransit message bus.
 /// </summary>
 public static class DependencyInjection
 {
     /// <summary>
-    /// Adds infrastructure dependencies including VNPAY options and service implementations.
+    /// Adds infrastructure dependencies including VNPAY options, PayOS options, service implementations,
+    /// and MassTransit configuration according to Microsoft Clean Architecture best practices.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The application configuration.</param>
@@ -25,7 +29,6 @@ public static class DependencyInjection
         {
             configuration.GetSection(VnpaySettings.SectionName).Bind(options);
 
-            // Fallback to environment variables if not set in section
             var envTmnCode = configuration["VNPAY_TMN_CODE"] ?? Environment.GetEnvironmentVariable("VNPAY_TMN_CODE");
             if (!string.IsNullOrWhiteSpace(envTmnCode)) options.TmnCode = envTmnCode;
 
@@ -73,6 +76,69 @@ public static class DependencyInjection
 
         services.AddScoped<IVnpayService, VnpayService>();
         services.AddScoped<IPayosService, PayosService>();
+
+        // ============ MASSTRANSIT CONFIGURATION (MICROSOFT PATTERN) ============
+        var brokerSettings = configuration
+            .GetSection(MessageBrokerSettings.SectionName)
+            .Get<MessageBrokerSettings>() ?? new MessageBrokerSettings();
+
+        // Check environment variable override
+        var envBrokerProvider = configuration["MESSAGE_BROKER_PROVIDER"] ?? Environment.GetEnvironmentVariable("MESSAGE_BROKER_PROVIDER");
+        if (!string.IsNullOrWhiteSpace(envBrokerProvider))
+        {
+            brokerSettings.Provider = envBrokerProvider;
+        }
+
+        var envRabbitHost = configuration["RABBITMQ_HOST"] ?? Environment.GetEnvironmentVariable("RABBITMQ_HOST");
+        if (!string.IsNullOrWhiteSpace(envRabbitHost))
+        {
+            brokerSettings.Host = envRabbitHost;
+        }
+
+        services.Configure<MessageBrokerSettings>(configuration.GetSection(MessageBrokerSettings.SectionName));
+
+        services.AddMassTransit(x =>
+        {
+            x.SetKebabCaseEndpointNameFormatter();
+
+            x.AddConsumer<ProcessPaymentWebhookConsumer>();
+            x.AddConsumer<ProcessPaymentWebhookFaultConsumer>();
+
+            if (string.Equals(brokerSettings.Provider, "RabbitMQ", StringComparison.OrdinalIgnoreCase))
+            {
+                x.UsingRabbitMq((context, cfg) =>
+                {
+                    cfg.Host(brokerSettings.Host, brokerSettings.Port, brokerSettings.VirtualHost, h =>
+                    {
+                        h.Username(brokerSettings.Username);
+                        h.Password(brokerSettings.Password);
+                    });
+
+                    cfg.UseMessageRetry(r => r.Incremental(
+                        brokerSettings.RetryLimit,
+                        TimeSpan.FromSeconds(brokerSettings.InitialIntervalSeconds),
+                        TimeSpan.FromSeconds(brokerSettings.IntervalIncrementSeconds)));
+
+                    cfg.ConfigureEndpoints(context);
+                });
+            }
+            else
+            {
+                // In-Memory transport for local development and tests without requiring external RabbitMQ
+                x.UsingInMemory((context, cfg) =>
+                {
+                    cfg.UseMessageRetry(r => r.Incremental(
+                        brokerSettings.RetryLimit,
+                        TimeSpan.FromSeconds(brokerSettings.InitialIntervalSeconds),
+                        TimeSpan.FromSeconds(brokerSettings.IntervalIncrementSeconds)));
+
+                    cfg.ConfigureEndpoints(context);
+                });
+            }
+        });
+
+        // Background worker checking for expired transactions (> 15 minutes)
+        services.AddHostedService<PaymentExpirationWorker>();
 
         return services;
     }

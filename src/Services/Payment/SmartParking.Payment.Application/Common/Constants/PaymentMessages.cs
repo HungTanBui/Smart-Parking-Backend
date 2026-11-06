@@ -15,9 +15,18 @@ public static class PaymentMessages
     public const string VnpayReturnSuccess = "Xử lý kết quả giao dịch thanh toán VNPAY thành công.";
     public const string PayosUrlCreatedSuccess = "Tạo liên kết thanh toán PayOS VietQR thành công.";
     public const string PayosWebhookSuccess = "Xác nhận kết quả thanh toán từ PayOS thành công.";
+    public const string DebtPaymentUrlCreatedSuccess = "Tạo liên kết thanh toán nợ thành công.";
+    public const string DebtPaymentRetrievedSuccess = "Lấy thông tin thanh toán nợ thành công.";
 
     // Failure / Error Messages
     public const string PaymentNotFound = "Không tìm thấy thông tin giao dịch thanh toán.";
+    public const string DebtPaymentNotFound = "Không tìm thấy giao dịch thanh toán nợ cho phiên được yêu cầu.";
+    public const string SessionIdRequired = "Mã phiên gửi xe không được để trống.";
+    public const string LicensePlateRequired = "Biển số xe không được để trống.";
+    public const string DebtAmountMustBePositive = "Số tiền thanh toán nợ phải lớn hơn 0.";
+    public const string DebtPaymentMethodInvalid = "Phương thức thanh toán nợ phải là PayOS hoặc VNPAY.";
+    public const string NetworkTimeoutAfterRetry = "Hủy do mất kết nối mạng sau 3 lần thử lại.";
+    public const string PaymentExpiredTimeout = "Giao dịch thanh toán hết hạn sau 15 phút.";
     public const string PaymentAmountMustBePositive = "Số tiền thanh toán phải lớn hơn 0.";
     public const string OrderInfoRequired = "Nội dung thanh toán không được để trống.";
     public const string OrderInfoMaxLength = "Nội dung thanh toán không vượt quá 255 ký tự.";

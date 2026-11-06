@@ -74,8 +74,14 @@ public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentT
         builder.Property(x => x.FailureReason)
             .HasMaxLength(500);
 
+        builder.Property(x => x.RetryCount)
+            .HasDefaultValue(0);
+
+        builder.Property(x => x.LastRetryAtUtc);
+
+        builder.Property(x => x.ExpiredAtUtc);
+
         builder.Property(x => x.CreatedAt)
             .IsRequired();
     }
 }
-

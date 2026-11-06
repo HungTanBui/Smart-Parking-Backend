@@ -79,6 +79,19 @@ public record CreatePayosPaymentUrlResponseDto(
     string PaymentLinkId);
 
 /// <summary>
+/// Response returned after successfully generating a debt settlement payment link/QR code.
+/// </summary>
+public record CreateDebtPaymentUrlResponseDto(
+    Guid PaymentId,
+    string TransactionReference,
+    string PaymentUrl,
+    string? QrCode,
+    long? OrderCode,
+    decimal Amount,
+    string SessionId,
+    PaymentMethod PaymentMethod);
+
+/// <summary>
 /// Response returned for VNPAY IPN webhook requests.
 /// </summary>
 public record VnpayIpnResponseDto(

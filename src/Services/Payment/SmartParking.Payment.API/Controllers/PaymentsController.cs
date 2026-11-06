@@ -1,3 +1,5 @@
+using System.Text.Json;
+using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -7,37 +9,57 @@ using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Application.Features.Payments.Commands.CreateDebtPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.CreatePayosPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWebhook;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayReturn;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetDebtPaymentBySession;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentHistory;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPayosPaymentByOrderCode;
 using SmartParking.Payment.Domain.Enums;
+using SmartParking.Shared.Contracts.Events.Payment;
 using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Payment.API.Controllers;
 
 /// <summary>
-/// Controller for managing parking payment transactions, VNPAY, and PayOS gateway interactions.
+/// Controller for managing parking payment transactions, VNPAY, PayOS gateway interactions, and debt settlement.
 /// Inherits ApiControllerBase for unified JWT claims extraction and MediatR dispatching.
 /// </summary>
 [ApiController]
 [Route("api/v1/payments")]
 public class PaymentsController : ApiControllerBase
 {
+    private readonly IPublishEndpoint? _publishEndpoint;
     private readonly ILogger<PaymentsController> _logger;
 
     /// <summary>
-    /// Initializes a new instance of PaymentsController.
+    /// Initializes a new instance of PaymentsController with MediatR and Logger.
     /// </summary>
     /// <param name="sender">MediatR sender instance.</param>
     /// <param name="logger">Logger instance.</param>
     public PaymentsController(ISender sender, ILogger<PaymentsController> logger) : base(sender)
     {
+        _publishEndpoint = null;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of PaymentsController with MassTransit publish endpoint.
+    /// </summary>
+    /// <param name="sender">MediatR sender instance.</param>
+    /// <param name="publishEndpoint">MassTransit publish endpoint.</param>
+    /// <param name="logger">Logger instance.</param>
+    public PaymentsController(
+        ISender sender,
+        IPublishEndpoint publishEndpoint,
+        ILogger<PaymentsController> logger) : base(sender)
+    {
+        _publishEndpoint = publishEndpoint;
         _logger = logger;
     }
 
@@ -81,6 +103,22 @@ public class PaymentsController : ApiControllerBase
     public async Task<IActionResult> ProcessVnpayIpn(CancellationToken cancellationToken)
     {
         var queryParams = Request.Query.ToDictionary(k => k.Key, v => v.Value.ToString());
+
+        if (_publishEndpoint != null)
+        {
+            try
+            {
+                await _publishEndpoint.Publish(new ProcessPaymentWebhookMessage(
+                    Gateway: "Vnpay",
+                    PayloadJson: JsonSerializer.Serialize(queryParams),
+                    ReceivedAtUtc: DateTime.UtcNow), cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to publish VNPAY IPN to MassTransit message bus, falling back to direct execution.");
+            }
+        }
+
         var command = new ProcessVnpayIpnCommand(queryParams);
         var result = await Sender.Send(command, cancellationToken);
 
@@ -108,7 +146,7 @@ public class PaymentsController : ApiControllerBase
             throw new BadRequestException(PaymentMessages.VnpaySignatureInvalid, ErrorCodes.VnpaySignatureInvalid);
         }
 
-        var message = result.Status == PaymentStatus.Completed
+        var message = result.Status == PaymentStatus.Success || result.Status == PaymentStatus.Completed
             ? PaymentMessages.PaymentProcessedSuccess
             : $"Giao dịch không thành công: {result.FailureReason ?? "Lỗi từ cổng thanh toán"}";
 
@@ -160,11 +198,81 @@ public class PaymentsController : ApiControllerBase
         [FromBody] PayosWebhookPayload payload,
         CancellationToken cancellationToken)
     {
+        if (_publishEndpoint != null)
+        {
+            try
+            {
+                await _publishEndpoint.Publish(new ProcessPaymentWebhookMessage(
+                    Gateway: "PayOs",
+                    PayloadJson: JsonSerializer.Serialize(payload),
+                    ReceivedAtUtc: DateTime.UtcNow), cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to publish PayOS Webhook to MassTransit message bus, falling back to direct execution.");
+            }
+        }
+
         var command = new ProcessPayosWebhookCommand(payload);
         var result = await Sender.Send(command, cancellationToken);
 
         _logger.LogInformation("PayOS webhook processed: {Message}", result.Message);
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Initiates a debt settlement payment link/QR code for an unpaid parking session.
+    /// </summary>
+    /// <param name="request">Debt payment parameters.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Payment URL and QR code details.</returns>
+    [HttpPost("pay-debt")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(ApiResponse<CreateDebtPaymentUrlResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> CreateDebtPaymentUrl(
+        [FromBody] CreateDebtPaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var clientIp = GetClientIpAddress();
+        var userId = GetUserId();
+
+        var command = new CreateDebtPaymentUrlCommand(
+            SessionId: request.SessionId,
+            LicensePlate: request.LicensePlate,
+            Amount: request.Amount,
+            PaymentMethod: request.PaymentMethod,
+            OrderInfo: request.OrderInfo,
+            ReturnUrl: request.ReturnUrl,
+            CancelUrl: request.CancelUrl,
+            UserId: userId,
+            IpAddress: clientIp);
+
+        var result = await Sender.Send(command, cancellationToken);
+        return Ok(ApiResponse<CreateDebtPaymentUrlResponseDto>.Ok(result, PaymentMessages.DebtPaymentUrlCreatedSuccess));
+    }
+
+    /// <summary>
+    /// Retrieves the latest debt settlement payment transaction for a parking session.
+    /// </summary>
+    /// <param name="sessionId">The parking session ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Payment transaction outcome DTO.</returns>
+    [HttpGet("debt/session/{sessionId}")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(ApiResponse<PaymentTransactionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetDebtPaymentBySession(
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetDebtPaymentBySessionQuery(sessionId), cancellationToken);
+        if (result == null)
+        {
+            throw new NotFoundException(PaymentMessages.DebtPaymentNotFound, ErrorCodes.DebtPaymentNotFound);
+        }
+
+        return Ok(ApiResponse<PaymentTransactionDto>.Ok(result, PaymentMessages.DebtPaymentRetrievedSuccess));
     }
 
     /// <summary>
