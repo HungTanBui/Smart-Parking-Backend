@@ -101,7 +101,7 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
             var pricing = SessionPricingSnapshotMapper.FromTariff(
                 response.GraceMinutes, response.RoundingMinutes, response.FirstBlockMinutes, response.FirstBlockPriceVnd,
                 response.HourlyPriceVnd, response.OvernightFeeVnd, response.ExtendedBlockMinutes, response.ExtendedBlockPriceVnd,
-                response.OvernightStart, response.OvernightEnd);
+                response.OvernightStart, response.OvernightEnd, response.DynamicMultiplier);
 
             return new OccupySlotResult(
                 Success: response.Success,
@@ -249,6 +249,7 @@ public static class SessionPricingSnapshotMapper
     /// <summary>
     /// Maps raw tariff values to a snapshot. Prices of 0 are a free tariff set by the lot owner and are kept;
     /// only negative prices, non-positive minute settings and empty overnight times fall back to the defaults.
+    /// The dynamic multiplier is kept within 1.0–1.5 (BR-PAY-05); 0 (not sent by an older Parking) means 1.0.
     /// </summary>
     /// <param name="graceMinutes">Free minutes after entry.</param>
     /// <param name="roundingMinutes">Rounding step in minutes.</param>
@@ -260,6 +261,7 @@ public static class SessionPricingSnapshotMapper
     /// <param name="extendedBlockPriceVnd">Price of each block after 24 hours in VND.</param>
     /// <param name="overnightStart">Start of the overnight window ("HH:mm").</param>
     /// <param name="overnightEnd">End of the overnight window ("HH:mm").</param>
+    /// <param name="dynamicMultiplier">Dynamic price factor decided by Parking at check-in.</param>
     /// <returns>The snapshot stored on the session at check-in.</returns>
     public static SessionPricingSnapshot FromTariff(
         int graceMinutes,
@@ -271,7 +273,8 @@ public static class SessionPricingSnapshotMapper
         int extendedBlockMinutes,
         long extendedBlockPriceVnd,
         string? overnightStart,
-        string? overnightEnd)
+        string? overnightEnd,
+        double dynamicMultiplier = 0)
     {
         var fallback = SessionPricingSnapshot.Default;
         return new SessionPricingSnapshot(
@@ -284,6 +287,22 @@ public static class SessionPricingSnapshotMapper
             ExtendedBlockMinutes: extendedBlockMinutes > 0 ? extendedBlockMinutes : fallback.ExtendedBlockMinutes,
             ExtendedBlockPriceVnd: extendedBlockPriceVnd >= 0 ? extendedBlockPriceVnd : fallback.ExtendedBlockPriceVnd,
             OvernightStart: !string.IsNullOrWhiteSpace(overnightStart) ? overnightStart : fallback.OvernightStart,
-            OvernightEnd: !string.IsNullOrWhiteSpace(overnightEnd) ? overnightEnd : fallback.OvernightEnd);
+            OvernightEnd: !string.IsNullOrWhiteSpace(overnightEnd) ? overnightEnd : fallback.OvernightEnd,
+            DynamicMultiplier: NormalizeMultiplier(dynamicMultiplier));
+    }
+
+    /// <summary>
+    /// Keeps the dynamic multiplier within 1.0–1.5 (BR-PAY-05); 0, NaN or anything below 1.0 means the normal price.
+    /// </summary>
+    /// <param name="value">Multiplier sent by Parking.</param>
+    /// <returns>The multiplier stored on the session, two decimals.</returns>
+    private static decimal NormalizeMultiplier(double value)
+    {
+        if (double.IsNaN(value) || value <= 1.0)
+        {
+            return 1.0m;
+        }
+
+        return Math.Round((decimal)Math.Min(value, 1.5), 2);
     }
 }

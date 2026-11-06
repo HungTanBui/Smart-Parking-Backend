@@ -104,6 +104,12 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
             .HasSentinel(-1L)
             .IsRequired();
 
+        // Sessions created before dynamic pricing keep the normal price
+        builder.Property(x => x.DynamicMultiplier)
+            .HasPrecision(3, 2)
+            .HasDefaultValue(1.0m)
+            .IsRequired();
+
         builder.Property(x => x.RowVersion)
             .IsRowVersion();
 

@@ -78,7 +78,8 @@ public class GetPricingHistoryHandler : IRequestHandler<GetPricingHistoryQuery, 
 
 /// <summary>
 /// Creates a new tariff version (the previous ones are kept). <paramref name="EffectiveFrom"/> empty = now;
-/// a future time schedules the change; a past time is rejected.
+/// a future time schedules the change; a past time is rejected. Dynamic pricing fields not sent keep the current
+/// values; <paramref name="SecondPeakStart"/> and <paramref name="SecondPeakEnd"/> sent empty remove the second window.
 /// </summary>
 public record UpdatePricingCommand(
     Guid LotId,
@@ -95,7 +96,15 @@ public record UpdatePricingCommand(
     string? OvernightStart,
     string? OvernightEnd,
     long? MonthlyFee,
-    decimal? MaxDynamicMultiplier
+    decimal? MaxDynamicMultiplier,
+    string? PeakStart = null,
+    string? PeakEnd = null,
+    int? OccupancyThresholdPercent = null,
+    string? SecondPeakStart = null,
+    string? SecondPeakEnd = null,
+    bool? PeakWeekdaysOnly = null,
+    decimal? PeakMultiplier = null,
+    decimal? OccupancyMultiplier = null
 ) : IRequest<PricingPolicyDto>;
 
 public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingCommand>
@@ -105,6 +114,8 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
     public const int MaxExtendedBlockMinutes = 10_080; // 7 days
     public const decimal MinMultiplier = 1.0m;
     public const decimal MaxMultiplier = 1.5m;
+    public const int MinOccupancyThreshold = 70;
+    public const int MaxOccupancyThreshold = 95;
 
     /// <summary>Allowed clock difference between client and server for "now".</summary>
     public static readonly TimeSpan PastTolerance = TimeSpan.FromMinutes(1);
@@ -136,6 +147,45 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
             .When(x => x.MaxDynamicMultiplier.HasValue)
             .WithMessage(PricingMessages.MultiplierInvalid);
 
+        // Bounded so a manager cannot turn the surcharge into a permanent price rise (too low) or switch it off silently (100)
+        RuleFor(x => x.OccupancyThresholdPercent)
+            .InclusiveBetween(MinOccupancyThreshold, MaxOccupancyThreshold)
+            .When(x => x.OccupancyThresholdPercent.HasValue)
+            .WithMessage(PricingMessages.OccupancyThresholdInvalid);
+
+        RuleFor(x => x.PeakMultiplier)
+            .InclusiveBetween(MinMultiplier, MaxMultiplier)
+            .When(x => x.PeakMultiplier.HasValue)
+            .WithMessage(PricingMessages.TriggerMultiplierInvalid);
+
+        RuleFor(x => x.OccupancyMultiplier)
+            .InclusiveBetween(MinMultiplier, MaxMultiplier)
+            .When(x => x.OccupancyMultiplier.HasValue)
+            .WithMessage(PricingMessages.TriggerMultiplierInvalid);
+
+        // Second peak window: both times, or both empty to remove it
+        When(x => x.SecondPeakStart != null || x.SecondPeakEnd != null, () =>
+        {
+            RuleFor(x => x)
+                .Must(x => string.IsNullOrWhiteSpace(x.SecondPeakStart) == string.IsNullOrWhiteSpace(x.SecondPeakEnd))
+                .WithMessage(PricingMessages.SecondPeakIncomplete)
+                .OverridePropertyName("secondPeakEnd");
+
+            RuleFor(x => x.SecondPeakStart)
+                .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid)
+                .When(x => !string.IsNullOrWhiteSpace(x.SecondPeakStart));
+
+            RuleFor(x => x.SecondPeakEnd)
+                .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid)
+                .When(x => !string.IsNullOrWhiteSpace(x.SecondPeakEnd));
+
+            RuleFor(x => x)
+                .Must(x => !(ParkingLotFieldParser.TryParseTime(x.SecondPeakStart, out var s) &&
+                             ParkingLotFieldParser.TryParseTime(x.SecondPeakEnd, out var e) && s == e))
+                .WithMessage(PricingMessages.PeakSameTime)
+                .OverridePropertyName("secondPeakEnd");
+        });
+
         When(x => x.OvernightStart != null || x.OvernightEnd != null, () =>
         {
             RuleFor(x => x.OvernightStart)
@@ -153,6 +203,25 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
                              ParkingLotFieldParser.TryParseTime(x.OvernightEnd, out var e) && s == e))
                 .WithMessage(PricingMessages.OvernightSameTime)
                 .OverridePropertyName("overnightEnd");
+        });
+
+        When(x => x.PeakStart != null || x.PeakEnd != null, () =>
+        {
+            RuleFor(x => x.PeakStart)
+                .Cascade(CascadeMode.Stop)
+                .NotEmpty().WithMessage(PricingMessages.FieldRequired)
+                .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid);
+
+            RuleFor(x => x.PeakEnd)
+                .Cascade(CascadeMode.Stop)
+                .NotEmpty().WithMessage(PricingMessages.FieldRequired)
+                .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid);
+
+            RuleFor(x => x)
+                .Must(x => !(ParkingLotFieldParser.TryParseTime(x.PeakStart, out var s) &&
+                             ParkingLotFieldParser.TryParseTime(x.PeakEnd, out var e) && s == e))
+                .WithMessage(PricingMessages.PeakSameTime)
+                .OverridePropertyName("peakEnd");
         });
 
         RuleFor(x => x.EffectiveFrom)
@@ -210,6 +279,20 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
         var overnightEnd = ParkingLotFieldParser.TryParseTime(request.OvernightEnd, out var parsedEnd)
             ? parsedEnd
             : fallback.OvernightEnd;
+        var peakStart = ParkingLotFieldParser.TryParseTime(request.PeakStart, out var parsedPeakStart)
+            ? parsedPeakStart
+            : fallback.PeakStart;
+        var peakEnd = ParkingLotFieldParser.TryParseTime(request.PeakEnd, out var parsedPeakEnd)
+            ? parsedPeakEnd
+            : fallback.PeakEnd;
+
+        var (secondPeakStart, secondPeakEnd) = (request.SecondPeakStart, request.SecondPeakEnd) switch
+        {
+            (null, null) => (fallback.SecondPeakStart, fallback.SecondPeakEnd),
+            var (s, e) when ParkingLotFieldParser.TryParseTime(s, out var start) && ParkingLotFieldParser.TryParseTime(e, out var end)
+                => ((TimeOnly?)start, (TimeOnly?)end),
+            _ => ((TimeOnly?)null, (TimeOnly?)null) // both empty (the validator rejects anything else)
+        };
 
         var terms = new PricingTerms(
             GraceMinutes: request.GraceMinutes ?? fallback.GraceMinutes,
@@ -223,7 +306,15 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
             OvernightStart: overnightStart,
             OvernightEnd: overnightEnd,
             MonthlyFee: request.MonthlyFee ?? fallback.MonthlyFee,
-            MaxDynamicMultiplier: request.MaxDynamicMultiplier ?? fallback.MaxDynamicMultiplier);
+            MaxDynamicMultiplier: request.MaxDynamicMultiplier ?? fallback.MaxDynamicMultiplier,
+            PeakStart: peakStart,
+            PeakEnd: peakEnd,
+            OccupancyThresholdPercent: request.OccupancyThresholdPercent ?? fallback.OccupancyThresholdPercent,
+            SecondPeakStart: secondPeakStart,
+            SecondPeakEnd: secondPeakEnd,
+            PeakWeekdaysOnly: request.PeakWeekdaysOnly ?? fallback.PeakWeekdaysOnly,
+            PeakMultiplier: request.PeakMultiplier ?? fallback.PeakMultiplier,
+            OccupancyMultiplier: request.OccupancyMultiplier ?? fallback.OccupancyMultiplier);
 
         var version = await _pricing.GetLatestVersionAsync(lot.Id, cancellationToken) + 1;
         var policy = LotPricingPolicy.Create(lot.Id, version, effectiveFrom, request.AdminId, terms);
