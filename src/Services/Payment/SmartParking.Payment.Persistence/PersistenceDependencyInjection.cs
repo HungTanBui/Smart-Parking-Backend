@@ -25,6 +25,7 @@ public static class PersistenceDependencyInjection
             ?? "Server=localhost;Database=SmartParking_Payment;Trusted_Connection=True;TrustServerCertificate=true;";
 
         services.AddDbContext<PaymentDbContext>(options =>
+        {
             options.UseSqlServer(connectionString, sqlOptions =>
             {
                 sqlOptions.MigrationsAssembly(typeof(PaymentDbContext).Assembly.FullName);
@@ -32,7 +33,10 @@ public static class PersistenceDependencyInjection
                     maxRetryCount: 5,
                     maxRetryDelay: TimeSpan.FromSeconds(30),
                     errorNumbersToAdd: null);
-            }));
+            });
+            options.ConfigureWarnings(warnings =>
+                warnings.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
+        });
 
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

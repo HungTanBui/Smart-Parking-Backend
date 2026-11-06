@@ -325,6 +325,7 @@ public class PaymentsController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Payment transaction details.</returns>
     [HttpGet("by-reference/{reference}")]
+    [HttpGet("reference/{reference}")]
     [ProducesResponseType(typeof(ApiResponse<PaymentTransactionDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPaymentByReference(string reference, CancellationToken cancellationToken)
@@ -344,6 +345,7 @@ public class PaymentsController : ApiControllerBase
     /// <param name="status">Optional status filter.</param>
     /// <param name="page">Page index.</param>
     /// <param name="pageSize">Page size.</param>
+    /// <param name="pageNumber">Optional alias for page index to match frontend naming.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Paginated user payments list.</returns>
     [HttpGet("history")]
@@ -354,7 +356,8 @@ public class PaymentsController : ApiControllerBase
         [FromQuery] PaymentStatus? status = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] int? pageNumber = null)
     {
         var userId = GetUserId();
         if (!userId.HasValue)
@@ -362,7 +365,8 @@ public class PaymentsController : ApiControllerBase
             throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
         }
 
-        var result = await Sender.Send(new GetPaymentHistoryQuery(userId.Value, status, page, pageSize), cancellationToken);
+        var actualPage = pageNumber.HasValue && pageNumber.Value > 0 ? pageNumber.Value : page;
+        var result = await Sender.Send(new GetPaymentHistoryQuery(userId.Value, status, actualPage, pageSize), cancellationToken);
         return Ok(ApiResponse<PagedPaymentHistoryDto>.Ok(result, PaymentMessages.PaymentHistoryRetrievedSuccess));
     }
 
