@@ -19,8 +19,8 @@ public static class ReservationNotifications
     /// <param name="r">The reservation.</param>
     /// <returns>The notification.</returns>
     public static NotificationMessage Created(Reservation r) => Build(r, "created", "Đã giữ chỗ, chờ thanh toán",
-        $"Ô {Bold(r.SlotCode)} được giữ đến {Bold(Local(r.HoldExpiresAt))}. Thanh toán trước giờ này để xác nhận đặt chỗ {Bold(r.ReservationCode)}.",
-        PayLink, sendEmail: false);
+        $"Ô {Bold(r.SlotCode)} được giữ {Bold($"{Math.Round((r.HoldExpiresAt - r.CreatedAt).TotalMinutes):0} phút")}, đến {Bold(Local(r.HoldExpiresAt))}. Thanh toán trước giờ này để xác nhận đặt chỗ {Bold(r.ReservationCode)}.",
+        PayLink, sendEmail: true);
 
     /// <summary>Booking paid and confirmed.</summary>
     /// <param name="r">The reservation.</param>
