@@ -303,6 +303,52 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
     }
 
     /// <summary>
+    /// Returns the tariff in force for an active lot so Session can estimate a fee without picking a slot. A lot
+    /// without any tariff version gets the default tariff, the same one check-in would lock.
+    /// </summary>
+    /// <param name="request">The gRPC request containing the lot id (Guid only; codes and the default lot are not used).</param>
+    /// <param name="context">The gRPC server call context.</param>
+    /// <returns>The tariff fields, or <c>Found = false</c> when the lot does not exist or is not active.</returns>
+    public override async Task<GetLotPricingResponse> GetLotPricing(
+        GetLotPricingRequest request,
+        ServerCallContext context)
+    {
+        // An estimate must never fall back to another lot, unlike ResolveLotAsync
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) || lotId == Guid.Empty)
+        {
+            return new GetLotPricingResponse { Found = false };
+        }
+
+        // Read-only lookup without floors and zones: only the lot state and its tariff matter here
+        var lot = await _lotRepository.GetSummaryAsync(lotId, context.CancellationToken);
+        if (lot == null || !lot.IsActive)
+        {
+            return new GetLotPricingResponse { Found = false };
+        }
+
+        var policy = await _pricingRepository.GetEffectiveAsync(lot.Id, DateTime.UtcNow, context.CancellationToken);
+        var pricing = policy?.Terms ?? PricingTerms.Default;
+
+        return new GetLotPricingResponse
+        {
+            Found = true,
+            HasTariff = policy != null,
+            ParkingLotId = lot.Id.ToString(),
+            GraceMinutes = pricing.GraceMinutes,
+            RoundingMinutes = pricing.RoundingMinutes,
+            FirstBlockMinutes = pricing.FirstBlockMinutes,
+            FirstBlockPriceVnd = pricing.FirstBlockPrice,
+            HourlyPriceVnd = pricing.HourlyPrice,
+            OvernightFeeVnd = pricing.OvernightFee,
+            ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
+            ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
+            OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
+            OvernightEnd = pricing.OvernightEnd.ToString("HH:mm"),
+            MaxDynamicMultiplier = (double)pricing.MaxDynamicMultiplier
+        };
+    }
+
+    /// <summary>
     /// Resolves a parking lot entity by its ID, code, or falls back to the default lot.
     /// </summary>
     /// <param name="lotIdOrCode">The lot ID (Guid) or lot code string.</param>
