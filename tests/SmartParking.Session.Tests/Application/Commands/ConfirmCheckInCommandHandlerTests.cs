@@ -21,6 +21,7 @@ public class ConfirmCheckInCommandHandlerTests
     private readonly Mock<ISessionImageStorage> _imageStorageMock = new();
     private readonly Mock<IParkingLotGrpcGateway> _parkingLotGatewayMock = new();
     private readonly Mock<IVehicleGrpcGateway> _vehicleGatewayMock = new();
+    private readonly Mock<INotificationSender> _notificationsMock = new();
     private readonly ConfirmCheckInCommandHandler _handler;
 
     /// <summary>
@@ -33,7 +34,8 @@ public class ConfirmCheckInCommandHandlerTests
             _unitOfWorkMock.Object,
             _imageStorageMock.Object,
             _parkingLotGatewayMock.Object,
-            _vehicleGatewayMock.Object);
+            _vehicleGatewayMock.Object,
+            _notificationsMock.Object);
     }
 
     /// <summary>
@@ -253,6 +255,10 @@ public class ConfirmCheckInCommandHandlerTests
         addedSession.Should().NotBeNull();
         addedSession!.RegisteredVehicleId.Should().Be("veh-123");
         addedSession.OwnerUserId.Should().Be(ownerId);
+        _notificationsMock.Verify(n => n.SendAsync(
+            It.Is<NotificationMessage>(m => m.UserId == ownerId && m.Category == "Session"
+                && m.DedupKey == $"session:{addedSession.Id}:checkin" && !m.Body.Contains("882")),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>

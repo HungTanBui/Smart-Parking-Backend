@@ -21,10 +21,11 @@ public class ConfirmReservationPaymentHandlerTests
     private readonly Mock<IParkingSlotRepository> _slots = new();
     private readonly Mock<IPaymentStatusClient> _payments = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private readonly Mock<INotificationSender> _notifications = new();
     private readonly Guid _userId = Guid.NewGuid();
 
     private ConfirmReservationPaymentCommandHandler Handler() =>
-        new(_reservations.Object, _slots.Object, _payments.Object, _unitOfWork.Object, NullLogger<ConfirmReservationPaymentCommandHandler>.Instance);
+        new(_reservations.Object, _slots.Object, _payments.Object, _unitOfWork.Object, NullLogger<ConfirmReservationPaymentCommandHandler>.Instance, _notifications.Object);
 
     private Reservation Pending(int holdMinutes = 15)
     {
@@ -63,6 +64,10 @@ public class ConfirmReservationPaymentHandlerTests
 
         again.Status.Should().Be("Confirmed");
         _payments.Verify(p => p.GetLatestForReservationAsync(reservation.Id, It.IsAny<CancellationToken>()), Times.Once);
+        // Only the real status change notifies.
+        _notifications.Verify(n => n.SendAsync(
+            It.Is<NotificationMessage>(m => m.DedupKey == $"reservation:{reservation.Id}:confirmed" && m.UserId == _userId),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]

@@ -18,19 +18,36 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISessionImageStorage _imageStorage;
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
+    private readonly INotificationSender _notifications;
 
+    /// <summary>
+    /// Creates the handler.
+    /// </summary>
+    /// <param name="sessionRepository">Sessions.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="imageStorage">Image storage.</param>
+    /// <param name="parkingLotGateway">Parking gRPC gateway.</param>
+    /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     public ConfirmCheckOutCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
         ISessionImageStorage imageStorage,
-        IParkingLotGrpcGateway parkingLotGateway)
+        IParkingLotGrpcGateway parkingLotGateway,
+        INotificationSender notifications)
     {
+        _notifications = notifications;
         _sessionRepository = sessionRepository;
         _unitOfWork = unitOfWork;
         _imageStorage = imageStorage;
         _parkingLotGateway = parkingLotGateway;
     }
 
+    /// <summary>
+    /// Completes the session, notifies the registered owner after commit and releases the slot.
+    /// </summary>
+    /// <param name="request">The command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The resulting DTO.</returns>
     public async Task<ParkingSessionDto> Handle(ConfirmCheckOutCommand request, CancellationToken cancellationToken)
     {
         Domain.Entities.ParkingSession? session = null;
@@ -113,6 +130,11 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
 
         await _sessionRepository.UpdateAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (SessionNotifications.CheckedOut(session) is { } notification)
+        {
+            await _notifications.SendAsync(notification, cancellationToken);
+        }
 
         // 3. Release slot in Parking Service via gRPC (triggers SignalR broadcast to 3D/2D map)
         await _parkingLotGateway.ReleaseSlotAsync(

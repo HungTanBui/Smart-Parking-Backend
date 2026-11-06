@@ -8,6 +8,8 @@ using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using Xunit;
 
+using SmartParking.Parking.Application.Interfaces;
+
 namespace SmartParking.Parking.Tests.Reservations;
 
 /// <summary>
@@ -18,6 +20,7 @@ public class CancelReservationHandlerTests
     private readonly Mock<IReservationRepository> _reservationRepoMock = new();
     private readonly Mock<IParkingSlotRepository> _slotRepoMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
+    private readonly Mock<INotificationSender> _notificationsMock = new();
     private readonly CancelReservationCommandHandler _handler;
 
     public CancelReservationHandlerTests()
@@ -25,7 +28,8 @@ public class CancelReservationHandlerTests
         _handler = new CancelReservationCommandHandler(
             _reservationRepoMock.Object,
             _slotRepoMock.Object,
-            _unitOfWorkMock.Object);
+            _unitOfWorkMock.Object,
+            _notificationsMock.Object);
     }
 
     [Fact]
@@ -69,6 +73,9 @@ public class CancelReservationHandlerTests
 
         reservation.Status.Should().Be(ReservationStatus.Cancelled);
         slot.Status.Should().Be(SlotStatus.Available);
+        _notificationsMock.Verify(n => n.SendAsync(
+            It.Is<NotificationMessage>(m => m.UserId == userId && m.DedupKey == $"reservation:{reservation.Id}:cancelled"),
+            It.IsAny<CancellationToken>()), Times.Once);
         slot.ReservedByUserId.Should().BeNull();
 
         _reservationRepoMock.Verify(r => r.Update(reservation), Times.Once);
