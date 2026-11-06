@@ -35,7 +35,7 @@
       dockerfile: src/Services/Identity/SmartParking.Identity.API/Dockerfile
     ports:
       - "5001:5001"   # REST
-      - "5101:5101"   # gRPC
+      - "127.0.0.1:5101:5101"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
       # appsettings binds to localhost, which is unreachable through the port mapping

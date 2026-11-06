@@ -185,6 +185,8 @@ public class NotificationEmailDelivery
             status = EmailDeliveryStatus.Failed;
         }
 
+        // shortcut: at-least-once; if SaveChanges fails after SMTP accepted the mail, the row stays Pending and a requeue sends it again.
+        // Upgrade to an outbox or an SMTP idempotency key (Message-ID) if duplicate mails are reported.
         notification.SetEmailStatus(status);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return status;

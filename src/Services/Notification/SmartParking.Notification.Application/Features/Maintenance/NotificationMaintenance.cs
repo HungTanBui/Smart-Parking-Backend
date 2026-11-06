@@ -11,6 +11,9 @@ public class NotificationMaintenance
     /// <summary>Retention when Notification:RetentionDays is missing or not positive.</summary>
     public const int DefaultRetentionDays = 90;
 
+    /// <summary>Upper bound for the configured retention; a huge value would make AddDays overflow and stop cleanup.</summary>
+    public const int MaxRetentionDays = 3650;
+
     /// <summary>Most emails re-queued at startup; stays under the queue capacity so new Sends still fit.</summary>
     public const int MaxRequeuedOnStartup = 500;
 
@@ -45,10 +48,10 @@ public class NotificationMaintenance
     /// <summary>
     /// The oldest creation time that is still kept.
     /// </summary>
-    /// <param name="retentionDays">Configured days; not positive means the default.</param>
+    /// <param name="retentionDays">Configured days; not positive means the default, above <see cref="MaxRetentionDays"/> is capped.</param>
     /// <returns>Cutoff (UTC); anything created before it is deleted.</returns>
     public DateTime RetentionCutoff(int retentionDays) =>
-        _clock.GetUtcNow().UtcDateTime.AddDays(-(retentionDays > 0 ? retentionDays : DefaultRetentionDays));
+        _clock.GetUtcNow().UtcDateTime.AddDays(-(retentionDays > 0 ? Math.Min(retentionDays, MaxRetentionDays) : DefaultRetentionDays));
 
     /// <summary>
     /// Deletes notifications older than the retention period.

@@ -82,6 +82,7 @@ public class NotificationMaintenanceTests
     [InlineData(30, 30)]
     [InlineData(0, NotificationMaintenance.DefaultRetentionDays)]
     [InlineData(-5, NotificationMaintenance.DefaultRetentionDays)]
+    [InlineData(int.MaxValue, NotificationMaintenance.MaxRetentionDays)]
     public void RetentionCutoff_ShouldBeNowMinusDays(int configured, int expectedDays)
     {
         Maintenance().RetentionCutoff(configured).Should().Be(Now.AddDays(-expectedDays));

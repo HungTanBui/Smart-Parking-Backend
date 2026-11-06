@@ -43,7 +43,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     }
 
     /// <summary>
-    /// Completes the session, notifies the registered owner after commit and releases the slot.
+    /// Completes the session, releases the slot, then notifies the registered owner.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -131,11 +131,6 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         await _sessionRepository.UpdateAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        if (SessionNotifications.CheckedOut(session) is { } notification)
-        {
-            await _notifications.SendAsync(notification, cancellationToken);
-        }
-
         // 3. Release slot in Parking Service via gRPC (triggers SignalR broadcast to 3D/2D map)
         await _parkingLotGateway.ReleaseSlotAsync(
             session.SlotId,
@@ -143,6 +138,12 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             session.ParkingLotId,
             session.Id,
             cancellationToken);
+
+        // Notify last so a slow or failing send never delays freeing the slot on the live map.
+        if (SessionNotifications.CheckedOut(session) is { } notification)
+        {
+            await _notifications.SendAsync(notification, cancellationToken);
+        }
 
         return ParkingSessionDto.From(session);
     }

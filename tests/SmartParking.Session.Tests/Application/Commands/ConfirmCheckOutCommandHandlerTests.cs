@@ -135,6 +135,38 @@ public class ConfirmCheckOutCommandHandlerTests
     }
 
     /// <summary>
+    /// Tests that the owner is notified only after the checkout is saved and the slot is released.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenVehicleHasOwner_ShouldNotifyAfterCommitAndSlotRelease()
+    {
+        // Arrange
+        var session = ParkingSession.CreateCheckIn(
+            id: Guid.NewGuid(), parkingLotId: Guid.NewGuid(), slotId: Guid.NewGuid(), slotCode: "G-A01",
+            entryLicensePlate: "51K-882.99", entryFullImagePath: "e.jpg", entryCroppedPlatePath: null,
+            entryConfidence: 95.0, entryAutoAccepted: true, pricing: SessionPricingSnapshot.Default,
+            ownerUserId: Guid.NewGuid(), entryTimeUtc: DateTime.UtcNow.AddMinutes(-60));
+        _sessionRepositoryMock.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
+        var calls = new List<string>();
+        _unitOfWorkMock.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => calls.Add("commit")).ReturnsAsync(1);
+        _parkingLotGatewayMock.Setup(g => g.ReleaseSlotAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("release")).ReturnsAsync((ReleaseSlotResult)null!);
+        _notificationsMock.Setup(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("notify")).Returns(Task.CompletedTask);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: session.Id, EntryLicensePlate: null, ExitLicensePlate: "51K-882.99", AssignedSlot: null,
+            Confidence: 95.0, TotalFeeVnd: 30_000, FullImageBytes: null, FullImageContentType: null,
+            CroppedPlateDataUrl: null, ParkingLotId: null, StaffUserId: Guid.NewGuid(), StaffName: "Staff");
+
+        // Act
+        await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        calls.Should().Equal("commit", "release", "notify");
+    }
+
+    /// <summary>
     /// Tests fallback lookup by EntryLicensePlate when SessionId is not provided.
     /// </summary>
     [Fact]

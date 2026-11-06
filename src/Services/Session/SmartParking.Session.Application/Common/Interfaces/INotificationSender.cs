@@ -1,3 +1,4 @@
+using System.Globalization;
 using SmartParking.Session.Domain.Entities;
 
 namespace SmartParking.Session.Application.Common.Interfaces;
@@ -32,6 +33,9 @@ public interface INotificationSender
 /// </summary>
 public static class SessionNotifications
 {
+    // Containers run with an invariant/English culture; pin vi-VN so money reads "1.000 đ" and dates keep "/".
+    private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
+
     /// <summary>Vehicle entered; null when the vehicle has no registered owner.</summary>
     /// <param name="s">The session.</param>
     /// <returns>The notification or null.</returns>
@@ -45,7 +49,7 @@ public static class SessionNotifications
     /// <returns>The notification or null.</returns>
     public static NotificationMessage? CheckedOut(ParkingSession s) => s.OwnerUserId is not { } owner ? null : new(
         owner, "Session", "Xe của bạn đã ra khỏi bãi",
-        $"Xe đã ra lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} từ ô {Bold(s.SlotCode)}. Phí gửi xe: {Bold($"{s.TotalFeeVnd:N0} đ")}.",
+        $"Xe đã ra lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} từ ô {Bold(s.SlotCode)}. Phí gửi xe: {Bold(string.Create(Vi, $"{s.TotalFeeVnd:N0} đ"))}.",
         null, s.Id.ToString(), $"session:{s.Id}:checkout", true);
 
     /// <summary>
@@ -53,7 +57,7 @@ public static class SessionNotifications
     /// </summary>
     /// <param name="utc">UTC time.</param>
     /// <returns>"HH:mm dd/MM".</returns>
-    private static string Local(DateTime utc) => utc.AddHours(7).ToString("HH:mm dd/MM");
+    private static string Local(DateTime utc) => utc.AddHours(7).ToString("HH:mm dd/MM", Vi);
 
     /// <summary>
     /// Marks a fact for highlighting. Stars are removed from the value (slot codes are typed by managers) so data cannot add or break markers.

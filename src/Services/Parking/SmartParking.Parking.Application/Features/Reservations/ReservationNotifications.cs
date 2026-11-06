@@ -1,3 +1,4 @@
+using System.Globalization;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
 
@@ -9,6 +10,9 @@ namespace SmartParking.Parking.Application.Features.Reservations;
 /// </summary>
 public static class ReservationNotifications
 {
+    // Containers run with an invariant/English culture; pin vi-VN so money reads "1.000 đ" and dates keep "/".
+    private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
+
     private const string Category = "Booking";
 
     // Links only where the user has something to do: pay a held booking (paid from the booking history tab) or view a confirmed one.
@@ -26,7 +30,7 @@ public static class ReservationNotifications
     /// <param name="r">The reservation.</param>
     /// <returns>The notification.</returns>
     public static NotificationMessage Confirmed(Reservation r) => Build(r, "confirmed", "Đặt chỗ đã được xác nhận",
-        $"Đặt chỗ {Bold(r.ReservationCode)} ở ô {Bold(r.SlotCode)} từ {Bold(Local(r.StartTime))} đến {Bold(Local(r.EndTime))} đã thanh toán {Bold($"{r.TotalAmount:N0} đ")}.",
+        $"Đặt chỗ {Bold(r.ReservationCode)} ở ô {Bold(r.SlotCode)} từ {Bold(Local(r.StartTime))} đến {Bold(Local(r.EndTime))} đã thanh toán {Bold(string.Create(Vi, $"{r.TotalAmount:N0} đ"))}.",
         ViewLink, sendEmail: true);
 
     /// <summary>Booking cancelled.</summary>
@@ -61,7 +65,7 @@ public static class ReservationNotifications
     /// </summary>
     /// <param name="utc">UTC time.</param>
     /// <returns>"HH:mm dd/MM".</returns>
-    private static string Local(DateTime utc) => utc.AddHours(7).ToString("HH:mm dd/MM");
+    private static string Local(DateTime utc) => utc.AddHours(7).ToString("HH:mm dd/MM", Vi);
 
     /// <summary>
     /// Marks a fact for highlighting. Stars are removed from the value (slot codes are typed by managers) so data cannot add or break markers.

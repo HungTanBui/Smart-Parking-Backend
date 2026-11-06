@@ -91,6 +91,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+// Logout does not revoke the hub connection: it ends when the FE disconnects on logout or when the access token expires (this flag).
 app.MapHub<NotificationHub>(NotificationHub.Path, options => options.CloseOnAuthenticationExpiration = true);
 // Internal only: answer gRPC on the gRPC port, which compose exposes to the network but never publishes.
 app.MapGrpcService<NotificationGrpcService>().RequireHost($"*:{NotificationGrpcService.GrpcPort(app.Configuration)}");
