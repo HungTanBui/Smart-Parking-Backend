@@ -91,6 +91,7 @@ public static class DependencyInjection
         });
 
         services.AddScoped<IParkingLotGrpcGateway, ParkingLotGrpcGateway>();
+        services.AddScoped<ILotPricingGateway, LotPricingGrpcGateway>();
         services.AddScoped<IVehicleGrpcGateway, VehicleGrpcGateway>();
 
         // Check-in/out notifications go to Notification Service (:5109); the channel connects lazily, so startup never waits on it.

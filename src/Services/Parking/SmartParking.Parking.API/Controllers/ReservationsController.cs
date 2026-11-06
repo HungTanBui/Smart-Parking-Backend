@@ -7,6 +7,7 @@ using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CancelReservation;
+using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservation;
 using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CreatePendingReservation;
 using SmartParking.Parking.Application.Common.Models;
@@ -158,6 +159,40 @@ public class ReservationsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Confirms payment for a pending reservation and locks the parking spot until EndTime.
+    /// </summary>
+    /// <param name="id">The GUID identifier of the reservation to confirm.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The updated reservation details showing Confirmed status.</returns>
+    [HttpPost("{id:guid}/confirm")]
+    [ProducesResponseType(typeof(ApiResponse<ReservationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ConfirmReservation(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+        var isStaffOrAdmin = User.IsInRole("Staff") || User.IsInRole("Manager") || IsAdmin();
+
+        var command = new ConfirmReservationCommand(id, userId, isStaffOrAdmin);
+        var result = await _sender.Send(command, cancellationToken);
+
+        // Broadcast real-time SignalR event to reflect confirmed reserved slot on maps
+        var slot = await _slotRepository.GetByIdAsync(result.SlotId, cancellationToken);
+        if (slot != null)
+        {
+            var slotDto = ParkingSlotDto.From(slot);
+            await _hubContext.Clients.Group($"floor_{slot.FloorId}").SlotStatusChanged(slotDto);
+            await _hubContext.Clients.All.SlotStatusChanged(slotDto);
+        }
+
+        return Ok(ApiResponse<ReservationDto>.Ok(result, ErrorCodes.MSG_RESERVATION_CONFIRMED));
+    }
+
+    /// <summary>
     /// Booking history of the current user, newest first. <paramref name="pageSize"/> is capped at 50.
     /// </summary>
     /// <param name="page">1-based page number.</param>
@@ -232,4 +267,3 @@ public class ReservationsController : ApiControllerBase
         return Ok(ApiResponse<ReservationDto>.Ok(result));
     }
 }
-

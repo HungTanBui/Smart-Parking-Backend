@@ -12,6 +12,9 @@ service ParkingLotGrpc {
   rpc ReleaseSlot (ReleaseSlotRequest) returns (ReleaseSlotResponse);
   rpc CheckStaffLotAssignment (CheckStaffLotAssignmentRequest) returns (CheckStaffLotAssignmentResponse);
   rpc GetActiveStaffAssignments (GetActiveStaffAssignmentsRequest) returns (GetActiveStaffAssignmentsResponse);
+  rpc GetLotPricing (GetLotPricingRequest) returns (GetLotPricingResponse);
+  rpc GetReservationById (GetReservationRequest) returns (GetReservationResponse);
+  rpc ConfirmReservation (ConfirmReservationRequest) returns (ConfirmReservationResponse);
 }
 
 message GetParkingLotByIdRequest {
@@ -127,4 +130,57 @@ message GetActiveStaffAssignmentsRequest {
 
 message GetActiveStaffAssignmentsResponse {
   repeated StaffAssignmentInfo assignments = 1;
+}
+
+// Tariff in force for a lot, for fee estimates without a slot.
+message GetLotPricingRequest {
+  string parking_lot_id = 1;
+}
+
+message GetLotPricingResponse {
+  // False when the lot does not exist or is not active.
+  bool found = 1;
+  // False when the lot has no tariff version yet; the fields then hold the default tariff check-in also uses.
+  bool has_tariff = 2;
+  string parking_lot_id = 3;
+  int32 grace_minutes = 4;
+  int32 rounding_minutes = 5;
+  int32 first_block_minutes = 6;
+  int64 first_block_price_vnd = 7;
+  int64 hourly_price_vnd = 8;
+  int64 overnight_fee_vnd = 9;
+  int32 extended_block_minutes = 10;
+  int64 extended_block_price_vnd = 11;
+  string overnight_start = 12;
+  string overnight_end = 13;
+  double max_dynamic_multiplier = 14;
+}
+
+message GetReservationRequest {
+  string reservation_id = 1;
+}
+
+message GetReservationResponse {
+  bool exists = 1;
+  string reservation_id = 2;
+  string reservation_code = 3;
+  string user_id = 4;
+  string parking_lot_id = 5;
+  string slot_id = 6;
+  string slot_code = 7;
+  string plate_number = 8;
+  string status = 9;
+  int64 total_amount = 10;
+  bool is_hold_expired = 11;
+  string hold_expires_at = 12;
+}
+
+message ConfirmReservationRequest {
+  string reservation_id = 1;
+  string payment_transaction_id = 2;
+}
+
+message ConfirmReservationResponse {
+  bool success = 1;
+  string message = 2;
 }

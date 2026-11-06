@@ -35,9 +35,9 @@ public static class PersistenceDependencyInjection
             }));
 
         services.AddScoped<IPaymentRepository, PaymentRepository>();
+        services.AddScoped<IWalletRepository, WalletRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         return services;
     }
 }
-

@@ -11,6 +11,11 @@ namespace SmartParking.Identity.Application.Features.Users.Queries.GetUserBasicI
 public record GetUserBasicInfoQuery(Guid UserId) : IRequest<UserBasicInfo?>;
 
 /// <summary>
+/// Tra cứu thông tin cơ bản của người dùng qua số điện thoại để hỗ trợ chuyển tiền ví nội bộ.
+/// </summary>
+public record GetUserByPhoneQuery(string PhoneNumber) : IRequest<UserBasicInfo?>;
+
+/// <summary>
 /// Minimal user profile. <see cref="IsActive"/> is false for a locked account; <see cref="Role"/> lets callers
 /// check the account kind (for example that only Staff are assigned to a lot).
 /// </summary>
@@ -32,12 +37,27 @@ public class GetUserBasicInfoHandler : IRequestHandler<GetUserBasicInfoQuery, Us
         return user == null ? null : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, RoleName(user.RoleId), user.Email);
     }
 
-    // Mapped from RoleId because GetByIdAsync does not always load the Role navigation.
-    private static string RoleName(int roleId) => roleId switch
+    internal static string RoleName(int roleId) => roleId switch
     {
         Roles.AdminId => Roles.Admin,
         Roles.ManagerId => Roles.Manager,
         Roles.StaffId => Roles.Staff,
         _ => Roles.User
     };
+}
+
+public class GetUserByPhoneHandler : IRequestHandler<GetUserByPhoneQuery, UserBasicInfo?>
+{
+    private readonly IUserRepository _userRepository;
+
+    public GetUserByPhoneHandler(IUserRepository userRepository)
+    {
+        _userRepository = userRepository;
+    }
+
+    public async Task<UserBasicInfo?> Handle(GetUserByPhoneQuery request, CancellationToken cancellationToken)
+    {
+        var user = await _userRepository.GetByPhoneNumberAsync(request.PhoneNumber, cancellationToken);
+        return user == null ? null : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, GetUserBasicInfoHandler.RoleName(user.RoleId), user.Email);
+    }
 }
