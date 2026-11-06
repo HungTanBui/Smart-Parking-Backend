@@ -33,7 +33,10 @@ public sealed class VisionRegistrationClient(HttpClient http, IOptions<VisionSer
         var settings = options.Value;
         if (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var baseUri) ||
             (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
+        {
+            logger.LogWarning("VisionService:BaseUrl is not set (VISION_BASE_URL), registration OCR is unavailable");
             throw new OcrServiceUnavailableException();
+        }
 
         try
         {
@@ -46,7 +49,11 @@ public sealed class VisionRegistrationClient(HttpClient http, IOptions<VisionSer
             using var response = await http.SendAsync(request, ct);
             logger.LogInformation("Vision registration response status {Status}", (int)response.StatusCode);
             if (response.StatusCode != HttpStatusCode.OK && response.StatusCode != HttpStatusCode.BadRequest)
+            {
+                // 401 = VISION_API_KEY differs from the vision-service's key; 404 = an old vision-service without the endpoint.
+                logger.LogWarning("Vision registration service at {BaseUrl} answered {Status}", baseUri, (int)response.StatusCode);
                 throw new OcrServiceUnavailableException();
+            }
 
             var body = await response.Content.ReadFromJsonAsync<Envelope>(Json, ct);
             if (response.StatusCode == HttpStatusCode.BadRequest && body is { Success: false, Data: null } &&
@@ -70,7 +77,8 @@ public sealed class VisionRegistrationClient(HttpClient http, IOptions<VisionSer
         catch (Exception ex) when (ex is HttpRequestException or JsonException or NotSupportedException or IOException ||
                                    ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            logger.LogWarning("Vision registration service unavailable");
+            // No certificate data here: only where we called and why it failed (e.g. nothing listening on the port).
+            logger.LogWarning("Vision registration service unreachable at {BaseUrl}: {Error}", baseUri, ex.Message);
             throw new OcrServiceUnavailableException();
         }
     }
