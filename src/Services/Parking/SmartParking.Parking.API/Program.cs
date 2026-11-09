@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Seed;
 using SmartParking.Shared.Contracts.Errors;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -148,6 +149,20 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         logger.LogError(ex, "An error occurred while seeding the lot positions.");
+    }
+
+    // Demo schedule (demo staff, morning/afternoon/night shifts, roster around the current week): Development only by default.
+    if (DemoAccounts.IsEnabled(app.Configuration[DemoAccounts.EnabledKey], app.Environment.IsDevelopment()))
+    {
+        try
+        {
+            var added = await DemoScheduleSeeder.SeedAsync(context, DateTimeOffset.UtcNow);
+            logger.LogInformation("Demo schedule seeded: {Count} new shift assignments.", added);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "An error occurred while seeding the demo schedule.");
+        }
     }
 }
 

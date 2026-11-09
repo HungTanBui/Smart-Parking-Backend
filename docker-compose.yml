@@ -36,6 +36,8 @@
       - "5101:5101"   # gRPC
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - DemoData__Enabled=${DEMO_DATA_ENABLED:-}
+      - DemoData__Password=${DEMO_DATA_PASSWORD:-}
       # appsettings binds to localhost, which is unreachable through the port mapping
       - Kestrel__Endpoints__Http__Url=http://+:5001
       - Kestrel__Endpoints__gRpc__Url=http://+:5101
@@ -81,6 +83,7 @@
       - VisionService__ApiKey=${VISION_API_KEY:-}
       - FaceTemplate__EncryptionKey=${FACE_TEMPLATE_KEY:-}
       - Attendance__GeofenceEnabled=${ATTENDANCE_GEOFENCE_ENABLED:-false}
+      - DemoData__Enabled=${DEMO_DATA_ENABLED:-}
       - GoongMaps__CacheMinutes=${GOONG_CACHE_MINUTES:-10}
       - GoongMaps__EnableFallback=${GOONG_ENABLE_FALLBACK:-true}
       - GrpcServices__IdentityUrl=http://identity-service:5101
