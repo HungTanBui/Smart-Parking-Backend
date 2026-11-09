@@ -140,6 +140,15 @@ using (var scope = app.Services.CreateScope())
     {
         logger.LogError(ex, "An error occurred while seeding the parking database.");
     }
+
+    try
+    {
+        await LotPositionSeeder.SeedAsync(context, DateTimeOffset.UtcNow);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "An error occurred while seeding the lot positions.");
+    }
 }
 
 app.UseForwardedHeaders();

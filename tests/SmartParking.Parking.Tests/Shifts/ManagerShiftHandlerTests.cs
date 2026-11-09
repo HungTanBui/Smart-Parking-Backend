@@ -34,13 +34,13 @@ public sealed class ManagerShiftHandlerTests
             Guid.NewGuid(),
             Guid.NewGuid(),
             dates,
-            "Unknown",
+            Guid.Empty,
             null,
             Guid.NewGuid()));
 
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(x => x.PropertyName == nameof(AssignShiftsCommand.Dates));
-        result.Errors.Should().Contain(x => x.PropertyName == nameof(AssignShiftsCommand.Position));
+        result.Errors.Should().Contain(x => x.PropertyName == nameof(AssignShiftsCommand.PositionId));
     }
 
     /// <summary>Checks that invalid duration uses the stable shift-time business error.</summary>
@@ -71,14 +71,14 @@ public sealed class ManagerShiftHandlerTests
         var staffId = Guid.NewGuid();
         var managerId = Guid.NewGuid();
         var shift = Shift.Create(
-            lotId, "Day", new TimeOnly(8, 0), new TimeOnly(16, 0), 30, now);
+            lotId, "Day", new TimeOnly(8, 0), new TimeOnly(16, 0), 30, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 30), now);
         var blockerShift = Shift.Create(
-            Guid.NewGuid(), "Blocker", new TimeOnly(10, 0), new TimeOnly(12, 0), 0, now);
+            Guid.NewGuid(), "Blocker", new TimeOnly(10, 0), new TimeOnly(12, 0), 0, ShiftTestData.MiddleBreak(new TimeOnly(10, 0), new TimeOnly(12, 0), 0), now);
         var blocker = ShiftAssignment.Create(
             blockerShift,
             staffId,
             new DateOnly(2026, 11, 11),
-            ShiftPosition.EntryLane,
+            ShiftTestData.Position(blockerShift, "Cổng vào"),
             null,
             managerId,
             now);
@@ -99,8 +99,12 @@ public sealed class ManagerShiftHandlerTests
         var unitOfWork = new Mock<IUnitOfWork>();
         var clock = new FakeTimeProvider();
         clock.Set(now);
+        var position = ShiftTestData.Position(shift, "Cổng vào");
+        var positions = new Mock<ILotPositionRepository>();
+        positions.Setup(x => x.GetByIdAsync(position.Id, It.IsAny<CancellationToken>())).ReturnsAsync(position);
         var handler = new AssignShiftsHandler(
             shifts.Object,
+            positions.Object,
             assignments.Object,
             staffAssignments.Object,
             unitOfWork.Object,
@@ -111,7 +115,7 @@ public sealed class ManagerShiftHandlerTests
             shift.Id,
             staffId,
             [new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 11)],
-            nameof(ShiftPosition.EntryLane),
+            position.Id,
             null,
             managerId), CancellationToken.None);
 

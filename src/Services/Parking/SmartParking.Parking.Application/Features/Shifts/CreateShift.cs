@@ -15,12 +15,14 @@ namespace SmartParking.Parking.Application.Features.Shifts;
 /// <param name="StartTime">The Vietnam local start time formatted as HH:mm.</param>
 /// <param name="EndTime">The Vietnam local end time formatted as HH:mm.</param>
 /// <param name="BreakMinutes">The unpaid break duration.</param>
+/// <param name="BreakStartTime">The Vietnam local break start (HH:mm); the middle of the shift when omitted.</param>
 public sealed record CreateShiftCommand(
     Guid LotId,
     string Name,
     string StartTime,
     string EndTime,
-    int BreakMinutes) : IRequest<ShiftDto>;
+    int BreakMinutes,
+    string? BreakStartTime = null) : IRequest<ShiftDto>;
 
 /// <summary>
 /// Validates the request shape for shift creation.
@@ -76,6 +78,7 @@ public sealed class CreateShiftHandler : IRequestHandler<CreateShiftCommand, Shi
         }
 
         var (startTime, endTime) = ShiftInput.ParseTimes(request.StartTime, request.EndTime);
+        var breakStart = ShiftInput.ParseBreakStart(request.BreakMinutes, request.BreakStartTime);
         Shift shift;
         try
         {
@@ -85,11 +88,12 @@ public sealed class CreateShiftHandler : IRequestHandler<CreateShiftCommand, Shi
                 startTime,
                 endTime,
                 request.BreakMinutes,
+                breakStart,
                 _timeProvider.GetUtcNow());
         }
-        catch (ArgumentException)
+        catch (ArgumentException ex)
         {
-            throw new BusinessRuleException(ShiftMessages.ShiftTimeInvalid, ShiftMessages.ShiftTimeInvalidCode);
+            throw ShiftInput.ToBusinessError(ex);
         }
 
         await _shifts.AddAsync(shift, cancellationToken);
@@ -119,4 +123,35 @@ internal static class ShiftInput
 
         return (startTime, endTime);
     }
+
+    /// <summary>
+    /// Parses the optional HH:mm break start; a shift without a break ignores it.
+    /// </summary>
+    /// <param name="breakMinutes">The break duration.</param>
+    /// <param name="breakStart">The submitted break start.</param>
+    /// <returns>The parsed break start, or null when there is no break.</returns>
+    public static TimeOnly? ParseBreakStart(int breakMinutes, string? breakStart)
+    {
+        if (breakMinutes == 0 || string.IsNullOrWhiteSpace(breakStart))
+        {
+            return null; // no break, or the domain puts it in the middle of the shift
+        }
+
+        if (!TimeOnly.TryParseExact(breakStart, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+        {
+            throw new BusinessRuleException(ShiftMessages.ShiftBreakInvalid, ShiftMessages.ShiftBreakInvalidCode);
+        }
+
+        return time;
+    }
+
+    /// <summary>
+    /// Maps a domain validation failure to the matching stable business error.
+    /// </summary>
+    /// <param name="ex">The domain exception.</param>
+    /// <returns>The business error to throw.</returns>
+    public static BusinessRuleException ToBusinessError(ArgumentException ex) =>
+        ex.ParamName is "breakStartTime"
+            ? new BusinessRuleException(ShiftMessages.ShiftBreakInvalid, ShiftMessages.ShiftBreakInvalidCode)
+            : new BusinessRuleException(ShiftMessages.ShiftTimeInvalid, ShiftMessages.ShiftTimeInvalidCode);
 }

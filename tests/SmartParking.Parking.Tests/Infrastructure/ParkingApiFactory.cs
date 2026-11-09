@@ -50,7 +50,8 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
             services.AddDbContext<ParkingDbContext>(options =>
                 options.UseSqlServer(
                     TestConnectionString,
-                    b => b.MigrationsAssembly(typeof(ParkingDbContext).Assembly.FullName)));
+                    b => b.MigrationsAssembly(typeof(ParkingDbContext).Assembly.FullName))
+                    .AddInterceptors(new Shifts.ShiftTestData.MissingPositionsInterceptor()));
 
             RemoveAll(services, typeof(ISessionValidator));
             services.AddSingleton<ISessionValidator>(Sessions);

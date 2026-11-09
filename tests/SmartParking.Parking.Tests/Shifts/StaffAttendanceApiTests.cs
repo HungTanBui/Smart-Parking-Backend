@@ -415,12 +415,13 @@ public sealed class StaffAttendanceApiTests : ParkingApiTestBase
             new TimeOnly(8, 0),
             new TimeOnly(16, 0),
             60,
+            ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60),
             DateTimeOffset.UtcNow);
         var assignment = ShiftAssignment.Create(
             shift,
             staff.UserId,
             workDate ?? new DateOnly(2026, 11, 4),
-            ShiftPosition.Counter,
+            ShiftTestData.Position(shift, "Trực quầy"),
             "Quầy vé",
             manager.UserId,
             DateTimeOffset.UtcNow);

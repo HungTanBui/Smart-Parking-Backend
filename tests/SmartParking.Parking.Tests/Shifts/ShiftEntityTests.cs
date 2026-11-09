@@ -14,6 +14,7 @@ public class ShiftEntityTests
             new TimeOnly(22, 0),
             new TimeOnly(6, 0),
             60,
+            ShiftTestData.MiddleBreak(new TimeOnly(22, 0), new TimeOnly(6, 0), 60),
             DateTimeOffset.UtcNow);
 
         shift.Name.Should().Be("Ca đêm");
@@ -41,6 +42,7 @@ public class ShiftEntityTests
             new TimeOnly(startHour, startMinute),
             new TimeOnly(endHour, endMinute),
             breakMinutes,
+            ShiftTestData.MiddleBreak(new TimeOnly(startHour, startMinute), new TimeOnly(endHour, endMinute), breakMinutes),
             DateTimeOffset.UtcNow);
 
         act.Should().Throw<ArgumentException>();

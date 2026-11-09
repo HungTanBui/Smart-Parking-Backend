@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Domain.Entities;
@@ -112,7 +112,7 @@ public sealed class ManagerShiftApiTests : ParkingApiTestBase
 
             var assigned = await PostAsync<List<AssignmentData>>(
                 ScheduleUrl(lot.Id),
-                AssignmentBody(shift.Data!.Id, staffId, ["2026-11-10", "2026-11-11"]),
+                await AssignmentBodyAsync(shift.Data!.Id, staffId, ["2026-11-10", "2026-11-11"]),
                 manager);
 
             assigned.Status.Should().Be(HttpStatusCode.Created, assigned.Body);
@@ -164,7 +164,7 @@ public sealed class ManagerShiftApiTests : ParkingApiTestBase
 
             var result = await PostAsync<List<AssignmentData>>(
                 ScheduleUrl(lot.Id),
-                AssignmentBody(shift.Data!.Id, Guid.NewGuid(), ["2026-11-10"]),
+                await AssignmentBodyAsync(shift.Data!.Id, Guid.NewGuid(), ["2026-11-10"]),
                 manager);
 
             result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
@@ -196,7 +196,7 @@ public sealed class ManagerShiftApiTests : ParkingApiTestBase
 
             var result = await PostAsync<List<AssignmentData>>(
                 ScheduleUrl(targetLot.Id),
-                AssignmentBody(targetShift.Data!.Id, staffId, ["2026-11-10"]),
+                await AssignmentBodyAsync(targetShift.Data!.Id, staffId, ["2026-11-10"]),
                 targetManager);
 
             result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
@@ -224,7 +224,7 @@ public sealed class ManagerShiftApiTests : ParkingApiTestBase
 
             var result = await PostAsync<List<AssignmentData>>(
                 ScheduleUrl(lot.Id),
-                AssignmentBody(shift.Data!.Id, staffId, ["2026-11-03"]),
+                await AssignmentBodyAsync(shift.Data!.Id, staffId, ["2026-11-03"]),
                 manager);
 
             result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
@@ -252,7 +252,7 @@ public sealed class ManagerShiftApiTests : ParkingApiTestBase
 
             var result = await PostAsync<List<AssignmentData>>(
                 ScheduleUrl(lot.Id),
-                AssignmentBody(shift.Data.Id, staffId, ["2026-11-10"]),
+                await AssignmentBodyAsync(shift.Data.Id, staffId, ["2026-11-10"]),
                 manager);
 
             result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
@@ -283,7 +283,7 @@ public sealed class ManagerShiftApiTests : ParkingApiTestBase
 
             var result = await PostAsync<List<AssignmentData>>(
                 ScheduleUrl(lot.Id),
-                AssignmentBody(shift.Data!.Id, staffId, ["2026-11-10", "2026-11-11"]),
+                await AssignmentBodyAsync(shift.Data!.Id, staffId, ["2026-11-10", "2026-11-11"]),
                 manager);
 
             result.ErrorCode.Should().Be("SHIFT_OVERLAP");
@@ -366,7 +366,7 @@ public sealed class ManagerShiftApiTests : ParkingApiTestBase
         var shift = await CreateShiftAsync(lot.Id, manager, "Day", "08:00", "16:00", 30);
         var result = await PostAsync<List<AssignmentData>>(
             ScheduleUrl(lot.Id),
-            AssignmentBody(shift.Data!.Id, staffId, [date.ToString("yyyy-MM-dd")]),
+            await AssignmentBodyAsync(shift.Data!.Id, staffId, [date.ToString("yyyy-MM-dd")]),
             manager);
         result.Status.Should().Be(HttpStatusCode.Created, result.Body);
         return new AssignmentSetup(manager, lot.Id, result.Data!.Single());
@@ -400,8 +400,7 @@ public sealed class ManagerShiftApiTests : ParkingApiTestBase
         await Factory.WithDbAsync(async db =>
         {
             var shift = await db.Shifts.SingleAsync(x => x.Id == shiftId);
-            db.ShiftAssignments.Add(ShiftAssignment.Create(
-                shift, staffId, date, ShiftPosition.EntryLane, null, managerId, FixedNow));
+            db.ShiftAssignments.Add(ShiftAssignment.Create(shift, staffId, date, ShiftTestData.Position(shift, "Cổng vào"), null, managerId, FixedNow));
             await db.SaveChangesAsync();
             return true;
         });
@@ -449,14 +448,22 @@ public sealed class ManagerShiftApiTests : ParkingApiTestBase
     /// <param name="staffId">The staff user identifier.</param>
     /// <param name="dates">The yyyy-MM-dd work dates.</param>
     /// <returns>The request body.</returns>
-    private static object AssignmentBody(Guid shiftId, Guid staffId, string[] dates) => new
+    private async Task<object> AssignmentBodyAsync(Guid shiftId, Guid staffId, string[] dates)
     {
-        shiftId,
-        staffUserId = staffId,
-        dates,
-        position = "EntryLane",
-        note = "Gate A"
-    };
+        var positionId = await Factory.WithDbAsync(async db =>
+        {
+            var lotId = await db.Shifts.Where(x => x.Id == shiftId).Select(x => x.ParkingLotId).FirstOrDefaultAsync();
+            return lotId == Guid.Empty ? Guid.NewGuid() : await ShiftTestData.EnsurePositionIdAsync(db, lotId);
+        });
+        return new
+        {
+            shiftId,
+            staffUserId = staffId,
+            dates,
+            positionId,
+            note = "Gate A"
+        };
+    }
 
     /// <summary>
     /// Returns the lot shift route.
