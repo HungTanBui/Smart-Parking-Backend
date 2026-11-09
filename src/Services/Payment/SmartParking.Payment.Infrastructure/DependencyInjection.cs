@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Infrastructure.BackgroundServices;
 using SmartParking.Payment.Infrastructure.Configuration;
+using SmartParking.Payment.Persistence.Context;
+using SmartParking.Shared.Infrastructure.Messaging;
 using SmartParking.Payment.Infrastructure.Consumers;
 using SmartParking.Payment.Infrastructure.Services;
 using SmartParking.Shared.Grpc.Identity;
@@ -106,64 +108,20 @@ public static class DependencyInjection
         services.AddScoped<IBookingServiceGateway, BookingServiceGateway>();
         services.AddScoped<IUserContactGateway, UserContactGateway>();
 
-        // ============ MASSTRANSIT CONFIGURATION (MICROSOFT PATTERN) ============
-        var brokerSettings = configuration
-            .GetSection(MessageBrokerSettings.SectionName)
-            .Get<MessageBrokerSettings>() ?? new MessageBrokerSettings();
-
-        // Check environment variable override
-        var envBrokerProvider = configuration["MESSAGE_BROKER_PROVIDER"] ?? Environment.GetEnvironmentVariable("MESSAGE_BROKER_PROVIDER");
-        if (!string.IsNullOrWhiteSpace(envBrokerProvider))
+        // Bus setup is shared by every service; Payment adds its consumers and an EF outbox so events
+        // published before SaveChanges leave only when the transaction commits (ADR-001).
+        services.AddSmartParkingBus(configuration, x =>
         {
-            brokerSettings.Provider = envBrokerProvider;
-        }
-
-        var envRabbitHost = configuration["RABBITMQ_HOST"] ?? Environment.GetEnvironmentVariable("RABBITMQ_HOST");
-        if (!string.IsNullOrWhiteSpace(envRabbitHost))
-        {
-            brokerSettings.Host = envRabbitHost;
-        }
-
-        services.Configure<MessageBrokerSettings>(configuration.GetSection(MessageBrokerSettings.SectionName));
-
-        services.AddMassTransit(x =>
-        {
-            x.SetKebabCaseEndpointNameFormatter();
-
             x.AddConsumer<ProcessPaymentWebhookConsumer>();
             x.AddConsumer<ProcessPaymentWebhookFaultConsumer>();
 
-            if (string.Equals(brokerSettings.Provider, "RabbitMQ", StringComparison.OrdinalIgnoreCase))
+            x.AddEntityFrameworkOutbox<PaymentDbContext>(o =>
             {
-                x.UsingRabbitMq((context, cfg) =>
-                {
-                    cfg.Host(brokerSettings.Host, brokerSettings.Port, brokerSettings.VirtualHost, h =>
-                    {
-                        h.Username(brokerSettings.Username);
-                        h.Password(brokerSettings.Password);
-                    });
-
-                    cfg.UseMessageRetry(r => r.Incremental(
-                        brokerSettings.RetryLimit,
-                        TimeSpan.FromSeconds(brokerSettings.InitialIntervalSeconds),
-                        TimeSpan.FromSeconds(brokerSettings.IntervalIncrementSeconds)));
-
-                    cfg.ConfigureEndpoints(context);
-                });
-            }
-            else
-            {
-                // In-Memory transport for local development and tests without requiring external RabbitMQ
-                x.UsingInMemory((context, cfg) =>
-                {
-                    cfg.UseMessageRetry(r => r.Incremental(
-                        brokerSettings.RetryLimit,
-                        TimeSpan.FromSeconds(brokerSettings.InitialIntervalSeconds),
-                        TimeSpan.FromSeconds(brokerSettings.IntervalIncrementSeconds)));
-
-                    cfg.ConfigureEndpoints(context);
-                });
-            }
+                o.UseSqlServer();
+                o.UseBusOutbox();
+            });
+            x.AddConfigureEndpointsCallback((context, _, endpoint) =>
+                endpoint.UseEntityFrameworkOutbox<PaymentDbContext>(context));
         });
 
         // Background worker checking for expired transactions (> 15 minutes)

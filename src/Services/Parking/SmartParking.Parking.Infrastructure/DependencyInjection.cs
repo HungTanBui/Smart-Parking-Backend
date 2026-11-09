@@ -2,10 +2,13 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Grpc.Net.Client;
+using MassTransit;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Infrastructure.Identity;
 using SmartParking.Parking.Infrastructure.Notifications;
+using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Persistence;
+using SmartParking.Shared.Infrastructure.Messaging;
 using SmartParking.Shared.Grpc.Identity;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.Payment;
@@ -18,6 +21,19 @@ public static class DependencyInjection
     {
         // Persistence services
         services.AddParkingPersistence(configuration);
+
+        // Reservation lifecycle events go out through an EF outbox in the Parking database (ADR-001).
+        // The booking saga and its consumers are registered here in phase 2.
+        services.AddSmartParkingBus(configuration, x =>
+        {
+            x.AddEntityFrameworkOutbox<ParkingDbContext>(o =>
+            {
+                o.UseSqlServer();
+                o.UseBusOutbox();
+            });
+            x.AddConfigureEndpointsCallback((context, _, endpoint) =>
+                endpoint.UseEntityFrameworkOutbox<ParkingDbContext>(context));
+        });
 
         // Redis cache & external infrastructure if configured.
         // TryAdd: keep the connection registered by AddSessionValidatedJwtBearer (short timeouts) when present.

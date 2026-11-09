@@ -31,14 +31,12 @@ namespace SmartParking.Payment.Tests.UnitTests.API;
 public class PaymentsControllerTests
 {
     private readonly Mock<ISender> _senderMock;
-    private readonly Mock<IPublishEndpoint> _publishEndpointMock;
     private readonly PaymentsController _controller;
 
     public PaymentsControllerTests()
     {
         _senderMock = new Mock<ISender>();
-        _publishEndpointMock = new Mock<IPublishEndpoint>();
-        _controller = new PaymentsController(_senderMock.Object, _publishEndpointMock.Object, NullLogger<PaymentsController>.Instance);
+        _controller = new PaymentsController(_senderMock.Object, NullLogger<PaymentsController>.Instance);
 
         var httpContext = new DefaultHttpContext();
         httpContext.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("127.0.0.1");

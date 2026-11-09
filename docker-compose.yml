@@ -73,6 +73,11 @@
       - Kestrel__Endpoints__gRpc__Url=http://+:5102
       - ConnectionStrings__ParkingDb=Server=sqlserver;Database=SmartParking_Parking;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
+      - MessageBroker__Provider=RabbitMQ
+      - MessageBroker__Host=rabbitmq
+      - MessageBroker__Username=${RABBITMQ_USER:-guest}
+      - MessageBroker__Password=${RABBITMQ_PASSWORD:-guest}
+      - MT_LICENSE=${MT_LICENSE:-}
       - JwtSettings__Secret=${JWT_SECRET}
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GoogleMaps__ApiKey=${GOOGLE_MAPS_API_KEY:-}
@@ -88,6 +93,7 @@
       - GrpcServices__PaymentUrl=http://payment-service:5107
       - GrpcServices__NotificationUrl=http://notification-service:5109
     depends_on:
+      - rabbitmq
       - sqlserver
       - redis
     networks:
@@ -169,6 +175,11 @@
       - Kestrel__Endpoints__gRpc__Url=http://+:5107
       - ConnectionStrings__PaymentDb=Server=sqlserver;Database=SmartParking_Payment;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379
+      - MessageBroker__Provider=RabbitMQ
+      - MessageBroker__Host=rabbitmq
+      - MessageBroker__Username=${RABBITMQ_USER:-guest}
+      - MessageBroker__Password=${RABBITMQ_PASSWORD:-guest}
+      - MT_LICENSE=${MT_LICENSE:-}
       - JwtSettings__Secret=${JWT_SECRET}
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - Vnpay__TmnCode=${VNPAY_TMN_CODE:-}
@@ -180,6 +191,7 @@
       - Vnpay__CurrCode=${VNPAY_CURR_CODE:-VND}
       - Vnpay__Locale=${VNPAY_LOCALE:-vn}
     depends_on:
+      - rabbitmq
       - sqlserver
       - redis
     networks:
@@ -237,10 +249,27 @@
     networks:
       - smartparking-net
 
+  # ============ RABBITMQ (booking <-> payment events, ADR-001) ============
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: smartparking-rabbitmq
+    restart: always
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-guest}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-guest}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"   # management UI
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - smartparking-net
+
 networks:
   smartparking-net:
     driver: bridge
 
 volumes:
+  rabbitmq_data:
   sqlserver_data:
   session_storage:

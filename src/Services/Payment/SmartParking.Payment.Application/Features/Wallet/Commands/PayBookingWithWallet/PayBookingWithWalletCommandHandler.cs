@@ -176,15 +176,17 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
 
         await _paymentRepository.AddAsync(paymentTx, cancellationToken);
 
-        // 9. Gọi Parking Service để xác nhận đặt chỗ (ConfirmReservation)
+        // 9. Commit lưu toàn bộ thay đổi
+        // Commit before calling Parking: the debit is durable first, and the commit also publishes
+        // BookingPaymentSucceededEvent, so if the call below fails the booking saga confirms or refunds later.
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // 10. Gọi Parking Service để xác nhận đặt chỗ (ConfirmReservation)
         var confirmed = await _bookingServiceGateway.ConfirmBookingAsync(request.BookingId, paymentTx.Id, cancellationToken);
         if (!confirmed)
         {
             _logger.LogWarning("Xác nhận đặt chỗ {BookingId} với Parking service trả về false.", request.BookingId);
         }
-
-        // 10. Commit lưu toàn bộ thay đổi
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var isLowBalance = wallet.IsLowBalance;
         var lowBalanceAlert = isLowBalance

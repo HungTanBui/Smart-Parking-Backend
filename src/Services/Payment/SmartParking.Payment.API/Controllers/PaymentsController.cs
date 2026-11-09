@@ -1,5 +1,3 @@
-using System.Text.Json;
-using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -21,7 +19,6 @@ using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByRef
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentHistory;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPayosPaymentByOrderCode;
 using SmartParking.Payment.Domain.Enums;
-using SmartParking.Shared.Contracts.Events.Payment;
 using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Payment.API.Controllers;
@@ -34,7 +31,6 @@ namespace SmartParking.Payment.API.Controllers;
 [Route("api/v1/payments")]
 public class PaymentsController : ApiControllerBase
 {
-    private readonly IPublishEndpoint? _publishEndpoint;
     private readonly ILogger<PaymentsController> _logger;
 
     /// <summary>
@@ -44,22 +40,6 @@ public class PaymentsController : ApiControllerBase
     /// <param name="logger">Logger instance.</param>
     public PaymentsController(ISender sender, ILogger<PaymentsController> logger) : base(sender)
     {
-        _publishEndpoint = null;
-        _logger = logger;
-    }
-
-    /// <summary>
-    /// Initializes a new instance of PaymentsController with MassTransit publish endpoint.
-    /// </summary>
-    /// <param name="sender">MediatR sender instance.</param>
-    /// <param name="publishEndpoint">MassTransit publish endpoint.</param>
-    /// <param name="logger">Logger instance.</param>
-    public PaymentsController(
-        ISender sender,
-        IPublishEndpoint publishEndpoint,
-        ILogger<PaymentsController> logger) : base(sender)
-    {
-        _publishEndpoint = publishEndpoint;
         _logger = logger;
     }
 
@@ -104,20 +84,6 @@ public class PaymentsController : ApiControllerBase
     {
         var queryParams = Request.Query.ToDictionary(k => k.Key, v => v.Value.ToString());
 
-        if (_publishEndpoint != null)
-        {
-            try
-            {
-                await _publishEndpoint.Publish(new ProcessPaymentWebhookMessage(
-                    Gateway: "Vnpay",
-                    PayloadJson: JsonSerializer.Serialize(queryParams),
-                    ReceivedAtUtc: DateTime.UtcNow), cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to publish VNPAY IPN to MassTransit message bus, falling back to direct execution.");
-            }
-        }
 
         var command = new ProcessVnpayIpnCommand(queryParams);
         var result = await Sender.Send(command, cancellationToken);
@@ -198,20 +164,6 @@ public class PaymentsController : ApiControllerBase
         [FromBody] PayosWebhookPayload payload,
         CancellationToken cancellationToken)
     {
-        if (_publishEndpoint != null)
-        {
-            try
-            {
-                await _publishEndpoint.Publish(new ProcessPaymentWebhookMessage(
-                    Gateway: "PayOs",
-                    PayloadJson: JsonSerializer.Serialize(payload),
-                    ReceivedAtUtc: DateTime.UtcNow), cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to publish PayOS Webhook to MassTransit message bus, falling back to direct execution.");
-            }
-        }
 
         var command = new ProcessPayosWebhookCommand(payload);
         var result = await Sender.Send(command, cancellationToken);

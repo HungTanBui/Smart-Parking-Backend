@@ -36,6 +36,7 @@
     <!-- Message Broker (MassTransit) -->
     <PackageVersion Include="MassTransit" Version="9.1.0" />
     <PackageVersion Include="MassTransit.RabbitMQ" Version="9.1.0" />
+    <PackageVersion Include="MassTransit.EntityFrameworkCore" Version="9.1.0" />
 
     <!-- Caching, Reverse Proxy & External Services -->
     <PackageVersion Include="Google.Apis.Auth" Version="1.77.0" />
