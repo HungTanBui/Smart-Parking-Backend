@@ -44,6 +44,31 @@ public static class ErrorCodes
     public const string CODE_SESSION_ID_REQUIRED = "SESSION_ID_REQUIRED";
     public const string CODE_LICENSE_PLATE_REQUIRED = "LICENSE_PLATE_REQUIRED";
 
+    // Wallet Error Codes
+    public const string CODE_WALLET_NOT_FOUND = "WALLET_NOT_FOUND";
+    public const string CODE_WALLET_LOCKED = "WALLET_LOCKED";
+    public const string CODE_INSUFFICIENT_WALLET_BALANCE = "INSUFFICIENT_WALLET_BALANCE";
+    public const string CODE_BOOKING_NOT_FOUND = "BOOKING_NOT_FOUND";
+    public const string CODE_BOOKING_EXPIRED = "BOOKING_EXPIRED";
+    public const string CODE_BOOKING_ALREADY_CONFIRMED = "BOOKING_ALREADY_CONFIRMED";
+    public const string CODE_BOOKING_CONFIRM_FAILED = "BOOKING_CONFIRM_FAILED";
+    public const string CODE_WALLET_PIN_NOT_SET = "WALLET_PIN_NOT_SET";
+    public const string CODE_WALLET_PIN_ALREADY_SET = "WALLET_PIN_ALREADY_SET";
+    public const string CODE_INVALID_WALLET_PIN = "INVALID_WALLET_PIN";
+    public const string CODE_CANNOT_TRANSFER_TO_SELF = "CANNOT_TRANSFER_TO_SELF";
+    public const string CODE_RECEIVER_WALLET_NOT_FOUND = "RECEIVER_WALLET_NOT_FOUND";
+    public const string CODE_RECEIVER_WALLET_LOCKED = "RECEIVER_WALLET_LOCKED";
+    public const string CODE_INVALID_WALLET_PIN_OTP = "INVALID_WALLET_PIN_OTP";
+    public const string CODE_WALLET_PIN_OTP_EXPIRED = "WALLET_PIN_OTP_EXPIRED";
+    public const string CODE_OTP_CHANNEL_NOT_SUPPORTED = "OTP_CHANNEL_NOT_SUPPORTED";
+    public const string CODE_NO_CONTACT_INFO = "NO_CONTACT_INFO";
+    public const string CODE_INVALID_OTP_FORMAT = "INVALID_OTP_FORMAT";
+    public const string CODE_DAILY_SPENDING_LIMIT_EXCEEDED = "DAILY_SPENDING_LIMIT_EXCEEDED";
+    public const string CODE_PIN_REQUIRED = "PIN_REQUIRED";
+    public const string CODE_INVALID_SETTINGS_LIMIT = "INVALID_SETTINGS_LIMIT";
+    public const string CODE_RECIPIENT_NOT_FOUND = "RECIPIENT_NOT_FOUND";
+    public const string CODE_INVALID_QR_CODE = "INVALID_QR_CODE";
+
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
     // ==========================================
@@ -57,6 +82,13 @@ public static class ErrorCodes
     public const string MSG_PAYOS_WEBHOOK_SUCCESS = PaymentMessages.PayosWebhookSuccess;
     public const string MSG_DEBT_PAYMENT_URL_CREATED_SUCCESS = PaymentMessages.DebtPaymentUrlCreatedSuccess;
     public const string MSG_DEBT_PAYMENT_RETRIEVED_SUCCESS = PaymentMessages.DebtPaymentRetrievedSuccess;
+
+    // Wallet Success Messages
+    public const string MSG_WALLET_RETRIEVED_SUCCESS = PaymentMessages.WalletRetrievedSuccess;
+    public const string MSG_WALLET_TRANSACTIONS_RETRIEVED_SUCCESS = PaymentMessages.WalletTransactionsRetrievedSuccess;
+    public const string MSG_WALLET_TOPUP_SUCCESS = PaymentMessages.WalletTopupSuccess;
+    public const string MSG_WALLET_WITHDRAW_SUCCESS = PaymentMessages.WalletWithdrawSuccess;
+    public const string MSG_WALLET_PAY_BOOKING_SUCCESS = PaymentMessages.WalletPayBookingSuccess;
 
     // ==========================================
     // 3. IMPORT THÔNG ĐIỆP LỖI / NGOẠI LỆ (ERROR & EXCEPTION MESSAGES - UPPER_SNAKE_CASE)
@@ -83,6 +115,18 @@ public static class ErrorCodes
     public const string MSG_PAYOS_ORDER_NOT_FOUND = PaymentMessages.PayosOrderNotFound;
     public const string MSG_UNAUTHORIZED_ACCESS = PaymentMessages.UnauthorizedAccess;
     public const string MSG_FORBIDDEN_ACCESS = PaymentMessages.ForbiddenAccess;
+
+    // Wallet Error Messages
+    public const string MSG_WALLET_NOT_FOUND = PaymentMessages.WalletNotFound;
+    public const string MSG_WALLET_LOCKED = PaymentMessages.WalletLocked;
+    public const string MSG_INSUFFICIENT_WALLET_BALANCE = PaymentMessages.InsufficientWalletBalance;
+    public const string MSG_INVALID_WITHDRAW_AMOUNT = PaymentMessages.InvalidWithdrawAmount;
+    public const string MSG_INVALID_TOPUP_AMOUNT = PaymentMessages.InvalidTopupAmount;
+    public const string MSG_BANK_INFO_REQUIRED = PaymentMessages.BankInfoRequired;
+    public const string MSG_BOOKING_NOT_FOUND = PaymentMessages.BookingNotFound;
+    public const string MSG_BOOKING_ALREADY_CONFIRMED = PaymentMessages.BookingAlreadyConfirmed;
+    public const string MSG_BOOKING_EXPIRED = PaymentMessages.BookingExpired;
+    public const string MSG_BOOKING_CONFIRM_FAILED = PaymentMessages.BookingConfirmFailed;
 
     // ==========================================
     // 4. BACKWARD COMPATIBILITY ALIASES

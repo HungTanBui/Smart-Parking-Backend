@@ -5,6 +5,7 @@ using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
 
@@ -19,32 +20,28 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPayosService _payosService;
     private readonly ILogger<ProcessPayosWebhookHandler> _logger;
+    private readonly IWalletRepository? _walletRepository;
 
     /// <summary>
     /// Initializes a new instance of the ProcessPayosWebhookHandler.
     /// </summary>
-    /// <param name="paymentRepository">The payment repository.</param>
-    /// <param name="unitOfWork">The unit of work.</param>
-    /// <param name="payosService">The PayOS gateway service.</param>
-    /// <param name="logger">The logger.</param>
     public ProcessPayosWebhookHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
         IPayosService payosService,
-        ILogger<ProcessPayosWebhookHandler> logger)
+        ILogger<ProcessPayosWebhookHandler> logger,
+        IWalletRepository? walletRepository = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _payosService = payosService;
         _logger = logger;
+        _walletRepository = walletRepository;
     }
 
     /// <summary>
     /// Handles the PayOS webhook notification.
     /// </summary>
-    /// <param name="request">The webhook payload command.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Acknowledgment response.</returns>
     public async Task<PayosWebhookResponseDto> Handle(
         ProcessPayosWebhookCommand request,
         CancellationToken cancellationToken)
@@ -65,7 +62,6 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
 
         if (transaction == null)
         {
-            // Support PayOS dashboard webhook endpoint verification/test pings where dummy orderCodes are sent
             _logger.LogInformation("PayOS webhook received for orderCode {OrderCode} which was not found in DB (could be a test/confirm ping).", webhookData.OrderCode);
             return new PayosWebhookResponseDto(true, "Webhook acknowledged.");
         }
@@ -97,6 +93,29 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
                 responseCode: webhookData.Code ?? "00",
                 payDate: DateTime.UtcNow);
 
+            // Nạp tiền vào ví nếu giao dịch có loại là WalletTopup
+            if (transaction.PaymentType == PaymentType.WalletTopup && transaction.UserId.HasValue && _walletRepository != null)
+            {
+                var wallet = await _walletRepository.GetByUserIdAsync(transaction.UserId.Value, cancellationToken);
+                if (wallet != null)
+                {
+                    var balanceBefore = wallet.Balance;
+                    var topupDesc = $"Nạp tiền từ ngân hàng qua chuyển khoản VietQR ({orderCodeStr})";
+                    wallet.Deposit(transaction.Amount, topupDesc);
+                    await _walletRepository.UpdateAsync(wallet, cancellationToken);
+
+                    var walletTx = WalletTransaction.CreateTopup(
+                        walletId: wallet.Id,
+                        userId: transaction.UserId.Value,
+                        amount: transaction.Amount,
+                        balanceBefore: balanceBefore,
+                        description: topupDesc,
+                        referenceId: orderCodeStr);
+
+                    await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);
+                }
+            }
+
             _logger.LogInformation("PayOS payment succeeded for OrderCode {OrderCode}, Amount: {Amount}", webhookData.OrderCode, webhookData.Amount);
         }
         else
@@ -113,4 +132,3 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
         return new PayosWebhookResponseDto(true, PaymentMessages.PayosWebhookSuccess);
     }
 }
-

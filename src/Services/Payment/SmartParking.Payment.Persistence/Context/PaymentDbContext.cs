@@ -22,6 +22,16 @@ public class PaymentDbContext : DbContext
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
 
     /// <summary>
+    /// Gets the Wallets DbSet.
+    /// </summary>
+    public DbSet<Wallet> Wallets => Set<Wallet>();
+
+    /// <summary>
+    /// Gets the WalletTransactions DbSet.
+    /// </summary>
+    public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
+
+    /// <summary>
     /// Configures global conventions for entity properties.
     /// </summary>
     /// <param name="configurationBuilder">The model configuration builder.</param>
@@ -41,4 +51,3 @@ public class PaymentDbContext : DbContext
         base.OnModelCreating(modelBuilder);
     }
 }
-

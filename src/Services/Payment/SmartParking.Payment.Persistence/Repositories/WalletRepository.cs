@@ -1,0 +1,113 @@
+using Microsoft.EntityFrameworkCore;
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Payment.Persistence.Context;
+
+namespace SmartParking.Payment.Persistence.Repositories;
+
+/// <summary>
+/// Repository implementation for Wallet and WalletTransaction entities using Entity Framework Core.
+/// </summary>
+public class WalletRepository : IWalletRepository
+{
+    private readonly PaymentDbContext _context;
+
+    public WalletRepository(PaymentDbContext context)
+    {
+        _context = context;
+    }
+
+    /// <inheritdoc/>
+    public async Task<Wallet?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return await _context.Wallets
+            .FirstOrDefaultAsync(w => w.UserId == userId, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<Wallet?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.Wallets
+            .FirstOrDefaultAsync(w => w.Id == id, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task AddAsync(Wallet wallet, CancellationToken cancellationToken = default)
+    {
+        await _context.Wallets.AddAsync(wallet, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public Task UpdateAsync(Wallet wallet, CancellationToken cancellationToken = default)
+    {
+        _context.Wallets.Update(wallet);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public async Task AddTransactionAsync(WalletTransaction transaction, CancellationToken cancellationToken = default)
+    {
+        await _context.WalletTransactions.AddAsync(transaction, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<WalletTransaction>> GetTransactionsByWalletIdAsync(
+        Guid walletId,
+        int page,
+        int pageSize,
+        WalletTransactionType? type = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.WalletTransactions
+            .AsNoTracking()
+            .Where(t => t.WalletId == walletId);
+
+        if (type.HasValue)
+        {
+            query = query.Where(t => t.TransactionType == type.Value);
+        }
+
+        return await query
+            .OrderByDescending(t => t.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<int> CountTransactionsByWalletIdAsync(
+        Guid walletId,
+        WalletTransactionType? type = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.WalletTransactions
+            .Where(t => t.WalletId == walletId);
+
+        if (type.HasValue)
+        {
+            query = query.Where(t => t.TransactionType == type.Value);
+        }
+
+        return await query.CountAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<WalletTransaction?> GetTransactionByIdAsync(Guid transactionId, CancellationToken cancellationToken = default)
+    {
+        return await _context.WalletTransactions
+            .FirstOrDefaultAsync(t => t.Id == transactionId, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<decimal> GetDailySpentAmountAsync(Guid walletId, DateTime fromUtc, CancellationToken cancellationToken = default)
+    {
+        return await _context.WalletTransactions
+            .Where(t => t.WalletId == walletId &&
+                        t.CreatedAt >= fromUtc &&
+                        t.Status == WalletTransactionStatus.Completed &&
+                        (t.TransactionType == WalletTransactionType.Payment || t.TransactionType == WalletTransactionType.TransferOut))
+            .SumAsync(t => (decimal?)t.Amount, cancellationToken) ?? 0m;
+    }
+}
+

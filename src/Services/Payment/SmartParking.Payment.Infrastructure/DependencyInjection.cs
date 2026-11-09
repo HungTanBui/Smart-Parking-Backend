@@ -1,3 +1,4 @@
+using Grpc.Net.Client;
 using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,6 +7,8 @@ using SmartParking.Payment.Infrastructure.BackgroundServices;
 using SmartParking.Payment.Infrastructure.Configuration;
 using SmartParking.Payment.Infrastructure.Consumers;
 using SmartParking.Payment.Infrastructure.Services;
+using SmartParking.Shared.Grpc.Identity;
+using SmartParking.Shared.Grpc.ParkingLot;
 
 namespace SmartParking.Payment.Infrastructure;
 
@@ -74,8 +77,34 @@ public static class DependencyInjection
             if (!string.IsNullOrWhiteSpace(envCancelUrl)) options.CancelUrl = envCancelUrl;
         });
 
+        services.Configure<MailSettings>(configuration.GetSection(MailSettings.SectionName));
+
         services.AddScoped<IVnpayService, VnpayService>();
         services.AddScoped<IPayosService, PayosService>();
+        services.AddSingleton<IPinHasher, PinHasher>();
+        services.AddSingleton<IWalletOtpService, WalletOtpService>();
+        services.AddScoped<IWalletEmailService, WalletEmailService>();
+        services.AddScoped<IWalletSmsService, WalletSmsService>();
+        services.AddSingleton<IWalletQrService, WalletQrService>();
+
+        // gRPC Client to Parking Service (:5102)
+        var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5102";
+        services.AddSingleton(_ =>
+        {
+            var channel = GrpcChannel.ForAddress(parkingGrpcUrl);
+            return new ParkingLotGrpc.ParkingLotGrpcClient(channel);
+        });
+
+        // gRPC Client to Identity Service (:5101)
+        var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
+        services.AddSingleton(_ =>
+        {
+            var channel = GrpcChannel.ForAddress(identityGrpcUrl);
+            return new IdentityGrpc.IdentityGrpcClient(channel);
+        });
+
+        services.AddScoped<IBookingServiceGateway, BookingServiceGateway>();
+        services.AddScoped<IUserContactGateway, UserContactGateway>();
 
         // ============ MASSTRANSIT CONFIGURATION (MICROSOFT PATTERN) ============
         var brokerSettings = configuration

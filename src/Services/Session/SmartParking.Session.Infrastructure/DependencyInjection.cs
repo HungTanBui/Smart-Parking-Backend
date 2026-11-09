@@ -90,6 +90,7 @@ public static class DependencyInjection
         });
 
         services.AddScoped<IParkingLotGrpcGateway, ParkingLotGrpcGateway>();
+        services.AddScoped<ILotPricingGateway, LotPricingGrpcGateway>();
         services.AddScoped<IVehicleGrpcGateway, VehicleGrpcGateway>();
 
         return services;

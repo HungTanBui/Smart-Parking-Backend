@@ -1,9 +1,12 @@
 using Grpc.Core;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Pricing;
+using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservation;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
@@ -18,6 +21,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
     private readonly IParkingSlotRepository _slotRepository;
     private readonly ILotPricingRepository _pricingRepository;
     private readonly IStaffAssignmentRepository _staffAssignmentRepository;
+    private readonly IReservationRepository? _reservationRepository;
     private readonly ISender _sender;
     private readonly IHubContext<ParkingHub, IParkingHubClient> _hubContext;
     private readonly ILogger<ParkingLotGrpcService> _logger;
@@ -29,7 +33,8 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         IStaffAssignmentRepository staffAssignmentRepository,
         ISender sender,
         IHubContext<ParkingHub, IParkingHubClient> hubContext,
-        ILogger<ParkingLotGrpcService> logger)
+        ILogger<ParkingLotGrpcService> logger,
+        IReservationRepository? reservationRepository = null)
     {
         _lotRepository = lotRepository;
         _slotRepository = slotRepository;
@@ -38,6 +43,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         _sender = sender;
         _hubContext = hubContext;
         _logger = logger;
+        _reservationRepository = reservationRepository;
     }
 
     /// <summary>
@@ -303,6 +309,52 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
     }
 
     /// <summary>
+    /// Returns the tariff in force for an active lot so Session can estimate a fee without picking a slot. A lot
+    /// without any tariff version gets the default tariff, the same one check-in would lock.
+    /// </summary>
+    /// <param name="request">The gRPC request containing the lot id (Guid only; codes and the default lot are not used).</param>
+    /// <param name="context">The gRPC server call context.</param>
+    /// <returns>The tariff fields, or <c>Found = false</c> when the lot does not exist or is not active.</returns>
+    public override async Task<GetLotPricingResponse> GetLotPricing(
+        GetLotPricingRequest request,
+        ServerCallContext context)
+    {
+        // An estimate must never fall back to another lot, unlike ResolveLotAsync
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) || lotId == Guid.Empty)
+        {
+            return new GetLotPricingResponse { Found = false };
+        }
+
+        // Read-only lookup without floors and zones: only the lot state and its tariff matter here
+        var lot = await _lotRepository.GetSummaryAsync(lotId, context.CancellationToken);
+        if (lot == null || !lot.IsActive)
+        {
+            return new GetLotPricingResponse { Found = false };
+        }
+
+        var policy = await _pricingRepository.GetEffectiveAsync(lot.Id, DateTime.UtcNow, context.CancellationToken);
+        var pricing = policy?.Terms ?? PricingTerms.Default;
+
+        return new GetLotPricingResponse
+        {
+            Found = true,
+            HasTariff = policy != null,
+            ParkingLotId = lot.Id.ToString(),
+            GraceMinutes = pricing.GraceMinutes,
+            RoundingMinutes = pricing.RoundingMinutes,
+            FirstBlockMinutes = pricing.FirstBlockMinutes,
+            FirstBlockPriceVnd = pricing.FirstBlockPrice,
+            HourlyPriceVnd = pricing.HourlyPrice,
+            OvernightFeeVnd = pricing.OvernightFee,
+            ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
+            ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
+            OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
+            OvernightEnd = pricing.OvernightEnd.ToString("HH:mm"),
+            MaxDynamicMultiplier = (double)pricing.MaxDynamicMultiplier
+        };
+    }
+
+    /// <summary>
     /// Resolves a parking lot entity by its ID, code, or falls back to the default lot.
     /// </summary>
     /// <param name="lotIdOrCode">The lot ID (Guid) or lot code string.</param>
@@ -500,5 +552,88 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
 
         return response;
     }
-}
 
+    /// <summary>
+    /// Retrieves a reservation by GUID ID via gRPC for payment and verification workflows.
+    /// </summary>
+    public override async Task<GetReservationResponse> GetReservationById(
+        GetReservationRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ReservationId, out var reservationId))
+        {
+            return new GetReservationResponse { Exists = false };
+        }
+
+        try
+        {
+            var repo = _reservationRepository ?? context.GetHttpContext().RequestServices.GetService<IReservationRepository>();
+            if (repo == null)
+            {
+                return new GetReservationResponse { Exists = false };
+            }
+
+            var entity = await repo.GetByIdAsync(reservationId, context.CancellationToken);
+            if (entity == null)
+            {
+                return new GetReservationResponse { Exists = false };
+            }
+
+            var now = DateTime.UtcNow;
+            return new GetReservationResponse
+            {
+                Exists = true,
+                ReservationId = entity.Id.ToString(),
+                ReservationCode = entity.ReservationCode,
+                UserId = entity.UserId.ToString(),
+                ParkingLotId = entity.ParkingLotId.ToString(),
+                SlotId = entity.SlotId.ToString(),
+                SlotCode = entity.SlotCode,
+                PlateNumber = entity.PlateNumber,
+                Status = entity.Status.ToString(),
+                TotalAmount = entity.TotalAmount,
+                IsHoldExpired = entity.IsHoldExpired(now),
+                HoldExpiresAt = entity.HoldExpiresAt.ToString("o")
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "GetReservationById failed for ReservationId={ReservationId}", request.ReservationId);
+            return new GetReservationResponse { Exists = false };
+        }
+    }
+
+    /// <summary>
+    /// Confirms a pending reservation and extends slot hold until EndTime via gRPC.
+    /// </summary>
+    public override async Task<ConfirmReservationResponse> ConfirmReservation(
+        ConfirmReservationRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ReservationId, out var reservationId))
+        {
+            return new ConfirmReservationResponse { Success = false, Message = "Mã đặt chỗ không hợp lệ." };
+        }
+
+        try
+        {
+            var command = new ConfirmReservationCommand(reservationId, null, IsStaffOrAdmin: true);
+            var result = await _sender.Send(command, context.CancellationToken);
+
+            var slot = await _slotRepository.GetByIdAsync(result.SlotId, context.CancellationToken);
+            if (slot != null)
+            {
+                var slotDto = ParkingSlotDto.From(slot);
+                await _hubContext.Clients.Group($"floor_{slot.FloorId}").SlotStatusChanged(slotDto);
+                await _hubContext.Clients.All.SlotStatusChanged(slotDto);
+            }
+
+            return new ConfirmReservationResponse { Success = true, Message = "Xác nhận đặt chỗ thành công." };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to confirm reservation {ReservationId} via gRPC.", request.ReservationId);
+            return new ConfirmReservationResponse { Success = false, Message = ex.Message };
+        }
+    }
+}

@@ -51,6 +51,23 @@ public static class SessionFeeCalculator
         DateTime exitTimeUtc,
         SessionPricingSnapshot pricing)
     {
+        var detail = CalculateDetailed(entryTimeUtc, exitTimeUtc, pricing);
+        return (detail.TotalMinutes, detail.FeeVnd, detail.FormattedDuration);
+    }
+
+    /// <summary>
+    /// Same calculation as <see cref="Calculate"/>, with each part of the fee so a quote can be explained
+    /// ("first 90 min + 1 hour + 1 night"). <see cref="Calculate"/> delegates here, so both always agree.
+    /// </summary>
+    /// <param name="entryTimeUtc">The UTC timestamp when the vehicle entered.</param>
+    /// <param name="exitTimeUtc">The UTC timestamp when the vehicle exited.</param>
+    /// <param name="pricing">The pricing terms snapshot locked at entry time.</param>
+    /// <returns>The fee and its parts.</returns>
+    public static SessionFeeBreakdown CalculateDetailed(
+        DateTime entryTimeUtc,
+        DateTime exitTimeUtc,
+        SessionPricingSnapshot pricing)
+    {
         var rawMinutes = (int)Math.Max(1, Math.Ceiling((exitTimeUtc - entryTimeUtc).TotalMinutes));
         var hours = rawMinutes / 60;
         var mins = rawMinutes % 60;
@@ -58,7 +75,7 @@ public static class SessionFeeCalculator
 
         if (rawMinutes <= pricing.GraceMinutes)
         {
-            return (rawMinutes, 0, formattedDuration);
+            return SessionFeeBreakdown.Free(rawMinutes, formattedDuration);
         }
 
         var rounding = pricing.RoundingMinutes > 0 ? pricing.RoundingMinutes : 15;
@@ -72,31 +89,48 @@ public static class SessionFeeCalculator
         var extendedBlockPrice = pricing.ExtendedBlockPriceVnd >= 0 ? pricing.ExtendedBlockPriceVnd : 75_000;
         var overnightFee = pricing.OvernightFeeVnd >= 0 ? pricing.OvernightFeeVnd : 50_000;
 
-        long baseDurationFee;
+        long extraHours = 0;
+        long extendedBlocks = 0;
+        // Same branch order as before the split: within the first block wins even when that block is longer than 24h
         if (roundedMinutes <= firstBlockMins)
         {
-            baseDurationFee = firstBlockPrice;
         }
         else if (roundedMinutes <= 1440)
         {
-            var extraHours = (long)Math.Ceiling((roundedMinutes - firstBlockMins) / 60.0);
-            baseDurationFee = firstBlockPrice + extraHours * hourlyPrice;
+            extraHours = (long)Math.Ceiling((roundedMinutes - firstBlockMins) / 60.0);
         }
         else
         {
             // Beyond 24 hours: 24h fee + extendedBlockPrice per extendedBlockMins block
-            var fee24h = firstBlockPrice + (long)Math.Ceiling((1440 - firstBlockMins) / 60.0) * hourlyPrice;
-            var extraBlocks = (long)Math.Ceiling((roundedMinutes - 1440) / (double)extendedBlockMins);
-            baseDurationFee = fee24h + extraBlocks * extendedBlockPrice;
+            extraHours = (long)Math.Ceiling((1440 - firstBlockMins) / 60.0);
+            extendedBlocks = (long)Math.Ceiling((roundedMinutes - 1440) / (double)extendedBlockMins);
         }
 
-        baseDurationFee = ApplyDynamicMultiplier(baseDurationFee, pricing.DynamicMultiplier);
+        var hourlyFee = extraHours * hourlyPrice;
+        var extendedFee = extendedBlocks * extendedBlockPrice;
+        var baseDurationFee = firstBlockPrice + hourlyFee + extendedFee;
+        var timeFee = ApplyDynamicMultiplier(baseDurationFee, pricing.DynamicMultiplier);
 
         // Overnight surcharge for parking durations intersecting overnight windows (e.g. 22:00 to 06:00 Vietnam time)
         var overnightCount = CountOvernightPeriods(entryTimeUtc, exitTimeUtc, pricing.OvernightStart, pricing.OvernightEnd);
-        var totalFee = baseDurationFee + (overnightCount * overnightFee);
+        var overnightTotal = overnightCount * overnightFee;
 
-        return (rawMinutes, totalFee, formattedDuration);
+        return new SessionFeeBreakdown(
+            TotalMinutes: rawMinutes,
+            BilledMinutes: roundedMinutes,
+            FormattedDuration: formattedDuration,
+            GraceApplied: false,
+            FirstBlockFeeVnd: firstBlockPrice,
+            ExtraHours: extraHours,
+            HourlyFeeVnd: hourlyFee,
+            ExtendedBlocks: extendedBlocks,
+            ExtendedFeeVnd: extendedFee,
+            BaseFeeVnd: baseDurationFee,
+            DynamicMultiplier: pricing.DynamicMultiplier > 1.0m ? pricing.DynamicMultiplier : 1.0m,
+            TimeFeeVnd: timeFee,
+            OvernightPeriods: overnightCount,
+            OvernightFeeVnd: overnightTotal,
+            FeeVnd: timeFee + overnightTotal);
     }
 
     /// <summary>
@@ -179,4 +213,34 @@ public static class SessionFeeCalculator
 
         return count;
     }
+}
+
+/// <summary>
+/// Parts of a parking fee computed by <see cref="SessionFeeCalculator.CalculateDetailed"/> (money in whole VND).
+/// <see cref="BaseFeeVnd"/> = first block + hours + extended blocks before dynamic pricing; <see cref="TimeFeeVnd"/> is
+/// that amount after <see cref="DynamicMultiplier"/>; <see cref="FeeVnd"/> = time fee + overnight fee.
+/// </summary>
+public sealed record SessionFeeBreakdown(
+    int TotalMinutes,
+    int BilledMinutes,
+    string FormattedDuration,
+    bool GraceApplied,
+    long FirstBlockFeeVnd,
+    long ExtraHours,
+    long HourlyFeeVnd,
+    long ExtendedBlocks,
+    long ExtendedFeeVnd,
+    long BaseFeeVnd,
+    decimal DynamicMultiplier,
+    long TimeFeeVnd,
+    int OvernightPeriods,
+    long OvernightFeeVnd,
+    long FeeVnd)
+{
+    /// <summary>A stay within the grace period: nothing is charged.</summary>
+    /// <param name="totalMinutes">Parked minutes.</param>
+    /// <param name="formattedDuration">Duration such as '00h 10m'.</param>
+    /// <returns>A breakdown with every amount at 0.</returns>
+    public static SessionFeeBreakdown Free(int totalMinutes, string formattedDuration) =>
+        new(totalMinutes, totalMinutes, formattedDuration, GraceApplied: true, 0, 0, 0, 0, 0, 0, 1.0m, 0, 0, 0, 0);
 }
