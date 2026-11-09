@@ -200,6 +200,10 @@ public static class DotEnv
                     // AES-256 key (base64, 32 bytes) that encrypts face templates in the Parking database
                     Environment.SetEnvironmentVariable("FaceTemplate__EncryptionKey", val);
                     break;
+                case "ATTENDANCE_GEOFENCE_ENABLED":
+                    // true = clock-in/out outside 300 m of the lot goes to manager review (off by default)
+                    Environment.SetEnvironmentVariable("Attendance__GeofenceEnabled", val);
+                    break;
             }
         }
     }

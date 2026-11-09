@@ -74,6 +74,33 @@ public sealed class StaffAttendanceApiTests : ParkingApiTestBase
     }
 
     /// <summary>
+    /// With the geofence switched off, a far-away (or missing) location does not matter: a matched face auto-approves.
+    /// </summary>
+    [Fact]
+    public async Task ClockIn_GeofenceOff_FarAwayMatchedFace_IsAutoApproved()
+    {
+        var scenario = await ArrangeAssignmentAsync();
+        Factory.Clock.Set(scenario.Assignment.StartsAt);
+        Factory.Attendance = new(GeofenceEnabled: false);
+        try
+        {
+            var result = await PostAsync<AssignmentData>(
+                ClockInUrl(scenario.Assignment.Id),
+                new { latitude = 10.0m, longitude = 106.0m, faceImages = new[] { FaceImage } },
+                scenario.Staff);
+
+            result.Status.Should().Be(HttpStatusCode.OK, result.Body);
+            result.Data!.Attendance!.ReviewStatus.Should().Be("AutoApproved");
+            result.Data.Attendance.ClockInOutsideGeofence.Should().BeFalse();
+        }
+        finally
+        {
+            Factory.Attendance = new(GeofenceEnabled: true);
+            ResetFakes();
+        }
+    }
+
+    /// <summary>
     /// Verifies each untrusted face result makes clock-in pending review.
     /// </summary>
     /// <param name="faceCheck">The fake verifier result.</param>

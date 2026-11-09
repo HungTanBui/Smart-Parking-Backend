@@ -38,6 +38,9 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
     /// <summary>Fixed AES key of the face template protector in tests (base64 of 32 bytes).</summary>
     public const string FaceTemplateTestKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
+    /// <summary>Attendance switches seen by the app; tests that change it must restore it.</summary>
+    public SmartParking.Parking.Application.Features.StaffAttendance.AttendanceSettings Attendance { get; set; } = new(GeofenceEnabled: true);
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -52,6 +55,10 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
                     TestConnectionString,
                     b => b.MigrationsAssembly(typeof(ParkingDbContext).Assembly.FullName))
                     .AddInterceptors(new Shifts.ShiftTestData.MissingPositionsInterceptor()));
+
+            // The attendance API tests cover the geofence, so it is on here (off by default); a test may switch it off
+            RemoveAll(services, typeof(SmartParking.Parking.Application.Features.StaffAttendance.AttendanceSettings));
+            services.AddTransient(_ => Attendance);
 
             RemoveAll(services, typeof(ISessionValidator));
             services.AddSingleton<ISessionValidator>(Sessions);
