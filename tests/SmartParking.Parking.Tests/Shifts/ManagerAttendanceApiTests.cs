@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.Features.Shifts;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -394,40 +395,48 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
             // Set clock to 3 hours after the shift ended so aAbsent is Absent and aMissing is MissingClockOut
             Factory.Clock.Set(ids.EndsAt.AddHours(3));
 
-            var all = await GetAsync<List<AttendanceRowDto>>(
+            var all = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=all"),
                 manager);
             all.Status.Should().Be(HttpStatusCode.OK, all.Body);
-            all.Data!.Should().HaveCount(4);
+            all.Data!.Items.Should().HaveCount(4);
+            all.Data.TotalCount.Should().Be(4);
 
-            var pending = await GetAsync<List<AttendanceRowDto>>(
+            var secondPage = await GetAsync<PagedResult<AttendanceRowDto>>(
+                AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=all&page=2&pageSize=3"),
+                manager);
+            secondPage.Data!.Items.Should().ContainSingle();
+            secondPage.Data.TotalPages.Should().Be(2);
+            secondPage.Data.Items[0].AssignmentId.Should().Be(all.Data.Items[3].AssignmentId);
+
+            var pending = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=pending"),
                 manager);
             pending.Status.Should().Be(HttpStatusCode.OK, pending.Body);
-            pending.Data!.Select(r => r.AssignmentId).Should().Equal(ids.Item1);
-            pending.Data![0].ReviewStatus.Should().Be("PendingReview");
+            pending.Data!.Items.Select(r => r.AssignmentId).Should().Equal(ids.Item1);
+            pending.Data!.Items[0].ReviewStatus.Should().Be("PendingReview");
 
-            var late = await GetAsync<List<AttendanceRowDto>>(
+            var late = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=late"),
                 manager);
             late.Status.Should().Be(HttpStatusCode.OK, late.Body);
-            late.Data!.Select(r => r.AssignmentId).Should().Equal(ids.Item2);
-            late.Data![0].IsLate.Should().BeTrue();
-            late.Data![0].LateMinutes.Should().Be(15);
+            late.Data!.Items.Select(r => r.AssignmentId).Should().Equal(ids.Item2);
+            late.Data!.Items[0].IsLate.Should().BeTrue();
+            late.Data!.Items[0].LateMinutes.Should().Be(15);
 
-            var absent = await GetAsync<List<AttendanceRowDto>>(
+            var absent = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=absent"),
                 manager);
             absent.Status.Should().Be(HttpStatusCode.OK, absent.Body);
-            absent.Data!.Select(r => r.AssignmentId).Should().Equal(ids.Item3);
-            absent.Data![0].Phase.Should().Be("Absent");
+            absent.Data!.Items.Select(r => r.AssignmentId).Should().Equal(ids.Item3);
+            absent.Data!.Items[0].Phase.Should().Be("Absent");
 
-            var missing = await GetAsync<List<AttendanceRowDto>>(
+            var missing = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=missing"),
                 manager);
             missing.Status.Should().Be(HttpStatusCode.OK, missing.Body);
-            missing.Data!.Select(r => r.AssignmentId).Should().Equal(ids.Item4);
-            missing.Data![0].Phase.Should().Be("MissingClockOut");
+            missing.Data!.Items.Select(r => r.AssignmentId).Should().Equal(ids.Item4);
+            missing.Data!.Items[0].Phase.Should().Be("MissingClockOut");
         }
         finally
         {
@@ -605,12 +614,12 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
         });
 
         // 1) List pending corrections
-        var list = await GetAsync<List<CorrectionDto>>(
+        var list = await GetAsync<PagedResult<CorrectionDto>>(
             AttendanceUrl(lot.Id, "/corrections?status=Pending"),
             manager);
         list.Status.Should().Be(HttpStatusCode.OK, list.Body);
-        list.Data!.Should().HaveCount(2);
-        list.Data.Should().AllSatisfy(c => c.StaffName.Should().Be(staffName));
+        list.Data!.Items.Should().HaveCount(2);
+        list.Data!.Items.Should().AllSatisfy(c => c.StaffName.Should().Be(staffName));
 
         // 2) Approve first correction -> applies times, writes CorrectionApproved change log, sets Attendance Approved
         var approved = await PostAsync<CorrectionDto>(

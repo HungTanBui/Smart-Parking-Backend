@@ -1,5 +1,6 @@
-using System.Net;
+﻿using System.Net;
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Tests.Infrastructure;
@@ -130,9 +131,9 @@ public class FaceEnrollmentApiTests : ParkingApiTestBase, IDisposable
         var (manager, lotId, staff) = await StaffOnLotAsync();
         (await EnrollAsync(staff)).Status.Should().Be(HttpStatusCode.Created);
 
-        var pending = await GetAsync<List<ManagerFaceData>>(ReviewUrl(lotId), manager);
+        var pending = await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager);
         pending.Status.Should().Be(HttpStatusCode.OK, pending.Body);
-        var row = pending.Data!.Should().ContainSingle(x => x.StaffUserId == staff.UserId).Which;
+        var row = pending.Data!.Items.Should().ContainSingle(x => x.StaffUserId == staff.UserId).Which;
         row.Photos.Should().Equal(Frames[0]);
         row.StaffName.Should().StartWith("Nhân viên");
 
@@ -143,7 +144,7 @@ public class FaceEnrollmentApiTests : ParkingApiTestBase, IDisposable
 
         // Re-enroll: the old template stays in use until the new one is approved, then it is revoked.
         (await EnrollAsync(staff)).Data!.HasApprovedTemplate.Should().BeTrue();
-        var second = (await GetAsync<List<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Single(x => x.StaffUserId == staff.UserId);
+        var second = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Items.Single(x => x.StaffUserId == staff.UserId);
         (await PostAsync<object>($"{ReviewUrl(lotId)}/{second.Id}/approve", new { }, manager)).Status.Should().Be(HttpStatusCode.OK);
 
         var rows = await Factory.WithDbAsync(db => db.FaceEnrollments.Where(x => x.StaffUserId == staff.UserId).ToListAsync());
@@ -157,7 +158,7 @@ public class FaceEnrollmentApiTests : ParkingApiTestBase, IDisposable
     {
         var (manager, lotId, staff) = await StaffOnLotAsync();
         await EnrollAsync(staff);
-        var id = (await GetAsync<List<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Single(x => x.StaffUserId == staff.UserId).Id;
+        var id = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Items.Single(x => x.StaffUserId == staff.UserId).Id;
 
         (await PostAsync<object>($"{ReviewUrl(lotId)}/{id}/reject", new { reason = "" }, manager)).Status
             .Should().Be(HttpStatusCode.BadRequest);
@@ -180,7 +181,7 @@ public class FaceEnrollmentApiTests : ParkingApiTestBase, IDisposable
         var id = await Factory.WithDbAsync(db => db.FaceEnrollments.Where(x => x.StaffUserId == staff.UserId).Select(x => x.Id).SingleAsync());
 
         (await GetAsync<object>(ReviewUrl(lotId), other)).Status.Should().Be(HttpStatusCode.NotFound);
-        (await GetAsync<List<ManagerFaceData>>(ReviewUrl(otherLot.Id), other)).Data.Should().BeEmpty();
+        (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(otherLot.Id), other)).Data!.Items.Should().BeEmpty();
         var approve = await PostAsync<object>($"{ReviewUrl(otherLot.Id)}/{id}/approve", new { }, other);
         approve.Status.Should().Be(HttpStatusCode.NotFound);
         approve.ErrorCode.Should().Be("FACE_ENROLLMENT_NOT_FOUND");
@@ -191,7 +192,7 @@ public class FaceEnrollmentApiTests : ParkingApiTestBase, IDisposable
     {
         var (manager, lotId, staff) = await StaffOnLotAsync();
         await EnrollAsync(staff);
-        var id = (await GetAsync<List<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Single(x => x.StaffUserId == staff.UserId).Id;
+        var id = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Items.Single(x => x.StaffUserId == staff.UserId).Id;
         await PostAsync<object>($"{ReviewUrl(lotId)}/{id}/approve", new { }, manager);
         await EnrollAsync(staff);
 
