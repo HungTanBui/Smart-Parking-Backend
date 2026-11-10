@@ -69,6 +69,9 @@ public interface IParkingSlotRepository
     /// </summary>
     Task<IReadOnlyList<string>> GetCodesIncludingDeletedAsync(Guid lotId, string codePrefix, CancellationToken cancellationToken = default);
 
+    /// <summary>Ghi lại lịch sử thay đổi trạng thái của ô đỗ xe vào DbContext.</summary>
+    Task AddStatusHistoryAsync(SlotStatusHistory history, CancellationToken cancellationToken = default);
+
     /// <summary>Cập nhật thông tin thực thể ô đỗ xe vào DbContext.</summary>
     Task UpdateAsync(ParkingSlot slot, CancellationToken cancellationToken = default);
 

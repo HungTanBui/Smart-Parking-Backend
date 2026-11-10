@@ -78,6 +78,7 @@ public static class DependencyInjection
         });
 
         services.Configure<MailSettings>(configuration.GetSection(MailSettings.SectionName));
+        services.Configure<VatInvoiceSettings>(configuration.GetSection(VatInvoiceSettings.SectionName));
 
         services.AddScoped<IVnpayService, VnpayService>();
         services.AddScoped<IPayosService, PayosService>();
@@ -86,6 +87,12 @@ public static class DependencyInjection
         services.AddScoped<IWalletEmailService, WalletEmailService>();
         services.AddScoped<IWalletSmsService, WalletSmsService>();
         services.AddSingleton<IWalletQrService, WalletQrService>();
+
+        // Receipt & Electronic VAT Invoice Services
+        services.AddSingleton<INumberToWordsConverter, VietnameseNumberToWordsConverter>();
+        services.AddScoped<IReceiptHtmlRenderer, ReceiptHtmlRenderer>();
+        services.AddScoped<IVatInvoiceHtmlRenderer, VatInvoiceHtmlRenderer>();
+        services.AddScoped<IVatInvoiceEmailService, VatInvoiceEmailService>();
 
         // gRPC Client to Parking Service (:5102)
         var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5102";

@@ -40,6 +40,9 @@ public static class PersistenceDependencyInjection
 
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IWalletRepository, WalletRepository>();
+        services.AddScoped<IReceiptRepository, ReceiptRepository>();
+        services.AddScoped<IVatInvoiceRepository, VatInvoiceRepository>();
+        services.AddScoped<IInvoiceAuditLogRepository, InvoiceAuditLogRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         return services;

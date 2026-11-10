@@ -159,13 +159,19 @@ public class ParkingSlotRepository : IParkingSlotRepository
     public async Task<IReadOnlyList<SlotStatusHistory>> GetStatusHistoryOfLotAsync(
         Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
     {
-        var lotSlotIds = _context.ParkingSlots.IgnoreQueryFilters()
+        var slotIds = await _context.ParkingSlots.IgnoreQueryFilters()
             .Where(s => s.ParkingLotId == lotId)
-            .Select(s => s.Id);
+            .Select(s => s.Id)
+            .ToListAsync(cancellationToken);
+
+        if (slotIds.Count == 0)
+        {
+            return Array.Empty<SlotStatusHistory>();
+        }
 
         return await _context.SlotStatusHistories
             .AsNoTracking()
-            .Where(h => h.ChangedAt >= fromUtc && h.ChangedAt < toUtc && lotSlotIds.Contains(h.SlotId))
+            .Where(h => h.ChangedAt >= fromUtc && h.ChangedAt < toUtc && slotIds.Contains(h.SlotId))
             .OrderBy(h => h.ChangedAt)
             .ThenBy(h => h.Id)
             .ToListAsync(cancellationToken);
@@ -256,6 +262,12 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .Where(x => x.ParkingLotId == lotId && x.SlotCode.StartsWith(codePrefix))
             .Select(x => x.SlotCode)
             .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Ghi lại lịch sử thay đổi trạng thái của ô đỗ xe vào DbContext.</summary>
+    public async Task AddStatusHistoryAsync(SlotStatusHistory history, CancellationToken cancellationToken = default)
+    {
+        await _context.SlotStatusHistories.AddAsync(history, cancellationToken);
     }
 
     /// <summary>Cập nhật thông tin thực thể ô đỗ xe vào DbContext.</summary>

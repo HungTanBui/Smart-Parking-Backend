@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 
@@ -12,9 +13,9 @@ public record PaymentTransactionDto(
     string? OrderReferenceId,
     Guid? UserId,
     decimal Amount,
-    PaymentMethod PaymentMethod,
-    PaymentType PaymentType,
-    PaymentStatus Status,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))] PaymentMethod PaymentMethod,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))] PaymentType PaymentType,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))] PaymentStatus Status,
     string OrderInfo,
     string? VnpayTransactionNo,
     string? BankCode,

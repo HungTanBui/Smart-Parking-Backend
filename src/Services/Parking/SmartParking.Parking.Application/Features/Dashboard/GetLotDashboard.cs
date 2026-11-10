@@ -67,8 +67,8 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
         var from = request.From ?? to.AddDays(-(DefaultDays - 1));
 
         // [from 00:00, to + 1 day 00:00) Vietnam time, in UTC
-        var fromUtc = from.ToDateTime(TimeOnly.MinValue) - VietnamOffset;
-        var toUtc = to.AddDays(1).ToDateTime(TimeOnly.MinValue) - VietnamOffset;
+        var fromUtc = DateTime.SpecifyKind(from.ToDateTime(TimeOnly.MinValue) - VietnamOffset, DateTimeKind.Utc);
+        var toUtc = DateTime.SpecifyKind(to.AddDays(1).ToDateTime(TimeOnly.MinValue) - VietnamOffset, DateTimeKind.Utc);
 
         var slots = (await _slots.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
         var floors = await _floors.GetByLotAsync(lot.Id, cancellationToken);

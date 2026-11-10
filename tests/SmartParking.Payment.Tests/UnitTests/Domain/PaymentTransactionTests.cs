@@ -240,4 +240,25 @@ public class PaymentTransactionTests
         transaction.FailureReason.Should().Be("Expired timeout");
         transaction.UpdatedAt.Should().NotBeNull();
     }
+
+    [Fact]
+    public void PaymentTransactionDto_ShouldSerializeEnumsAsStrings()
+    {
+        // Arrange
+        var transaction = PaymentTransaction.Create("TXN_123", 25000m, "Test", PaymentMethod.Vnpay, PaymentType.BookingDeposit);
+        transaction.MarkAsCompleted("VNP123", "NCB", "123", "ATM", "00", DateTime.UtcNow);
+        var dto = SmartParking.Payment.Application.DTOs.PaymentTransactionDto.FromEntity(transaction);
+
+        // Act
+        var options = new System.Text.Json.JsonSerializerOptions
+        {
+            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+        };
+        var json = System.Text.Json.JsonSerializer.Serialize(dto, options);
+
+        // Assert
+        json.Should().Contain("\"status\":\"Completed\"");
+        json.Should().Contain("\"paymentMethod\":\"Vnpay\"");
+        json.Should().Contain("\"paymentType\":\"BookingDeposit\"");
+    }
 }

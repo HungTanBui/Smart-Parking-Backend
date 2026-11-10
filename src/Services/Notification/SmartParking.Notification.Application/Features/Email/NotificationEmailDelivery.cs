@@ -70,17 +70,48 @@ public static partial class NotificationEmailTemplate
         var link = notification.LinkUrl == null ? null : appBaseUrl.TrimEnd('/') + notification.LinkUrl;
         var button = link == null
             ? string.Empty
-            : $"""<p><a href="{WebUtility.HtmlEncode(link)}" style="background:#1e3a8a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Mở trong ứng dụng</a></p>""";
+            : $"""
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 10px;">
+                  <tr>
+                    <td style="border-radius:8px;background:#059669;">
+                      <a href="{WebUtility.HtmlEncode(link)}" style="display:inline-block;padding:12px 26px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px;letter-spacing:0.2px;">Mở trong ứng dụng</a>
+                    </td>
+                  </tr>
+                </table>
+              """;
 
         var html = $"""
             <!DOCTYPE html>
-            <html lang="vi"><body style="font-family:Arial,sans-serif;color:#0f172a">
-            <p>Xin chào <strong>{name}</strong>,</p>
-            <h2 style="font-size:18px">{title}</h2>
-            <p style="white-space:pre-line">{body}</p>
-            {button}
-            <p style="color:#64748b;font-size:12px">Bạn có thể tắt email thông báo trong Hồ sơ &gt; Thông báo.</p>
-            </body></html>
+            <html lang="vi">
+            <head>
+              <meta charset="UTF-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            </head>
+            <body style="margin:0;padding:24px 12px;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.05);">
+                <tr>
+                  <td style="background:linear-gradient(135deg, #059669 0%, #1e3a8a 100%);padding:24px 28px;text-align:left;">
+                    <div style="font-size:11px;font-weight:700;color:#a7f3d0;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">SPACEIN SMART PARKING</div>
+                    <div style="font-size:20px;font-weight:800;color:#ffffff;letter-spacing:-0.3px;">Hệ Thống Đỗ Xe Thông Minh</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:28px 28px 20px;">
+                    <p style="font-size:15px;color:#334155;margin:0 0 16px;">Xin chào <strong style="color:#0f172a;">{name}</strong>,</p>
+                    <h2 style="font-size:18px;font-weight:800;color:#0f172a;margin:0 0 12px;line-height:1.4;">{title}</h2>
+                    <div style="font-size:14px;color:#475569;line-height:1.6;white-space:pre-line;background:#f8fafc;padding:16px;border-radius:10px;border-left:3px solid #059669;margin-bottom:20px;">{body}</div>
+                    {button}
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:16px 28px 24px;border-top:1px solid #f1f5f9;background:#fafafa;text-align:center;">
+                    <p style="margin:0 0 6px;font-size:12px;color:#64748b;">Hotline hỗ trợ 24/7: <strong style="color:#0f172a;">1900 8888</strong> | Email: <a href="mailto:support@smartparking.vn" style="color:#059669;text-decoration:none;">support@smartparking.vn</a></p>
+                    <p style="margin:0;font-size:11px;color:#94a3b8;">Bạn có thể tắt email thông báo trong Hồ sơ &gt; Thông báo.</p>
+                  </td>
+                </tr>
+              </table>
+            </body>
+            </html>
             """;
         var text = $"Xin chào {recipient.FullName},\n\n{StripMarkers(notification.Title)}\n{StripMarkers(notification.Body)}\n" +
                    (link == null ? string.Empty : $"\n{link}\n") +

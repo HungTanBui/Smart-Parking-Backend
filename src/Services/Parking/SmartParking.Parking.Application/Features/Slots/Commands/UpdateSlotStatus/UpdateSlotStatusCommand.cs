@@ -121,6 +121,7 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
                     request.PlateNumber
                 );
                 slot.StatusHistories.Add(safetySwitchHistory);
+                await _slotRepository.AddStatusHistoryAsync(safetySwitchHistory, cancellationToken);
             }
             else if (slot.IsInUse && request.NewStatus is SlotStatus.Maintenance or SlotStatus.Unavailable)
             {
@@ -140,6 +141,7 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
                     request.PlateNumber
                 );
                 slot.StatusHistories.Add(history);
+                await _slotRepository.AddStatusHistoryAsync(history, cancellationToken);
             }
 
             await _slotRepository.UpdateAsync(slot, cancellationToken);

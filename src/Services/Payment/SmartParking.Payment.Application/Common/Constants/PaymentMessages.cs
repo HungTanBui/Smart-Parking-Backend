@@ -91,4 +91,32 @@ public static class PaymentMessages
     public const string RecipientNotFound = "Không tìm thấy người dùng nhận tiền trong hệ thống.";
     public const string InvalidQrCode = "Mã QR ví không hợp lệ hoặc không đúng định dạng.";
     public const string ReceiverPhoneOrIdRequired = "Vui lòng nhập số điện thoại hoặc chọn người nhận.";
+
+    // ==========================================
+    // Receipt & VAT Invoice Messages
+    // ==========================================
+    public const string ReceiptCreatedSuccess = "Biên nhận thanh toán đã được tạo thành công.";
+    public const string ReceiptCancelledSuccess = "Biên nhận thanh toán đã được hủy bỏ thành công.";
+    public const string ReceiptRetrievedSuccess = "Lấy thông tin biên lai thanh toán thành công.";
+    public const string VatInvoiceCreatedSuccess = "Phát hành hóa đơn VAT thành công.";
+    public const string VatInvoiceRetrievedSuccess = "Lấy thông tin hóa đơn VAT thành công.";
+    public const string InvoiceAuditsRetrievedSuccess = "Lấy danh sách log kiểm toán hóa đơn thành công.";
+    public const string InvoiceAuditRecordedSuccess = "Đã ghi nhận log kiểm toán chứng từ thành công.";
+    public const string VatInvoiceEmailSentSuccess = "Hóa đơn điện tử VAT đã được gửi thành công đến email người mua.";
+
+    public const string PaymentNotCompleted = "Giao dịch thanh toán chưa hoàn tất thành công, không thể xuất biên lai hoặc hóa đơn VAT.";
+    public const string ReceiptNotFound = "Không tìm thấy biên lai thanh toán cho giao dịch này.";
+    public const string ReceiptAlreadyCancelled = "Biên nhận thanh toán này đã bị hủy bỏ trước đó.";
+    public const string CancellationReasonRequired = "Lý do hủy biên nhận không được để trống (tối thiểu 5 ký tự).";
+    public const string AuditActionRequired = "Hành động kiểm toán không được để trống.";
+    public const string AuditDetailsRequired = "Chi tiết kiểm toán không được để trống.";
+    public const string VatInvoiceNotFound = "Không tìm thấy hóa đơn VAT cho giao dịch này.";
+    public const string VatInvoiceAlreadyIssued = "Giao dịch thanh toán này đã được phát hành hóa đơn VAT trước đó.";
+    public const string BuyerCompanyNameRequired = "Tên công ty/đơn vị mua hàng không được để trống.";
+    public const string BuyerTaxCodeRequired = "Mã số thuế bên mua không được để trống.";
+    public const string BuyerTaxCodeInvalid = "Mã số thuế không hợp lệ. Mã số thuế phải gồm 10 hoặc 13 chữ số (ví dụ: 0312345678 hoặc 0312345678-001).";
+    public const string BuyerAddressRequired = "Địa chỉ công ty bên mua không được để trống.";
+    public const string BuyerEmailRequired = "Email nhận hóa đơn không được để trống.";
+    public const string BuyerEmailInvalid = "Định dạng email nhận hóa đơn không hợp lệ.";
+    public const string VatRateInvalid = "Thuế suất VAT không hợp lệ (phải từ 0 đến 1, ví dụ 0.08 hoặc 0.10).";
 }
