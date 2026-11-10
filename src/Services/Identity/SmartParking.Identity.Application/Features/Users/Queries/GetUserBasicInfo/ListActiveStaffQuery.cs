@@ -27,7 +27,7 @@ public class ListActiveStaffHandler : IRequestHandler<ListActiveStaffQuery, IRea
         return users
             .Where(u => u.RoleId == Roles.StaffId && u.Status)
             .OrderBy(u => u.FullName)
-            .Select(u => new UserBasicInfo(u.UserId, u.FullName, u.PhoneNumber, u.Status, Roles.Staff))
+            .Select(u => new UserBasicInfo(u.UserId, u.FullName, u.PhoneNumber, u.Status, Roles.Staff, u.Email))
             .ToList();
     }
 }

@@ -3,6 +3,7 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 
@@ -28,15 +29,25 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     private readonly IReservationRepository _reservationRepository;
     private readonly IParkingSlotRepository _slotRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly INotificationSender _notifications;
 
+    /// <summary>
+    /// Creates the handler.
+    /// </summary>
+    /// <param name="reservationRepository">Reservations.</param>
+    /// <param name="slotRepository">Slots.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     public CancelReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotRepository slotRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        INotificationSender notifications)
     {
         _reservationRepository = reservationRepository;
         _slotRepository = slotRepository;
         _unitOfWork = unitOfWork;
+        _notifications = notifications;
     }
 
     /// <summary>
@@ -72,6 +83,7 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _notifications.SendAsync(ReservationNotifications.Cancelled(reservation), cancellationToken);
 
         return ReservationDto.FromEntity(reservation);
     }

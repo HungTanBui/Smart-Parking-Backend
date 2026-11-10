@@ -25,21 +25,39 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
     private readonly IPaymentStatusClient _payments;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<ConfirmReservationPaymentCommandHandler> _logger;
+    private readonly INotificationSender _notifications;
 
+    /// <summary>
+    /// Creates the handler.
+    /// </summary>
+    /// <param name="reservationRepository">Reservations.</param>
+    /// <param name="slotRepository">Slots.</param>
+    /// <param name="payments">Payment Service client.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     public ConfirmReservationPaymentCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotRepository slotRepository,
         IPaymentStatusClient payments,
         IUnitOfWork unitOfWork,
-        ILogger<ConfirmReservationPaymentCommandHandler> logger)
+        ILogger<ConfirmReservationPaymentCommandHandler> logger,
+        INotificationSender notifications)
     {
         _reservationRepository = reservationRepository;
         _slotRepository = slotRepository;
         _payments = payments;
         _unitOfWork = unitOfWork;
         _logger = logger;
+        _notifications = notifications;
     }
 
+    /// <summary>
+    /// Confirms the reservation when Payment reports it paid in full, then notifies the owner.
+    /// </summary>
+    /// <param name="request">The command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The resulting DTO.</returns>
     public async Task<ReservationDto> Handle(ConfirmReservationPaymentCommand request, CancellationToken cancellationToken)
     {
         var reservation = await _reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken);
@@ -88,6 +106,8 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
             throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_EXPIRED_PAID, ErrorCodes.CODE_RESERVATION_EXPIRED_PAID);
         }
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        // Only this path changes Pending to Confirmed; the already-confirmed early return sends nothing.
+        await _notifications.SendAsync(ReservationNotifications.Confirmed(reservation), cancellationToken);
         return ReservationDto.FromEntity(reservation);
     }
 }

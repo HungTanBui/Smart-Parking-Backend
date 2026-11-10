@@ -9,6 +9,8 @@ using SmartParking.Parking.Domain.Interfaces;
 using System.Reflection;
 using Xunit;
 
+using SmartParking.Parking.Application.Interfaces;
+
 namespace SmartParking.Parking.Tests.Reservations;
 
 /// <summary>
@@ -20,6 +22,7 @@ public class CreatePendingReservationHandlerTests
     private readonly Mock<IParkingSlotRepository> _slotRepoMock = new();
     private readonly Mock<ILotPricingRepository> _pricingRepoMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
+    private readonly Mock<INotificationSender> _notificationsMock = new();
     private readonly CreatePendingReservationCommandHandler _handler;
 
     public CreatePendingReservationHandlerTests()
@@ -28,7 +31,8 @@ public class CreatePendingReservationHandlerTests
             _reservationRepoMock.Object,
             _slotRepoMock.Object,
             _pricingRepoMock.Object,
-            _unitOfWorkMock.Object);
+            _unitOfWorkMock.Object,
+            _notificationsMock.Object);
     }
 
     [Fact]
@@ -87,6 +91,11 @@ public class CreatePendingReservationHandlerTests
         slot.CurrentPlateNumber.Should().Be("51A-12345");
         slot.ReservedUntil.Should().BeAfter(now.AddMinutes(14));
 
+        _notificationsMock.Verify(n => n.SendAsync(
+            It.Is<NotificationMessage>(m => m.UserId == userId && m.Category == "Booking" && m.SendEmail
+                && m.DedupKey == $"reservation:{result.Id}:created" && !m.Body.Contains("51A") && m.Body.Contains("**15 phút**")
+                && m.LinkUrl == "/booking?tab=history"),
+            It.IsAny<CancellationToken>()), Times.Once);
         _slotRepoMock.Verify(s => s.UpdateAsync(slot, It.IsAny<CancellationToken>()), Times.Once);
         _reservationRepoMock.Verify(r => r.AddAsync(It.IsAny<Reservation>(), It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);

@@ -8,6 +8,7 @@ using SmartParking.Session.Infrastructure.ExternalServices.Vision;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Session.Infrastructure.Storage;
 using SmartParking.Session.Persistence;
+using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Vehicle;
 
@@ -92,6 +93,11 @@ public static class DependencyInjection
         services.AddScoped<IParkingLotGrpcGateway, ParkingLotGrpcGateway>();
         services.AddScoped<ILotPricingGateway, LotPricingGrpcGateway>();
         services.AddScoped<IVehicleGrpcGateway, VehicleGrpcGateway>();
+
+        // Check-in/out notifications go to Notification Service (:5109); the channel connects lazily, so startup never waits on it.
+        var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
+        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
+        services.AddScoped<INotificationSender, NotificationGrpcSender>();
 
         return services;
     }

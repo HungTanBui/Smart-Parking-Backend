@@ -14,6 +14,7 @@
       - ReverseProxy__Clusters__vehicle-cluster__Destinations__vehicle__Address=http://vehicle-service:5003
       - ReverseProxy__Clusters__session-cluster__Destinations__session__Address=http://session-service:5004
       - ReverseProxy__Clusters__payment-cluster__Destinations__payment__Address=http://payment-service:5007
+      - ReverseProxy__Clusters__notification-cluster__Destinations__notification__Address=http://notification-service:5009
       - ReverseProxy__Clusters__assistant-cluster__Destinations__assistant__Address=${ASSISTANT_URL:-http://host.docker.internal:5006}
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -23,6 +24,7 @@
       - vehicle-service
       - session-service
       - payment-service
+      - notification-service
     networks:
       - smartparking-net
 
@@ -33,7 +35,7 @@
       dockerfile: src/Services/Identity/SmartParking.Identity.API/Dockerfile
     ports:
       - "5001:5001"   # REST
-      - "5101:5101"   # gRPC
+      - "127.0.0.1:5101:5101"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
       # appsettings binds to localhost, which is unreachable through the port mapping
@@ -84,6 +86,7 @@
       - GoongMaps__EnableFallback=${GOONG_ENABLE_FALLBACK:-true}
       - GrpcServices__IdentityUrl=http://identity-service:5101
       - GrpcServices__PaymentUrl=http://payment-service:5107
+      - GrpcServices__NotificationUrl=http://notification-service:5109
     depends_on:
       - sqlserver
       - redis
@@ -136,6 +139,7 @@
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__VehicleUrl=http://vehicle-service:5103
+      - GrpcServices__NotificationUrl=http://notification-service:5109
       - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
       - VisionService__ApiKey=${VISION_API_KEY:-}
       - SupabaseSettings__Url=${SUPABASE_URL:-}
@@ -178,6 +182,34 @@
     depends_on:
       - sqlserver
       - redis
+    networks:
+      - smartparking-net
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: src/Services/Notification/SmartParking.Notification.API/Dockerfile
+    ports:
+      - "5009:5009"   # REST + SignalR hub
+    expose:
+      - "5109"        # gRPC: internal network only, never published to the host
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - Kestrel__Endpoints__Http__Url=http://+:5009
+      - Kestrel__Endpoints__gRpc__Url=http://+:5109
+      - ConnectionStrings__NotificationDb=Server=sqlserver;Database=SmartParking_Notification;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379
+      - JwtSettings__Secret=${JWT_SECRET}
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - GrpcServices__IdentityUrl=http://identity-service:5101
+      - Notification__AppBaseUrl=${NOTIFICATION_APP_BASE_URL:-http://localhost:5173}
+      - Notification__RetentionDays=${NOTIFICATION_RETENTION_DAYS:-90}
+      - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL}
+      - MailSettings__Password=${MAIL_PASSWORD}
+    depends_on:
+      - sqlserver
+      - redis
+      - identity-service
     networks:
       - smartparking-net
 
