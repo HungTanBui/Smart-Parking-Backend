@@ -18,14 +18,26 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
     private readonly ISessionImageStorage _imageStorage;
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
     private readonly IVehicleGrpcGateway _vehicleGateway;
+    private readonly INotificationSender _notifications;
 
+    /// <summary>
+    /// Creates the handler.
+    /// </summary>
+    /// <param name="sessionRepository">Sessions.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="imageStorage">Image storage.</param>
+    /// <param name="parkingLotGateway">Parking gRPC gateway.</param>
+    /// <param name="vehicleGateway">Vehicle gRPC gateway.</param>
+    /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     public ConfirmCheckInCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
         ISessionImageStorage imageStorage,
         IParkingLotGrpcGateway parkingLotGateway,
-        IVehicleGrpcGateway vehicleGateway)
+        IVehicleGrpcGateway vehicleGateway,
+        INotificationSender notifications)
     {
+        _notifications = notifications;
         _sessionRepository = sessionRepository;
         _unitOfWork = unitOfWork;
         _imageStorage = imageStorage;
@@ -33,6 +45,12 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
         _vehicleGateway = vehicleGateway;
     }
 
+    /// <summary>
+    /// Opens a session, occupies the slot and notifies the registered owner after commit.
+    /// </summary>
+    /// <param name="request">The command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The resulting DTO.</returns>
     public async Task<ParkingSessionDto> Handle(ConfirmCheckInCommand request, CancellationToken cancellationToken)
     {
         var normalizedPlate = LicensePlateNormalizer.Normalize(request.LicensePlate);
@@ -124,6 +142,11 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
 
         await _sessionRepository.AddAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (SessionNotifications.CheckedIn(session) is { } notification)
+        {
+            await _notifications.SendAsync(notification, cancellationToken);
+        }
 
         return ParkingSessionDto.From(session);
     }

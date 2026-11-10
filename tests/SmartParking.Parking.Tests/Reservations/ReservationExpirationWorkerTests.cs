@@ -31,6 +31,7 @@ public class ReservationExpirationWorkerTests
     private readonly Mock<IParkingHubClient> _clientProxyMock = new();
     private readonly Mock<ILogger<ReservationExpirationWorker>> _loggerMock = new();
     private readonly Mock<IPaymentStatusClient> _paymentsMock = new(); // default: no payment found
+    private readonly Mock<INotificationSender> _notificationsMock = new();
     private readonly ReservationExpirationWorker _worker;
 
     public ReservationExpirationWorkerTests()
@@ -43,6 +44,7 @@ public class ReservationExpirationWorkerTests
         _serviceProviderMock.Setup(sp => sp.GetService(typeof(IUnitOfWork))).Returns(_unitOfWorkMock.Object);
         _serviceProviderMock.Setup(sp => sp.GetService(typeof(IHubContext<ParkingHub, IParkingHubClient>))).Returns(_hubContextMock.Object);
         _serviceProviderMock.Setup(sp => sp.GetService(typeof(IPaymentStatusClient))).Returns(_paymentsMock.Object);
+        _serviceProviderMock.Setup(sp => sp.GetService(typeof(INotificationSender))).Returns(_notificationsMock.Object);
 
         _hubContextMock.Setup(h => h.Clients).Returns(_hubClientsMock.Object);
         _hubClientsMock.Setup(c => c.Group(It.IsAny<string>())).Returns(_clientProxyMock.Object);
@@ -111,6 +113,24 @@ public class ReservationExpirationWorkerTests
         _slotRepoMock.Verify(s => s.UpdateAsync(slot, It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         _clientProxyMock.Verify(c => c.SlotStatusChanged(It.IsAny<ParkingSlotDto>()), Times.Exactly(2)); // Floor group + All
+        _notificationsMock.Verify(n => n.SendAsync(
+            It.Is<NotificationMessage>(m => m.DedupKey == $"reservation:{reservation.Id}:expired" && m.UserId == userId && !m.Body.Contains("51A") && m.LinkUrl == null),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProcessExpiredReservationsAsync_WhenSaveFails_ShouldNotNotify()
+    {
+        // Arrange
+        ExpiredHoldOnReservedSlot();
+        _unitOfWorkMock.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("db down"));
+
+        // Act
+        var act = () => _worker.ProcessExpiredReservationsAsync(CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        _notificationsMock.Verify(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private (Reservation Reservation, ParkingSlot Slot) ExpiredHoldOnReservedSlot(int holdMinutes = -1)
@@ -145,6 +165,8 @@ public class ReservationExpirationWorkerTests
         reservation.Status.Should().Be(ReservationStatus.Confirmed);
         slot.Status.Should().Be(SlotStatus.Reserved);
         slot.ReservedUntil.Should().Be(reservation.EndTime);
+        _notificationsMock.Verify(n => n.SendAsync(
+            It.Is<NotificationMessage>(m => m.DedupKey == $"reservation:{reservation.Id}:confirmed"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

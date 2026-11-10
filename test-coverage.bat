@@ -43,6 +43,12 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b %ERRORLEVEL%
 )
 
+dotnet test tests/SmartParking.Notification.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Notification -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Co test case trong SmartParking.Notification.Tests that bai!
+    exit /b %ERRORLEVEL%
+)
+
 echo.
 echo [3/3] Dang tao bao cao HTML truc quan (ReportGenerator)...
 set REPORTGEN_EXE=reportgenerator

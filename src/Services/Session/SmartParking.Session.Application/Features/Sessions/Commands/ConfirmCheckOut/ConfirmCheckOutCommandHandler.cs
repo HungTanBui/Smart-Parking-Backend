@@ -18,19 +18,36 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISessionImageStorage _imageStorage;
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
+    private readonly INotificationSender _notifications;
 
+    /// <summary>
+    /// Creates the handler.
+    /// </summary>
+    /// <param name="sessionRepository">Sessions.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="imageStorage">Image storage.</param>
+    /// <param name="parkingLotGateway">Parking gRPC gateway.</param>
+    /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     public ConfirmCheckOutCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
         ISessionImageStorage imageStorage,
-        IParkingLotGrpcGateway parkingLotGateway)
+        IParkingLotGrpcGateway parkingLotGateway,
+        INotificationSender notifications)
     {
+        _notifications = notifications;
         _sessionRepository = sessionRepository;
         _unitOfWork = unitOfWork;
         _imageStorage = imageStorage;
         _parkingLotGateway = parkingLotGateway;
     }
 
+    /// <summary>
+    /// Completes the session, releases the slot, then notifies the registered owner.
+    /// </summary>
+    /// <param name="request">The command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The resulting DTO.</returns>
     public async Task<ParkingSessionDto> Handle(ConfirmCheckOutCommand request, CancellationToken cancellationToken)
     {
         Domain.Entities.ParkingSession? session = null;
@@ -121,6 +138,12 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             session.ParkingLotId,
             session.Id,
             cancellationToken);
+
+        // Notify last so a slow or failing send never delays freeing the slot on the live map.
+        if (SessionNotifications.CheckedOut(session) is { } notification)
+        {
+            await _notifications.SendAsync(notification, cancellationToken);
+        }
 
         return ParkingSessionDto.From(session);
     }

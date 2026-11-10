@@ -7,6 +7,7 @@ using SmartParking.Parking.Infrastructure.Identity;
 using SmartParking.Parking.Infrastructure.Notifications;
 using SmartParking.Parking.Persistence;
 using SmartParking.Shared.Grpc.Identity;
+using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.Payment;
 
 namespace SmartParking.Parking.Infrastructure;
@@ -53,6 +54,11 @@ public static class DependencyInjection
         var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
         services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(GrpcChannel.ForAddress(paymentGrpcUrl)));
         services.AddScoped<IPaymentStatusClient, Payment.PaymentStatusGrpcClient>();
+
+        // Booking notifications go to Notification Service over gRPC (:5109); the channel connects lazily, so startup never waits on it.
+        var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
+        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
+        services.AddScoped<INotificationSender, NotificationGrpcSender>();
         // Memory Cache cho ETA Geo-bucket
         services.AddMemoryCache();
 

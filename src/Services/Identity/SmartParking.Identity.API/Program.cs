@@ -28,6 +28,7 @@ builder.Services.AddApplication();
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<InternalPortInterceptor>();
 });
 
 // =============================================

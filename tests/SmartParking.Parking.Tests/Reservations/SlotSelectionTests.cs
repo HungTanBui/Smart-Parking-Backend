@@ -27,7 +27,8 @@ public class SlotSelectionTests
     private readonly DateTime _end = DateTime.UtcNow.AddHours(3);
 
     private CreatePendingReservationCommandHandler CreateHandler() =>
-        new(_reservationRepoMock.Object, _slotRepoMock.Object, _pricingRepoMock.Object, _unitOfWorkMock.Object);
+        new(_reservationRepoMock.Object, _slotRepoMock.Object, _pricingRepoMock.Object, _unitOfWorkMock.Object,
+            new Mock<SmartParking.Parking.Application.Interfaces.INotificationSender>().Object);
 
     private ParkingSlot NewSlot(string code) =>
         ParkingSlot.Create(_lotId, Guid.NewGuid(), Guid.NewGuid(), code, 1, 0, 0, 0, 0);

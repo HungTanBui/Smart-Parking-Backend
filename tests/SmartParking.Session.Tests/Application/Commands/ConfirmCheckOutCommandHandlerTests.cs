@@ -20,6 +20,7 @@ public class ConfirmCheckOutCommandHandlerTests
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
     private readonly Mock<ISessionImageStorage> _imageStorageMock = new();
     private readonly Mock<IParkingLotGrpcGateway> _parkingLotGatewayMock = new();
+    private readonly Mock<INotificationSender> _notificationsMock = new();
     private readonly ConfirmCheckOutCommandHandler _handler;
 
     /// <summary>
@@ -31,7 +32,8 @@ public class ConfirmCheckOutCommandHandlerTests
             _sessionRepositoryMock.Object,
             _unitOfWorkMock.Object,
             _imageStorageMock.Object,
-            _parkingLotGatewayMock.Object);
+            _parkingLotGatewayMock.Object,
+            _notificationsMock.Object);
     }
 
     /// <summary>
@@ -98,6 +100,70 @@ public class ConfirmCheckOutCommandHandlerTests
         _sessionRepositoryMock.Verify(r => r.UpdateAsync(session, It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         _parkingLotGatewayMock.Verify(g => g.ReleaseSlotAsync(session.SlotId, session.SlotCode, session.ParkingLotId, session.Id, It.IsAny<CancellationToken>()), Times.Once);
+        // Walk-in vehicle without a registered owner: nobody to notify.
+        _notificationsMock.Verify(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Tests that the registered owner is notified once the checkout is saved.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenVehicleHasOwner_ShouldNotifyOwnerWithoutPlate()
+    {
+        // Arrange
+        var ownerId = Guid.NewGuid();
+        var session = ParkingSession.CreateCheckIn(
+            id: Guid.NewGuid(), parkingLotId: Guid.NewGuid(), slotId: Guid.NewGuid(), slotCode: "G-A01",
+            entryLicensePlate: "51K-882.99", entryFullImagePath: "e.jpg", entryCroppedPlatePath: null,
+            entryConfidence: 95.0, entryAutoAccepted: true, pricing: SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: DateTime.UtcNow.AddMinutes(-60));
+        _sessionRepositoryMock.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: session.Id, EntryLicensePlate: null, ExitLicensePlate: "51K-882.99", AssignedSlot: null,
+            Confidence: 95.0, TotalFeeVnd: 30_000, FullImageBytes: null, FullImageContentType: null,
+            CroppedPlateDataUrl: null, ParkingLotId: null, StaffUserId: Guid.NewGuid(), StaffName: "Staff");
+
+        // Act
+        await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        _notificationsMock.Verify(n => n.SendAsync(
+            It.Is<NotificationMessage>(m => m.UserId == ownerId && m.DedupKey == $"session:{session.Id}:checkout"
+                && m.SendEmail && !m.Body.Contains("882") && m.Body.Contains("**G-A01**") && m.Body.Contains("30") && m.LinkUrl == null),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// Tests that the owner is notified only after the checkout is saved and the slot is released.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenVehicleHasOwner_ShouldNotifyAfterCommitAndSlotRelease()
+    {
+        // Arrange
+        var session = ParkingSession.CreateCheckIn(
+            id: Guid.NewGuid(), parkingLotId: Guid.NewGuid(), slotId: Guid.NewGuid(), slotCode: "G-A01",
+            entryLicensePlate: "51K-882.99", entryFullImagePath: "e.jpg", entryCroppedPlatePath: null,
+            entryConfidence: 95.0, entryAutoAccepted: true, pricing: SessionPricingSnapshot.Default,
+            ownerUserId: Guid.NewGuid(), entryTimeUtc: DateTime.UtcNow.AddMinutes(-60));
+        _sessionRepositoryMock.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
+        var calls = new List<string>();
+        _unitOfWorkMock.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => calls.Add("commit")).ReturnsAsync(1);
+        _parkingLotGatewayMock.Setup(g => g.ReleaseSlotAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("release")).ReturnsAsync((ReleaseSlotResult)null!);
+        _notificationsMock.Setup(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("notify")).Returns(Task.CompletedTask);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: session.Id, EntryLicensePlate: null, ExitLicensePlate: "51K-882.99", AssignedSlot: null,
+            Confidence: 95.0, TotalFeeVnd: 30_000, FullImageBytes: null, FullImageContentType: null,
+            CroppedPlateDataUrl: null, ParkingLotId: null, StaffUserId: Guid.NewGuid(), StaffName: "Staff");
+
+        // Act
+        await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        calls.Should().Equal("commit", "release", "notify");
     }
 
     /// <summary>

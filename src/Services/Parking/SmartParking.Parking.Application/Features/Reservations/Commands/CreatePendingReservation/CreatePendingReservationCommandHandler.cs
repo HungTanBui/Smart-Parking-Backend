@@ -3,6 +3,7 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
@@ -20,17 +21,28 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     private readonly IParkingSlotRepository _slotRepository;
     private readonly ILotPricingRepository _pricingRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly INotificationSender _notifications;
 
+    /// <summary>
+    /// Creates the handler.
+    /// </summary>
+    /// <param name="reservationRepository">Reservations.</param>
+    /// <param name="slotRepository">Slots.</param>
+    /// <param name="pricingRepository">Pricing policies.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     public CreatePendingReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotRepository slotRepository,
         ILotPricingRepository pricingRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        INotificationSender notifications)
     {
         _reservationRepository = reservationRepository;
         _slotRepository = slotRepository;
         _pricingRepository = pricingRepository;
         _unitOfWork = unitOfWork;
+        _notifications = notifications;
     }
 
     /// <summary>
@@ -125,6 +137,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         // 8. Lưu Reservation và xác nhận giao dịch qua UnitOfWork
         await _reservationRepository.AddAsync(reservation, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _notifications.SendAsync(ReservationNotifications.Created(reservation), cancellationToken);
 
         return ReservationDto.FromEntity(reservation, now);
     }

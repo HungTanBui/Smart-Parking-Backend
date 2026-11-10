@@ -1,0 +1,68 @@
+using System.Globalization;
+using SmartParking.Session.Domain.Entities;
+
+namespace SmartParking.Session.Application.Common.Interfaces;
+
+/// <summary>A notification for one user, sent to Notification Service.</summary>
+/// <param name="UserId">Recipient.</param>
+/// <param name="Category">Booking, Payment or Session.</param>
+/// <param name="Title">Short title.</param>
+/// <param name="Body">Body text; never a full plate or email.</param>
+/// <param name="LinkUrl">Relative app path, or null.</param>
+/// <param name="ReferenceId">Id of the source record.</param>
+/// <param name="DedupKey">Same key for the same user is delivered once, so retries are safe.</param>
+/// <param name="SendEmail">Also email it (if the user keeps email on).</param>
+public sealed record NotificationMessage(
+    Guid UserId, string Category, string Title, string Body, string? LinkUrl, string? ReferenceId, string DedupKey, bool SendEmail);
+
+/// <summary>
+/// Best-effort notification delivery. Call it only after the change is committed; it never throws.
+/// </summary>
+public interface INotificationSender
+{
+    /// <summary>Sends the notification; failures are logged and swallowed.</summary>
+    /// <param name="message">The notification.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task SendAsync(NotificationMessage message, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Check-in/check-out notification texts (US-7.2). No plate number: the body may end up in an email.
+/// Key facts are wrapped in **…** so the app and the email can highlight them.
+/// No link: check-in/out is informational, the user has nothing to do.
+/// </summary>
+public static class SessionNotifications
+{
+    // Containers run with an invariant/English culture; pin vi-VN so money reads "1.000 đ" and dates keep "/".
+    private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
+
+    /// <summary>Vehicle entered; null when the vehicle has no registered owner.</summary>
+    /// <param name="s">The session.</param>
+    /// <returns>The notification or null.</returns>
+    public static NotificationMessage? CheckedIn(ParkingSession s) => s.OwnerUserId is not { } owner ? null : new(
+        owner, "Session", "Xe của bạn đã vào bãi",
+        $"Xe đã vào bãi lúc {Bold(Local(s.EntryTimeUtc))}, đỗ tại ô {Bold(s.SlotCode)}.",
+        null, s.Id.ToString(), $"session:{s.Id}:checkin", true);
+
+    /// <summary>Vehicle left; null when the vehicle has no registered owner.</summary>
+    /// <param name="s">The session.</param>
+    /// <returns>The notification or null.</returns>
+    public static NotificationMessage? CheckedOut(ParkingSession s) => s.OwnerUserId is not { } owner ? null : new(
+        owner, "Session", "Xe của bạn đã ra khỏi bãi",
+        $"Xe đã ra lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} từ ô {Bold(s.SlotCode)}. Phí gửi xe: {Bold(string.Create(Vi, $"{s.TotalFeeVnd:N0} đ"))}.",
+        null, s.Id.ToString(), $"session:{s.Id}:checkout", true);
+
+    /// <summary>
+    /// Formats a UTC time in Vietnam time (UTC+7, no daylight saving).
+    /// </summary>
+    /// <param name="utc">UTC time.</param>
+    /// <returns>"HH:mm dd/MM".</returns>
+    private static string Local(DateTime utc) => utc.AddHours(7).ToString("HH:mm dd/MM", Vi);
+
+    /// <summary>
+    /// Marks a fact for highlighting. Stars are removed from the value (slot codes are typed by managers) so data cannot add or break markers.
+    /// </summary>
+    /// <param name="value">The fact.</param>
+    /// <returns>"**value**".</returns>
+    public static string Bold(string value) => $"**{value.Replace("*", string.Empty)}**";
+}

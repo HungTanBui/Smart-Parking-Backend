@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Reservations;
 using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
 using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Application.Interfaces;
@@ -83,6 +84,7 @@ public class ReservationExpirationWorker : BackgroundService
 
         var payments = scope.ServiceProvider.GetRequiredService<IPaymentStatusClient>();
         var paymentDown = false;
+        var notifications = new List<NotificationMessage>();
         foreach (var reservation in expiredList)
         {
             // A payment can land after the hold ends (slow IPN, user on the bank app); never expire a paid booking.
@@ -112,6 +114,7 @@ public class ReservationExpirationWorker : BackgroundService
             {
                 if (await PaymentCheck.TryConfirmAsync(reservation, reservationRepository, slotRepository, cancellationToken))
                 {
+                    notifications.Add(ReservationNotifications.Confirmed(reservation));
                     continue;
                 }
                 _logger.LogWarning("Reservation {ReservationId} was paid after its hold lapsed and the slot is booked by someone else; refund needed", reservation.Id);
@@ -119,6 +122,7 @@ public class ReservationExpirationWorker : BackgroundService
 
             reservation.MarkAsExpired();
             reservationRepository.Update(reservation);
+            notifications.Add(ReservationNotifications.Expired(reservation));
 
             // Thu hồi ô đỗ nếu vẫn đang bị khóa bởi lượt đặt chỗ này
             var slot = await slotRepository.GetByIdAsync(reservation.SlotId, cancellationToken);
@@ -135,6 +139,13 @@ public class ReservationExpirationWorker : BackgroundService
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // Only after the batch is committed, so a failed save never tells users their booking expired.
+        var sender = scope.ServiceProvider.GetRequiredService<INotificationSender>();
+        foreach (var message in notifications)
+        {
+            await sender.SendAsync(message, cancellationToken);
+        }
         _logger.LogInformation("Đã hoàn tất thu hồi {Count} lượt đặt chỗ quá hạn.", expiredList.Count);
 
         return expiredList.Count;
