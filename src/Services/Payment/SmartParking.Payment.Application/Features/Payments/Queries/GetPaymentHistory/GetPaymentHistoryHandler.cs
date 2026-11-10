@@ -44,12 +44,14 @@ public class GetPaymentHistoryHandler : IRequestHandler<GetPaymentHistoryQuery, 
             cancellationToken);
 
         var dtos = items.Select(PaymentTransactionDto.FromEntity).ToList();
+        var totalPages = pageSize > 0 ? (int)Math.Ceiling((double)totalCount / pageSize) : 0;
 
         return new PagedPaymentHistoryDto(
             Items: dtos,
             TotalCount: totalCount,
             Page: page,
-            PageSize: pageSize);
+            PageSize: pageSize,
+            TotalPages: totalPages);
     }
 }
 

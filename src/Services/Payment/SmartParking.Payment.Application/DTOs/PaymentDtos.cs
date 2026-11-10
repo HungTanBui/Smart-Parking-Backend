@@ -112,4 +112,11 @@ public record PagedPaymentHistoryDto(
     IReadOnlyList<PaymentTransactionDto> Items,
     int TotalCount,
     int Page,
-    int PageSize);
+    int PageSize,
+    int TotalPages = 0)
+{
+    /// <summary>
+    /// Alias for Page to match frontend pagination property naming conventions.
+    /// </summary>
+    public int PageNumber => Page;
+}

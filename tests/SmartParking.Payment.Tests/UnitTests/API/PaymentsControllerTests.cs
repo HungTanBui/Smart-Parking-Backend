@@ -428,6 +428,37 @@ public class PaymentsControllerTests
     }
 
     [Fact]
+    public async Task GetPaymentHistory_WithPageNumberAlias_ShouldUsePageNumber()
+    {
+        // Arrange
+        var userId = Guid.NewGuid();
+        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, userId.ToString()) };
+        var identity = new ClaimsIdentity(claims, "TestAuth");
+        _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(identity);
+
+        var pagedDto = new PagedPaymentHistoryDto(
+            Items: new List<PaymentTransactionDto>(),
+            TotalCount: 30,
+            Page: 2,
+            PageSize: 10,
+            TotalPages: 3);
+
+        _senderMock.Setup(x => x.Send(It.Is<GetPaymentHistoryQuery>(q => q.Page == 2), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(pagedDto);
+
+        // Act
+        var actionResult = await _controller.GetPaymentHistory(null, 1, 10, pageNumber: 2, cancellationToken: CancellationToken.None);
+
+        // Assert
+        var okResult = actionResult as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var envelope = okResult!.Value as ApiResponse<PagedPaymentHistoryDto>;
+        envelope.Should().NotBeNull();
+        envelope!.Data!.TotalPages.Should().Be(3);
+        envelope.Data.PageNumber.Should().Be(2);
+    }
+
+    [Fact]
     public async Task CreateDebtPaymentUrl_ShouldReturnOkWithResponse()
     {
         // Arrange
