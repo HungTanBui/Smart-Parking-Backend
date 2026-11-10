@@ -2,6 +2,7 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Infrastructure.Persistence.Sagas;
 
 namespace SmartParking.Parking.Infrastructure.Persistence.Context;
 
@@ -30,6 +31,7 @@ public class ParkingDbContext : DbContext
     public DbSet<AttendanceChangeLog> AttendanceChangeLogs => Set<AttendanceChangeLog>();
     public DbSet<AttendancePeriodLock> AttendancePeriodLocks => Set<AttendancePeriodLock>();
     public DbSet<FaceEnrollment> FaceEnrollments => Set<FaceEnrollment>();
+    public DbSet<BookingPaymentState> BookingPaymentStates => Set<BookingPaymentState>();
 
     /// <summary>
     /// Configures global conventions for entity properties.

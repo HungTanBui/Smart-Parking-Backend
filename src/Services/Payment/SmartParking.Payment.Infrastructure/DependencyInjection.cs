@@ -114,6 +114,7 @@ public static class DependencyInjection
         {
             x.AddConsumer<ProcessPaymentWebhookConsumer>();
             x.AddConsumer<ProcessPaymentWebhookFaultConsumer>();
+            x.AddConsumer<BookingRefundRequestedConsumer>();
 
             x.AddEntityFrameworkOutbox<PaymentDbContext>(o =>
             {

@@ -437,6 +437,10 @@ namespace SmartParking.Payment.Persistence.Migrations
 
                     b.HasIndex("WalletId");
 
+                    b.HasIndex(new[] { "ReferenceId" }, "UX_WalletTransactions_Refund_ReferenceId")
+                        .IsUnique()
+                        .HasFilter("[TransactionType] = N'Refund' AND [ReferenceId] IS NOT NULL");
+
                     b.ToTable("WalletTransactions", (string)null);
                 });
 

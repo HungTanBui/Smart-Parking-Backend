@@ -9,6 +9,7 @@ using SmartParking.Notification.Infrastructure.Identity;
 using SmartParking.Notification.Infrastructure.Mail;
 using SmartParking.Notification.Persistence;
 using SmartParking.Shared.Grpc.Identity;
+using SmartParking.Shared.Infrastructure.Messaging;
 
 namespace SmartParking.Notification.Infrastructure;
 
@@ -40,6 +41,13 @@ public static class DependencyInjection
         services.AddHostedService<NotificationEmailWorker>();
         services.AddScoped<NotificationMaintenance>();
         services.AddHostedService<NotificationRetentionWorker>();
+
+        // Other services ask for notifications over the bus too (ADR-001); DedupKey makes redelivery harmless.
+        services.AddSmartParkingBus(configuration, x =>
+        {
+            x.AddConsumer<Messaging.SendNotificationRequestedConsumer>();
+            x.AddConsumer<Messaging.BookingRefundedConsumer>();
+        });
 
         return services;
     }

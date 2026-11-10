@@ -122,9 +122,15 @@ public static class PaymentCheck
     /// Marks the reservation confirmed; a slot it already holds stays held until the booking ends.
     /// Returns false, changing nothing, when the hold has lapsed and someone else has since booked an overlapping
     /// window on the slot: confirming then would double-book it, so the payment goes to refund instead.
+    /// Also false when the booking saga already started refunding the payment (e.g. its confirm command faulted).
     /// </summary>
     public static async Task<bool> TryConfirmAsync(Reservation reservation, IReservationRepository reservations, IParkingSlotRepository slots, CancellationToken cancellationToken)
     {
+        if (await reservations.IsPaymentRefundStartedAsync(reservation.Id, cancellationToken))
+        {
+            return false;
+        }
+
         // A lapsed hold no longer counts in the overlap check, so this finds only other people's bookings.
         if (reservation.HoldExpiresAt <= DateTime.UtcNow &&
             await reservations.HasOverlappingReservationAsync(reservation.SlotId, reservation.StartTime, reservation.EndTime, cancellationToken))
@@ -141,6 +147,50 @@ public static class PaymentCheck
         if (heldByThisBooking)
         {
             slot!.MarkAsReserved(reservation.UserId, reservation.PlateNumber, reservation.EndTime);
+            await slots.UpdateAsync(slot, cancellationToken);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Confirms an Expired reservation whose payment arrived late, only when the booking has not ended, nobody else booked
+    /// the window and the slot can still be used: for a booking that starts soon the slot must be free now and is taken at once.
+    /// Only the booking saga's consumer may call this. The REST confirm endpoint and the expiry worker use
+    /// <see cref="TryConfirmAsync"/>, which cannot confirm an Expired reservation, so a payment already refunded
+    /// can never confirm one.
+    /// </summary>
+    /// <param name="reservation">The reservation; anything but Expired is left unchanged.</param>
+    /// <param name="reservations">Reservation repository.</param>
+    /// <param name="slots">Slot repository.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when confirmed; false, changing nothing, when the booking cannot be honoured any more.</returns>
+    public static async Task<bool> TryConfirmLatePaymentAsync(Reservation reservation, IReservationRepository reservations, IParkingSlotRepository slots, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        // A booking whose time is over cannot be used, so its payment is refunded instead.
+        if (reservation.Status != ReservationStatus.Expired || reservation.EndTime <= now ||
+            await reservations.IsPaymentRefundStartedAsync(reservation.Id, cancellationToken))
+        {
+            return false;
+        }
+
+        if (await reservations.HasOverlappingReservationAsync(reservation.SlotId, reservation.StartTime, reservation.EndTime, cancellationToken))
+        {
+            return false;
+        }
+
+        var slot = await slots.GetByIdAsync(reservation.SlotId, cancellationToken);
+        if (slot == null || !SlotAvailability.IsBookable(slot, reservation.StartTime, now))
+        {
+            return false;
+        }
+
+        reservation.MarkAsConfirmedAfterLatePayment();
+        reservations.Update(reservation);
+
+        if (SlotAvailability.StartsSoon(reservation.StartTime, now))
+        {
+            slot.MarkAsReserved(reservation.UserId, reservation.PlateNumber, reservation.EndTime);
             await slots.UpdateAsync(slot, cancellationToken);
         }
         return true;

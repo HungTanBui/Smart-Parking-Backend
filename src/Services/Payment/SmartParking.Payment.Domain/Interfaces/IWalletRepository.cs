@@ -60,5 +60,13 @@ public interface IWalletRepository
     /// Tính tổng số tiền chi tiêu (thanh toán đặt chỗ, chuyển tiền) của ví từ mốc thời gian UTC (ví dụ từ đầu ngày).
     /// </summary>
     Task<decimal> GetDailySpentAmountAsync(Guid walletId, DateTime fromUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether a refund with this reference (the refunded payment's id) was already credited to any wallet.
+    /// </summary>
+    /// <param name="referenceId">Reference of the refund.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when such a refund exists.</returns>
+    Task<bool> HasRefundForReferenceAsync(string referenceId, CancellationToken cancellationToken = default);
 }
 

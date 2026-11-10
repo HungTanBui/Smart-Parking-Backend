@@ -23,16 +23,34 @@ public static class DependencyInjection
         services.AddParkingPersistence(configuration);
 
         // Reservation lifecycle events go out through an EF outbox in the Parking database (ADR-001).
-        // The booking saga and its consumers are registered here in phase 2.
+        // The booking payment saga keeps its state in the same database, so saga changes and the messages
+        // it publishes commit together.
         services.AddSmartParkingBus(configuration, x =>
         {
+            x.AddSagaStateMachine<Sagas.BookingPaymentStateMachine, Persistence.Sagas.BookingPaymentState>()
+                .EntityFrameworkRepository(r =>
+                {
+                    r.ConcurrencyMode = ConcurrencyMode.Optimistic;
+                    r.ExistingDbContext<ParkingDbContext>();
+                    r.UseSqlServer();
+                });
+            x.AddConsumer<Sagas.ConfirmPaidReservationConsumer, Sagas.ConfirmPaidReservationConsumerDefinition>();
+
             x.AddEntityFrameworkOutbox<ParkingDbContext>(o =>
             {
                 o.UseSqlServer();
                 o.UseBusOutbox();
             });
-            x.AddConfigureEndpointsCallback((context, _, endpoint) =>
-                endpoint.UseEntityFrameworkOutbox<ParkingDbContext>(context));
+            x.AddConfigureEndpointsCallback((context, name, endpoint) =>
+            {
+                // Retry is added before the outbox so each attempt gets its own transaction and DbContext
+                // (a retry inside the outbox would reuse stale tracked entities and hold the transaction open).
+                if (name == Sagas.ConfirmPaidReservationConsumerDefinition.QueueName)
+                {
+                    endpoint.UseMessageRetry(r => r.Intervals(Sagas.ConfirmPaidReservationConsumerDefinition.RetryIntervals));
+                }
+                endpoint.UseEntityFrameworkOutbox<ParkingDbContext>(context);
+            });
         });
 
         // Redis cache & external infrastructure if configured.
@@ -71,7 +89,8 @@ public static class DependencyInjection
         // Booking notifications go to Notification Service over gRPC (:5109); the channel connects lazily, so startup never waits on it.
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
         services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
-        services.AddScoped<INotificationSender, NotificationGrpcSender>();
+        // Booking notifications travel over the bus (ADR-001). NotificationGrpcSender is kept as a fallback to switch back to.
+        services.AddScoped<INotificationSender, NotificationBusSender>();
         // Memory Cache cho ETA Geo-bucket
         services.AddMemoryCache();
 

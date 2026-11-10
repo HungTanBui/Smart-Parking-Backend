@@ -218,7 +218,13 @@
       - Notification__RetentionDays=${NOTIFICATION_RETENTION_DAYS:-90}
       - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL}
       - MailSettings__Password=${MAIL_PASSWORD}
+      - MessageBroker__Provider=RabbitMQ
+      - MessageBroker__Host=rabbitmq
+      - MessageBroker__Username=${RABBITMQ_USER:-guest}
+      - MessageBroker__Password=${RABBITMQ_PASSWORD:-guest}
+      - MT_LICENSE=${MT_LICENSE:-}
     depends_on:
+      - rabbitmq
       - sqlserver
       - redis
       - identity-service

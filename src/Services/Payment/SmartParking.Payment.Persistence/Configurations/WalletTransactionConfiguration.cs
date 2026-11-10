@@ -56,6 +56,11 @@ public class WalletTransactionConfiguration : IEntityTypeConfiguration<WalletTra
 
         builder.HasIndex(x => x.ReferenceId);
 
+        // One refund per refunded payment: a booking refund redelivered or requested twice can never credit twice.
+        builder.HasIndex(x => x.ReferenceId, "UX_WalletTransactions_Refund_ReferenceId")
+            .IsUnique()
+            .HasFilter("[TransactionType] = N'Refund' AND [ReferenceId] IS NOT NULL");
+
         builder.Property(x => x.BankName)
             .HasMaxLength(100);
 

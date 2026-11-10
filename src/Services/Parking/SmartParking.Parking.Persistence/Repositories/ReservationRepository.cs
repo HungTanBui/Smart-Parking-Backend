@@ -3,6 +3,7 @@ using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
+using SmartParking.Parking.Infrastructure.Persistence.Sagas;
 
 namespace SmartParking.Parking.Infrastructure.Persistence.Repositories;
 
@@ -137,6 +138,15 @@ public class ReservationRepository : IReservationRepository
     public void Update(Reservation reservation)
     {
         _context.Reservations.Update(reservation);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> IsPaymentRefundStartedAsync(Guid reservationId, CancellationToken cancellationToken = default)
+    {
+        return await _context.BookingPaymentStates
+            .AnyAsync(s => s.CorrelationId == reservationId &&
+                           (s.CurrentState == BookingPaymentState.RefundPendingState || s.CurrentState == BookingPaymentState.RefundedState),
+                      cancellationToken);
     }
 }
 

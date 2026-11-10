@@ -41,6 +41,17 @@ public class ReservationEventsTests
     }
 
     [Fact]
+    public void Late_payment_confirmation_publishes_confirmed()
+    {
+        var r = Pending();
+        r.MarkAsExpired();
+        r.MarkAsConfirmedAfterLatePayment();
+
+        ReservationEvents.TryCreate(r, EntityState.Modified, ReservationStatus.Expired)
+            .Should().BeEquivalentTo(new ReservationConfirmedEvent(r.Id, r.UserId));
+    }
+
+    [Fact]
     public void Unchanged_status_publishes_nothing()
     {
         var r = Pending();
