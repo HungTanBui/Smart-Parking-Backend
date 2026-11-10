@@ -109,5 +109,12 @@ public class WalletRepository : IWalletRepository
                         (t.TransactionType == WalletTransactionType.Payment || t.TransactionType == WalletTransactionType.TransferOut))
             .SumAsync(t => (decimal?)t.Amount, cancellationToken) ?? 0m;
     }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasRefundForReferenceAsync(string referenceId, CancellationToken cancellationToken = default)
+    {
+        return await _context.WalletTransactions
+            .AnyAsync(t => t.TransactionType == WalletTransactionType.Refund && t.ReferenceId == referenceId, cancellationToken);
+    }
 }
 

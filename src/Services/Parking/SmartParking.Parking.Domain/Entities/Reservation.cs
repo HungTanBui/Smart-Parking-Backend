@@ -188,6 +188,22 @@ public class Reservation
     }
 
     /// <summary>
+    /// Confirms a reservation whose hold expired before its payment arrived, when the slot can still be given to it.
+    /// Only the booking saga calls this; it has already checked the payment and the slot.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The reservation is not Expired.</exception>
+    public void MarkAsConfirmedAfterLatePayment()
+    {
+        if (Status != ReservationStatus.Expired)
+        {
+            throw new InvalidOperationException($"Late payment can only confirm an expired reservation (current: {Status}).");
+        }
+        Status = ReservationStatus.Confirmed;
+        ConfirmedAt = DateTime.UtcNow;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
     /// Hủy bỏ yêu cầu giữ chỗ trước khi check-in hoặc hết hạn.
     /// </summary>
     public void MarkAsCancelled()

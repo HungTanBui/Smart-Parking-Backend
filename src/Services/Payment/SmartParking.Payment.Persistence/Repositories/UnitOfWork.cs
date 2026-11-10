@@ -1,5 +1,6 @@
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -15,16 +16,19 @@ public class UnitOfWork : IUnitOfWork
 {
     private readonly PaymentDbContext _context;
     private readonly IPublishEndpoint _publishEndpoint;
+    private readonly ILogger<UnitOfWork>? _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UnitOfWork"/> class.
     /// </summary>
     /// <param name="context">Payment database context.</param>
     /// <param name="publishEndpoint">Scoped publisher; with the bus outbox its messages are saved in the same transaction.</param>
-    public UnitOfWork(PaymentDbContext context, IPublishEndpoint publishEndpoint)
+    /// <param name="logger">Optional logger for booking payments that cannot be reported to the saga.</param>
+    public UnitOfWork(PaymentDbContext context, IPublishEndpoint publishEndpoint, ILogger<UnitOfWork>? logger = null)
     {
         _context = context;
         _publishEndpoint = publishEndpoint;
+        _logger = logger;
     }
 
     /// <summary>
@@ -40,7 +44,8 @@ public class UnitOfWork : IUnitOfWork
             .Select(e => BookingPaymentEvents.TryCreate(
                 e.Entity,
                 e.State,
-                e.State == EntityState.Added ? null : e.Property(p => p.Status).OriginalValue))
+                e.State == EntityState.Added ? null : e.Property(p => p.Status).OriginalValue,
+                _logger))
             .OfType<BookingPaymentSucceededEvent>()
             .ToList();
 
@@ -64,17 +69,27 @@ public static class BookingPaymentEvents
     /// <param name="tx">The tracked payment transaction.</param>
     /// <param name="state">Its change-tracker state.</param>
     /// <param name="originalStatus">Status loaded from the database; null for a new row.</param>
+    /// <param name="logger">Optional logger; warns when a completed booking payment has no payer.</param>
     /// <returns>The event, or null when nothing completed.</returns>
-    public static BookingPaymentSucceededEvent? TryCreate(PaymentTransaction tx, EntityState state, PaymentStatus? originalStatus)
+    public static BookingPaymentSucceededEvent? TryCreate(
+        PaymentTransaction tx, EntityState state, PaymentStatus? originalStatus, ILogger? logger = null)
     {
         var justCompleted = tx.Status == PaymentStatus.Success
             && (state == EntityState.Added || (state == EntityState.Modified && originalStatus != PaymentStatus.Success));
 
         if (!justCompleted
             || tx.PaymentType != PaymentType.BookingDeposit
-            || !Guid.TryParse(tx.OrderReferenceId, out var reservationId)
-            || tx.UserId is not { } userId)
+            || !Guid.TryParse(tx.OrderReferenceId, out var reservationId))
         {
+            return null;
+        }
+
+        if (tx.UserId is not { } userId)
+        {
+            // Without a payer the saga can neither confirm nor refund this money, so it must be visible to support.
+            logger?.LogWarning(
+                "Booking payment {PaymentId} for reservation {ReservationId} completed without a user id; no saga event was published",
+                tx.Id, reservationId);
             return null;
         }
 

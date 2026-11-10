@@ -134,6 +134,21 @@ public class ConfirmReservationPaymentHandlerTests
     }
 
     [Fact]
+    public async Task PaidInFull_ButTheSagaIsRefundingThePayment_IsNotConfirmed()
+    {
+        // e.g. the saga's confirm command faulted and the money is going back to the wallet.
+        var reservation = Pending();
+        Paid(reservation, "Completed", 50_000);
+        _reservations.Setup(r => r.IsPaymentRefundStartedAsync(reservation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var act = () => Handler().Handle(new ConfirmReservationPaymentCommand(reservation.Id, _userId), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<BusinessRuleException>()).Which.ErrorCode.Should().Be("RESERVATION_EXPIRED_PAID");
+        reservation.Status.Should().Be(ReservationStatus.Pending);
+        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task PaidAfterTheHoldExpired_IsReportedForRefund()
     {
         var reservation = Pending(holdMinutes: -1);
@@ -144,5 +159,23 @@ public class ConfirmReservationPaymentHandlerTests
 
         (await act.Should().ThrowAsync<BusinessRuleException>()).Which.ErrorCode.Should().Be("RESERVATION_EXPIRED_PAID");
         reservation.Status.Should().Be(ReservationStatus.Expired);
+    }
+
+    [Fact]
+    public async Task PaidAfterTheHoldExpired_EvenWithTheSlotFree_IsNotConfirmedHere()
+    {
+        // Only the booking saga confirms late payments: the payment may already have been refunded to the wallet.
+        var reservation = Pending(holdMinutes: -1);
+        reservation.MarkAsExpired();
+        Paid(reservation, "Completed", 50_000);
+        _slots.Setup(s => s.GetByIdAsync(reservation.SlotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ParkingSlot.Create(reservation.ParkingLotId, reservation.FloorId, reservation.ZoneId, "A-01", 1, 0, 0, 0, 0));
+
+        var act = () => Handler().Handle(new ConfirmReservationPaymentCommand(reservation.Id, _userId), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<BusinessRuleException>()).Which.ErrorCode.Should().Be("RESERVATION_EXPIRED_PAID");
+        reservation.Status.Should().Be(ReservationStatus.Expired);
+        _slots.Verify(s => s.UpdateAsync(It.IsAny<ParkingSlot>(), It.IsAny<CancellationToken>()), Times.Never);
+        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }

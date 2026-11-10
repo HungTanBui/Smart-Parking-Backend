@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Persistence.Repositories;
@@ -12,7 +13,7 @@ public class BookingPaymentEventsTests
     private static readonly Guid ReservationId = Guid.NewGuid();
     private static readonly Guid UserId = Guid.NewGuid();
 
-    private static PaymentTransaction Booking(PaymentType type = PaymentType.BookingDeposit, string? orderRef = null, bool completed = true)
+    private static PaymentTransaction Booking(PaymentType type = PaymentType.BookingDeposit, string? orderRef = null, bool completed = true, bool withUser = true)
     {
         var tx = PaymentTransaction.Create(
             transactionReference: "REF_1",
@@ -21,7 +22,7 @@ public class BookingPaymentEventsTests
             paymentMethod: PaymentMethod.Wallet,
             paymentType: type,
             orderReferenceId: orderRef ?? ReservationId.ToString(),
-            userId: UserId);
+            userId: withUser ? UserId : null);
         if (completed)
         {
             tx.MarkAsCompleted("REF_1", "WALLET", "REF_1", "INTERNAL_WALLET", "00", DateTime.UtcNow);
@@ -68,5 +69,33 @@ public class BookingPaymentEventsTests
     {
         BookingPaymentEvents.TryCreate(Booking(completed: false), EntityState.Added, null).Should().BeNull();
         BookingPaymentEvents.TryCreate(Booking(orderRef: "RES-20261109-123456"), EntityState.Added, null).Should().BeNull();
+    }
+
+    [Fact]
+    public void Completed_booking_payment_without_user_publishes_nothing_and_warns()
+    {
+        var logger = new WarningCounter();
+
+        BookingPaymentEvents.TryCreate(Booking(withUser: false), EntityState.Added, null, logger).Should().BeNull();
+
+        logger.Warnings.Should().Be(1);
+    }
+
+    private sealed class WarningCounter : ILogger
+    {
+        public int Warnings { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Warnings++;
+            }
+        }
     }
 }

@@ -77,5 +77,14 @@ public interface IReservationRepository
     /// </summary>
     /// <param name="reservation">Thực thể đặt chỗ cần cập nhật.</param>
     void Update(Reservation reservation);
+
+    /// <summary>
+    /// Whether the booking saga has started refunding this reservation's payment. Such a reservation must never be
+    /// confirmed afterwards, because the payment that would cover it is going back to the wallet.
+    /// </summary>
+    /// <param name="reservationId">The reservation id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the payment is being or has been refunded.</returns>
+    Task<bool> IsPaymentRefundStartedAsync(Guid reservationId, CancellationToken cancellationToken = default);
 }
 
