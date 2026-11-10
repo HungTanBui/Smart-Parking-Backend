@@ -17,8 +17,13 @@ public static class DemoAccountSeeder
     /// <returns>The number of accounts created.</returns>
     public static async Task<int> SeedAsync(IdentityDbContext context, string password)
     {
-        var accounts = new List<(DemoAccount Account, int RoleId)> { (DemoAccounts.Manager, Roles.ManagerId) };
+        var accounts = new List<(DemoAccount Account, int RoleId)>
+        {
+            (DemoAccounts.Manager, Roles.ManagerId),
+            (DemoAccounts.OutdoorManager, Roles.ManagerId),
+        };
         accounts.AddRange(DemoAccounts.Staff.Select(s => (s, Roles.StaffId)));
+        accounts.AddRange(DemoAccounts.OutdoorStaff.Select(s => (s, Roles.StaffId)));
 
         var ids = accounts.Select(a => a.Account.UserId).ToList();
         var emails = accounts.Select(a => a.Account.Email).ToList();
@@ -36,7 +41,8 @@ public static class DemoAccountSeeder
                 continue;
             }
 
-            var user = User.Create(account.Email, hash, account.FullName, phoneNumber: null, roleId: roleId);
+            var accountHash = account.Password is null ? hash : BCrypt.Net.BCrypt.HashPassword(account.Password);
+            var user = User.Create(account.Email, accountHash, account.FullName, phoneNumber: null, roleId: roleId);
             user.MarkEmailAsVerified();
             var entry = context.Users.Add(user);
             entry.Property(u => u.UserId).CurrentValue = account.UserId;

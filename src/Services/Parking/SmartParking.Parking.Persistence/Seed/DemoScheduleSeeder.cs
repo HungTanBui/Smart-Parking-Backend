@@ -7,7 +7,7 @@ using SmartParking.Shared.Contracts.Seed;
 namespace SmartParking.Parking.Infrastructure.Persistence.Seed;
 
 /// <summary>
-/// Fills the demo lot (lot-underground) with a full shift schedule so every local run has something to look at:
+/// Fills the demo lots (lot-underground and lot-outdoor) with a full shift schedule so every local run has something to look at:
 /// the demo staff from <see cref="DemoAccounts"/>, morning / afternoon / night shifts, and a rotating roster from the
 /// Monday of last week to the Sunday of next week, with attendance for shifts already started.
 /// Runs on every startup and only adds what is missing, so the schedule follows the current week.
@@ -37,26 +37,62 @@ public static class DemoScheduleSeeder
         return [[At(0), At(1)], [At(2), At(3)], [At(4)]];
     }
 
-    /// <summary>Adds the demo staff, shifts, roster and attendance that are missing.</summary>
+    /// <summary>
+    /// Roster of lot-outdoor (2 staff): they swap morning / afternoon every day; on Wednesday and Friday the second
+    /// person takes the night instead. The first is off on Sunday, the second on Saturday.
+    /// </summary>
+    public static IReadOnlyList<int[]> OutdoorRoster(DateOnly date, int dayIndex)
+    {
+        var a = date.DayOfWeek == DayOfWeek.Sunday ? Array.Empty<int>() : [0];
+        var b = date.DayOfWeek == DayOfWeek.Saturday ? Array.Empty<int>() : [1];
+        if (date.DayOfWeek is DayOfWeek.Wednesday or DayOfWeek.Friday)
+        {
+            return [a, [], b];
+        }
+
+        return dayIndex % 2 == 0 ? [a, b, []] : [b, a, []];
+    }
+
+    /// <summary>Adds the demo staff, shifts, roster and attendance that are missing, for both demo lots.</summary>
     /// <param name="context">The Parking database context.</param>
     /// <param name="now">Current UTC time.</param>
     /// <returns>The number of shift assignments created.</returns>
     public static async Task<int> SeedAsync(ParkingDbContext context, DateTimeOffset now)
     {
-        var lot = await context.ParkingLots.FirstOrDefaultAsync(l => l.Code == ParkingDataSeeder.UndergroundLotCode);
+        var staff = DemoAccounts.Staff.Select(s => s.UserId).ToList();
+        var created = await SeedLotAsync(
+            context, ParkingDataSeeder.UndergroundLotCode, DemoAccounts.Manager.UserId, staff,
+            (_, dayIndex) => Roster(dayIndex, staff.Count), leaveLastAfternoonEmpty: true, now);
+        created += await SeedLotAsync(
+            context, OutdoorLotCode, DemoAccounts.OutdoorManager.UserId,
+            DemoAccounts.OutdoorStaff.Select(s => s.UserId).ToList(), OutdoorRoster, leaveLastAfternoonEmpty: false, now);
+        return created;
+    }
+
+    /// <summary>Code of the second demo lot ("Bãi xe ngoài trời B").</summary>
+    public const string OutdoorLotCode = "lot-outdoor";
+
+    private static async Task<int> SeedLotAsync(
+        ParkingDbContext context,
+        string lotCode,
+        Guid managerId,
+        List<Guid> staffIds,
+        Func<DateOnly, int, IReadOnlyList<int[]>> roster,
+        bool leaveLastAfternoonEmpty,
+        DateTimeOffset now)
+    {
+        var lot = await context.ParkingLots.FirstOrDefaultAsync(l => l.Code == lotCode);
         if (lot is null)
         {
             return 0;
         }
 
-        var managerId = DemoAccounts.Manager.UserId;
         if (lot.ManagerId is null)
         {
             lot.AssignManager(managerId, managerId);
         }
 
         var assignedBy = lot.ManagerId ?? managerId;
-        var staffIds = DemoAccounts.Staff.Select(s => s.UserId).ToList();
 
         // 1. Demo staff work at the lot.
         var onDuty = await context.StaffAssignments
@@ -110,18 +146,18 @@ public static class DemoScheduleSeeder
         for (var date = from; date <= to; date = date.AddDays(1))
         {
             var dayIndex = date.DayNumber - from.DayNumber;
-            var roster = Roster(dayIndex, staffIds.Count);
+            var plan = roster(date, dayIndex);
             for (var s = 0; s < shifts.Count; s++)
             {
                 // Leave the afternoon of the last Sunday empty so an unstaffed shift shows on the schedule.
-                if (date == to && s == 1)
+                if (leaveLastAfternoonEmpty && date == to && s == 1)
                 {
                     continue;
                 }
 
-                for (var k = 0; k < roster[s].Length; k++)
+                for (var k = 0; k < plan[s].Length; k++)
                 {
-                    var staffId = staffIds[roster[s][k]];
+                    var staffId = staffIds[plan[s][k]];
                     // Rotation never puts the night worker on the next morning; skip days already planned by hand.
                     if (busy.Contains((staffId, date)))
                     {

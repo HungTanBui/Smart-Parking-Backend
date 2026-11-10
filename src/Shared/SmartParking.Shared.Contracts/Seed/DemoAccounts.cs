@@ -34,7 +34,18 @@ public static class DemoAccounts
         new(Guid.Parse("d0000000-0000-4000-8000-000000000015"), "demo.staff5@spacein.local", "Hoàng Gia Huy"),
         new(Guid.Parse("d0000000-0000-4000-8000-000000000016"), "demo.staff6@spacein.local", "Võ Ngọc Lan"),
     ];
+
+    /// <summary>Manager of the second demo lot (lot-outdoor, "Bãi xe ngoài trời B"); simple password for local testing.</summary>
+    public static readonly DemoAccount OutdoorManager =
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000021"), "manager2@gmail.com", "Quản lý Bãi B", "manager123");
+
+    /// <summary>Staff of lot-outdoor, alternating morning / afternoon with a few nights.</summary>
+    public static readonly IReadOnlyList<DemoAccount> OutdoorStaff =
+    [
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000031"), "staff3@gmail.com", "Staff 3", "staff123"),
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000032"), "staff4@gmail.com", "Staff 4", "staff123"),
+    ];
 }
 
-/// <summary>One demo account.</summary>
-public sealed record DemoAccount(Guid UserId, string Email, string FullName);
+/// <summary>One demo account; <paramref name="Password"/> null = the shared demo password.</summary>
+public sealed record DemoAccount(Guid UserId, string Email, string FullName, string? Password = null);
