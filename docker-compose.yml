@@ -72,7 +72,7 @@
       dockerfile: src/Services/Parking/SmartParking.Parking.API/Dockerfile
     ports:
       - "5002:5002"   # REST
-      - "5102:5102"   # gRPC
+      - "127.0.0.1:5102:5102"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
       - Kestrel__Endpoints__Http__Url=http://+:5002
@@ -107,7 +107,7 @@
       dockerfile: src/Services/Vehicle/SmartParking.Vehicle.API/Dockerfile
     ports:
       - "5003:5003"   # REST
-      - "5103:5103"   # gRPC
+      - "127.0.0.1:5103:5103"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
       # appsettings binds to localhost, which is unreachable through the port mapping
@@ -136,7 +136,7 @@
       dockerfile: src/Services/Session/SmartParking.Session.API/Dockerfile
     ports:
       - "5004:5004"   # REST
-      - "5104:5104"   # gRPC
+      - "127.0.0.1:5104:5104"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
       - Kestrel__Endpoints__Http__Url=http://+:5004
@@ -170,7 +170,7 @@
       dockerfile: src/Services/Payment/SmartParking.Payment.API/Dockerfile
     ports:
       - "5007:5007"   # REST
-      - "5107:5107"   # gRPC
+      - "127.0.0.1:5107:5107"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
       - Kestrel__Endpoints__Http__Url=http://+:5007
@@ -188,6 +188,10 @@
       - Vnpay__Command=${VNPAY_COMMAND:-pay}
       - Vnpay__CurrCode=${VNPAY_CURR_CODE:-VND}
       - Vnpay__Locale=${VNPAY_LOCALE:-vn}
+      # Without these the container dials its own localhost and wallet booking payments never reach Booking.
+      - GrpcServices__BookingUrl=http://booking-service:5108
+      - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__IdentityUrl=http://identity-service:5101
     depends_on:
       - sqlserver
       - redis
@@ -231,11 +235,11 @@
     expose:
       - "5108"        # gRPC: internal network only
     environment:
-      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
       - Kestrel__Endpoints__Http__Url=http://+:5008
       - Kestrel__Endpoints__gRpc__Url=http://+:5108
-      - ConnectionStrings__BookingDb=Server=sqlserver;Database=SmartParking_Booking;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
-      - ConnectionStrings__Redis=redis:6379
+      - ConnectionStrings__BookingDb=Server=sqlserver;Database=SmartParking_Booking;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - JwtSettings__Secret=${JWT_SECRET}
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GrpcServices__ParkingUrl=http://parking-service:5102
