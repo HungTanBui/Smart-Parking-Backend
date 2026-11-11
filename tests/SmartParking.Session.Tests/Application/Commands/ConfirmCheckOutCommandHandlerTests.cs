@@ -35,7 +35,8 @@ public class ConfirmCheckOutCommandHandlerTests
             _imageStorageMock.Object,
             _parkingLotGatewayMock.Object,
             _notificationsMock.Object,
-            NullLogger<ConfirmCheckOutCommandHandler>.Instance);
+            NullLogger<ConfirmCheckOutCommandHandler>.Instance,
+            FixedTimeProvider.Daytime);
     }
 
     /// <summary>
@@ -56,7 +57,7 @@ public class ConfirmCheckOutCommandHandlerTests
             entryConfidence: 95.0,
             entryAutoAccepted: true,
             pricing: SessionPricingSnapshot.Default,
-            entryTimeUtc: DateTime.UtcNow.AddMinutes(-60));
+            entryTimeUtc: FixedTimeProvider.DaytimeUtc.AddMinutes(-60));
     }
 
     /// <summary>
@@ -119,7 +120,7 @@ public class ConfirmCheckOutCommandHandlerTests
             id: Guid.NewGuid(), parkingLotId: Guid.NewGuid(), slotId: Guid.NewGuid(), slotCode: "G-A01",
             entryLicensePlate: "51K-882.99", entryFullImagePath: "e.jpg", entryCroppedPlatePath: null,
             entryConfidence: 95.0, entryAutoAccepted: true, pricing: SessionPricingSnapshot.Default,
-            ownerUserId: ownerId, entryTimeUtc: DateTime.UtcNow.AddMinutes(-60));
+            ownerUserId: ownerId, entryTimeUtc: FixedTimeProvider.DaytimeUtc.AddMinutes(-60));
         _sessionRepositoryMock.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
 
         var command = new ConfirmCheckOutCommand(
@@ -148,7 +149,7 @@ public class ConfirmCheckOutCommandHandlerTests
             id: Guid.NewGuid(), parkingLotId: Guid.NewGuid(), slotId: Guid.NewGuid(), slotCode: "G-A01",
             entryLicensePlate: "51K-882.99", entryFullImagePath: "e.jpg", entryCroppedPlatePath: null,
             entryConfidence: 95.0, entryAutoAccepted: true, pricing: SessionPricingSnapshot.Default,
-            ownerUserId: Guid.NewGuid(), entryTimeUtc: DateTime.UtcNow.AddMinutes(-60));
+            ownerUserId: Guid.NewGuid(), entryTimeUtc: FixedTimeProvider.DaytimeUtc.AddMinutes(-60));
         _sessionRepositoryMock.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
         var calls = new List<string>();
         _unitOfWorkMock.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => calls.Add("commit")).ReturnsAsync(1);

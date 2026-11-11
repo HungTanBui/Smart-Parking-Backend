@@ -36,12 +36,13 @@ public class ConfirmCheckOutSecurityTests
     public ConfirmCheckOutSecurityTests()
     {
         _handler = new ConfirmCheckOutCommandHandler(
-            _repoMock.Object, _uowMock.Object, _storageMock.Object, _gatewayMock.Object, _notificationsMock.Object, _loggerMock.Object);
+            _repoMock.Object, _uowMock.Object, _storageMock.Object, _gatewayMock.Object, _notificationsMock.Object, _loggerMock.Object,
+            FixedTimeProvider.Daytime);
         _session = ParkingSession.CreateCheckIn(
             id: Guid.NewGuid(), parkingLotId: _lotId, slotId: Guid.NewGuid(), slotCode: "G-A01",
             entryLicensePlate: "51K-882.99", entryFullImagePath: "e.jpg", entryCroppedPlatePath: null,
             entryConfidence: 95.0, entryAutoAccepted: true, pricing: SessionPricingSnapshot.Default,
-            entryTimeUtc: DateTime.UtcNow.AddMinutes(-60));
+            entryTimeUtc: FixedTimeProvider.DaytimeUtc.AddMinutes(-60));
         _repoMock.Setup(r => r.GetByIdAsync(_session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_session);
     }
 
@@ -92,6 +93,28 @@ public class ConfirmCheckOutSecurityTests
         var result = await _handler.Handle(command, CancellationToken.None);
 
         result.TotalFeeVnd.Should().Be(ComputedFee);
+    }
+
+    [Fact]
+    public async Task ExitAt23hVietnam_ChargesTheFeeComputedAtTheInjectedClock()
+    {
+        // 23:00 Vietnam time; the stay crosses 22:00, so the overnight surcharge applies whatever the real clock says.
+        var exitUtc = new DateTime(2026, 1, 15, 16, 0, 0, DateTimeKind.Utc);
+        var session = ParkingSession.CreateCheckIn(
+            id: Guid.NewGuid(), parkingLotId: _lotId, slotId: Guid.NewGuid(), slotCode: "G-A01",
+            entryLicensePlate: "51K-882.99", entryFullImagePath: "e.jpg", entryCroppedPlatePath: null,
+            entryConfidence: 95.0, entryAutoAccepted: true, pricing: SessionPricingSnapshot.Default,
+            entryTimeUtc: exitUtc.AddMinutes(-60));
+        _repoMock.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
+        var expected = session.EstimateFeeAt(exitUtc).FeeVnd;
+        var handler = new ConfirmCheckOutCommandHandler(
+            _repoMock.Object, _uowMock.Object, _storageMock.Object, _gatewayMock.Object, _notificationsMock.Object, _loggerMock.Object,
+            new FixedTimeProvider(exitUtc));
+
+        var result = await handler.Handle(Command(SessionRoles.Staff, fee: 0, reason: "x") with { SessionId = session.Id }, CancellationToken.None);
+
+        expected.Should().BeGreaterThan(ComputedFee);
+        result.TotalFeeVnd.Should().Be(expected);
     }
 
     [Theory]

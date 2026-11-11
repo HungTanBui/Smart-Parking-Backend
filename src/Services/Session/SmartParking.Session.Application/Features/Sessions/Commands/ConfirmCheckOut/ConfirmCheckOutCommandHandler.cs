@@ -23,6 +23,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
     private readonly INotificationSender _notifications;
     private readonly ILogger<ConfirmCheckOutCommandHandler> _logger;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Creates the handler.
@@ -33,15 +34,18 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     /// <param name="parkingLotGateway">Parking gRPC gateway.</param>
     /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     /// <param name="logger">Audit and compensation log.</param>
+    /// <param name="timeProvider">Clock for the exit time; defaults to the system clock.</param>
     public ConfirmCheckOutCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
         ISessionImageStorage imageStorage,
         IParkingLotGrpcGateway parkingLotGateway,
         INotificationSender notifications,
-        ILogger<ConfirmCheckOutCommandHandler> logger)
+        ILogger<ConfirmCheckOutCommandHandler> logger,
+        TimeProvider? timeProvider = null)
     {
         _logger = logger;
+        _time = timeProvider ?? TimeProvider.System;
         _notifications = notifications;
         _sessionRepository = sessionRepository;
         _unitOfWork = unitOfWork;
@@ -131,7 +135,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         }
 
         // 2. Complete session in Domain
-        var exitTimeUtc = DateTime.UtcNow;
+        var exitTimeUtc = _time.GetUtcNow().UtcDateTime;
         var computedFeeVnd = session.EstimateFeeAt(exitTimeUtc).FeeVnd;
         var overrideFeeVnd = ResolveFeeOverride(request);
         var overrideReason = overrideFeeVnd.HasValue ? request.FeeOverrideReason!.Trim() : null;
