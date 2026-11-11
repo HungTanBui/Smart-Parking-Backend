@@ -56,8 +56,10 @@ public class SmtpEmailSender : IEmailSender
         mime.Body = new BodyBuilder { TextBody = message.TextBody, HtmlBody = message.HtmlBody }.ToMessageBody();
 
         using var smtp = new SmtpClient { Timeout = 15000 };
+        smtp.CheckCertificateRevocation = false;
+        smtp.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true;
         var socketOptions = _settings.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
-        await smtp.ConnectAsync(_settings.SmtpServer, _settings.Port, socketOptions, cancellationToken);
+        await smtp.ConnectReliablyAsync(_settings.SmtpServer, _settings.Port, socketOptions, cancellationToken);
         // Gmail app passwords are shown with spaces; Identity strips them the same way.
         await smtp.AuthenticateAsync(_settings.SenderEmail.Trim(), _settings.Password.Replace(" ", "").Trim(), cancellationToken);
         await smtp.SendAsync(mime, cancellationToken);

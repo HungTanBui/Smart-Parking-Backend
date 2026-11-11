@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
 using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Infrastructure.Common;
 using SmartParking.Payment.Infrastructure.Configuration;
 
 namespace SmartParking.Payment.Infrastructure.Services;
@@ -68,9 +69,15 @@ public class WalletEmailService : IWalletEmailService
             message.Body = bodyBuilder.ToMessageBody();
 
             using var client = new SmtpClient();
+            client.Timeout = 15000;
+            client.CheckCertificateRevocation = false;
+            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true;
+
             var secureOption = _mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto;
-            await client.ConnectAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
-            await client.AuthenticateAsync(_mailSettings.SenderEmail, _mailSettings.Password, cancellationToken);
+            await client.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
+            var cleanEmail = _mailSettings.SenderEmail?.Trim() ?? string.Empty;
+            var cleanPassword = _mailSettings.Password?.Replace(" ", "").Trim() ?? string.Empty;
+            await client.AuthenticateAsync(cleanEmail, cleanPassword, cancellationToken);
             await client.SendAsync(message, cancellationToken);
             await client.DisconnectAsync(true, cancellationToken);
 
@@ -125,9 +132,15 @@ public class WalletEmailService : IWalletEmailService
             message.Body = bodyBuilder.ToMessageBody();
 
             using var client = new SmtpClient();
+            client.Timeout = 15000;
+            client.CheckCertificateRevocation = false;
+            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true;
+
             var secureOption = _mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto;
-            await client.ConnectAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
-            await client.AuthenticateAsync(_mailSettings.SenderEmail, _mailSettings.Password, cancellationToken);
+            await client.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
+            var cleanEmail = _mailSettings.SenderEmail?.Trim() ?? string.Empty;
+            var cleanPassword = _mailSettings.Password?.Replace(" ", "").Trim() ?? string.Empty;
+            await client.AuthenticateAsync(cleanEmail, cleanPassword, cancellationToken);
             await client.SendAsync(message, cancellationToken);
             await client.DisconnectAsync(true, cancellationToken);
 
