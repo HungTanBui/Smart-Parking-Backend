@@ -64,12 +64,23 @@ public class CreateVatInvoiceHandler : IRequestHandler<CreateVatInvoiceCommand, 
             throw new BadRequestException(PaymentMessages.PaymentNotCompleted, ErrorCodes.PaymentNotCompleted);
         }
 
-        // Idempotency: Return existing invoice if already issued
+        // Idempotency: Return existing invoice if already issued, but re-dispatch email on retry
         var existingInvoice = await _vatInvoiceRepository.GetByPaymentIdAsync(request.PaymentId, cancellationToken);
         if (existingInvoice != null)
         {
-            _logger.LogInformation("VAT Invoice already issued for PaymentId {PaymentId}, returning existing invoice {InvoiceNumber}",
-                request.PaymentId, existingInvoice.InvoiceNumber);
+            _logger.LogInformation("VAT Invoice already issued for PaymentId {PaymentId}, returning existing invoice {InvoiceNumber} and re-dispatching email to {BuyerEmail}",
+                request.PaymentId, existingInvoice.InvoiceNumber, request.BuyerEmail);
+
+            try
+            {
+                var html = _htmlRenderer.RenderVatInvoiceHtml(existingInvoice, transaction);
+                await _emailService.SendVatInvoiceEmailAsync(existingInvoice, html, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to re-send VAT invoice email for Invoice {InvoiceNumber} to {BuyerEmail}", existingInvoice.InvoiceNumber, request.BuyerEmail);
+            }
+
             return VatInvoiceDto.FromEntity(existingInvoice);
         }
 
@@ -136,7 +147,7 @@ public class CreateVatInvoiceHandler : IRequestHandler<CreateVatInvoiceCommand, 
         try
         {
             var html = _htmlRenderer.RenderVatInvoiceHtml(invoice, transaction);
-            await _emailService.SendVatInvoiceEmailAsync(invoice, html, cancellationToken);
+            await _emailService.SendVatInvoiceEmailAsync(invoice, html, CancellationToken.None);
         }
         catch (Exception ex)
         {

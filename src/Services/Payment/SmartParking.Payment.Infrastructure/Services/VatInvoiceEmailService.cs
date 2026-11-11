@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using MimeKit;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Infrastructure.Common;
 using SmartParking.Payment.Infrastructure.Configuration;
 
 namespace SmartParking.Payment.Infrastructure.Services;
@@ -27,8 +28,11 @@ public class VatInvoiceEmailService : IVatInvoiceEmailService
     public async Task SendVatInvoiceEmailAsync(VatInvoice invoice, string htmlContent, CancellationToken cancellationToken = default)
     {
         var subject = $"[Hóa đơn GTGT #{invoice.InvoiceNumber}] Hóa đơn điện tử dịch vụ Smart Parking - Ký hiệu {invoice.InvoiceSerial}";
+        var senderEmail = GetEffectiveSenderEmail();
+        var senderPassword = GetEffectivePassword();
+        var senderName = !string.IsNullOrWhiteSpace(_mailSettings.SenderName) ? _mailSettings.SenderName : "Smart Parking System";
 
-        if (IsPlaceholderCredentials(_mailSettings.SenderEmail, _mailSettings.Password))
+        if (IsPlaceholderCredentials(senderEmail, senderPassword))
         {
             _logger.LogWarning(
                 "\n========================================================================================\n" +
@@ -46,7 +50,7 @@ public class VatInvoiceEmailService : IVatInvoiceEmailService
         try
         {
             var message = new MimeMessage();
-            message.From.Add(new MailboxAddress(_mailSettings.SenderName, _mailSettings.SenderEmail));
+            message.From.Add(new MailboxAddress(senderName, senderEmail));
             message.To.Add(new MailboxAddress(invoice.BuyerCompanyName, invoice.BuyerEmail));
             message.Subject = subject;
 
@@ -59,9 +63,13 @@ public class VatInvoiceEmailService : IVatInvoiceEmailService
             message.Body = bodyBuilder.ToMessageBody();
 
             using var client = new SmtpClient();
+            client.Timeout = 15000;
+            client.CheckCertificateRevocation = false;
+            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true;
+
             var secureOption = _mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto;
-            await client.ConnectAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
-            await client.AuthenticateAsync(_mailSettings.SenderEmail, _mailSettings.Password, cancellationToken);
+            await client.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
+            await client.AuthenticateAsync(senderEmail, senderPassword, cancellationToken);
             await client.SendAsync(message, cancellationToken);
             await client.DisconnectAsync(true, cancellationToken);
 
@@ -76,8 +84,11 @@ public class VatInvoiceEmailService : IVatInvoiceEmailService
     public async Task SendReceiptEmailAsync(PaymentReceipt receipt, string toEmail, string htmlContent, CancellationToken cancellationToken = default)
     {
         var subject = $"[Biên nhận #{receipt.ReceiptNumber}] Biên nhận thanh toán dịch vụ Smart Parking";
+        var senderEmail = GetEffectiveSenderEmail();
+        var senderPassword = GetEffectivePassword();
+        var senderName = !string.IsNullOrWhiteSpace(_mailSettings.SenderName) ? _mailSettings.SenderName : "Smart Parking System";
 
-        if (IsPlaceholderCredentials(_mailSettings.SenderEmail, _mailSettings.Password))
+        if (IsPlaceholderCredentials(senderEmail, senderPassword))
         {
             _logger.LogWarning(
                 "\n========================================================================================\n" +
@@ -94,7 +105,7 @@ public class VatInvoiceEmailService : IVatInvoiceEmailService
         try
         {
             var message = new MimeMessage();
-            message.From.Add(new MailboxAddress(_mailSettings.SenderName, _mailSettings.SenderEmail));
+            message.From.Add(new MailboxAddress(senderName, senderEmail));
             message.To.Add(new MailboxAddress(toEmail, toEmail));
             message.Subject = subject;
 
@@ -107,9 +118,13 @@ public class VatInvoiceEmailService : IVatInvoiceEmailService
             message.Body = bodyBuilder.ToMessageBody();
 
             using var client = new SmtpClient();
+            client.Timeout = 15000;
+            client.CheckCertificateRevocation = false;
+            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true;
+
             var secureOption = _mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto;
-            await client.ConnectAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
-            await client.AuthenticateAsync(_mailSettings.SenderEmail, _mailSettings.Password, cancellationToken);
+            await client.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
+            await client.AuthenticateAsync(senderEmail, senderPassword, cancellationToken);
             await client.SendAsync(message, cancellationToken);
             await client.DisconnectAsync(true, cancellationToken);
 
@@ -119,6 +134,32 @@ public class VatInvoiceEmailService : IVatInvoiceEmailService
         {
             _logger.LogError(ex, "Lỗi khi gửi email Biên nhận #{ReceiptNumber} tới {Email}", receipt.ReceiptNumber, toEmail);
         }
+    }
+
+    private string GetEffectiveSenderEmail()
+    {
+        if (!string.IsNullOrWhiteSpace(_mailSettings.SenderEmail) && !IsPlaceholderCredentials(_mailSettings.SenderEmail, "valid-temp"))
+            return _mailSettings.SenderEmail.Trim();
+
+        var env = Environment.GetEnvironmentVariable("MAIL_SENDER_EMAIL")
+               ?? Environment.GetEnvironmentVariable("MailSettings__SenderEmail");
+        if (!string.IsNullOrWhiteSpace(env) && !IsPlaceholderCredentials(env, "valid-temp"))
+            return env.Trim();
+
+        return string.Empty;
+    }
+
+    private string GetEffectivePassword()
+    {
+        if (!string.IsNullOrWhiteSpace(_mailSettings.Password) && !IsPlaceholderCredentials("valid-temp", _mailSettings.Password))
+            return _mailSettings.Password.Replace(" ", "").Trim();
+
+        var env = Environment.GetEnvironmentVariable("MAIL_PASSWORD")
+               ?? Environment.GetEnvironmentVariable("MailSettings__Password");
+        if (!string.IsNullOrWhiteSpace(env) && !IsPlaceholderCredentials("valid-temp", env))
+            return env.Replace(" ", "").Trim();
+
+        return string.Empty;
     }
 
     private static bool IsPlaceholderCredentials(string senderEmail, string password)
@@ -131,4 +172,3 @@ public class VatInvoiceEmailService : IVatInvoiceEmailService
                password.Contains("placeholder", StringComparison.OrdinalIgnoreCase);
     }
 }
-

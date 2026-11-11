@@ -51,8 +51,43 @@ public static class DependencyInjection
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IAccountLockoutService, SmartParking.Identity.Infrastructure.Authentication.AccountLockoutService>();
 
         // Mail
-        services.Configure<SmartParking.Identity.Infrastructure.Mail.MailSettings>(
-            configuration.GetSection(SmartParking.Identity.Infrastructure.Mail.MailSettings.SectionName));
+        services.Configure<SmartParking.Identity.Infrastructure.Mail.MailSettings>(options =>
+        {
+            configuration.GetSection(SmartParking.Identity.Infrastructure.Mail.MailSettings.SectionName).Bind(options);
+
+            var envSenderEmail = new[]
+            {
+                Environment.GetEnvironmentVariable("MAIL_SENDER_EMAIL"),
+                Environment.GetEnvironmentVariable("MailSettings__SenderEmail"),
+                configuration["MAIL_SENDER_EMAIL"],
+                configuration["MailSettings:SenderEmail"]
+            }.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            if (!string.IsNullOrWhiteSpace(envSenderEmail))
+                options.SenderEmail = envSenderEmail.Trim();
+
+            var envPassword = new[]
+            {
+                Environment.GetEnvironmentVariable("MAIL_PASSWORD"),
+                Environment.GetEnvironmentVariable("MailSettings__Password"),
+                configuration["MAIL_PASSWORD"],
+                configuration["MailSettings:Password"]
+            }.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            if (!string.IsNullOrWhiteSpace(envPassword))
+                options.Password = envPassword.Replace(" ", "").Trim();
+
+            var envSenderName = new[]
+            {
+                Environment.GetEnvironmentVariable("MAIL_SENDER_NAME"),
+                Environment.GetEnvironmentVariable("MailSettings__SenderName"),
+                configuration["MAIL_SENDER_NAME"],
+                configuration["MailSettings:SenderName"]
+            }.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            if (!string.IsNullOrWhiteSpace(envSenderName))
+                options.SenderName = envSenderName.Trim();
+        });
         services.AddTransient<SmartParking.Identity.Application.Interfaces.Mail.IEmailService, SmartParking.Identity.Infrastructure.Mail.EmailService>();
 
         // Supabase Storage
