@@ -3,6 +3,7 @@ using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Payment.API.Controllers.Base;
 using SmartParking.Payment.API.DTOs;
 using SmartParking.Payment.Application.Common.Constants;
@@ -50,10 +51,12 @@ public class PaymentsController : ApiControllerBase
 
     /// <summary>
     /// Initializes a new instance of PaymentsController with MassTransit publish endpoint.
+    /// Explicitly marked with ActivatorUtilitiesConstructor for single DI resolution.
     /// </summary>
     /// <param name="sender">MediatR sender instance.</param>
     /// <param name="publishEndpoint">MassTransit publish endpoint.</param>
     /// <param name="logger">Logger instance.</param>
+    [ActivatorUtilitiesConstructor]
     public PaymentsController(
         ISender sender,
         IPublishEndpoint publishEndpoint,

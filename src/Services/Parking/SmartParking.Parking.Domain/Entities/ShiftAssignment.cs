@@ -1,4 +1,3 @@
-using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Services;
 
 namespace SmartParking.Parking.Domain.Entities;
@@ -10,11 +9,18 @@ public class ShiftAssignment
     public Guid ParkingLotId { get; private set; }
     public Guid StaffUserId { get; private set; }
     public DateOnly WorkDate { get; private set; }
-    public ShiftPosition Position { get; private set; }
+    public Guid PositionId { get; private set; }
+
+    /// <summary>Snapshot of the position name when assigned, so renaming a position does not rewrite history.</summary>
+    public string PositionName { get; private set; } = string.Empty;
     public string? Note { get; private set; }
     public DateTimeOffset StartsAt { get; private set; }
     public DateTimeOffset EndsAt { get; private set; }
     public int BreakMinutes { get; private set; }
+
+    /// <summary>Snapshot of when the fixed break starts (UTC); null when the shift has no break.</summary>
+    public DateTimeOffset? BreakStartsAt { get; private set; }
+
     public Guid AssignedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -39,12 +45,18 @@ public class ShiftAssignment
         Shift shift,
         Guid staffUserId,
         DateOnly workDate,
-        ShiftPosition position,
+        LotPosition position,
         string? note,
         Guid assignedBy,
         DateTimeOffset createdAt)
     {
         ArgumentNullException.ThrowIfNull(shift);
+        ArgumentNullException.ThrowIfNull(position);
+        if (position.ParkingLotId != shift.ParkingLotId)
+        {
+            throw new ArgumentException("The position belongs to another parking lot.", nameof(position));
+        }
+
         if (shift.Id == Guid.Empty || shift.ParkingLotId == Guid.Empty)
         {
             throw new ArgumentException("A persisted shift is required.", nameof(shift));
@@ -73,11 +85,13 @@ public class ShiftAssignment
             ParkingLotId = shift.ParkingLotId,
             StaffUserId = staffUserId,
             WorkDate = workDate,
-            Position = position,
+            PositionId = position.Id,
+            PositionName = position.Name,
             Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
             StartsAt = startsAt,
             EndsAt = endsAt,
             BreakMinutes = shift.BreakMinutes,
+            BreakStartsAt = shift.BreakOffsetMinutes is { } offset ? startsAt.AddMinutes(offset) : null,
             AssignedBy = assignedBy,
             CreatedAt = createdAt.ToUniversalTime()
         };

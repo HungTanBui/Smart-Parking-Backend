@@ -2,7 +2,6 @@ using FluentValidation;
 using MediatR;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Domain.Entities;
-using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.Services;
 using NotFoundException = SmartParking.Parking.Application.Common.Models.Exceptions.NotFoundException;
@@ -16,7 +15,7 @@ namespace SmartParking.Parking.Application.Features.Shifts;
 /// <param name="ShiftId">The shift identifier.</param>
 /// <param name="StaffUserId">The staff user identifier.</param>
 /// <param name="Dates">The requested work dates.</param>
-/// <param name="Position">The shift position name.</param>
+/// <param name="PositionId">The lot position identifier.</param>
 /// <param name="Note">The optional assignment note.</param>
 /// <param name="ManagerId">The assigning manager identifier.</param>
 public sealed record AssignShiftsCommand(
@@ -24,7 +23,7 @@ public sealed record AssignShiftsCommand(
     Guid ShiftId,
     Guid StaffUserId,
     IReadOnlyList<DateOnly> Dates,
-    string Position,
+    Guid PositionId,
     string? Note,
     Guid ManagerId) : IRequest<IReadOnlyList<AssignmentDto>>;
 
@@ -46,8 +45,7 @@ public sealed class AssignShiftsCommandValidator : AbstractValidator<AssignShift
             .WithMessage("Danh sách ngày phải có từ 1 đến 31 ngày.");
         RuleFor(x => x.Dates).Must(x => x == null || x.Distinct().Count() == x.Count)
             .WithMessage("Danh sách ngày không được trùng lặp.");
-        RuleFor(x => x.Position).Must(x => Enum.TryParse<ShiftPosition>(x, true, out _))
-            .WithMessage("Vị trí ca làm việc không hợp lệ.");
+        RuleFor(x => x.PositionId).NotEmpty().WithMessage("Vui lòng chọn vị trí làm việc.");
         RuleFor(x => x.Note).MaximumLength(500);
     }
 }
@@ -58,6 +56,7 @@ public sealed class AssignShiftsCommandValidator : AbstractValidator<AssignShift
 public sealed class AssignShiftsHandler : IRequestHandler<AssignShiftsCommand, IReadOnlyList<AssignmentDto>>
 {
     private readonly IShiftRepository _shifts;
+    private readonly ILotPositionRepository _positions;
     private readonly IShiftAssignmentRepository _assignments;
     private readonly IStaffAssignmentRepository _staffAssignments;
     private readonly IUnitOfWork _unitOfWork;
@@ -67,18 +66,21 @@ public sealed class AssignShiftsHandler : IRequestHandler<AssignShiftsCommand, I
     /// Initializes a new instance of the <see cref="AssignShiftsHandler"/> class.
     /// </summary>
     /// <param name="shifts">The shift repository.</param>
+    /// <param name="positions">The lot-position repository.</param>
     /// <param name="assignments">The shift-assignment repository.</param>
     /// <param name="staffAssignments">The lot staff-assignment repository.</param>
     /// <param name="unitOfWork">The parking unit of work.</param>
     /// <param name="timeProvider">The application clock.</param>
     public AssignShiftsHandler(
         IShiftRepository shifts,
+        ILotPositionRepository positions,
         IShiftAssignmentRepository assignments,
         IStaffAssignmentRepository staffAssignments,
         IUnitOfWork unitOfWork,
         TimeProvider timeProvider)
     {
         _shifts = shifts;
+        _positions = positions;
         _assignments = assignments;
         _staffAssignments = staffAssignments;
         _unitOfWork = unitOfWork;
@@ -106,6 +108,17 @@ public sealed class AssignShiftsHandler : IRequestHandler<AssignShiftsCommand, I
             throw new BusinessRuleException(ShiftMessages.ShiftInactive, ShiftMessages.ShiftInactiveCode);
         }
 
+        var position = await _positions.GetByIdAsync(request.PositionId, cancellationToken);
+        if (position == null || position.ParkingLotId != request.LotId)
+        {
+            throw new NotFoundException(ShiftMessages.PositionNotFoundCode, "positionId", ShiftMessages.PositionNotFound);
+        }
+
+        if (!position.IsActive)
+        {
+            throw new BusinessRuleException(ShiftMessages.PositionInactive, ShiftMessages.PositionInactiveCode);
+        }
+
         var lotStaff = await _staffAssignments.GetActiveAssignmentsByLotIdAsync(request.LotId, cancellationToken);
         if (!lotStaff.Any(x => x.StaffUserId == request.StaffUserId))
         {
@@ -114,7 +127,6 @@ public sealed class AssignShiftsHandler : IRequestHandler<AssignShiftsCommand, I
 
         var now = _timeProvider.GetUtcNow();
         var today = ShiftFormat.VietnamToday(now);
-        var position = Enum.Parse<ShiftPosition>(request.Position, true);
         var pending = new List<ShiftAssignment>(request.Dates.Count);
 
         foreach (var date in request.Dates.OrderBy(x => x))

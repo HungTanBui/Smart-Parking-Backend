@@ -38,6 +38,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<IStaffAssignmentRepository, Repositories.StaffAssignmentRepository>();
         services.AddScoped<IStaffAssignmentWriter, Repositories.StaffAssignmentWriter>();
         services.AddScoped<IShiftRepository, Repositories.ShiftRepository>();
+        services.AddScoped<ILotPositionRepository, Repositories.LotPositionRepository>();
         services.AddScoped<IShiftAssignmentRepository, Repositories.ShiftAssignmentRepository>();
         services.AddScoped<IAttendanceRepository, Repositories.AttendanceRepository>();
         services.AddScoped<IAttendanceCorrectionRepository, Repositories.AttendanceCorrectionRepository>();

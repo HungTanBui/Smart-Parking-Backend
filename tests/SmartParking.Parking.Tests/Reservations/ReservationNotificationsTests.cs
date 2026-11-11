@@ -37,4 +37,40 @@ public class ReservationNotificationsTests
             System.Globalization.CultureInfo.CurrentCulture = previous;
         }
     }
+
+    [Fact]
+    public void Created_ShouldNotSendEmail_WhenReservationIsPending()
+    {
+        var start = DateTime.UtcNow;
+        var reservation = SmartParking.Parking.Domain.Entities.Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01", Guid.NewGuid(),
+            "51A-123.45", "Car", start, start.AddHours(2), 1_234_000);
+
+        var notification = ReservationNotifications.Created(reservation);
+        notification.SendEmail.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Cancelled_ShouldNotSendEmail()
+    {
+        var start = DateTime.UtcNow;
+        var reservation = SmartParking.Parking.Domain.Entities.Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01", Guid.NewGuid(),
+            "51A-123.45", "Car", start, start.AddHours(2), 1_234_000);
+
+        var notification = ReservationNotifications.Cancelled(reservation);
+        notification.SendEmail.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Expired_ShouldNotSendEmail()
+    {
+        var start = DateTime.UtcNow;
+        var reservation = SmartParking.Parking.Domain.Entities.Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01", Guid.NewGuid(),
+            "51A-123.45", "Car", start, start.AddHours(2), 1_234_000);
+
+        var notification = ReservationNotifications.Expired(reservation);
+        notification.SendEmail.Should().BeFalse();
+    }
 }

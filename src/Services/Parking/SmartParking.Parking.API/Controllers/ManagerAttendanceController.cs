@@ -35,19 +35,23 @@ public class ManagerAttendanceController : ApiControllerBase
     /// <param name="from">Optional start date (Vietnam date).</param>
     /// <param name="to">Optional end date (Vietnam date).</param>
     /// <param name="status">Status filter: all, pending, late, absent, or missing.</param>
+    /// <param name="page">Page number from 1.</param>
+    /// <param name="pageSize">Rows per page (1–100, default 20).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The list of attendance board rows.</returns>
+    /// <returns>One page of attendance board rows.</returns>
     [HttpGet]
-    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<AttendanceRowDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<AttendanceRowDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetBoard(
         Guid lotId,
         [FromQuery] DateOnly? from,
         [FromQuery] DateOnly? to,
         [FromQuery] string? status = "all",
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = Paging.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
         var result = await Sender.Send(new GetAttendanceBoardQuery(lotId, from, to, status), cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<AttendanceRowDto>>.Ok(result));
+        return Ok(ApiResponse<PagedResult<AttendanceRowDto>>.Ok(Paging.Of(result, page, pageSize)));
     }
 
     /// <summary>
@@ -122,17 +126,21 @@ public class ManagerAttendanceController : ApiControllerBase
     /// </summary>
     /// <param name="lotId">The parking lot identifier.</param>
     /// <param name="status">The correction status filter (defaults to Pending).</param>
+    /// <param name="page">Page number from 1.</param>
+    /// <param name="pageSize">Rows per page (1–100, default 20).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The list of correction DTOs.</returns>
+    /// <returns>One page of correction DTOs.</returns>
     [HttpGet("corrections")]
-    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<CorrectionDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<CorrectionDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCorrections(
         Guid lotId,
         [FromQuery] string? status = "Pending",
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = Paging.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
         var result = await Sender.Send(new GetCorrectionsQuery(lotId, status), cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<CorrectionDto>>.Ok(result));
+        return Ok(ApiResponse<PagedResult<CorrectionDto>>.Ok(Paging.Of(result, page, pageSize)));
     }
 
     /// <summary>

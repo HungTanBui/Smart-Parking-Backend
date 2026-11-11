@@ -291,6 +291,37 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.ToTable("FaceEnrollments", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.LotPosition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParkingLotId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("LotPositions", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.LotPricingPolicy", b =>
                 {
                     b.Property<Guid>("Id")
@@ -837,6 +868,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<int>("BreakMinutes")
                         .HasColumnType("int");
 
+                    b.Property<TimeOnly?>("BreakStartTime")
+                        .HasColumnType("time");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -876,6 +910,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<int>("BreakMinutes")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset?>("BreakStartsAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -889,10 +926,13 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("Position")
+                    b.Property<Guid>("PositionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PositionName")
                         .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<Guid>("ShiftId")
                         .HasColumnType("uniqueidentifier");
@@ -907,6 +947,8 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasColumnType("date");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PositionId");
 
                     b.HasIndex("ShiftId");
 
@@ -1042,6 +1084,17 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Navigation("ParkingLot");
                 });
 
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.LotPosition", b =>
+                {
+                    b.HasOne("SmartParking.Parking.Domain.Entities.ParkingLot", "ParkingLot")
+                        .WithMany()
+                        .HasForeignKey("ParkingLotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ParkingLot");
+                });
+
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.LotPricingPolicy", b =>
                 {
                     b.HasOne("SmartParking.Parking.Domain.Entities.ParkingLot", "ParkingLot")
@@ -1142,6 +1195,12 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ShiftAssignment", b =>
                 {
+                    b.HasOne("SmartParking.Parking.Domain.Entities.LotPosition", null)
+                        .WithMany()
+                        .HasForeignKey("PositionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("SmartParking.Parking.Domain.Entities.Shift", "Shift")
                         .WithMany()
                         .HasForeignKey("ShiftId")

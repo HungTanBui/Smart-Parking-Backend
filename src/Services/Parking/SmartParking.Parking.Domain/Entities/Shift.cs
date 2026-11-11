@@ -8,6 +8,10 @@ public class Shift
     public TimeOnly StartTime { get; private set; }
     public TimeOnly EndTime { get; private set; }
     public int BreakMinutes { get; private set; }
+
+    /// <summary>Local Vietnam time the fixed break starts; null when the shift has no break.</summary>
+    public TimeOnly? BreakStartTime { get; private set; }
+
     public bool IsActive { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -16,6 +20,11 @@ public class Shift
     public bool IsOvernight => EndTime <= StartTime;
     public int DurationMinutes => CalculateDurationMinutes(StartTime, EndTime);
     public int PaidMinutes => DurationMinutes - BreakMinutes;
+
+    /// <summary>Minutes from the shift start to the break start; null when there is no break.</summary>
+    public int? BreakOffsetMinutes => BreakStartTime is { } breakStart
+        ? (int)CalculateOffset(StartTime, breakStart).TotalMinutes
+        : null;
 
     private Shift()
     {
@@ -29,6 +38,7 @@ public class Shift
     /// <param name="startTime">The local Vietnam start time.</param>
     /// <param name="endTime">The local Vietnam end time.</param>
     /// <param name="breakMinutes">The unpaid break duration in minutes.</param>
+    /// <param name="breakStartTime">The local Vietnam time the fixed break starts; the middle of the shift when null.</param>
     /// <param name="createdAt">The UTC creation timestamp.</param>
     /// <returns>A validated shift.</returns>
     public static Shift Create(
@@ -37,9 +47,11 @@ public class Shift
         TimeOnly startTime,
         TimeOnly endTime,
         int breakMinutes,
+        TimeOnly? breakStartTime,
         DateTimeOffset createdAt)
     {
-        Validate(parkingLotId, name, startTime, endTime, breakMinutes);
+        breakStartTime ??= DefaultBreakStart(startTime, endTime, breakMinutes);
+        Validate(parkingLotId, name, startTime, endTime, breakMinutes, breakStartTime);
 
         return new Shift
         {
@@ -49,6 +61,7 @@ public class Shift
             StartTime = startTime,
             EndTime = endTime,
             BreakMinutes = breakMinutes,
+            BreakStartTime = breakMinutes == 0 ? null : breakStartTime,
             IsActive = true,
             CreatedAt = createdAt.ToUniversalTime()
         };
@@ -61,13 +74,16 @@ public class Shift
     /// <param name="startTime">The new local Vietnam start time.</param>
     /// <param name="endTime">The new local Vietnam end time.</param>
     /// <param name="breakMinutes">The new unpaid break duration in minutes.</param>
-    public void Update(string name, TimeOnly startTime, TimeOnly endTime, int breakMinutes)
+    /// <param name="breakStartTime">The new local break start time (required when there is a break).</param>
+    public void Update(string name, TimeOnly startTime, TimeOnly endTime, int breakMinutes, TimeOnly? breakStartTime)
     {
-        Validate(ParkingLotId, name, startTime, endTime, breakMinutes);
+        breakStartTime ??= DefaultBreakStart(startTime, endTime, breakMinutes);
+        Validate(ParkingLotId, name, startTime, endTime, breakMinutes, breakStartTime);
         Name = name.Trim();
         StartTime = startTime;
         EndTime = endTime;
         BreakMinutes = breakMinutes;
+        BreakStartTime = breakMinutes == 0 ? null : breakStartTime;
     }
 
     /// <summary>
@@ -102,6 +118,36 @@ public class Shift
     }
 
     /// <summary>
+    /// The break start used when none is given: the middle of the shift, rounded down to 15 minutes.
+    /// </summary>
+    /// <param name="startTime">The shift start.</param>
+    /// <param name="endTime">The shift end.</param>
+    /// <param name="breakMinutes">The break duration.</param>
+    /// <returns>The default break start, or null when there is no break.</returns>
+    public static TimeOnly? DefaultBreakStart(TimeOnly startTime, TimeOnly endTime, int breakMinutes)
+    {
+        if (breakMinutes <= 0)
+        {
+            return null;
+        }
+
+        var free = (int)CalculateDuration(startTime, endTime).TotalMinutes - breakMinutes;
+        return free <= 0 ? startTime : startTime.AddMinutes(free / 2 / 15 * 15);
+    }
+
+    /// <summary>
+    /// Time from the shift start to a later local time, wrapping past midnight (0 when equal).
+    /// </summary>
+    /// <param name="startTime">The shift start.</param>
+    /// <param name="time">A local time inside the shift.</param>
+    /// <returns>The offset from the shift start.</returns>
+    private static TimeSpan CalculateOffset(TimeOnly startTime, TimeOnly time)
+    {
+        var offset = time.ToTimeSpan() - startTime.ToTimeSpan();
+        return offset < TimeSpan.Zero ? offset + TimeSpan.FromDays(1) : offset;
+    }
+
+    /// <summary>
     /// Validates the intrinsic shift invariants.
     /// </summary>
     /// <param name="parkingLotId">The parking lot identifier.</param>
@@ -109,7 +155,14 @@ public class Shift
     /// <param name="startTime">The local start time.</param>
     /// <param name="endTime">The local end time.</param>
     /// <param name="breakMinutes">The break duration.</param>
-    private static void Validate(Guid parkingLotId, string name, TimeOnly startTime, TimeOnly endTime, int breakMinutes)
+    /// <param name="breakStartTime">The fixed break start.</param>
+    private static void Validate(
+        Guid parkingLotId,
+        string name,
+        TimeOnly startTime,
+        TimeOnly endTime,
+        int breakMinutes,
+        TimeOnly? breakStartTime)
     {
         if (parkingLotId == Guid.Empty)
         {
@@ -130,6 +183,23 @@ public class Shift
         if (breakMinutes is < 0 or > 180 || TimeSpan.FromMinutes(breakMinutes) >= duration)
         {
             throw new ArgumentException("Break minutes must be between 0 and 180 and shorter than the shift.", nameof(breakMinutes));
+        }
+
+        if (breakMinutes == 0)
+        {
+            return;
+        }
+
+        if (breakStartTime is not { } breakStart)
+        {
+            throw new ArgumentException("A shift with a break needs the break start time.", nameof(breakStartTime));
+        }
+
+        // The whole break must sit strictly inside the shift: after the start, ending no later than the end.
+        var offset = CalculateOffset(startTime, breakStart);
+        if (offset <= TimeSpan.Zero || offset + TimeSpan.FromMinutes(breakMinutes) > duration)
+        {
+            throw new ArgumentException("The break must fall inside the shift.", nameof(breakStartTime));
         }
     }
 }

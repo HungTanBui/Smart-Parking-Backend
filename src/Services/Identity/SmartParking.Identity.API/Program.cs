@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Seed;
 ﻿using SmartParking.Shared.Contracts.Responses;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -235,6 +236,13 @@ using (var scope = app.Services.CreateScope())
         var dbContext = services.GetRequiredService<IdentityDbContext>();
         await dbContext.Database.MigrateAsync();
         await IdentityDataSeeder.SeedAsync(dbContext, configuration);
+        if (DemoAccounts.IsEnabled(configuration[DemoAccounts.EnabledKey], app.Environment.IsDevelopment()))
+        {
+            var demoPassword = configuration[DemoAccounts.PasswordKey];
+            var added = await DemoAccountSeeder.SeedAsync(
+                dbContext, string.IsNullOrWhiteSpace(demoPassword) ? DemoAccounts.DefaultPassword : demoPassword);
+            logger.LogInformation("Demo accounts seeded: {Count} new.", added);
+        }
         logger.LogInformation("Database migrated, roles and default admin seeded successfully.");
     }
     catch (Exception ex)

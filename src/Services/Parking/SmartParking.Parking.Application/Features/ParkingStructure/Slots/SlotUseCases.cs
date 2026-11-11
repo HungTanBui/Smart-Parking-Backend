@@ -335,13 +335,15 @@ public class BatchUpdateSlotsHandler : IRequestHandler<BatchUpdateSlotsCommand, 
                 }
                 else if (previousStatus.HasValue)
                 {
-                    slot.StatusHistories.Add(SlotStatusHistory.Create(
+                    var batchHistory = SlotStatusHistory.Create(
                         slot.Id,
                         previousStatus.Value,
                         slot.Status,
                         "Batch status update",
                         request.AdminId.ToString(),
-                        slot.CurrentPlateNumber));
+                        slot.CurrentPlateNumber);
+                    slot.StatusHistories.Add(batchHistory);
+                    await _slots.AddStatusHistoryAsync(batchHistory, cancellationToken);
                 }
             }
         }

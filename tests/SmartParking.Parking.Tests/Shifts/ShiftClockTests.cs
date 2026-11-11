@@ -119,12 +119,13 @@ public class ShiftClockTests
             new TimeOnly(8, 0),
             new TimeOnly(16, 0),
             60,
+            ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60),
             DateTimeOffset.UtcNow);
         return ShiftAssignment.Create(
             shift,
             Guid.NewGuid(),
             WorkDate,
-            ShiftPosition.Counter,
+            ShiftTestData.Position(shift, "Trực quầy"),
             null,
             Guid.NewGuid(),
             DateTimeOffset.UtcNow);

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.API.DTOs;
+using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.Features.FaceEnrollment;
 using SmartParking.Parking.Application.Features.Shifts;
 using SmartParking.Parking.Domain.Enums;
@@ -21,16 +22,18 @@ public sealed class ManagerFaceEnrollmentsController : ApiControllerBase
 {
     /// <summary>Đăng ký khuôn mặt của nhân viên trong bãi (mặc định: đang chờ duyệt), kèm ảnh lúc đăng ký.</summary>
     [HttpGet]
-    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ManagerFaceEnrollmentDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<ManagerFaceEnrollmentDto>>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetEnrollments(
         Guid lotId,
         [FromQuery] FaceEnrollmentStatus status = FaceEnrollmentStatus.PendingApproval,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = Paging.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
         var data = await Sender.Send(new GetLotFaceEnrollmentsQuery(lotId, status), cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<ManagerFaceEnrollmentDto>>.Ok(data));
+        return Ok(ApiResponse<PagedResult<ManagerFaceEnrollmentDto>>.Ok(Paging.Of(data, page, pageSize)));
     }
 
     /// <summary>Duyệt: mẫu này thay mẫu cũ để chấm công; ảnh đăng ký bị xoá.</summary>

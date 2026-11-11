@@ -15,13 +15,15 @@ namespace SmartParking.Parking.Application.Features.Shifts;
 /// <param name="StartTime">The new Vietnam local start time formatted as HH:mm.</param>
 /// <param name="EndTime">The new Vietnam local end time formatted as HH:mm.</param>
 /// <param name="BreakMinutes">The new unpaid break duration.</param>
+/// <param name="BreakStartTime">The new Vietnam local break start (HH:mm); required when there is a break.</param>
 public sealed record UpdateShiftCommand(
     Guid LotId,
     Guid ShiftId,
     string Name,
     string StartTime,
     string EndTime,
-    int BreakMinutes) : IRequest<ShiftDto>;
+    int BreakMinutes,
+    string? BreakStartTime = null) : IRequest<ShiftDto>;
 
 /// <summary>
 /// Validates the request shape for shift updates.
@@ -81,13 +83,14 @@ public sealed class UpdateShiftHandler : IRequestHandler<UpdateShiftCommand, Shi
         }
 
         var (startTime, endTime) = ShiftInput.ParseTimes(request.StartTime, request.EndTime);
+        var breakStart = ShiftInput.ParseBreakStart(request.BreakMinutes, request.BreakStartTime);
         try
         {
-            shift.Update(name, startTime, endTime, request.BreakMinutes);
+            shift.Update(name, startTime, endTime, request.BreakMinutes, breakStart);
         }
-        catch (ArgumentException)
+        catch (ArgumentException ex)
         {
-            throw new BusinessRuleException(ShiftMessages.ShiftTimeInvalid, ShiftMessages.ShiftTimeInvalidCode);
+            throw ShiftInput.ToBusinessError(ex);
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);

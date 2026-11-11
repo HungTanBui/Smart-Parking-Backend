@@ -46,6 +46,9 @@ public static class DependencyInjection
         services.AddHttpClient<IVisionFaceClient, Face.VisionFaceClient>(client =>
             client.Timeout = TimeSpan.FromSeconds(configuration.GetValue<int?>("VisionService:TimeoutSeconds") ?? 10));
         services.TryAddScoped<IFaceVerifier, Application.Features.FaceEnrollment.VisionFaceVerifier>();
+        // Clock-in/out geofence (300 m around the lot): off unless Attendance:GeofenceEnabled=true
+        services.AddSingleton(new Application.Features.StaffAttendance.AttendanceSettings(
+            configuration.GetValue("Attendance:GeofenceEnabled", false)));
 
         // Whether a reservation is paid comes from Payment over gRPC (:5107), never from the browser.
         var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";

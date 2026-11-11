@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -18,6 +19,7 @@ public class ProcessVnpayReturnHandler : IRequestHandler<ProcessVnpayReturnComma
     private readonly IVnpayService _vnpayService;
     private readonly ILogger<ProcessVnpayReturnHandler> _logger;
     private readonly IWalletRepository? _walletRepository;
+    private readonly ISender? _sender;
 
     /// <summary>
     /// Initializes a new instance of the ProcessVnpayReturnHandler.
@@ -27,18 +29,21 @@ public class ProcessVnpayReturnHandler : IRequestHandler<ProcessVnpayReturnComma
     /// <param name="vnpayService">The VNPAY gateway service.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="walletRepository">The optional wallet repository.</param>
+    /// <param name="sender">The optional MediatR sender for auto-issuing receipts.</param>
     public ProcessVnpayReturnHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
         IVnpayService vnpayService,
         ILogger<ProcessVnpayReturnHandler> logger,
-        IWalletRepository? walletRepository = null)
+        IWalletRepository? walletRepository = null,
+        ISender? sender = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _vnpayService = vnpayService;
         _logger = logger;
         _walletRepository = walletRepository;
+        _sender = sender;
     }
 
     /// <summary>
@@ -110,6 +115,23 @@ public class ProcessVnpayReturnHandler : IRequestHandler<ProcessVnpayReturnComma
 
             _paymentRepository.Update(transaction);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            // Auto-issue receipt & dispatch email on successful payment
+            if (_sender != null && validation.IsSuccess)
+            {
+                try
+                {
+                    await _sender.Send(new CreateReceiptCommand(
+                        PaymentId: transaction.Id,
+                        PayerName: validation.BankCode ?? "Khách hàng",
+                        ActorId: transaction.UserId,
+                        ActorEmail: null), cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to auto-issue receipt on VNPAY return for Payment {PaymentId}", transaction.Id);
+                }
+            }
         }
 
         return PaymentTransactionDto.FromEntity(transaction);

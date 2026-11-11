@@ -24,7 +24,7 @@ public static class ReservationNotifications
     /// <returns>The notification.</returns>
     public static NotificationMessage Created(Reservation r) => Build(r, "created", "Đã giữ chỗ, chờ thanh toán",
         $"Ô {Bold(r.SlotCode)} được giữ {Bold($"{Math.Round((r.HoldExpiresAt - r.CreatedAt).TotalMinutes):0} phút")}, đến {Bold(Local(r.HoldExpiresAt))}. Thanh toán trước giờ này để xác nhận đặt chỗ {Bold(r.ReservationCode)}.",
-        PayLink, sendEmail: true);
+        PayLink, sendEmail: false);
 
     /// <summary>Booking paid and confirmed.</summary>
     /// <param name="r">The reservation.</param>
@@ -38,14 +38,14 @@ public static class ReservationNotifications
     /// <returns>The notification.</returns>
     public static NotificationMessage Cancelled(Reservation r) => Build(r, "cancelled", "Đặt chỗ đã bị huỷ",
         $"Đặt chỗ {Bold(r.ReservationCode)} ở ô {Bold(r.SlotCode)} đã được huỷ.",
-        link: null, sendEmail: true);
+        link: null, sendEmail: false);
 
     /// <summary>Hold ran out before payment.</summary>
     /// <param name="r">The reservation.</param>
     /// <returns>The notification.</returns>
     public static NotificationMessage Expired(Reservation r) => Build(r, "expired", "Giữ chỗ đã hết hạn",
         $"Đặt chỗ {Bold(r.ReservationCode)} ở ô {Bold(r.SlotCode)} đã hết thời gian giữ vì chưa thanh toán.",
-        link: null, sendEmail: true);
+        link: null, sendEmail: false);
 
     /// <summary>
     /// Builds the message with a per-reservation dedup key.

@@ -15,8 +15,28 @@ namespace SmartParking.Payment.Infrastructure.Services;
 /// </summary>
 public class VnpayService : IVnpayService
 {
+    private static readonly TimeZoneInfo VietnamTimeZone = GetVietnamTimeZone();
     private readonly VnpaySettings _settings;
     private readonly ILogger<VnpayService> _logger;
+
+    private static TimeZoneInfo GetVietnamTimeZone()
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById("SE Asia Standard Time");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            try
+            {
+                return TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+            }
+            catch (TimeZoneNotFoundException)
+            {
+                return TimeZoneInfo.CreateCustomTimeZone("VN", TimeSpan.FromHours(7), "Vietnam Time", "Vietnam Time");
+            }
+        }
+    }
 
     /// <summary>
     /// Gets the payment method handled by this service (VNPAY).
@@ -42,8 +62,11 @@ public class VnpayService : IVnpayService
     public string CreatePaymentUrl(VnpayPaymentRequest request)
     {
         var rawAmount = Convert.ToInt64(request.Amount * 100);
-        var createDate = request.CreatedDate.ToString("yyyyMMddHHmmss");
-        var expireDate = request.CreatedDate.AddMinutes(15).ToString("yyyyMMddHHmmss");
+        var vnCreatedDate = request.CreatedDate.Kind == DateTimeKind.Utc
+            ? TimeZoneInfo.ConvertTimeFromUtc(request.CreatedDate, VietnamTimeZone)
+            : TimeZoneInfo.ConvertTime(request.CreatedDate, VietnamTimeZone);
+        var createDate = vnCreatedDate.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+        var expireDate = vnCreatedDate.AddMinutes(15).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
         var returnUrl = string.IsNullOrWhiteSpace(request.ReturnUrl) ? _settings.ReturnUrl : request.ReturnUrl;
 
         var parameters = new SortedDictionary<string, string>(StringComparer.Ordinal)
@@ -170,7 +193,7 @@ public class VnpayService : IVnpayService
         if (filteredParams.TryGetValue("vnp_PayDate", out var payDateStr) &&
             DateTime.TryParseExact(payDateStr, "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
         {
-            payDate = DateTime.SpecifyKind(parsedDate, DateTimeKind.Utc);
+            payDate = TimeZoneInfo.ConvertTimeToUtc(parsedDate, VietnamTimeZone);
         }
 
         var isSuccess = isValidSignature &&

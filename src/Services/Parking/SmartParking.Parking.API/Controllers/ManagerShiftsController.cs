@@ -68,7 +68,8 @@ public sealed class ManagerShiftsController : ApiControllerBase
                 request.Name,
                 request.StartTime,
                 request.EndTime,
-                request.BreakMinutes),
+                request.BreakMinutes,
+                request.BreakStartTime),
             cancellationToken);
         return StatusCode(
             StatusCodes.Status201Created,
@@ -101,7 +102,8 @@ public sealed class ManagerShiftsController : ApiControllerBase
                 request.Name,
                 request.StartTime,
                 request.EndTime,
-                request.BreakMinutes),
+                request.BreakMinutes,
+                request.BreakStartTime),
             cancellationToken);
         return Ok(ApiResponse<ShiftDto>.Ok(result, ShiftMessages.ShiftUpdated));
     }
@@ -172,7 +174,7 @@ public sealed class ManagerShiftsController : ApiControllerBase
                 request.ShiftId,
                 request.StaffUserId,
                 request.Dates,
-                request.Position,
+                request.PositionId,
                 request.Note,
                 GetUserId()),
             cancellationToken);

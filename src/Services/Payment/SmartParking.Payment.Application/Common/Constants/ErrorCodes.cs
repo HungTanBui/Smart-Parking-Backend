@@ -69,6 +69,17 @@ public static class ErrorCodes
     public const string CODE_RECIPIENT_NOT_FOUND = "RECIPIENT_NOT_FOUND";
     public const string CODE_INVALID_QR_CODE = "INVALID_QR_CODE";
 
+    // Receipt & VAT Invoice Error Codes
+    public const string CODE_PAYMENT_NOT_COMPLETED = "PAYMENT_NOT_COMPLETED";
+    public const string CODE_RECEIPT_NOT_FOUND = "RECEIPT_NOT_FOUND";
+    public const string CODE_RECEIPT_ALREADY_CANCELLED = "RECEIPT_ALREADY_CANCELLED";
+    public const string CODE_CANCELLATION_REASON_REQUIRED = "CANCELLATION_REASON_REQUIRED";
+    public const string CODE_AUDIT_ACTION_REQUIRED = "AUDIT_ACTION_REQUIRED";
+    public const string CODE_AUDIT_DETAILS_REQUIRED = "AUDIT_DETAILS_REQUIRED";
+    public const string CODE_VAT_INVOICE_NOT_FOUND = "VAT_INVOICE_NOT_FOUND";
+    public const string CODE_VAT_INVOICE_ALREADY_ISSUED = "VAT_INVOICE_ALREADY_ISSUED";
+    public const string CODE_VAT_INVOICE_TAX_CODE_INVALID = "VAT_INVOICE_TAX_CODE_INVALID";
+
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
     // ==========================================
@@ -162,4 +173,14 @@ public static class ErrorCodes
     public const string DebtPaymentMethodInvalid = CODE_DEBT_PAYMENT_METHOD_INVALID;
     public const string SessionIdRequired = CODE_SESSION_ID_REQUIRED;
     public const string LicensePlateRequired = CODE_LICENSE_PLATE_REQUIRED;
+
+    public const string PaymentNotCompleted = CODE_PAYMENT_NOT_COMPLETED;
+    public const string ReceiptNotFound = CODE_RECEIPT_NOT_FOUND;
+    public const string ReceiptAlreadyCancelled = CODE_RECEIPT_ALREADY_CANCELLED;
+    public const string CancellationReasonRequired = CODE_CANCELLATION_REASON_REQUIRED;
+    public const string AuditActionRequired = CODE_AUDIT_ACTION_REQUIRED;
+    public const string AuditDetailsRequired = CODE_AUDIT_DETAILS_REQUIRED;
+    public const string VatInvoiceNotFound = CODE_VAT_INVOICE_NOT_FOUND;
+    public const string VatInvoiceAlreadyIssued = CODE_VAT_INVOICE_ALREADY_ISSUED;
+    public const string VatInvoiceTaxCodeInvalid = CODE_VAT_INVOICE_TAX_CODE_INVALID;
 }

@@ -53,6 +53,7 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
     private readonly IAttendancePeriodLockRepository _locks;
     private readonly IParkingLotRepository _lots;
     private readonly IFaceVerifier _faceVerifier;
+    private readonly AttendanceSettings _settings;
     private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ClockOutHandler> _logger;
@@ -65,6 +66,7 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
     /// <param name="locks">The attendance lock repository.</param>
     /// <param name="lots">The parking lot repository.</param>
     /// <param name="faceVerifier">The face verification service.</param>
+    /// <param name="settings">The attendance switches (geofence on/off).</param>
     /// <param name="unitOfWork">The persistence unit of work.</param>
     /// <param name="timeProvider">The server time provider.</param>
     /// <param name="logger">The handler logger.</param>
@@ -74,6 +76,7 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
         IAttendancePeriodLockRepository locks,
         IParkingLotRepository lots,
         IFaceVerifier faceVerifier,
+        AttendanceSettings settings,
         IUnitOfWork unitOfWork,
         TimeProvider timeProvider,
         ILogger<ClockOutHandler> logger)
@@ -83,6 +86,7 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
         _locks = locks;
         _lots = lots;
         _faceVerifier = faceVerifier;
+        _settings = settings;
         _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -133,6 +137,7 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
                 "assignmentId",
                 ShiftMessages.ShiftAssignmentNotFound);
         var (distance, outsideGeofence) = StaffAttendanceSupport.CalculateGeofence(
+            _settings.GeofenceEnabled,
             lot,
             request.Latitude,
             request.Longitude);
