@@ -72,7 +72,7 @@ public class BookingGrpcServiceTests
             TestServerCallContext.Create());
 
         response.Success.Should().BeTrue();
-        _senderMock.Verify(s => s.Send(It.Is<ConfirmReservationCommand>(c => c.ReservationId == resId && c.IsStaffOrAdmin), It.IsAny<CancellationToken>()), Times.Once);
+        _senderMock.Verify(s => s.Send(It.Is<ConfirmReservationCommand>(c => c.ReservationId == resId), It.IsAny<CancellationToken>()), Times.Once);
     }
 }
 

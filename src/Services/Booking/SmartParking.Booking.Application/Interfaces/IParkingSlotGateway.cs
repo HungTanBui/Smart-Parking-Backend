@@ -99,4 +99,21 @@ public interface IParkingSlotGateway
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Pricing terms.</returns>
     Task<PricingTerms> GetLotPricingAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the manager assigned to a parking lot.
+    /// </summary>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The manager user id, or null when the lot has no manager, is unknown or Parking cannot be reached.</returns>
+    Task<Guid?> GetLotManagerIdAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks whether a staff member has an active assignment at a parking lot.
+    /// </summary>
+    /// <param name="staffUserId">Staff user identifier.</param>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when on duty there; false otherwise, including when Parking cannot be reached.</returns>
+    Task<bool> IsStaffOnDutyAsync(Guid staffUserId, Guid parkingLotId, CancellationToken cancellationToken = default);
 }

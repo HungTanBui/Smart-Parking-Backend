@@ -4,9 +4,9 @@ using Microsoft.AspNetCore.Mvc;
 using SmartParking.Booking.API.Controllers.Base;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Models;
+using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CancelReservation;
-using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetActiveReservationByUser;
@@ -75,21 +75,18 @@ public class ReservationsController : ApiControllerBase
     /// </summary>
     /// <param name="id">Reservation ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Reservation details.</returns>
+    /// <returns>Reservation details; 404 unless the caller owns it, works at its lot (staff on duty / lot manager)
+    /// or is an admin.</returns>
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(ApiResponse<ReservationDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetReservationById(
         Guid id,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
-        var isStaffOrAdmin = User.IsInRole("Staff") || User.IsInRole("Manager") || IsAdmin();
-
-        var query = new GetReservationByIdQuery(id, userId, isStaffOrAdmin);
+        var query = new GetReservationByIdQuery(id, GetLotCaller());
         var result = await _sender.Send(query, cancellationToken);
 
         return Ok(ApiResponse<ReservationDto>.Ok(result));
@@ -166,31 +163,6 @@ public class ReservationsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Confirms payment for a pending reservation.
-    /// </summary>
-    /// <param name="id">Reservation ID.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Updated reservation DTO.</returns>
-    [HttpPost("{id:guid}/confirm")]
-    [ProducesResponseType(typeof(ApiResponse<ReservationDto>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> ConfirmReservation(
-        Guid id,
-        CancellationToken cancellationToken)
-    {
-        var userId = GetUserId();
-        var isStaffOrAdmin = User.IsInRole("Staff") || User.IsInRole("Manager") || IsAdmin();
-
-        var command = new ConfirmReservationCommand(id, userId, isStaffOrAdmin);
-        var result = await _sender.Send(command, cancellationToken);
-
-        return Ok(ApiResponse<ReservationDto>.Ok(result, ErrorCodes.MSG_RESERVATION_CONFIRMED));
-    }
-
-    /// <summary>
     /// Booking history of the current user.
     /// </summary>
     /// <param name="page">Page number.</param>
@@ -218,21 +190,17 @@ public class ReservationsController : ApiControllerBase
     /// </summary>
     /// <param name="id">Reservation ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Cancelled reservation DTO.</returns>
+    /// <returns>Cancelled reservation DTO; 404 unless the caller owns it, manages its lot or is an admin.</returns>
     [HttpPatch("{id:guid}/cancel")]
     [ProducesResponseType(typeof(ApiResponse<ReservationDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> CancelReservation(
         Guid id,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
-        var isStaffOrAdmin = User.IsInRole("Staff") || User.IsInRole("Manager") || IsAdmin();
-
-        var command = new CancelReservationCommand(id, userId, isStaffOrAdmin);
+        var command = new CancelReservationCommand(id, GetLotCaller());
         var result = await _sender.Send(command, cancellationToken);
 
         return Ok(ApiResponse<ReservationDto>.Ok(result, ErrorCodes.MSG_RESERVATION_CANCELLED));
@@ -254,4 +222,8 @@ public class ReservationsController : ApiControllerBase
         var result = await _sender.Send(new ConfirmReservationPaymentCommand(id, GetUserId()), cancellationToken);
         return Ok(ApiResponse<ReservationDto>.Ok(result));
     }
+
+    /// <summary>The signed-in caller with the roles the per-lot checks need.</summary>
+    private LotCaller GetLotCaller() =>
+        new(GetUserId(), IsAdmin(), User.IsInRole("Manager"), User.IsInRole("Staff"));
 }

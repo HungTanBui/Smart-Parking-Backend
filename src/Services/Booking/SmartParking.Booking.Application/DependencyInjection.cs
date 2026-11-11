@@ -1,6 +1,8 @@
 using System.Reflection;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using SmartParking.Booking.Application.Common.Behaviors;
+using SmartParking.Booking.Application.Common.Security;
 
 namespace SmartParking.Booking.Application;
 
@@ -18,8 +20,14 @@ public static class DependencyInjection
     {
         var assembly = Assembly.GetExecutingAssembly();
 
-        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(assembly));
+        services.AddMediatR(cfg =>
+        {
+            cfg.RegisterServicesFromAssembly(assembly);
+            // Without this the validators below were registered but never run.
+            cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+        });
         services.AddValidatorsFromAssembly(assembly);
+        services.AddScoped<LotAccess>();
 
         return services;
     }

@@ -52,7 +52,7 @@ public class ConfirmReservationHandlerTests
 
         _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(res);
 
-        var cmd = new ConfirmReservationCommand(resId, userId);
+        var cmd = new ConfirmReservationCommand(resId);
         var result = await _handler.Handle(cmd, CancellationToken.None);
 
         result.Status.Should().Be("Confirmed");

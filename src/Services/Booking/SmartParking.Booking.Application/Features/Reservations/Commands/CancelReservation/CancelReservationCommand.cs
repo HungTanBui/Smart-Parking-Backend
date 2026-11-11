@@ -1,6 +1,7 @@
 using MediatR;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Enums;
@@ -10,14 +11,14 @@ namespace SmartParking.Booking.Application.Features.Reservations.Commands.Cancel
 
 /// <summary>
 /// Command to cancel a pending reservation before payment or expiration.
+/// The owner, the manager of the reservation's lot and admins may cancel (staff may not, doc Parking/58); anyone
+/// else gets 404 so reservation ids cannot be probed.
 /// </summary>
 /// <param name="ReservationId">Reservation identifier.</param>
-/// <param name="UserId">ID of the user requesting cancellation.</param>
-/// <param name="IsStaffOrAdmin">Whether caller is staff or administrator.</param>
+/// <param name="Caller">The signed-in caller.</param>
 public record CancelReservationCommand(
     Guid ReservationId,
-    Guid UserId,
-    bool IsStaffOrAdmin = false
+    LotCaller Caller
 ) : IRequest<ReservationDto>;
 
 /// <summary>
@@ -29,6 +30,7 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     private readonly IParkingSlotGateway _parkingSlotGateway;
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationSender _notifications;
+    private readonly LotAccess _lotAccess;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CancelReservationCommandHandler"/>.
@@ -37,16 +39,19 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     /// <param name="parkingSlotGateway">Parking slot gateway.</param>
     /// <param name="unitOfWork">Unit of work.</param>
     /// <param name="notifications">Notification sender.</param>
+    /// <param name="lotAccess">Per-lot permission checks.</param>
     public CancelReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
         IUnitOfWork unitOfWork,
-        INotificationSender notifications)
+        INotificationSender notifications,
+        LotAccess lotAccess)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
         _unitOfWork = unitOfWork;
         _notifications = notifications;
+        _lotAccess = lotAccess;
     }
 
     /// <summary>
@@ -58,14 +63,11 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     public async Task<ReservationDto> Handle(CancelReservationCommand request, CancellationToken cancellationToken)
     {
         var reservation = await _reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken);
-        if (reservation == null)
+        if (reservation == null ||
+            (reservation.UserId != request.Caller.UserId &&
+             !await _lotAccess.CanManageAsync(request.Caller, reservation.ParkingLotId, cancellationToken)))
         {
             throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
-        }
-
-        if (reservation.UserId != request.UserId && !request.IsStaffOrAdmin)
-        {
-            throw new UnauthorizedException("Bạn không có quyền thao tác trên lượt đặt chỗ này.", ErrorCodes.CODE_FORBIDDEN);
         }
 
         if (reservation.Status != ReservationStatus.Pending)
