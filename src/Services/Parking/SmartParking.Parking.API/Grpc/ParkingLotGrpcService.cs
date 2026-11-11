@@ -638,4 +638,212 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             return new ConfirmReservationResponse { Success = false, Message = ex.Message };
         }
     }
+
+    /// <summary>
+    /// Checks if a slot is bookable (active, floor not maintenance, lot active, status available) and returns its details.
+    /// </summary>
+    /// <param name="request">The request containing slot_id and optional parking_lot_id.</param>
+    /// <param name="context">The server call context.</param>
+    /// <returns>Slot booking validation details.</returns>
+    public override async Task<GetBookableSlotResponse> GetBookableSlot(
+        GetBookableSlotRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.SlotId, out var slotId))
+        {
+            return new GetBookableSlotResponse { Found = false, IsBookable = false, Reason = "Mã ô đỗ không hợp lệ." };
+        }
+
+        var slot = await _slotRepository.GetByIdAsync(slotId, context.CancellationToken);
+        if (slot == null)
+        {
+            return new GetBookableSlotResponse { Found = false, IsBookable = false, Reason = "Không tìm thấy ô đỗ." };
+        }
+
+        if (Guid.TryParse(request.ParkingLotId, out var lotId) && lotId != Guid.Empty && slot.ParkingLotId != lotId)
+        {
+            return new GetBookableSlotResponse { Found = true, IsBookable = false, Reason = "Ô đỗ không thuộc bãi đỗ xe đã chọn." };
+        }
+
+        var lot = await _lotRepository.GetByIdAsync(slot.ParkingLotId, context.CancellationToken);
+        var lotName = lot?.Name ?? string.Empty;
+
+        if (!slot.IsActive)
+        {
+            return new GetBookableSlotResponse { Found = true, IsBookable = false, Reason = "Ô đỗ hiện đang ngưng hoạt động." };
+        }
+
+        if (slot.Floor?.Status == FloorStatus.Maintenance)
+        {
+            return new GetBookableSlotResponse { Found = true, IsBookable = false, Reason = "Tầng chứa ô đỗ đang trong trạng thái bảo trì." };
+        }
+
+        var now = DateTime.UtcNow;
+        var isSlotCurrentlyHeld = slot.Status == SlotStatus.Reserved && slot.ReservedUntil.HasValue && slot.ReservedUntil.Value > now;
+        var isBookable = slot.Status == SlotStatus.Available || (!isSlotCurrentlyHeld && slot.Status == SlotStatus.Reserved);
+
+        return new GetBookableSlotResponse
+        {
+            Found = true,
+            IsBookable = isBookable,
+            SlotId = slot.Id.ToString(),
+            SlotCode = slot.SlotCode,
+            FloorId = slot.FloorId.ToString(),
+            FloorNumber = slot.Floor?.FloorNumber ?? 0,
+            ZoneId = slot.ZoneId.ToString(),
+            VehicleType = slot.SlotType.ToString(),
+            CurrentStatus = slot.Status.ToString(),
+            ParkingLotId = slot.ParkingLotId.ToString(),
+            ParkingLotName = lotName,
+            Reason = isBookable ? string.Empty : "Ô đỗ hiện không ở trạng thái sẵn sàng."
+        };
+    }
+
+    /// <summary>
+    /// Retrieves all active slots for a given parking lot (and optional floor) for availability calculation.
+    /// </summary>
+    /// <param name="request">The request containing parking_lot_id and optional floor_number.</param>
+    /// <param name="context">The server call context.</param>
+    /// <returns>List of slot information items.</returns>
+    public override async Task<GetSlotsOfLotResponse> GetSlotsOfLot(
+        GetSlotsOfLotRequest request,
+        ServerCallContext context)
+    {
+        var response = new GetSlotsOfLotResponse();
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            return response;
+        }
+
+        var lot = await _lotRepository.GetByIdAsync(lotId, context.CancellationToken);
+        if (lot == null)
+        {
+            return response;
+        }
+
+        response.ParkingLotId = lot.Id.ToString();
+        response.ParkingLotName = lot.Name;
+
+        int? floorFilter = request.FloorNumber > 0 ? request.FloorNumber : null;
+        var slots = await _slotRepository.GetSlotsOfLotAsync(lotId, floorFilter, context.CancellationToken);
+        foreach (var s in slots)
+        {
+            response.Slots.Add(new SlotInfoItem
+            {
+                SlotId = s.Id.ToString(),
+                SlotCode = s.SlotCode,
+                FloorId = s.FloorId.ToString(),
+                FloorNumber = s.Floor?.FloorNumber ?? 0,
+                ZoneId = s.ZoneId.ToString(),
+                ZoneName = s.Zone?.ZoneName ?? string.Empty,
+                SlotType = s.SlotType.ToString(),
+                CurrentStatus = s.Status.ToString(),
+                IsActive = s.IsActive
+            });
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Temporarily marks a slot as Reserved for a reservation hold, broadcasting SignalR realtime.
+    /// </summary>
+    /// <param name="request">The hold request.</param>
+    /// <param name="context">The server call context.</param>
+    /// <returns>The hold outcome and slot metadata.</returns>
+    public override async Task<HoldSlotResponse> HoldSlot(
+        SmartParking.Shared.Grpc.ParkingLot.HoldSlotRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.SlotId, out var slotId))
+        {
+            return new HoldSlotResponse { Success = false, Message = "Mã ô đỗ không hợp lệ." };
+        }
+
+        var slot = await _slotRepository.GetByIdAsync(slotId, context.CancellationToken);
+        if (slot == null)
+        {
+            return new HoldSlotResponse { Success = false, Message = "Không tìm thấy ô đỗ." };
+        }
+
+        var userId = Guid.TryParse(request.UserId, out var uid) ? uid : Guid.Empty;
+        var reservedUntil = request.ReservedUntilUnixSeconds > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(request.ReservedUntilUnixSeconds).UtcDateTime
+            : DateTime.UtcNow.AddMinutes(15);
+
+        // Idempotency: if already reserved for this user / hold, treat as success
+        if (slot.Status == SlotStatus.Reserved && slot.ReservedByUserId == userId && slot.ReservedUntil >= reservedUntil.AddSeconds(-30))
+        {
+            return new HoldSlotResponse
+            {
+                Success = true,
+                Message = "Ô đỗ đã được giữ trước đó.",
+                SlotCode = slot.SlotCode,
+                FloorId = slot.FloorId.ToString(),
+                ZoneId = slot.ZoneId.ToString()
+            };
+        }
+
+        var now = DateTime.UtcNow;
+        var isSlotCurrentlyHeld = slot.Status == SlotStatus.Reserved && slot.ReservedUntil.HasValue && slot.ReservedUntil.Value > now;
+        if (slot.Status is SlotStatus.Occupied or SlotStatus.Maintenance || isSlotCurrentlyHeld)
+        {
+            return new HoldSlotResponse { Success = false, Message = "Ô đỗ hiện đang bận hoặc đang được giữ bởi người khác." };
+        }
+
+        slot.MarkAsReserved(userId, request.PlateNumber, reservedUntil);
+        await _slotRepository.UpdateAsync(slot, context.CancellationToken);
+
+        var dto = ParkingSlotDto.From(slot);
+        await BroadcastSlotChangedAsync(dto);
+
+        return new HoldSlotResponse
+        {
+            Success = true,
+            Message = "Giữ ô đỗ thành công.",
+            SlotCode = slot.SlotCode,
+            FloorId = slot.FloorId.ToString(),
+            ZoneId = slot.ZoneId.ToString()
+        };
+    }
+
+    /// <summary>
+    /// Releases a slot hold back to Available, broadcasting SignalR realtime.
+    /// </summary>
+    /// <param name="request">The release request.</param>
+    /// <param name="context">The server call context.</param>
+    /// <returns>The release outcome.</returns>
+    public override async Task<ReleaseSlotHoldResponse> ReleaseSlotHold(
+        ReleaseSlotHoldRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.SlotId, out var slotId))
+        {
+            return new ReleaseSlotHoldResponse { Success = false, Message = "Mã ô đỗ không hợp lệ." };
+        }
+
+        var slot = await _slotRepository.GetByIdAsync(slotId, context.CancellationToken);
+        if (slot == null)
+        {
+            return new ReleaseSlotHoldResponse { Success = false, Message = "Không tìm thấy ô đỗ." };
+        }
+
+        // Idempotency: if already available, success
+        if (slot.Status == SlotStatus.Available)
+        {
+            return new ReleaseSlotHoldResponse { Success = true, Message = "Ô đỗ đã ở trạng thái trống." };
+        }
+
+        // Only release if it was in Reserved status (not Occupied by a vehicle)
+        if (slot.Status == SlotStatus.Reserved)
+        {
+            slot.MarkAsAvailable();
+            await _slotRepository.UpdateAsync(slot, context.CancellationToken);
+
+            var dto = ParkingSlotDto.From(slot);
+            await BroadcastSlotChangedAsync(dto);
+        }
+
+        return new ReleaseSlotHoldResponse { Success = true, Message = "Đã giải phóng ô đỗ." };
+    }
 }

@@ -1,0 +1,47 @@
+using Grpc.Net.Client;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Infrastructure.GrpcClients;
+using SmartParking.Booking.Infrastructure.Notifications;
+using SmartParking.Booking.Persistence;
+using SmartParking.Shared.Grpc.Notification;
+using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Grpc.Payment;
+
+namespace SmartParking.Booking.Infrastructure;
+
+/// <summary>
+/// Registers Infrastructure layer dependencies for the Booking microservice.
+/// </summary>
+public static class DependencyInjection
+{
+    /// <summary>
+    /// Registers persistence, gRPC clients, and external notification gateways.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">Application configuration.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddBookingInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    {
+        // Persistence
+        services.AddBookingPersistence(configuration);
+
+        // Parking gRPC client (:5002 / :5102)
+        var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5002";
+        services.AddSingleton(_ => new ParkingLotGrpc.ParkingLotGrpcClient(GrpcChannel.ForAddress(parkingGrpcUrl)));
+        services.AddScoped<IParkingSlotGateway, ParkingSlotGateway>();
+
+        // Payment gRPC client (:5107)
+        var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
+        services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(GrpcChannel.ForAddress(paymentGrpcUrl)));
+        services.AddScoped<IPaymentStatusClient, PaymentStatusGrpcClient>();
+
+        // Notification gRPC client (:5109)
+        var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
+        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
+        services.AddScoped<INotificationSender, NotificationGrpcSender>();
+
+        return services;
+    }
+}

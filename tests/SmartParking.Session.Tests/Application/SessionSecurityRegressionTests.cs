@@ -15,7 +15,7 @@ using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Session.Tests.API;
-using SmartParking.Shared.Grpc.Booking;
+using SmartParking.Shared.Grpc.Session;
 using Xunit;
 
 namespace SmartParking.Session.Tests.Application;
@@ -197,7 +197,7 @@ public class SessionSecurityRegressionTests
     // ---- M24 ----
 
     [Fact]
-    public async Task GrpcActiveBookingByUser_OnlyCompletedSessions_ReturnsNotFound()
+    public async Task GrpcActiveSessionByUser_OnlyCompletedSessions_ReturnsNotFound()
     {
         var userId = Guid.NewGuid();
         var completed = Session("e.jpg", userId);
@@ -207,8 +207,8 @@ public class SessionSecurityRegressionTests
             .ReturnsAsync(new List<ParkingSession> { completed });
         var service = new SessionGrpcService(repo.Object);
 
-        var ex = await Assert.ThrowsAsync<RpcException>(() => service.GetActiveBookingByUser(
-            new GetActiveBookingByUserRequest { UserId = userId.ToString() }, new TestServerCallContext()));
+        var ex = await Assert.ThrowsAsync<RpcException>(() => service.GetActiveSessionByUser(
+            new GetActiveSessionByUserRequest { UserId = userId.ToString() }, new TestServerCallContext()));
 
         ex.StatusCode.Should().Be(StatusCode.NotFound);
     }

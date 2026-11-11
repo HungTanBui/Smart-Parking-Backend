@@ -1,0 +1,130 @@
+using MediatR;
+using Microsoft.Extensions.Logging;
+using SmartParking.Booking.Application.Common.Constants;
+using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Enums;
+using SmartParking.Booking.Domain.Interfaces;
+
+namespace SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
+
+/// <summary>
+/// Confirms a pending reservation once Payment Service reports a completed payment for its full amount.
+/// </summary>
+/// <param name="ReservationId">The reservation ID.</param>
+/// <param name="UserId">ID of the user confirming payment.</param>
+public record ConfirmReservationPaymentCommand(Guid ReservationId, Guid UserId) : IRequest<ReservationDto>;
+
+/// <summary>
+/// Handles payment confirmation for a reservation.
+/// </summary>
+public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmReservationPaymentCommand, ReservationDto>
+{
+    private readonly IReservationRepository _reservationRepository;
+    private readonly IParkingSlotGateway _parkingSlotGateway;
+    private readonly IPaymentStatusClient _payments;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ILogger<ConfirmReservationPaymentCommandHandler> _logger;
+    private readonly INotificationSender _notifications;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="ConfirmReservationPaymentCommandHandler"/>.
+    /// </summary>
+    /// <param name="reservationRepository">Reservation repository.</param>
+    /// <param name="parkingSlotGateway">Parking slot gateway.</param>
+    /// <param name="payments">Payment service client.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="notifications">Notification sender.</param>
+    public ConfirmReservationPaymentCommandHandler(
+        IReservationRepository reservationRepository,
+        IParkingSlotGateway parkingSlotGateway,
+        IPaymentStatusClient payments,
+        IUnitOfWork unitOfWork,
+        ILogger<ConfirmReservationPaymentCommandHandler> logger,
+        INotificationSender notifications)
+    {
+        _reservationRepository = reservationRepository;
+        _parkingSlotGateway = parkingSlotGateway;
+        _payments = payments;
+        _unitOfWork = unitOfWork;
+        _logger = logger;
+        _notifications = notifications;
+    }
+
+    /// <summary>
+    /// Confirms the reservation when Payment reports it paid in full, updating Parking hold and notifying the user.
+    /// </summary>
+    /// <param name="request">The command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Resulting reservation DTO.</returns>
+    public async Task<ReservationDto> Handle(ConfirmReservationPaymentCommand request, CancellationToken cancellationToken)
+    {
+        var reservation = await _reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken);
+        if (reservation == null || reservation.UserId != request.UserId)
+        {
+            throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
+        }
+
+        if (reservation.Status == ReservationStatus.Confirmed)
+        {
+            return ReservationDto.FromEntity(reservation);
+        }
+
+        if (reservation.Status is not (ReservationStatus.Pending or ReservationStatus.Expired))
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_NOT_PENDING, ErrorCodes.CODE_RESERVATION_NOT_PENDING);
+        }
+
+        var payment = await _payments.GetLatestForReservationAsync(reservation.Id, cancellationToken);
+        var paidInFull = payment is { IsCompleted: true } && payment.Amount == reservation.TotalAmount;
+
+        if (reservation.Status == ReservationStatus.Expired)
+        {
+            if (paidInFull)
+            {
+                _logger.LogWarning("Reservation {ReservationId} was paid after its hold expired; refund needed", reservation.Id);
+                throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_EXPIRED_PAID, ErrorCodes.CODE_RESERVATION_EXPIRED_PAID);
+            }
+            throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_NOT_PENDING, ErrorCodes.CODE_RESERVATION_NOT_PENDING);
+        }
+
+        if (payment == null || !payment.IsCompleted)
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_PAYMENT_NOT_COMPLETED, ErrorCodes.CODE_PAYMENT_NOT_COMPLETED);
+        }
+
+        if (!paidInFull)
+        {
+            _logger.LogWarning("Reservation {ReservationId} paid {Paid} VND but costs {Total} VND", reservation.Id, payment.Amount, reservation.TotalAmount);
+            throw new BusinessRuleException(ErrorCodes.MSG_PAYMENT_AMOUNT_MISMATCH, ErrorCodes.CODE_PAYMENT_AMOUNT_MISMATCH);
+        }
+
+        // If hold has lapsed, check if someone else booked an overlapping window
+        if (reservation.HoldExpiresAt <= DateTime.UtcNow &&
+            await _reservationRepository.HasOverlappingReservationAsync(reservation.SlotId, reservation.StartTime, reservation.EndTime, cancellationToken))
+        {
+            _logger.LogWarning("Reservation {ReservationId} was paid after hold lapsed and slot is re-booked; refund needed", reservation.Id);
+            throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_EXPIRED_PAID, ErrorCodes.CODE_RESERVATION_EXPIRED_PAID);
+        }
+
+        reservation.MarkAsConfirmed();
+        _reservationRepository.Update(reservation);
+
+        // Extend hold in Parking Service until EndTime
+        await _parkingSlotGateway.HoldSlotAsync(
+            reservation.SlotId,
+            reservation.Id,
+            reservation.EndTime,
+            reservation.UserId,
+            reservation.PlateNumber,
+            cancellationToken);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _notifications.SendAsync(ReservationNotifications.Confirmed(reservation), cancellationToken);
+
+        return ReservationDto.FromEntity(reservation);
+    }
+}

@@ -1,0 +1,57 @@
+using SmartParking.Shared.Contracts.Errors;
+
+namespace SmartParking.Booking.Application.Common.Constants;
+
+/// <summary>
+/// Machine-readable error code constants and user-facing messages for the Booking service.
+/// Follows UPPER_SNAKE_CASE naming convention.
+/// </summary>
+public static class ErrorCodes
+{
+    // ==========================================
+    // 1. MACHINE-READABLE ERROR CODES
+    // ==========================================
+    public const string CODE_VALIDATION_FAILED = CommonErrorCodes.ValidationError;
+    public const string CODE_UNEXPECTED_ERROR = CommonErrorCodes.UnexpectedError;
+    public const string CODE_NOT_FOUND = CommonErrorCodes.NotFound;
+    public const string CODE_CONFLICT = CommonErrorCodes.Conflict;
+    public const string CODE_UNAUTHORIZED = CommonErrorCodes.Unauthorized;
+    public const string CODE_FORBIDDEN = CommonErrorCodes.Forbidden;
+    public const string CODE_BAD_REQUEST = CommonErrorCodes.BadRequest;
+
+    public const string CODE_SLOT_ALREADY_RESERVED = "SLOT_ALREADY_RESERVED";
+    public const string CODE_SLOT_NOT_AVAILABLE = "SLOT_NOT_AVAILABLE";
+    public const string CODE_ACTIVE_RESERVATION_EXISTS = "ACTIVE_RESERVATION_EXISTS";
+    public const string CODE_RESERVATION_NOT_FOUND = "RESERVATION_NOT_FOUND";
+    public const string CODE_RESERVATION_CANNOT_BE_CANCELLED = "RESERVATION_CANNOT_BE_CANCELLED";
+    public const string CODE_SLOT_TIME_CONFLICT = "SLOT_TIME_CONFLICT";
+    public const string CODE_NO_SLOT_AVAILABLE = "NO_SLOT_AVAILABLE";
+    public const string CODE_RESERVATION_NOT_PENDING = "RESERVATION_NOT_PENDING";
+    public const string CODE_PAYMENT_NOT_COMPLETED = "PAYMENT_NOT_COMPLETED";
+    public const string CODE_PAYMENT_AMOUNT_MISMATCH = "PAYMENT_AMOUNT_MISMATCH";
+    public const string CODE_RESERVATION_EXPIRED_PAID = "RESERVATION_EXPIRED_PAID";
+
+    // ==========================================
+    // 2. USER-FACING MESSAGES
+    // ==========================================
+    public const string MSG_RESERVATION_PENDING_CREATED = "Tạm giữ chỗ thành công. Vui lòng thanh toán 100% tiền đỗ trong vòng 15 phút.";
+    public const string MSG_RESERVATION_CANCELLED = "Hủy lượt giữ chỗ thành công.";
+    public const string MSG_RESERVATION_CONFIRMED = "Xác nhận đặt chỗ thành công.";
+
+    public const string MSG_VALIDATION_FAILED = "Dữ liệu không hợp lệ. Vui lòng kiểm tra lại.";
+    public const string MSG_DATABASE_OPERATION_FAILED = "Thao tác cơ sở dữ liệu thất bại.";
+    public const string MSG_UNEXPECTED_ERROR = "Đã xảy ra lỗi không mong muốn. Vui lòng thử lại sau.";
+
+    public const string MSG_SLOT_NOT_FOUND = "Không tìm thấy thông tin ô đỗ xe.";
+    public const string MSG_SLOT_ALREADY_RESERVED = "Ô đỗ này vừa có người đặt trước. Vui lòng chọn ô khác.";
+    public const string MSG_SLOT_NOT_AVAILABLE = "Vị trí ô đỗ hiện không khả dụng để đặt trước.";
+    public const string MSG_ACTIVE_RESERVATION_EXISTS = "Bạn đang có một lượt giữ chỗ chưa hoàn tất thanh toán. Vui lòng thanh toán hoặc hủy trước khi đặt lượt mới.";
+    public const string MSG_RESERVATION_NOT_FOUND = "Không tìm thấy thông tin đặt chỗ.";
+    public const string MSG_SLOT_TIME_CONFLICT = "Ô đỗ đã có người đặt trong khung giờ này. Vui lòng chọn ô hoặc giờ khác.";
+    public const string MSG_NO_SLOT_AVAILABLE = "Bãi đỗ không còn ô trống trong khung giờ này.";
+    public const string MSG_RESERVATION_CANNOT_BE_CANCELLED = "Chỉ có thể hủy lượt đặt chỗ khi đang ở trạng thái chờ thanh toán.";
+    public const string MSG_RESERVATION_NOT_PENDING = "Lượt đặt chỗ này không còn chờ thanh toán.";
+    public const string MSG_PAYMENT_NOT_COMPLETED = "Chưa nhận được thanh toán cho lượt đặt chỗ này. Nếu bạn vừa trả tiền, vui lòng thử lại sau ít giây.";
+    public const string MSG_PAYMENT_AMOUNT_MISMATCH = "Số tiền đã thanh toán không khớp với tiền đặt chỗ. Vui lòng liên hệ hỗ trợ.";
+    public const string MSG_RESERVATION_EXPIRED_PAID = "Lượt giữ chỗ đã hết hạn trước khi nhận được tiền. Chúng tôi sẽ hoàn tiền cho bạn; vui lòng liên hệ hỗ trợ nếu cần.";
+}

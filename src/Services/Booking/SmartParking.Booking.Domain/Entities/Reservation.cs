@@ -1,0 +1,268 @@
+using SmartParking.Booking.Domain.Enums;
+
+namespace SmartParking.Booking.Domain.Entities;
+
+/// <summary>
+/// Đại diện cho một lượt đặt chỗ trước (Reservation) một vị trí đỗ tại bãi xe.
+/// </summary>
+public class Reservation
+{
+    /// <summary>
+    /// Mã định danh duy nhất của lượt đặt chỗ (GUID).
+    /// </summary>
+    public Guid Id { get; private set; }
+
+    /// <summary>
+    /// Mã đặt chỗ thân thiện với người dùng (ví dụ: RES-20261104-582910).
+    /// </summary>
+    public string ReservationCode { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// ID bãi đỗ xe được đặt.
+    /// </summary>
+    public Guid ParkingLotId { get; private set; }
+
+    /// <summary>
+    /// Tên bãi đỗ xe snapshot tại thời điểm đặt.
+    /// </summary>
+    public string? ParkingLotName { get; private set; }
+
+    /// <summary>
+    /// ID tầng đỗ.
+    /// </summary>
+    public Guid FloorId { get; private set; }
+
+    /// <summary>
+    /// ID khu vực đỗ.
+    /// </summary>
+    public Guid ZoneId { get; private set; }
+
+    /// <summary>
+    /// ID ô đỗ được giữ chỗ.
+    /// </summary>
+    public Guid SlotId { get; private set; }
+
+    /// <summary>
+    /// Snapshot mã ô đỗ (ví dụ: A-12, B1-05).
+    /// </summary>
+    public string SlotCode { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// ID khách hàng thực hiện đặt chỗ.
+    /// </summary>
+    public Guid UserId { get; private set; }
+
+    /// <summary>
+    /// Biển số xe được đăng ký đỗ.
+    /// </summary>
+    public string PlateNumber { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Loại phương tiện (car4, suv, ev,...).
+    /// </summary>
+    public string VehicleType { get; private set; } = "car4";
+
+    /// <summary>
+    /// Thời điểm bắt đầu đỗ dự kiến (UTC).
+    /// </summary>
+    public DateTime StartTime { get; private set; }
+
+    /// <summary>
+    /// Thời điểm kết thúc đỗ dự kiến (UTC).
+    /// </summary>
+    public DateTime EndTime { get; private set; }
+
+    /// <summary>
+    /// Thời điểm hết hạn tạm giữ 15 phút (UTC).
+    /// </summary>
+    public DateTime HoldExpiresAt { get; private set; }
+
+    /// <summary>
+    /// Trạng thái của lượt đặt chỗ.
+    /// </summary>
+    public ReservationStatus Status { get; private set; } = ReservationStatus.Pending;
+
+    /// <summary>
+    /// 100% tổng tiền phí gửi xe cho toàn bộ khung giờ đặt chỗ (VND).
+    /// </summary>
+    public long TotalAmount { get; private set; }
+
+    /// <summary>
+    /// Thời điểm tạo yêu cầu đặt chỗ (UTC).
+    /// </summary>
+    public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Thời điểm cập nhật trạng thái gần nhất (UTC).
+    /// </summary>
+    public DateTime? UpdatedAt { get; private set; }
+
+    /// <summary>
+    /// Thời điểm xác nhận thanh toán thành công (UTC).
+    /// </summary>
+    public DateTime? ConfirmedAt { get; private set; }
+
+    /// <summary>
+    /// Thời điểm hủy giữ chỗ (UTC).
+    /// </summary>
+    public DateTime? CancelledAt { get; private set; }
+
+    /// <summary>
+    /// Lý do thất bại (nếu có).
+    /// </summary>
+    public string? FailureReason { get; private set; }
+
+    /// <summary>
+    /// Hourly (priced by duration) or Monthly (EndTime = StartTime + 1 month, priced at the monthly fee).
+    /// </summary>
+    public BookingType BookingType { get; private set; } = BookingType.Hourly;
+
+    /// <summary>
+    /// Concurrency token chống ghi đè dữ liệu đồng thời.
+    /// </summary>
+    public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
+
+    private Reservation() { }
+
+    /// <summary>
+    /// Tạo một lượt đặt chỗ mới ở trạng thái tạm giữ (Pending) 15 phút.
+    /// </summary>
+    /// <param name="parkingLotId">ID bãi đỗ xe.</param>
+    /// <param name="floorId">ID tầng đỗ.</param>
+    /// <param name="zoneId">ID khu vực.</param>
+    /// <param name="slotId">ID ô đỗ.</param>
+    /// <param name="slotCode">Mã hiển thị ô đỗ.</param>
+    /// <param name="userId">ID người dùng đặt chỗ.</param>
+    /// <param name="plateNumber">Biển số xe.</param>
+    /// <param name="vehicleType">Loại phương tiện.</param>
+    /// <param name="startTime">Thời gian bắt đầu dự kiến (UTC).</param>
+    /// <param name="endTime">Thời gian kết thúc dự kiến (UTC).</param>
+    /// <param name="totalAmount">100% chi phí gửi xe tính toán (VND).</param>
+    /// <param name="holdDurationMinutes">Số phút tạm giữ (mặc định 15 phút).</param>
+    /// <param name="bookingType">Loại đặt chỗ (Hourly hoặc Monthly).</param>
+    /// <param name="parkingLotName">Tên bãi đỗ xe snapshot.</param>
+    /// <returns>Thực thể <see cref="Reservation"/> vừa khởi tạo.</returns>
+    public static Reservation CreatePending(
+        Guid parkingLotId,
+        Guid floorId,
+        Guid zoneId,
+        Guid slotId,
+        string slotCode,
+        Guid userId,
+        string plateNumber,
+        string vehicleType,
+        DateTime startTime,
+        DateTime endTime,
+        long totalAmount,
+        int holdDurationMinutes = 15,
+        BookingType bookingType = BookingType.Hourly,
+        string? parkingLotName = null)
+    {
+        var now = DateTime.UtcNow;
+        var code = GenerateReservationCode(now);
+
+        return new Reservation
+        {
+            Id = Guid.NewGuid(),
+            ReservationCode = code,
+            ParkingLotId = parkingLotId,
+            ParkingLotName = parkingLotName,
+            FloorId = floorId,
+            ZoneId = zoneId,
+            SlotId = slotId,
+            SlotCode = slotCode.Trim().ToUpperInvariant(),
+            UserId = userId,
+            PlateNumber = plateNumber.Trim().ToUpperInvariant(),
+            VehicleType = string.IsNullOrWhiteSpace(vehicleType) ? "car4" : vehicleType.Trim().ToLowerInvariant(),
+            StartTime = startTime,
+            EndTime = endTime,
+            HoldExpiresAt = now.AddMinutes(holdDurationMinutes),
+            Status = ReservationStatus.Pending,
+            TotalAmount = Math.Max(0, totalAmount),
+            BookingType = bookingType,
+            CreatedAt = now
+        };
+    }
+
+    /// <summary>
+    /// Đánh dấu đặt chỗ đã được thanh toán 100% tiền bãi đỗ thành công.
+    /// </summary>
+    public void MarkAsConfirmed()
+    {
+        if (Status != ReservationStatus.Pending)
+        {
+            throw new InvalidOperationException($"Chỉ có thể xác nhận lượt đặt chỗ ở trạng thái Pending (hiện tại: {Status}).");
+        }
+        Status = ReservationStatus.Confirmed;
+        ConfirmedAt = DateTime.UtcNow;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Hủy bỏ yêu cầu giữ chỗ trước khi check-in hoặc hết hạn.
+    /// </summary>
+    public void MarkAsCancelled()
+    {
+        if (Status != ReservationStatus.Pending)
+        {
+            throw new InvalidOperationException($"Chỉ có thể hủy lượt đặt chỗ ở trạng thái Pending (hiện tại: {Status}).");
+        }
+        Status = ReservationStatus.Cancelled;
+        CancelledAt = DateTime.UtcNow;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Đánh dấu yêu cầu giữ chỗ đã hết hạn 15 phút do không hoàn tất thanh toán.
+    /// </summary>
+    public void MarkAsExpired()
+    {
+        if (Status != ReservationStatus.Pending)
+        {
+            throw new InvalidOperationException($"Chỉ có thể đánh dấu hết hạn lượt đặt chỗ ở trạng thái Pending (hiện tại: {Status}).");
+        }
+        Status = ReservationStatus.Expired;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Đánh dấu xe đã check-in thành công vào bãi đỗ.
+    /// </summary>
+    public void MarkAsCompleted()
+    {
+        Status = ReservationStatus.Completed;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Đánh dấu lượt đặt chỗ thất bại (ví dụ khi gọi giữ ô thất bại).
+    /// </summary>
+    /// <param name="reason">Lý do thất bại.</param>
+    public void MarkAsFailed(string reason)
+    {
+        if (Status != ReservationStatus.Pending)
+        {
+            throw new InvalidOperationException($"Chỉ có thể đánh dấu thất bại lượt đặt chỗ ở trạng thái Pending (hiện tại: {Status}).");
+        }
+        Status = ReservationStatus.Failed;
+        FailureReason = reason;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Kiểm tra xem lượt giữ chỗ này có đang ở trạng thái Pending và đã quá hạn 15 phút chưa.
+    /// </summary>
+    /// <param name="nowUtc">Thời điểm hiện tại (UTC).</param>
+    /// <returns>True nếu đã quá hạn giữ chỗ.</returns>
+    public bool IsHoldExpired(DateTime nowUtc) => Status == ReservationStatus.Pending && HoldExpiresAt <= nowUtc;
+
+    /// <summary>
+    /// Sinh mã đặt chỗ duy nhất theo định dạng RES-YYYYMMDD-XXXXXX.
+    /// </summary>
+    private static string GenerateReservationCode(DateTime date)
+    {
+        var datePart = date.ToString("yyyyMMdd");
+        var randomPart = Random.Shared.Next(100000, 999999);
+        return $"RES-{datePart}-{randomPart}";
+    }
+}

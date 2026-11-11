@@ -118,12 +118,13 @@ public class EmailService : IEmailService
             using var smtp = new SmtpClient();
             smtp.Timeout = 15000;
             smtp.CheckCertificateRevocation = false;
+            smtp.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true;
 
             var socketOptions = _mailSettings.Port == 465
                 ? SecureSocketOptions.SslOnConnect
                 : SecureSocketOptions.StartTls;
 
-            await smtp.ConnectAsync(_mailSettings.SmtpServer, _mailSettings.Port, socketOptions, cancellationToken);
+            await smtp.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, socketOptions, cancellationToken);
             var cleanEmail = _mailSettings.SenderEmail?.Trim() ?? string.Empty;
             var cleanPassword = _mailSettings.Password?.Replace(" ", "").Trim() ?? string.Empty;
             await smtp.AuthenticateAsync(cleanEmail, cleanPassword, cancellationToken);
