@@ -6,6 +6,7 @@ using SmartParking.Parking.Application.Features.Reservations.Commands.CreatePend
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
+using SmartParking.Parking.Domain.ValueObjects;
 using System.Reflection;
 using Xunit;
 
@@ -56,9 +57,11 @@ public class CreatePendingReservationHandlerTests
             .Setup(r => r.GetByIdAsync(slotId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(slot);
 
+        var termsWithoutOvernight = PricingTerms.Default with { OvernightFee = 0 };
+        var policy = LotPricingPolicy.Create(lotId, 1, now, null, termsWithoutOvernight);
         _pricingRepoMock
             .Setup(r => r.GetEffectiveAsync(lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((LotPricingPolicy?)null); // Fallbacks to PricingTerms.Default
+            .ReturnsAsync(policy);
 
         _unitOfWorkMock
             .Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
