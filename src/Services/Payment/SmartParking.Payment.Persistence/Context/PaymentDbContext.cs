@@ -32,6 +32,21 @@ public class PaymentDbContext : DbContext
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
 
     /// <summary>
+    /// Gets the PaymentReceipts DbSet.
+    /// </summary>
+    public DbSet<PaymentReceipt> PaymentReceipts => Set<PaymentReceipt>();
+
+    /// <summary>
+    /// Gets the VatInvoices DbSet.
+    /// </summary>
+    public DbSet<VatInvoice> VatInvoices => Set<VatInvoice>();
+
+    /// <summary>
+    /// Gets the InvoiceAuditLogs DbSet.
+    /// </summary>
+    public DbSet<InvoiceAuditLog> InvoiceAuditLogs => Set<InvoiceAuditLog>();
+
+    /// <summary>
     /// Configures global conventions for entity properties.
     /// </summary>
     /// <param name="configurationBuilder">The model configuration builder.</param>

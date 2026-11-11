@@ -5,6 +5,7 @@ using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -21,6 +22,7 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
     private readonly IPayosService _payosService;
     private readonly ILogger<ProcessPayosWebhookHandler> _logger;
     private readonly IWalletRepository? _walletRepository;
+    private readonly ISender? _sender;
 
     /// <summary>
     /// Initializes a new instance of the ProcessPayosWebhookHandler.
@@ -30,13 +32,15 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
         IUnitOfWork unitOfWork,
         IPayosService payosService,
         ILogger<ProcessPayosWebhookHandler> logger,
-        IWalletRepository? walletRepository = null)
+        IWalletRepository? walletRepository = null,
+        ISender? sender = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _payosService = payosService;
         _logger = logger;
         _walletRepository = walletRepository;
+        _sender = sender;
     }
 
     /// <summary>
@@ -129,6 +133,23 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // Auto-issue receipt & dispatch email on successful PayOS payment
+        if (_sender != null && isSuccess)
+        {
+            try
+            {
+                await _sender.Send(new CreateReceiptCommand(
+                    PaymentId: transaction.Id,
+                    PayerName: "Khách hàng",
+                    ActorId: transaction.UserId,
+                    ActorEmail: null), cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to auto-issue receipt on PayOS webhook for Payment {PaymentId}", transaction.Id);
+            }
+        }
         return new PayosWebhookResponseDto(true, PaymentMessages.PayosWebhookSuccess);
     }
 }

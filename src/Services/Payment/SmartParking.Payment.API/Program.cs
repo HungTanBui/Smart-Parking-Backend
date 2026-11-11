@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Payment.API.Grpc;
@@ -9,6 +10,7 @@ using SmartParking.Payment.Persistence.Context;
 using SmartParking.Shared.Contracts.Responses;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
+using SmartParking.Shared.Infrastructure.Json;
 
 DotEnv.Load();
 
@@ -24,6 +26,11 @@ builder.Services.AddGrpc(options =>
 });
 
 builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        options.JsonSerializerOptions.AddUtcIsoDateTimeConverters();
+    })
     .ConfigureApiBehaviorOptions(options =>
     {
         options.InvalidModelStateResponseFactory = context =>

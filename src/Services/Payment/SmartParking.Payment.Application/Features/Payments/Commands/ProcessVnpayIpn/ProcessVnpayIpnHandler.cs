@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -19,19 +20,22 @@ public class ProcessVnpayIpnHandler : IRequestHandler<ProcessVnpayIpnCommand, Vn
     private readonly IVnpayService _vnpayService;
     private readonly ILogger<ProcessVnpayIpnHandler> _logger;
     private readonly IWalletRepository? _walletRepository;
+    private readonly ISender? _sender;
 
     public ProcessVnpayIpnHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
         IVnpayService vnpayService,
         ILogger<ProcessVnpayIpnHandler> logger,
-        IWalletRepository? walletRepository = null)
+        IWalletRepository? walletRepository = null,
+        ISender? sender = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _vnpayService = vnpayService;
         _logger = logger;
         _walletRepository = walletRepository;
+        _sender = sender;
     }
 
     public async Task<VnpayIpnResponseDto> Handle(ProcessVnpayIpnCommand request, CancellationToken cancellationToken)
@@ -112,6 +116,23 @@ public class ProcessVnpayIpnHandler : IRequestHandler<ProcessVnpayIpnCommand, Vn
 
         _paymentRepository.Update(transaction);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // Auto-issue receipt & dispatch email on successful payment
+        if (_sender != null && validation.IsSuccess)
+        {
+            try
+            {
+                await _sender.Send(new CreateReceiptCommand(
+                    PaymentId: transaction.Id,
+                    PayerName: validation.BankCode ?? "Khách hàng",
+                    ActorId: transaction.UserId,
+                    ActorEmail: null), cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to auto-issue receipt on VNPAY IPN for Payment {PaymentId}", transaction.Id);
+            }
+        }
         return new VnpayIpnResponseDto("00", "Confirm Success");
     }
 }

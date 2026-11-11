@@ -116,5 +116,27 @@ public class VnpayServiceTests
         var result = _service.ValidateCallback(dict);
         result.IsValidSignature.Should().BeFalse();
     }
+
+    [Fact]
+    public void CreatePaymentUrl_ShouldUseVietnamTimezoneGMT7_ForCreateAndExpireDate()
+    {
+        // Arrange: 08:30:00 UTC corresponds to 15:30:00 GMT+7 (Vietnam Time)
+        var utcTime = new DateTime(2026, 11, 10, 8, 30, 0, DateTimeKind.Utc);
+        var request = new VnpayPaymentRequest(
+            TransactionReference: "TXN_VN_TIME",
+            Amount: 60000m,
+            OrderInfo: "Test GMT+7",
+            IpAddress: "127.0.0.1",
+            CreatedDate: utcTime);
+
+        // Act
+        var url = _service.CreatePaymentUrl(request);
+        var uri = new Uri(url);
+        var queryParams = HttpUtility.ParseQueryString(uri.Query);
+
+        // Assert: vnp_CreateDate should be 15:30:00 and vnp_ExpireDate should be 15:45:00
+        queryParams["vnp_CreateDate"].Should().Be("20261110153000");
+        queryParams["vnp_ExpireDate"].Should().Be("20261110154500");
+    }
 }
 
