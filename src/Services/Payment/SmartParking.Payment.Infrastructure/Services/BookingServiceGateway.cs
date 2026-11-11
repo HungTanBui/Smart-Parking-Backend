@@ -1,23 +1,23 @@
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Application.Common.Interfaces;
-using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Grpc.Booking;
 
 namespace SmartParking.Payment.Infrastructure.Services;
 
 /// <summary>
-/// Gateway client kết nối với Parking Service qua gRPC để tra cứu và xác nhận đặt chỗ.
+/// Gateway client kết nối với Booking Service qua gRPC để tra cứu và xác nhận đặt chỗ.
 /// </summary>
 public class BookingServiceGateway : IBookingServiceGateway
 {
-    private readonly ParkingLotGrpc.ParkingLotGrpcClient _parkingClient;
+    private readonly BookingGrpc.BookingGrpcClient _bookingClient;
     private readonly ILogger<BookingServiceGateway> _logger;
 
     public BookingServiceGateway(
-        ParkingLotGrpc.ParkingLotGrpcClient parkingClient,
+        BookingGrpc.BookingGrpcClient bookingClient,
         ILogger<BookingServiceGateway> logger)
     {
-        _parkingClient = parkingClient;
+        _bookingClient = bookingClient;
         _logger = logger;
     }
 
@@ -26,8 +26,8 @@ public class BookingServiceGateway : IBookingServiceGateway
     {
         try
         {
-            var response = await _parkingClient.GetReservationByIdAsync(
-                new GetReservationRequest { ReservationId = bookingId.ToString() },
+            var response = await _bookingClient.GetBookingByIdAsync(
+                new GetBookingRequest { ReservationId = bookingId.ToString() },
                 cancellationToken: cancellationToken);
 
             if (!response.Exists)
@@ -50,7 +50,7 @@ public class BookingServiceGateway : IBookingServiceGateway
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Lỗi khi gọi Parking Service gRPC GetReservationById cho {BookingId}.", bookingId);
+            _logger.LogError(ex, "Lỗi khi gọi Booking Service gRPC GetBookingById cho {BookingId}.", bookingId);
             return null;
         }
     }
@@ -60,8 +60,8 @@ public class BookingServiceGateway : IBookingServiceGateway
     {
         try
         {
-            var response = await _parkingClient.ConfirmReservationAsync(
-                new ConfirmReservationRequest
+            var response = await _bookingClient.ConfirmBookingAsync(
+                new ConfirmBookingRequest
                 {
                     ReservationId = bookingId.ToString(),
                     PaymentTransactionId = paymentTransactionId.ToString()
@@ -72,7 +72,7 @@ public class BookingServiceGateway : IBookingServiceGateway
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Lỗi khi gọi Parking Service gRPC ConfirmReservation cho {BookingId}.", bookingId);
+            _logger.LogError(ex, "Lỗi khi gọi Booking Service gRPC ConfirmBooking cho {BookingId}.", bookingId);
             return false;
         }
     }

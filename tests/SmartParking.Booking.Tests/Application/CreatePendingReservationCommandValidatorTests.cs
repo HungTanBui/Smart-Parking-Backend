@@ -1,0 +1,60 @@
+using FluentAssertions;
+using SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
+using Xunit;
+
+namespace SmartParking.Booking.Tests.Application;
+
+public class CreatePendingReservationCommandValidatorTests
+{
+    private readonly CreatePendingReservationCommandValidator _validator = new();
+
+    [Fact]
+    public void Validate_WhenCommandIsValid_ShouldPass()
+    {
+        var command = new CreatePendingReservationCommand(
+            UserId: Guid.NewGuid(),
+            ParkingLotId: Guid.NewGuid(),
+            SlotId: Guid.NewGuid(),
+            PlateNumber: "51A-99999",
+            VehicleType: "car4",
+            StartTime: DateTime.UtcNow.AddMinutes(5),
+            EndTime: DateTime.UtcNow.AddHours(2));
+
+        var result = _validator.Validate(command);
+        result.IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Validate_WhenUserIdEmpty_ShouldFail()
+    {
+        var command = new CreatePendingReservationCommand(
+            UserId: Guid.Empty,
+            ParkingLotId: Guid.NewGuid(),
+            SlotId: Guid.NewGuid(),
+            PlateNumber: "51A-99999",
+            VehicleType: "car4",
+            StartTime: DateTime.UtcNow.AddMinutes(5),
+            EndTime: DateTime.UtcNow.AddHours(2));
+
+        var result = _validator.Validate(command);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.PropertyName == "UserId");
+    }
+
+    [Fact]
+    public void Validate_WhenEndTimeBeforeStartTime_ShouldFail()
+    {
+        var command = new CreatePendingReservationCommand(
+            UserId: Guid.NewGuid(),
+            ParkingLotId: Guid.NewGuid(),
+            SlotId: Guid.NewGuid(),
+            PlateNumber: "51A-99999",
+            VehicleType: "car4",
+            StartTime: DateTime.UtcNow.AddHours(2),
+            EndTime: DateTime.UtcNow.AddHours(1));
+
+        var result = _validator.Validate(command);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.PropertyName == "EndTime");
+    }
+}

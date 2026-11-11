@@ -1,0 +1,96 @@
+using FluentAssertions;
+using Grpc.Core;
+using MediatR;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using SmartParking.Booking.API.Grpc;
+using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
+using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Interfaces;
+using SmartParking.Shared.Grpc.Booking;
+using Xunit;
+
+namespace SmartParking.Booking.Tests.API;
+
+public class BookingGrpcServiceTests
+{
+    private readonly Mock<IReservationRepository> _repoMock = new();
+    private readonly Mock<ISender> _senderMock = new();
+    private readonly BookingGrpcService _service;
+
+    public BookingGrpcServiceTests()
+    {
+        _service = new BookingGrpcService(
+            _repoMock.Object,
+            _senderMock.Object,
+            NullLogger<BookingGrpcService>.Instance);
+    }
+
+    [Fact]
+    public async Task GetBookingById_WhenNotFound_ShouldReturnExistsFalse()
+    {
+        _repoMock.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Reservation?)null);
+
+        var response = await _service.GetBookingById(
+            new GetBookingRequest { ReservationId = Guid.NewGuid().ToString() },
+            TestServerCallContext.Create());
+
+        response.Exists.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetBookingById_WhenExists_ShouldReturnDetails()
+    {
+        var resId = Guid.NewGuid();
+        var entity = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01",
+            Guid.NewGuid(), "51A-12345", "car4",
+            DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2), 50_000);
+
+        _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(entity);
+
+        var response = await _service.GetBookingById(
+            new GetBookingRequest { ReservationId = resId.ToString() },
+            TestServerCallContext.Create());
+
+        response.Exists.Should().BeTrue();
+        response.SlotCode.Should().Be("A-01");
+        response.PlateNumber.Should().Be("51A-12345");
+        response.TotalAmount.Should().Be(50_000);
+    }
+
+    [Fact]
+    public async Task ConfirmBooking_WhenCalled_ShouldDispatchConfirmCommand()
+    {
+        var resId = Guid.NewGuid();
+        _senderMock.Setup(s => s.Send(It.IsAny<ConfirmReservationCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((SmartParking.Booking.Application.DTOs.ReservationDto)null!);
+
+        var response = await _service.ConfirmBooking(
+            new ConfirmBookingRequest { ReservationId = resId.ToString(), PaymentTransactionId = Guid.NewGuid().ToString() },
+            TestServerCallContext.Create());
+
+        response.Success.Should().BeTrue();
+        _senderMock.Verify(s => s.Send(It.Is<ConfirmReservationCommand>(c => c.ReservationId == resId && c.IsStaffOrAdmin), It.IsAny<CancellationToken>()), Times.Once);
+    }
+}
+
+public class TestServerCallContext : ServerCallContext
+{
+    public static TestServerCallContext Create() => new();
+
+    protected override string MethodCore => "TestMethod";
+    protected override string HostCore => "localhost";
+    protected override string PeerCore => "127.0.0.1";
+    protected override DateTime DeadlineCore => DateTime.MaxValue;
+    protected override Metadata RequestHeadersCore => new();
+    protected override CancellationToken CancellationTokenCore => CancellationToken.None;
+    protected override Metadata ResponseTrailersCore => new();
+    protected override Status StatusCore { get; set; }
+    protected override WriteOptions? WriteOptionsCore { get; set; }
+    protected override AuthContext AuthContextCore => new(null, new Dictionary<string, List<AuthProperty>>());
+    protected override IDictionary<object, object> UserStateCore => new Dictionary<object, object>();
+    protected override ContextPropagationToken CreatePropagationTokenCore(ContextPropagationOptions? options) => throw new NotImplementedException();
+    protected override Task WriteResponseHeadersAsyncCore(Metadata responseHeaders) => Task.CompletedTask;
+}

@@ -130,6 +130,14 @@ public static class DependencyInjection
         services.AddScoped<IVatInvoiceHtmlRenderer, VatInvoiceHtmlRenderer>();
         services.AddScoped<IVatInvoiceEmailService, VatInvoiceEmailService>();
 
+        // gRPC Client to Booking Service (:5108)
+        var bookingGrpcUrl = configuration["GrpcServices:BookingUrl"] ?? "http://localhost:5108";
+        services.AddSingleton(_ =>
+        {
+            var channel = GrpcChannel.ForAddress(bookingGrpcUrl);
+            return new SmartParking.Shared.Grpc.Booking.BookingGrpc.BookingGrpcClient(channel);
+        });
+
         // gRPC Client to Parking Service (:5102)
         var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5102";
         services.AddSingleton(_ =>

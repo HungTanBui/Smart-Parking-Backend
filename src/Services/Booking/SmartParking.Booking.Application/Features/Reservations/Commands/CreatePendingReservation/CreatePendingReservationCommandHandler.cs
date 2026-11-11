@@ -1,0 +1,188 @@
+using MediatR;
+using Microsoft.Extensions.Logging;
+using SmartParking.Booking.Application.Common.Constants;
+using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Enums;
+using SmartParking.Booking.Domain.Interfaces;
+using SmartParking.Booking.Domain.ValueObjects;
+
+namespace SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
+
+/// <summary>
+/// Handles creation of a 15-minute pending reservation, calculates total fee,
+/// saves the reservation record, and coordinates holding the slot in Parking Service.
+/// </summary>
+public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePendingReservationCommand, ReservationDto>
+{
+    private readonly IReservationRepository _reservationRepository;
+    private readonly IParkingSlotGateway _parkingSlotGateway;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly INotificationSender _notifications;
+    private readonly ILogger<CreatePendingReservationCommandHandler> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="CreatePendingReservationCommandHandler"/>.
+    /// </summary>
+    /// <param name="reservationRepository">Reservation repository.</param>
+    /// <param name="parkingSlotGateway">Gateway to Parking microservice.</param>
+    /// <param name="unitOfWork">Unit of work for persistence.</param>
+    /// <param name="notifications">Notification sender.</param>
+    /// <param name="logger">Logger.</param>
+    public CreatePendingReservationCommandHandler(
+        IReservationRepository reservationRepository,
+        IParkingSlotGateway parkingSlotGateway,
+        IUnitOfWork unitOfWork,
+        INotificationSender notifications,
+        ILogger<CreatePendingReservationCommandHandler> logger)
+    {
+        _reservationRepository = reservationRepository;
+        _parkingSlotGateway = parkingSlotGateway;
+        _unitOfWork = unitOfWork;
+        _notifications = notifications;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Executes the reservation creation pipeline following the saga pattern (Save -> Hold -> Compensate on failure).
+    /// </summary>
+    /// <param name="request">The create reservation command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Created reservation DTO.</returns>
+    public async Task<ReservationDto> Handle(CreatePendingReservationCommand request, CancellationToken cancellationToken)
+    {
+        // 1. Verify user does not already have an active pending reservation
+        var hasActivePending = await _reservationRepository.HasActivePendingReservationAsync(request.UserId, cancellationToken);
+        if (hasActivePending)
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_ACTIVE_RESERVATION_EXISTS, ErrorCodes.CODE_ACTIVE_RESERVATION_EXISTS);
+        }
+
+        if (request.IsMonthly)
+        {
+            request = request with { EndTime = request.StartTime.AddMonths(1) };
+        }
+
+        // 2. Resolve bookable slot
+        BookableSlotInfo slot;
+        if (request.SlotId.HasValue)
+        {
+            var slotInfo = await _parkingSlotGateway.GetBookableSlotAsync(request.SlotId.Value, request.ParkingLotId, cancellationToken);
+            if (slotInfo == null)
+            {
+                throw new NotFoundException(ErrorCodes.MSG_SLOT_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
+            }
+
+            if (!slotInfo.IsBookable || !slotInfo.IsActive)
+            {
+                throw new BusinessRuleException(
+                    string.IsNullOrWhiteSpace(slotInfo.Reason) ? ErrorCodes.MSG_SLOT_NOT_AVAILABLE : slotInfo.Reason,
+                    ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
+            }
+
+            slot = slotInfo;
+        }
+        else
+        {
+            slot = await PickFreeSlotAsync(request, cancellationToken);
+        }
+
+        var now = DateTime.UtcNow;
+        var startsSoon = request.StartTime <= now.AddMinutes(15);
+
+        // If the booking starts soon, verify slot is currently available
+        if (startsSoon && !string.Equals(slot.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_SLOT_NOT_AVAILABLE, ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
+        }
+
+        // 3. Check for overlapping reservations in Booking database
+        if (await _reservationRepository.HasOverlappingReservationAsync(slot.SlotId, request.StartTime, request.EndTime, cancellationToken))
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_SLOT_TIME_CONFLICT, ErrorCodes.CODE_SLOT_TIME_CONFLICT);
+        }
+
+        // 4. Fetch pricing and calculate total fee
+        var pricingTerms = await _parkingSlotGateway.GetLotPricingAsync(request.ParkingLotId, cancellationToken);
+        var totalAmount = request.IsMonthly
+            ? pricingTerms.MonthlyFee
+            : ReservationFeeCalculator.Calculate(request.StartTime, request.EndTime, pricingTerms).TotalAmount;
+
+        // 5. Create reservation entity
+        var reservation = Reservation.CreatePending(
+            request.ParkingLotId,
+            slot.FloorId,
+            slot.ZoneId,
+            slot.SlotId,
+            slot.SlotCode,
+            request.UserId,
+            request.PlateNumber,
+            request.VehicleType ?? "car4",
+            request.StartTime,
+            request.EndTime,
+            totalAmount,
+            holdDurationMinutes: 15,
+            bookingType: request.IsMonthly ? BookingType.Monthly : BookingType.Hourly,
+            parkingLotName: slot.ParkingLotName);
+
+        // 6. Save Pending reservation first in Booking DB
+        await _reservationRepository.AddAsync(reservation, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // 7. If booking starts soon, coordinate slot hold in Parking service
+        if (startsSoon)
+        {
+            var holdResult = await _parkingSlotGateway.HoldSlotAsync(
+                slot.SlotId,
+                reservation.Id,
+                reservation.HoldExpiresAt,
+                request.UserId,
+                request.PlateNumber,
+                cancellationToken);
+
+            if (!holdResult.Success)
+            {
+                _logger.LogWarning("ParkingService HoldSlot failed for reservation {ReservationId}: {Reason}", reservation.Id, holdResult.Message);
+                reservation.MarkAsFailed(holdResult.Message);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                throw new BusinessRuleException(
+                    string.IsNullOrWhiteSpace(holdResult.Message) ? ErrorCodes.MSG_SLOT_NOT_AVAILABLE : holdResult.Message,
+                    ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
+            }
+        }
+
+        // 8. Fire-and-forget notification delivery
+        await _notifications.SendAsync(ReservationNotifications.Created(reservation), cancellationToken);
+
+        return ReservationDto.FromEntity(reservation, now);
+    }
+
+    private async Task<BookableSlotInfo> PickFreeSlotAsync(CreatePendingReservationCommand request, CancellationToken cancellationToken)
+    {
+        var allSlots = await _parkingSlotGateway.GetSlotsOfLotAsync(request.ParkingLotId, null, cancellationToken);
+        var busySlotIds = await _reservationRepository.GetBusySlotIdsAsync(request.ParkingLotId, request.StartTime, request.EndTime, cancellationToken);
+
+        var now = DateTime.UtcNow;
+        var startsSoon = request.StartTime <= now.AddMinutes(15);
+
+        var freeSlots = allSlots
+            .Where(s => !busySlotIds.Contains(s.SlotId) &&
+                        s.IsActive &&
+                        !string.Equals(s.CurrentStatus, "Maintenance", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(s.CurrentStatus, "Unavailable", StringComparison.OrdinalIgnoreCase) &&
+                        (!startsSoon || string.Equals(s.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(s => s.FloorNumber)
+            .ThenBy(s => s.SlotCode, StringComparer.Ordinal)
+            .ToList();
+
+        if (freeSlots.Count == 0)
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_NO_SLOT_AVAILABLE, ErrorCodes.CODE_NO_SLOT_AVAILABLE);
+        }
+
+        return freeSlots[0];
+    }
+}

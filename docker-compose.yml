@@ -10,6 +10,7 @@
       - ASPNETCORE_ENVIRONMENT=Development
       - JwtSettings__Secret=${JWT_SECRET}
       - ReverseProxy__Clusters__identity-cluster__Destinations__identity__Address=http://identity-service:5001
+      - ReverseProxy__Clusters__booking-cluster__Destinations__booking__Address=http://booking-service:5008
       - ReverseProxy__Clusters__parking-cluster__Destinations__parking__Address=http://parking-service:5002
       - ReverseProxy__Clusters__vehicle-cluster__Destinations__vehicle__Address=http://vehicle-service:5003
       - ReverseProxy__Clusters__session-cluster__Destinations__session__Address=http://session-service:5004
@@ -20,6 +21,7 @@
       - "host.docker.internal:host-gateway"
     depends_on:
       - identity-service
+      - booking-service
       - parking-service
       - vehicle-service
       - session-service
@@ -214,6 +216,32 @@
       - sqlserver
       - redis
       - identity-service
+    networks:
+      - smartparking-net
+
+  booking-service:
+    build:
+      context: .
+      dockerfile: src/Services/Booking/SmartParking.Booking.API/Dockerfile
+    ports:
+      - "5008:5008"   # REST
+    expose:
+      - "5108"        # gRPC: internal network only
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - Kestrel__Endpoints__Http__Url=http://+:5008
+      - Kestrel__Endpoints__gRpc__Url=http://+:5108
+      - ConnectionStrings__BookingDb=Server=sqlserver;Database=SmartParking_Booking;User Id=sa;Password=${SA_PASSWORD:-YourStrong@Password};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379
+      - JwtSettings__Secret=${JWT_SECRET}
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__PaymentUrl=http://payment-service:5107
+      - GrpcServices__NotificationUrl=http://notification-service:5109
+    depends_on:
+      - sqlserver
+      - redis
+      - parking-service
     networks:
       - smartparking-net
 

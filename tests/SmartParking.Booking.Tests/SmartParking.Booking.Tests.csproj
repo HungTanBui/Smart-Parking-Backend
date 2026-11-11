@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Services\Booking\SmartParking.Booking.Domain\SmartParking.Booking.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Services\Booking\SmartParking.Booking.Application\SmartParking.Booking.Application.csproj" />
+    <ProjectReference Include="..\..\src\Services\Booking\SmartParking.Booking.Persistence\SmartParking.Booking.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\Services\Booking\SmartParking.Booking.Infrastructure\SmartParking.Booking.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Services\Booking\SmartParking.Booking.API\SmartParking.Booking.API.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
