@@ -74,6 +74,33 @@ public sealed class StaffAttendanceApiTests : ParkingApiTestBase
     }
 
     /// <summary>
+    /// With the geofence switched off, a far-away (or missing) location does not matter: a matched face auto-approves.
+    /// </summary>
+    [Fact]
+    public async Task ClockIn_GeofenceOff_FarAwayMatchedFace_IsAutoApproved()
+    {
+        var scenario = await ArrangeAssignmentAsync();
+        Factory.Clock.Set(scenario.Assignment.StartsAt);
+        Factory.Attendance = new(GeofenceEnabled: false);
+        try
+        {
+            var result = await PostAsync<AssignmentData>(
+                ClockInUrl(scenario.Assignment.Id),
+                new { latitude = 10.0m, longitude = 106.0m, faceImages = new[] { FaceImage } },
+                scenario.Staff);
+
+            result.Status.Should().Be(HttpStatusCode.OK, result.Body);
+            result.Data!.Attendance!.ReviewStatus.Should().Be("AutoApproved");
+            result.Data.Attendance.ClockInOutsideGeofence.Should().BeFalse();
+        }
+        finally
+        {
+            Factory.Attendance = new(GeofenceEnabled: true);
+            ResetFakes();
+        }
+    }
+
+    /// <summary>
     /// Verifies each untrusted face result makes clock-in pending review.
     /// </summary>
     /// <param name="faceCheck">The fake verifier result.</param>
@@ -415,12 +442,13 @@ public sealed class StaffAttendanceApiTests : ParkingApiTestBase
             new TimeOnly(8, 0),
             new TimeOnly(16, 0),
             60,
+            ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60),
             DateTimeOffset.UtcNow);
         var assignment = ShiftAssignment.Create(
             shift,
             staff.UserId,
             workDate ?? new DateOnly(2026, 11, 4),
-            ShiftPosition.Counter,
+            ShiftTestData.Position(shift, "Trực quầy"),
             "Quầy vé",
             manager.UserId,
             DateTimeOffset.UtcNow);

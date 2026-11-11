@@ -24,6 +24,7 @@ public class ParkingDbContext : DbContext
     public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<ShiftAssignment> ShiftAssignments => Set<ShiftAssignment>();
+    public DbSet<LotPosition> LotPositions => Set<LotPosition>();
     public DbSet<Attendance> Attendances => Set<Attendance>();
     public DbSet<AttendanceCorrection> AttendanceCorrections => Set<AttendanceCorrection>();
     public DbSet<AttendanceChangeLog> AttendanceChangeLogs => Set<AttendanceChangeLog>();

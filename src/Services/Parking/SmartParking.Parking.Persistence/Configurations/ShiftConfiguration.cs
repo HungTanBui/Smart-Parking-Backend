@@ -16,11 +16,13 @@ public class ShiftConfiguration : IEntityTypeConfiguration<Shift>
         builder.Property(x => x.StartTime).IsRequired();
         builder.Property(x => x.EndTime).IsRequired();
         builder.Property(x => x.BreakMinutes).IsRequired();
+        builder.Property(x => x.BreakStartTime);
         builder.Property(x => x.IsActive).IsRequired();
         builder.Property(x => x.CreatedAt).IsRequired();
         builder.Ignore(x => x.IsOvernight);
         builder.Ignore(x => x.DurationMinutes);
         builder.Ignore(x => x.PaidMinutes);
+        builder.Ignore(x => x.BreakOffsetMinutes);
 
         builder.HasIndex(x => new { x.ParkingLotId, x.IsActive });
         builder.HasOne(x => x.ParkingLot)

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.Features.Shifts;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -26,30 +27,30 @@ public class ManagerAttendanceSummaryMathTests
         var staffB = Guid.NewGuid();
         var createdAt = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
-        var dayShift = Shift.Create(lotId, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, createdAt);
-        var nightShift = Shift.Create(lotId, "Ca đêm", new TimeOnly(22, 0), new TimeOnly(6, 0), 60, createdAt);
+        var dayShift = Shift.Create(lotId, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), createdAt);
+        var nightShift = Shift.Create(lotId, "Ca đêm", new TimeOnly(22, 0), new TimeOnly(6, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(22, 0), new TimeOnly(6, 0), 60), createdAt);
 
         // Staff A:
         // 1) Daytime shift on 2026-11-02: clocked in 10m late (08:10 VN), clocked out 20m early (15:40 VN), PendingReview
         //    Duration = 450m - 60m break = 390 worked minutes, 0 night minutes.
-        var assignA1 = ShiftAssignment.Create(dayShift, staffA, new DateOnly(2026, 11, 2), ShiftPosition.Counter, null, managerId, createdAt);
+        var assignA1 = ShiftAssignment.Create(dayShift, staffA, new DateOnly(2026, 11, 2), ShiftTestData.Position(dayShift, "Trực quầy"), null, managerId, createdAt);
         var attA1 = Attendance.Create(assignA1.Id, lotId, staffA, assignA1.StartsAt);
         attA1.ClockIn(assignA1.StartsAt.AddMinutes(10), null, null, null, true, FaceCheck.NotChecked, null);
         attA1.ClockOut(assignA1.EndsAt.AddMinutes(-20), null, null, null, true, FaceCheck.NotChecked, null);
 
         // 2) Overnight shift on 2026-11-02 (22:00 -> 06:00 VN): clocked in on time, clocked out on time, AutoApproved
         //    Duration = 480m - 60m break = 420 worked minutes, 480 night minutes (22:00-06:00 VN).
-        var assignA2 = ShiftAssignment.Create(nightShift, staffA, new DateOnly(2026, 11, 2), ShiftPosition.Patrol, null, managerId, createdAt);
+        var assignA2 = ShiftAssignment.Create(nightShift, staffA, new DateOnly(2026, 11, 2), ShiftTestData.Position(nightShift, "Tuần tra bãi"), null, managerId, createdAt);
         var attA2 = Attendance.Create(assignA2.Id, lotId, staffA, assignA2.StartsAt);
         attA2.ClockIn(assignA2.StartsAt, 10.7m, 106.6m, 15, false, FaceCheck.Matched, 0.99);
         attA2.ClockOut(assignA2.EndsAt, 10.7m, 106.6m, 15, false, FaceCheck.Matched, 0.99);
 
         // Staff B:
         // 1) Absent on 2026-11-02 (no attendance row)
-        var assignB1 = ShiftAssignment.Create(dayShift, staffB, new DateOnly(2026, 11, 2), ShiftPosition.EntryLane, null, managerId, createdAt);
+        var assignB1 = ShiftAssignment.Create(dayShift, staffB, new DateOnly(2026, 11, 2), ShiftTestData.Position(dayShift, "Cổng vào"), null, managerId, createdAt);
 
         // 2) Missing clock-out on 2026-11-03 (clocked in, no clock-out, evaluated > 2h after shift end, Approved)
-        var assignB2 = ShiftAssignment.Create(dayShift, staffB, new DateOnly(2026, 11, 3), ShiftPosition.ExitLane, null, managerId, createdAt);
+        var assignB2 = ShiftAssignment.Create(dayShift, staffB, new DateOnly(2026, 11, 3), ShiftTestData.Position(dayShift, "Cổng ra"), null, managerId, createdAt);
         var attB2 = Attendance.Create(assignB2.Id, lotId, staffB, assignB2.StartsAt);
         attB2.ClockIn(assignB2.StartsAt, 10.7m, 106.6m, 10, false, FaceCheck.Matched, 0.98);
 
@@ -122,8 +123,8 @@ public class ManagerAttendanceSummaryMathTests
     public void ValidateEditableTimes_EnforcesAllowedWindowAndOrder()
     {
         var lotId = Guid.NewGuid();
-        var shift = Shift.Create(lotId, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, DateTimeOffset.UtcNow);
-        var assignment = ShiftAssignment.Create(shift, Guid.NewGuid(), new DateOnly(2026, 11, 2), ShiftPosition.Counter, null, Guid.NewGuid(), DateTimeOffset.UtcNow);
+        var shift = Shift.Create(lotId, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), DateTimeOffset.UtcNow);
+        var assignment = ShiftAssignment.Create(shift, Guid.NewGuid(), new DateOnly(2026, 11, 2), ShiftTestData.Position(shift, "Trực quầy"), null, Guid.NewGuid(), DateTimeOffset.UtcNow);
 
         // Exactly on boundaries (-2h and +4h) succeeds
         var valid = () => ManagerAttendanceRules.ValidateEditableTimes(
@@ -164,8 +165,8 @@ public class ManagerAttendanceSummaryMathTests
         var managerId = Guid.NewGuid();
         var staffId = Guid.NewGuid();
         var workDate = new DateOnly(2026, 11, 2);
-        var shift = Shift.Create(lotId, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, DateTimeOffset.UtcNow);
-        var assignment = ShiftAssignment.Create(shift, staffId, workDate, ShiftPosition.Counter, null, managerId, DateTimeOffset.UtcNow);
+        var shift = Shift.Create(lotId, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), DateTimeOffset.UtcNow);
+        var assignment = ShiftAssignment.Create(shift, staffId, workDate, ShiftTestData.Position(shift, "Trực quầy"), null, managerId, DateTimeOffset.UtcNow);
 
         var assignments = new Mock<IShiftAssignmentRepository>();
         assignments.Setup(x => x.GetByIdAsync(assignment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(assignment);
@@ -233,8 +234,8 @@ public class ManagerAttendanceSummaryMathTests
         var managerId = Guid.NewGuid();
         var staffId = Guid.NewGuid();
         var workDate = new DateOnly(2026, 11, 2);
-        var shift = Shift.Create(lotId, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, DateTimeOffset.UtcNow);
-        var assignment = ShiftAssignment.Create(shift, staffId, workDate, ShiftPosition.Counter, null, managerId, DateTimeOffset.UtcNow);
+        var shift = Shift.Create(lotId, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), DateTimeOffset.UtcNow);
+        var assignment = ShiftAssignment.Create(shift, staffId, workDate, ShiftTestData.Position(shift, "Trực quầy"), null, managerId, DateTimeOffset.UtcNow);
         var correction = AttendanceCorrection.Create(
             assignment.Id,
             staffId,
@@ -360,13 +361,13 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
 
         var ids = await Factory.WithDbAsync(async db =>
         {
-            var shift = Shift.Create(lot.Id, "Ca sáng", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, createdAt);
+            var shift = Shift.Create(lot.Id, "Ca sáng", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), createdAt);
             await db.Shifts.AddAsync(shift);
 
-            var aPending = ShiftAssignment.Create(shift, staffPending, workDate, ShiftPosition.Counter, null, manager.UserId, createdAt);
-            var aLate = ShiftAssignment.Create(shift, staffLate, workDate, ShiftPosition.EntryLane, null, manager.UserId, createdAt);
-            var aAbsent = ShiftAssignment.Create(shift, staffAbsent, workDate, ShiftPosition.ExitLane, null, manager.UserId, createdAt);
-            var aMissing = ShiftAssignment.Create(shift, staffMissing, workDate, ShiftPosition.Patrol, null, manager.UserId, createdAt);
+            var aPending = ShiftAssignment.Create(shift, staffPending, workDate, ShiftTestData.Position(shift, "Trực quầy"), null, manager.UserId, createdAt);
+            var aLate = ShiftAssignment.Create(shift, staffLate, workDate, ShiftTestData.Position(shift, "Cổng vào"), null, manager.UserId, createdAt);
+            var aAbsent = ShiftAssignment.Create(shift, staffAbsent, workDate, ShiftTestData.Position(shift, "Cổng ra"), null, manager.UserId, createdAt);
+            var aMissing = ShiftAssignment.Create(shift, staffMissing, workDate, ShiftTestData.Position(shift, "Tuần tra bãi"), null, manager.UserId, createdAt);
             await db.ShiftAssignments.AddRangeAsync(aPending, aLate, aAbsent, aMissing);
 
             // 1) Pending: outside geofence -> PendingReview, on time
@@ -394,40 +395,48 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
             // Set clock to 3 hours after the shift ended so aAbsent is Absent and aMissing is MissingClockOut
             Factory.Clock.Set(ids.EndsAt.AddHours(3));
 
-            var all = await GetAsync<List<AttendanceRowDto>>(
+            var all = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=all"),
                 manager);
             all.Status.Should().Be(HttpStatusCode.OK, all.Body);
-            all.Data!.Should().HaveCount(4);
+            all.Data!.Items.Should().HaveCount(4);
+            all.Data.TotalCount.Should().Be(4);
 
-            var pending = await GetAsync<List<AttendanceRowDto>>(
+            var secondPage = await GetAsync<PagedResult<AttendanceRowDto>>(
+                AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=all&page=2&pageSize=3"),
+                manager);
+            secondPage.Data!.Items.Should().ContainSingle();
+            secondPage.Data.TotalPages.Should().Be(2);
+            secondPage.Data.Items[0].AssignmentId.Should().Be(all.Data.Items[3].AssignmentId);
+
+            var pending = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=pending"),
                 manager);
             pending.Status.Should().Be(HttpStatusCode.OK, pending.Body);
-            pending.Data!.Select(r => r.AssignmentId).Should().Equal(ids.Item1);
-            pending.Data![0].ReviewStatus.Should().Be("PendingReview");
+            pending.Data!.Items.Select(r => r.AssignmentId).Should().Equal(ids.Item1);
+            pending.Data!.Items[0].ReviewStatus.Should().Be("PendingReview");
 
-            var late = await GetAsync<List<AttendanceRowDto>>(
+            var late = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=late"),
                 manager);
             late.Status.Should().Be(HttpStatusCode.OK, late.Body);
-            late.Data!.Select(r => r.AssignmentId).Should().Equal(ids.Item2);
-            late.Data![0].IsLate.Should().BeTrue();
-            late.Data![0].LateMinutes.Should().Be(15);
+            late.Data!.Items.Select(r => r.AssignmentId).Should().Equal(ids.Item2);
+            late.Data!.Items[0].IsLate.Should().BeTrue();
+            late.Data!.Items[0].LateMinutes.Should().Be(15);
 
-            var absent = await GetAsync<List<AttendanceRowDto>>(
+            var absent = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=absent"),
                 manager);
             absent.Status.Should().Be(HttpStatusCode.OK, absent.Body);
-            absent.Data!.Select(r => r.AssignmentId).Should().Equal(ids.Item3);
-            absent.Data![0].Phase.Should().Be("Absent");
+            absent.Data!.Items.Select(r => r.AssignmentId).Should().Equal(ids.Item3);
+            absent.Data!.Items[0].Phase.Should().Be("Absent");
 
-            var missing = await GetAsync<List<AttendanceRowDto>>(
+            var missing = await GetAsync<PagedResult<AttendanceRowDto>>(
                 AttendanceUrl(lot.Id, "?from=2026-11-02&to=2026-11-02&status=missing"),
                 manager);
             missing.Status.Should().Be(HttpStatusCode.OK, missing.Body);
-            missing.Data!.Select(r => r.AssignmentId).Should().Equal(ids.Item4);
-            missing.Data![0].Phase.Should().Be("MissingClockOut");
+            missing.Data!.Items.Select(r => r.AssignmentId).Should().Equal(ids.Item4);
+            missing.Data!.Items[0].Phase.Should().Be("MissingClockOut");
         }
         finally
         {
@@ -446,10 +455,10 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
 
         var seeded = await Factory.WithDbAsync(async db =>
         {
-            var shift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, createdAt);
+            var shift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), createdAt);
             await db.Shifts.AddAsync(shift);
 
-            var assignment = ShiftAssignment.Create(shift, staff, workDate, ShiftPosition.Counter, null, manager.UserId, createdAt);
+            var assignment = ShiftAssignment.Create(shift, staff, workDate, ShiftTestData.Position(shift, "Trực quầy"), null, manager.UserId, createdAt);
             await db.ShiftAssignments.AddAsync(assignment);
             await db.SaveChangesAsync();
             return assignment;
@@ -523,12 +532,12 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
 
         var ids = await Factory.WithDbAsync(async db =>
         {
-            var shift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, createdAt);
+            var shift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), createdAt);
             await db.Shifts.AddAsync(shift);
 
-            var aUnlocked = ShiftAssignment.Create(shift, staff, unlockedDate, ShiftPosition.Counter, null, manager.UserId, createdAt);
-            var aLocked = ShiftAssignment.Create(shift, staff, lockedDate, ShiftPosition.Counter, null, manager.UserId, createdAt);
-            var aNoAtt = ShiftAssignment.Create(shift, staff, noAttendanceDate, ShiftPosition.Counter, null, manager.UserId, createdAt);
+            var aUnlocked = ShiftAssignment.Create(shift, staff, unlockedDate, ShiftTestData.Position(shift, "Trực quầy"), null, manager.UserId, createdAt);
+            var aLocked = ShiftAssignment.Create(shift, staff, lockedDate, ShiftTestData.Position(shift, "Trực quầy"), null, manager.UserId, createdAt);
+            var aNoAtt = ShiftAssignment.Create(shift, staff, noAttendanceDate, ShiftTestData.Position(shift, "Trực quầy"), null, manager.UserId, createdAt);
             await db.ShiftAssignments.AddRangeAsync(aUnlocked, aLocked, aNoAtt);
 
             var attUnlocked = Attendance.Create(aUnlocked.Id, lot.Id, staff, aUnlocked.StartsAt);
@@ -575,11 +584,11 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
 
         var seeded = await Factory.WithDbAsync(async db =>
         {
-            var shift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, createdAt);
+            var shift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), createdAt);
             await db.Shifts.AddAsync(shift);
 
-            var assign1 = ShiftAssignment.Create(shift, staff, new DateOnly(2026, 11, 2), ShiftPosition.Counter, null, manager.UserId, createdAt);
-            var assign2 = ShiftAssignment.Create(shift, staff, new DateOnly(2026, 11, 3), ShiftPosition.Counter, null, manager.UserId, createdAt);
+            var assign1 = ShiftAssignment.Create(shift, staff, new DateOnly(2026, 11, 2), ShiftTestData.Position(shift, "Trực quầy"), null, manager.UserId, createdAt);
+            var assign2 = ShiftAssignment.Create(shift, staff, new DateOnly(2026, 11, 3), ShiftTestData.Position(shift, "Trực quầy"), null, manager.UserId, createdAt);
             await db.ShiftAssignments.AddRangeAsync(assign1, assign2);
 
             var corr1 = AttendanceCorrection.Create(
@@ -605,12 +614,12 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
         });
 
         // 1) List pending corrections
-        var list = await GetAsync<List<CorrectionDto>>(
+        var list = await GetAsync<PagedResult<CorrectionDto>>(
             AttendanceUrl(lot.Id, "/corrections?status=Pending"),
             manager);
         list.Status.Should().Be(HttpStatusCode.OK, list.Body);
-        list.Data!.Should().HaveCount(2);
-        list.Data.Should().AllSatisfy(c => c.StaffName.Should().Be(staffName));
+        list.Data!.Items.Should().HaveCount(2);
+        list.Data!.Items.Should().AllSatisfy(c => c.StaffName.Should().Be(staffName));
 
         // 2) Approve first correction -> applies times, writes CorrectionApproved change log, sets Attendance Approved
         var approved = await PostAsync<CorrectionDto>(
@@ -684,18 +693,18 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
 
         var endsAt = await Factory.WithDbAsync(async db =>
         {
-            var dayShift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, createdAt);
-            var nightShift = Shift.Create(lot.Id, "Ca đêm", new TimeOnly(22, 0), new TimeOnly(6, 0), 60, createdAt);
+            var dayShift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), createdAt);
+            var nightShift = Shift.Create(lot.Id, "Ca đêm", new TimeOnly(22, 0), new TimeOnly(6, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(22, 0), new TimeOnly(6, 0), 60), createdAt);
             await db.Shifts.AddRangeAsync(dayShift, nightShift);
 
             // Staff 1: overnight shift 22:00 -> 06:00 VN (420 worked min, 480 night min)
-            var aNight = ShiftAssignment.Create(nightShift, staffOne, new DateOnly(2026, 11, 2), ShiftPosition.Patrol, null, manager.UserId, createdAt);
+            var aNight = ShiftAssignment.Create(nightShift, staffOne, new DateOnly(2026, 11, 2), ShiftTestData.Position(nightShift, "Tuần tra bãi"), null, manager.UserId, createdAt);
             var attNight = Attendance.Create(aNight.Id, lot.Id, staffOne, aNight.StartsAt);
             attNight.ClockIn(aNight.StartsAt, 10.7m, 106.6m, 10, false, FaceCheck.Matched, 0.99);
             attNight.ClockOut(aNight.EndsAt, 10.7m, 106.6m, 10, false, FaceCheck.Matched, 0.99);
 
             // Staff 2: daytime shift absent (no attendance row)
-            var aAbsent = ShiftAssignment.Create(dayShift, staffTwo, new DateOnly(2026, 11, 2), ShiftPosition.Counter, null, manager.UserId, createdAt);
+            var aAbsent = ShiftAssignment.Create(dayShift, staffTwo, new DateOnly(2026, 11, 2), ShiftTestData.Position(dayShift, "Trực quầy"), null, manager.UserId, createdAt);
 
             await db.ShiftAssignments.AddRangeAsync(aNight, aAbsent);
             await db.Attendances.AddAsync(attNight);
@@ -758,10 +767,10 @@ public class ManagerAttendanceApiTests : ParkingApiTestBase
 
         var assignmentId = await Factory.WithDbAsync(async db =>
         {
-            var shift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, createdAt);
+            var shift = Shift.Create(lot.Id, "Ca ngày", new TimeOnly(8, 0), new TimeOnly(16, 0), 60, ShiftTestData.MiddleBreak(new TimeOnly(8, 0), new TimeOnly(16, 0), 60), createdAt);
             await db.Shifts.AddAsync(shift);
 
-            var assignment = ShiftAssignment.Create(shift, staff, workDate, ShiftPosition.Counter, null, manager.UserId, createdAt);
+            var assignment = ShiftAssignment.Create(shift, staff, workDate, ShiftTestData.Position(shift, "Trực quầy"), null, manager.UserId, createdAt);
             await db.ShiftAssignments.AddAsync(assignment);
 
             var att = Attendance.Create(assignment.Id, lot.Id, staff, assignment.StartsAt);

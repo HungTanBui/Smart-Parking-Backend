@@ -7,6 +7,11 @@ public static class ShiftMessages
 {
     public const string ShiftNotFoundCode = "SHIFT_NOT_FOUND";
     public const string ShiftTimeInvalidCode = "SHIFT_TIME_INVALID";
+    public const string ShiftBreakInvalidCode = "SHIFT_BREAK_INVALID";
+    public const string PositionNotFoundCode = "POSITION_NOT_FOUND";
+    public const string PositionNameTakenCode = "POSITION_NAME_TAKEN";
+    public const string PositionInactiveCode = "POSITION_INACTIVE";
+    public const string PositionInvalidCode = "POSITION_INVALID";
     public const string ShiftNameTakenCode = "SHIFT_NAME_TAKEN";
     public const string ShiftInactiveCode = "SHIFT_INACTIVE";
     public const string ShiftAssignmentNotFoundCode = "SHIFT_ASSIGNMENT_NOT_FOUND";
@@ -32,6 +37,11 @@ public static class ShiftMessages
 
     public const string ShiftNotFound = "Không tìm thấy ca làm việc.";
     public const string ShiftTimeInvalid = "Thời gian ca làm việc không hợp lệ.";
+    public const string ShiftBreakInvalid = "Giờ nghỉ phải nằm trọn trong ca. Ca có nghỉ thì cần nhập giờ bắt đầu nghỉ.";
+    public const string PositionNotFound = "Không tìm thấy vị trí làm việc.";
+    public const string PositionNameTaken = "Tên vị trí đã có ở bãi xe này.";
+    public const string PositionInactive = "Vị trí làm việc đã ngừng sử dụng.";
+    public const string PositionInvalid = "Tên vị trí phải từ 1 đến 50 ký tự, thứ tự từ 0 đến 999.";
     public const string ShiftNameTaken = "Tên ca làm việc đã được sử dụng tại bãi xe này.";
     public const string ShiftInactive = "Ca làm việc đã ngừng hoạt động.";
     public const string ShiftAssignmentNotFound = "Không tìm thấy phân công ca làm việc.";
@@ -58,6 +68,9 @@ public static class ShiftMessages
     public const string ShiftCreated = "Đã tạo ca làm việc.";
     public const string ShiftUpdated = "Đã cập nhật ca làm việc.";
     public const string ShiftDeactivated = "Đã ngừng ca làm việc.";
+    public const string PositionCreated = "Đã thêm vị trí làm việc.";
+    public const string PositionUpdated = "Đã cập nhật vị trí làm việc.";
+    public const string PositionDeactivated = "Đã ngừng sử dụng vị trí làm việc.";
     public const string AssignmentCreated = "Đã phân công ca làm việc.";
     public const string AssignmentRemoved = "Đã bỏ phân công ca làm việc.";
     public const string ClockedIn = "Đã vào ca.";

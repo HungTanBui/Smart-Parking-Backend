@@ -105,14 +105,21 @@ internal static class StaffAttendanceSupport
     /// Calculates the submitted position's distance from the lot entrance or primary coordinates.
     /// </summary>
     /// <param name="lot">The assigned parking lot.</param>
+    /// <param name="geofenceEnabled">Whether the geofence check is switched on.</param>
     /// <param name="latitude">The submitted latitude.</param>
     /// <param name="longitude">The submitted longitude.</param>
     /// <returns>The distance and whether the evidence is outside the attendance geofence.</returns>
     internal static (double? DistanceMeters, bool OutsideGeofence) CalculateGeofence(
+        bool geofenceEnabled,
         ParkingLot lot,
         decimal? latitude,
         decimal? longitude)
     {
+        if (!geofenceEnabled)
+        {
+            return (null, false); // geofence switched off: location never makes a record pending
+        }
+
         if (!latitude.HasValue || !longitude.HasValue)
         {
             return (null, true);
