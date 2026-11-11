@@ -27,7 +27,43 @@ public static class DependencyInjection
     {
         services.AddNotificationPersistence(configuration);
 
-        services.Configure<MailSettings>(configuration.GetSection(MailSettings.SectionName));
+        services.Configure<MailSettings>(options =>
+        {
+            configuration.GetSection(MailSettings.SectionName).Bind(options);
+
+            var envSenderEmail = new[]
+            {
+                Environment.GetEnvironmentVariable("MAIL_SENDER_EMAIL"),
+                Environment.GetEnvironmentVariable("MailSettings__SenderEmail"),
+                configuration["MAIL_SENDER_EMAIL"],
+                configuration["MailSettings:SenderEmail"]
+            }.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            if (!string.IsNullOrWhiteSpace(envSenderEmail))
+                options.SenderEmail = envSenderEmail.Trim();
+
+            var envPassword = new[]
+            {
+                Environment.GetEnvironmentVariable("MAIL_PASSWORD"),
+                Environment.GetEnvironmentVariable("MailSettings__Password"),
+                configuration["MAIL_PASSWORD"],
+                configuration["MailSettings:Password"]
+            }.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            if (!string.IsNullOrWhiteSpace(envPassword))
+                options.Password = envPassword.Replace(" ", "").Trim();
+
+            var envSenderName = new[]
+            {
+                Environment.GetEnvironmentVariable("MAIL_SENDER_NAME"),
+                Environment.GetEnvironmentVariable("MailSettings__SenderName"),
+                configuration["MAIL_SENDER_NAME"],
+                configuration["MailSettings:SenderName"]
+            }.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            if (!string.IsNullOrWhiteSpace(envSenderName))
+                options.SenderName = envSenderName.Trim();
+        });
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
