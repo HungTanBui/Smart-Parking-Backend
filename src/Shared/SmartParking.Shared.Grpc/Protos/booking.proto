@@ -5,26 +5,53 @@ option csharp_namespace = "SmartParking.Shared.Grpc.Booking";
 package booking;
 
 service BookingGrpc {
-  rpc GetBookingById (GetBookingByIdRequest) returns (GetBookingByIdResponse);
-  rpc GetActiveBookingByUser (GetActiveBookingByUserRequest) returns (GetBookingByIdResponse);
+  rpc GetBookingById (GetBookingRequest) returns (GetBookingResponse);
+  rpc ConfirmBooking (ConfirmBookingRequest) returns (ConfirmBookingResponse);
+  rpc CheckActiveBookingForCheckIn (CheckActiveBookingRequest) returns (CheckActiveBookingResponse);
 }
 
-message GetBookingByIdRequest {
-  string booking_id = 1;
+message GetBookingRequest {
+  string reservation_id = 1;
 }
 
-message GetActiveBookingByUserRequest {
-  string user_id = 1;
+message GetBookingResponse {
+  bool exists = 1;
+  string reservation_id = 2;
+  string reservation_code = 3;
+  string user_id = 4;
+  string parking_lot_id = 5;
+  string slot_id = 6;
+  string slot_code = 7;
+  string plate_number = 8;
+  string status = 9;
+  int64 total_amount = 10;
+  bool is_hold_expired = 11;
+  string hold_expires_at = 12;
+  string start_time = 13;
+  string end_time = 14;
 }
 
-message GetBookingByIdResponse {
-  string booking_id = 1;
-  string user_id = 2;
-  string parking_lot_id = 3;
-  string slot_id = 4;
-  string vehicle_id = 5;
-  string status = 6;
-  string check_in_time = 7;
-  string check_out_time = 8;
-  double fee = 9;
+message ConfirmBookingRequest {
+  string reservation_id = 1;
+  string payment_transaction_id = 2;
+}
+
+message ConfirmBookingResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message CheckActiveBookingRequest {
+  string plate_number = 1;
+  string parking_lot_id = 2;
+}
+
+message CheckActiveBookingResponse {
+  bool has_active_booking = 1;
+  string reservation_id = 2;
+  string slot_id = 3;
+  string slot_code = 4;
+  string user_id = 5;
+  string start_time = 6;
+  string end_time = 7;
 }

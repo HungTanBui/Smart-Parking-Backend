@@ -1,13 +1,13 @@
 using Grpc.Core;
 using SmartParking.Session.Domain.Interfaces;
-using SmartParking.Shared.Grpc.Booking;
+using SmartParking.Shared.Grpc.Session;
 
 namespace SmartParking.Session.API.Grpc;
 
 /// <summary>
-/// gRPC service exposing booking/session queries for other internal microservices.
+/// gRPC service exposing parking session queries for other internal microservices.
 /// </summary>
-public class SessionGrpcService : BookingGrpc.BookingGrpcBase
+public class SessionGrpcService : SessionGrpc.SessionGrpcBase
 {
     private readonly IParkingSessionRepository _sessionRepository;
 
@@ -21,16 +21,16 @@ public class SessionGrpcService : BookingGrpc.BookingGrpcBase
     }
 
     /// <summary>
-    /// Retrieves booking/session details by session ID via gRPC.
+    /// Retrieves parking session details by session ID via gRPC.
     /// </summary>
-    /// <param name="request">The gRPC request containing BookingId.</param>
+    /// <param name="request">The gRPC request containing SessionId.</param>
     /// <param name="context">The gRPC server call context.</param>
-    /// <returns>A <see cref="GetBookingByIdResponse"/> with session details.</returns>
-    public override async Task<GetBookingByIdResponse> GetBookingById(
-        GetBookingByIdRequest request,
+    /// <returns>A <see cref="GetSessionByIdResponse"/> with session details.</returns>
+    public override async Task<GetSessionByIdResponse> GetSessionById(
+        GetSessionByIdRequest request,
         ServerCallContext context)
     {
-        if (!Guid.TryParse(request.BookingId, out var sessionId))
+        if (!Guid.TryParse(request.SessionId, out var sessionId))
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid session ID."));
         }
@@ -42,13 +42,13 @@ public class SessionGrpcService : BookingGrpc.BookingGrpcBase
     }
 
     /// <summary>
-    /// Retrieves the most recent active booking/session for a specific user via gRPC.
+    /// Retrieves the most recent active parking session for a specific user via gRPC.
     /// </summary>
     /// <param name="request">The gRPC request containing UserId.</param>
     /// <param name="context">The gRPC server call context.</param>
-    /// <returns>A <see cref="GetBookingByIdResponse"/> with active session details.</returns>
-    public override async Task<GetBookingByIdResponse> GetActiveBookingByUser(
-        GetActiveBookingByUserRequest request,
+    /// <returns>A <see cref="GetSessionByIdResponse"/> with active session details.</returns>
+    public override async Task<GetSessionByIdResponse> GetActiveSessionByUser(
+        GetActiveSessionByUserRequest request,
         ServerCallContext context)
     {
         if (!Guid.TryParse(request.UserId, out var userId))
@@ -68,11 +68,11 @@ public class SessionGrpcService : BookingGrpc.BookingGrpcBase
     /// Maps a <see cref="Domain.Entities.ParkingSession"/> entity to its gRPC proto response.
     /// </summary>
     /// <param name="session">The parking session entity.</param>
-    /// <returns>A mapped <see cref="GetBookingByIdResponse"/>.</returns>
-    private static GetBookingByIdResponse MapToProto(Domain.Entities.ParkingSession session) =>
+    /// <returns>A mapped <see cref="GetSessionByIdResponse"/>.</returns>
+    private static GetSessionByIdResponse MapToProto(Domain.Entities.ParkingSession session) =>
         new()
         {
-            BookingId = session.Id.ToString(),
+            SessionId = session.Id.ToString(),
             UserId = session.OwnerUserId?.ToString() ?? string.Empty,
             ParkingLotId = session.ParkingLotId.ToString(),
             SlotId = session.SlotCode,

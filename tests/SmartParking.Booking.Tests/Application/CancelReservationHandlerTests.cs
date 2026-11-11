@@ -1,0 +1,69 @@
+using FluentAssertions;
+using Moq;
+using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.Features.Reservations.Commands.CancelReservation;
+using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Interfaces;
+using Xunit;
+
+namespace SmartParking.Booking.Tests.Application;
+
+public class CancelReservationHandlerTests
+{
+    private readonly Mock<IReservationRepository> _repoMock = new();
+    private readonly Mock<IParkingSlotGateway> _gatewayMock = new();
+    private readonly Mock<IUnitOfWork> _uowMock = new();
+    private readonly Mock<INotificationSender> _notifMock = new();
+    private readonly CancelReservationCommandHandler _handler;
+
+    public CancelReservationHandlerTests()
+    {
+        _handler = new CancelReservationCommandHandler(
+            _repoMock.Object,
+            _gatewayMock.Object,
+            _uowMock.Object,
+            _notifMock.Object);
+    }
+
+    [Fact]
+    public async Task Handle_WhenValid_ShouldMarkCancelledAndReleaseSlotHold()
+    {
+        var resId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var slotId = Guid.NewGuid();
+        var res = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), slotId, "A-01",
+            userId, "51A-12345", "car4",
+            DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2), 50_000);
+
+        _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(res);
+
+        var cmd = new CancelReservationCommand(resId, userId);
+        var result = await _handler.Handle(cmd, CancellationToken.None);
+
+        result.Status.Should().Be("Cancelled");
+        _gatewayMock.Verify(g => g.ReleaseSlotHoldAsync(slotId, res.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _uowMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _notifMock.Verify(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenDifferentUserAndNotStaff_ShouldThrowUnauthorizedException()
+    {
+        var resId = Guid.NewGuid();
+        var ownerUserId = Guid.NewGuid();
+        var otherUserId = Guid.NewGuid();
+        var res = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01",
+            ownerUserId, "51A-12345", "car4",
+            DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2), 50_000);
+
+        _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(res);
+
+        var cmd = new CancelReservationCommand(resId, otherUserId, IsStaffOrAdmin: false);
+        var act = () => _handler.Handle(cmd, CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+    }
+}

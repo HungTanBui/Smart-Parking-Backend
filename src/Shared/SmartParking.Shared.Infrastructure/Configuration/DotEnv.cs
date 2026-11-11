@@ -261,6 +261,14 @@ public static class DotEnv
                     if (!string.IsNullOrWhiteSpace(val))
                         Environment.SetEnvironmentVariable("ConnectionStrings__PaymentDb", val);
                     break;
+                case "BOOKING_DB_CONNECTION_STRING":
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("ConnectionStrings__BookingDb", val);
+                    break;
+                case "BOOKING_GRPC_URL":
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("GrpcServices__BookingUrl", val);
+                    break;
             }
         }
     }
