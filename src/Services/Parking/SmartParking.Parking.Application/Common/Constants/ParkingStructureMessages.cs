@@ -12,6 +12,7 @@ public static class ParkingStructureMessages
     public const string FloorHasActiveSlots = "Không thể xóa tầng còn ô đỗ đang hoạt động. Hãy xóa các ô trong tầng trước.";
     public const string ZoneHasActiveSlots = "Không thể xóa khu còn ô đỗ đang hoạt động. Hãy xóa các ô trong khu trước.";
     public const string SlotInUse = "Không thể xóa ô đang có xe đỗ hoặc đã được đặt trước.";
+    public const string SlotHasActiveReservation = "Ô này đang được giữ cho một lượt đặt chỗ đã thanh toán, chưa thể chuyển về trống. Hãy hủy lượt đặt chỗ trước.";
     public const string SlotCodesTaken = "Mã ô đã tồn tại: {0}. Hãy chọn số bắt đầu khác hoặc bỏ trống để hệ thống tự chọn.";
     public const string SlotCodeConflict = "Mã ô vừa được tạo bởi thao tác khác. Vui lòng thử lại.";
     public const string SlotNumberOverflow = "Số thứ tự ô vượt quá 999. Hãy giảm số lượng hoặc số bắt đầu.";

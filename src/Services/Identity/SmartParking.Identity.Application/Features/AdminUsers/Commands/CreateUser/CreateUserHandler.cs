@@ -56,10 +56,13 @@ public class CreateUserHandler : IRequestHandler<CreateUserCommand, ManagedUserD
             throw new NotFoundException(ErrorCodes.RoleNotFound, AuthMessages.RoleNotFound);
         }
 
-        var rawPassword = string.IsNullOrWhiteSpace(request.Password)
-            ? "Password@123"
-            : request.Password.Trim();
-        var passwordHash = _passwordHasher.Hash(rawPassword);
+        // The validator already requires it; checked again so the handler never falls back to a shared password
+        if (string.IsNullOrWhiteSpace(request.Password))
+        {
+            throw new BusinessRuleException(ErrorCodes.ValidationFailed, AuthMessages.PasswordRequired, nameof(request.Password));
+        }
+
+        var passwordHash = _passwordHasher.Hash(request.Password.Trim());
 
         var user = User.CreateByAdmin(
             email: normalizedEmail,

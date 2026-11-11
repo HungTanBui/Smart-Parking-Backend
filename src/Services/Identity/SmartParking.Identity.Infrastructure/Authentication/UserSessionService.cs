@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using StackExchange.Redis;
 
@@ -192,33 +194,43 @@ public class UserSessionService : IUserSessionService
         return null;
     }
 
+    /// <summary>
+    /// Revokes the user's active session and refresh token in Redis and in the in-memory fallback.
+    /// </summary>
+    /// <param name="userId">The user whose session is revoked.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="ServiceUnavailableException">Redis is connected but the revoke command failed.</exception>
     public async Task RevokeSessionAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        if (_redis.IsConnected)
-        {
-            try
-            {
-                var db = _redis.GetDatabase();
-                var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
-
-                if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
-                {
-                    await db.KeyDeleteAsync($"{RefreshTokenPrefix}{existingSession.RefreshToken}");
-                }
-
-                await db.KeyDeleteAsync($"{SessionPrefix}{userId}");
-                _logger.LogInformation("Active session and refresh token for user {UserId} revoked from Redis.", userId);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Error while revoking session for user {UserId} from Redis.", userId);
-            }
-        }
-
-        // In-memory fallback
+        // In-memory fallback first, so it is cleared even when Redis fails below
         if (_inMemorySessions.TryRemove(userId, out var session) && !string.IsNullOrWhiteSpace(session.RefreshToken))
         {
             _inMemoryRefreshTokens.TryRemove(session.RefreshToken, out _);
+        }
+
+        if (!_redis.IsConnected)
+        {
+            return;
+        }
+
+        try
+        {
+            var db = _redis.GetDatabase();
+            var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
+
+            if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
+            {
+                await db.KeyDeleteAsync($"{RefreshTokenPrefix}{existingSession.RefreshToken}");
+            }
+
+            await db.KeyDeleteAsync($"{SessionPrefix}{userId}");
+            _logger.LogInformation("Active session and refresh token for user {UserId} revoked from Redis.", userId);
+        }
+        catch (Exception ex)
+        {
+            // Other services trust the Redis session, so a silent failure would leave a revoked user signed in
+            _logger.LogError(ex, "Error while revoking session for user {UserId} from Redis.", userId);
+            throw new ServiceUnavailableException(ErrorCodes.ServiceUnavailable, AuthMessages.SessionRevokeFailed, null, ex);
         }
     }
 }

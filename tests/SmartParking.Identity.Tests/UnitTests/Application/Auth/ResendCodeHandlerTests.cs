@@ -38,15 +38,15 @@ public class ResendCodeHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenUserNotFound_ShouldThrowUserNotFound()
+    public async Task Handle_WhenUserNotFound_ShouldLookLikeSuccessWithoutSendingCode()
     {
         _userRepoMock.Setup(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                      .ReturnsAsync((User?)null);
 
-        Func<Task> act = async () => await _handler.Handle(new ResendCodeCommand("notfound@gmail.com"), CancellationToken.None);
+        var result = await _handler.Handle(new ResendCodeCommand("notfound@gmail.com"), CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage(AuthMessages.UserNotFound);
+        result.Should().BeTrue();
+        _codeMock.Verify(c => c.SaveVerificationCodeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

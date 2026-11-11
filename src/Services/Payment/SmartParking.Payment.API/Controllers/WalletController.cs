@@ -2,6 +2,8 @@ using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using SmartParking.Payment.API.RateLimiting;
 using SmartParking.Payment.API.Controllers.Base;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
@@ -119,7 +121,8 @@ public class WalletController : ApiControllerBase
             Description: request.Description,
             ReturnUrl: request.ReturnUrl,
             CancelUrl: request.CancelUrl,
-            IpAddress: clientIp);
+            IpAddress: clientIp,
+            IsAdmin: IsAdmin());
 
         var result = await Sender.Send(command, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, ApiResponse<TopupWalletResponseDto>.Ok(result, PaymentMessages.WalletTopupSuccess));
@@ -189,7 +192,7 @@ public class WalletController : ApiControllerBase
     /// <summary>
     /// Yêu cầu gửi mã OTP để đặt lại mã PIN ví qua Email hoặc SMS khi quên mã PIN.
     /// </summary>
-    /// <param name="request">Kênh nhận OTP ("Email" hoặc "Sms") và địa chỉ nhận tùy chọn.</param>
+    /// <param name="request">Kênh nhận OTP ("Email" hoặc "Sms"); OTP luôn gửi tới email/SĐT của tài khoản.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Thông tin kênh gửi và thời gian hiệu lực của mã OTP.</returns>
     [HttpPost("pin/forgot")]
@@ -215,7 +218,6 @@ public class WalletController : ApiControllerBase
         var command = new ForgotWalletPinCommand(
             UserId: userId.Value,
             Channel: request.Channel,
-            Destination: request.Destination,
             UserEmailFromToken: email,
             UserFullNameFromToken: fullName);
 
@@ -352,6 +354,8 @@ public class WalletController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Thông tin người thụ hưởng (tên, số điện thoại đã che, trạng thái ví).</returns>
     [HttpGet("recipient")]
+    [EnableRateLimiting(RecipientLookupRateLimit.PolicyName)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(ApiResponse<WalletRecipientDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -378,6 +382,8 @@ public class WalletController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Thông tin người thụ hưởng (tên, số điện thoại đã che, trạng thái ví).</returns>
     [HttpPost("resolve-qr")]
+    [EnableRateLimiting(RecipientLookupRateLimit.PolicyName)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(ApiResponse<WalletRecipientDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -465,7 +471,7 @@ public class WalletController : ApiControllerBase
     /// <summary>
     /// Chuyển đổi trạng thái tạm khóa hoặc mở khóa ví.
     /// </summary>
-    /// <param name="request">Tuỳ chọn trạng thái khóa cụ thể và lý do.</param>
+    /// <param name="request">Tuỳ chọn trạng thái khóa cụ thể, lý do và mã PIN (bắt buộc khi mở khóa ví đã có PIN).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Thông tin ví sau khi thay đổi trạng thái khóa.</returns>
     [HttpPut("lock")]
@@ -488,7 +494,8 @@ public class WalletController : ApiControllerBase
         var command = new ToggleWalletLockCommand(
             UserId: userId.Value,
             Lock: request?.Lock,
-            Reason: request?.Reason);
+            Reason: request?.Reason,
+            Pin: request?.Pin);
 
         var result = await Sender.Send(command, cancellationToken);
         return Ok(ApiResponse<WalletDto>.Ok(result, PaymentMessages.WalletLockStatusUpdatedSuccess));

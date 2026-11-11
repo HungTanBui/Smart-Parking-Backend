@@ -2,6 +2,7 @@ using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 
@@ -9,15 +10,11 @@ namespace SmartParking.Parking.Application.Features.Reservations.Commands.Confir
 
 /// <summary>
 /// Lệnh xác nhận thanh toán thành công cho một lượt đặt chỗ Pending.
+/// Only Payment Service sends it (gRPC ConfirmReservation, after it has taken the money from the wallet); the public
+/// REST route that let a customer confirm without paying was removed, so there is no caller to check here.
 /// </summary>
 /// <param name="ReservationId">ID lượt đặt chỗ.</param>
-/// <param name="UserId">ID người dùng (nếu có, dùng kiểm tra quyền sở hữu).</param>
-/// <param name="IsStaffOrAdmin">Cờ xác định quyền nhân viên/quản trị viên hoặc gọi nội bộ từ Payment Service.</param>
-public record ConfirmReservationCommand(
-    Guid ReservationId,
-    Guid? UserId = null,
-    bool IsStaffOrAdmin = false
-) : IRequest<ReservationDto>;
+public record ConfirmReservationCommand(Guid ReservationId) : IRequest<ReservationDto>;
 
 /// <summary>
 /// Xử lý xác nhận thanh toán lượt đặt chỗ, chuyển trạng thái sang Confirmed và gia hạn giữ ô đỗ tới EndTime.
@@ -49,11 +46,6 @@ public class ConfirmReservationCommandHandler : IRequestHandler<ConfirmReservati
             throw new KeyNotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND);
         }
 
-        if (request.UserId.HasValue && !request.IsStaffOrAdmin && reservation.UserId != request.UserId.Value)
-        {
-            throw new UnauthorizedException("Bạn không có quyền thao tác trên lượt đặt chỗ này.", ErrorCodes.CODE_FORBIDDEN);
-        }
-
         if (reservation.Status != ReservationStatus.Pending)
         {
             throw new BusinessRuleException(
@@ -69,15 +61,12 @@ public class ConfirmReservationCommandHandler : IRequestHandler<ConfirmReservati
                 ErrorCodes.CODE_BAD_REQUEST);
         }
 
-        reservation.MarkAsConfirmed();
-        _reservationRepository.Update(reservation);
-
-        // Gia hạn giữ ô đỗ tới hết giờ đặt chỗ dự kiến (EndTime)
-        var slot = await _slotRepository.GetByIdAsync(reservation.SlotId, cancellationToken);
-        if (slot != null)
+        // Same rule as /confirm-payment: only a slot this booking already holds stays Reserved until EndTime, so a
+        // booking for later does not lock the slot now and an occupied slot is never overwritten (N12).
+        if (!await PaymentCheck.TryConfirmAsync(reservation, _reservationRepository, _slotRepository, cancellationToken))
         {
-            slot.MarkAsReserved(reservation.UserId, reservation.PlateNumber, reservation.EndTime);
-            await _slotRepository.UpdateAsync(slot, cancellationToken);
+            // Unreachable while the lapsed-hold check above runs first; kept so a future change cannot confirm silently.
+            throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_EXPIRED_PAID, ErrorCodes.CODE_RESERVATION_EXPIRED_PAID);
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);

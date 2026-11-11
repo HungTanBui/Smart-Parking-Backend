@@ -44,7 +44,9 @@ public class SlotQueriesHandler :
     {
         await StructureRules.GetVisibleLotAsync(_lots, request.LotId, request.CallerIsAdmin, cancellationToken);
         var slot = await _slots.GetInLotAsync(request.LotId, request.SlotId, cancellationToken) ?? throw StructureRules.SlotNotFound();
-        return ManagedSlotDto.From(slot, slot.Zone.ZoneCode);
+        var dto = ManagedSlotDto.From(slot, slot.Zone.ZoneCode);
+        // The public route is anonymous: the plate of the parked car is only returned to admins here; managers read it through their own route (H3)
+        return request.CallerIsAdmin ? dto : dto with { CurrentPlateNumber = null };
     }
 }
 

@@ -68,6 +68,10 @@ public static class ErrorCodes
     public const string CODE_INVALID_SETTINGS_LIMIT = "INVALID_SETTINGS_LIMIT";
     public const string CODE_RECIPIENT_NOT_FOUND = "RECIPIENT_NOT_FOUND";
     public const string CODE_INVALID_QR_CODE = "INVALID_QR_CODE";
+    public const string CODE_TOPUP_METHOD_NOT_ALLOWED = "TOPUP_METHOD_NOT_ALLOWED";
+    public const string CODE_WALLET_UNLOCK_PIN_REQUIRED = "WALLET_UNLOCK_PIN_REQUIRED";
+    public const string CODE_WALLET_LOCKED_BY_PIN_ATTEMPTS = "WALLET_LOCKED_BY_PIN_ATTEMPTS";
+    public const string CODE_RETURN_URL_NOT_ALLOWED = "RETURN_URL_NOT_ALLOWED";
 
     // Receipt & VAT Invoice Error Codes
     public const string CODE_PAYMENT_NOT_COMPLETED = "PAYMENT_NOT_COMPLETED";

@@ -191,6 +191,43 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
             return new StaffAssignmentCheckResult(false, "Không thể kết nối đến Parking Service để xác thực phân công bãi trực.", null);
         }
     }
+
+    /// <summary>
+    /// Calls the remote Parking gRPC service to read the lot's manager and compares it with the given user.
+    /// </summary>
+    /// <param name="managerUserId">The manager user ID taken from the token.</param>
+    /// <param name="parkingLotId">The parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Result indicating whether the user manages the lot; not a manager when the lot is missing or Parking is down.</returns>
+    public async Task<LotManagerCheckResult> CheckLotManagerAsync(
+        Guid managerUserId,
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.GetParkingLotByIdAsync(
+                new GetParkingLotByIdRequest { ParkingLotId = parkingLotId.ToString() },
+                cancellationToken: cancellationToken);
+
+            // Parking also resolves lots by code, so the returned id must be the requested lot.
+            var isSameLot = Guid.TryParse(response.ParkingLotId, out var lotGuid) && lotGuid == parkingLotId;
+            var isManager = isSameLot
+                && Guid.TryParse(response.ManagerUserId, out var managerGuid)
+                && managerGuid == managerUserId;
+
+            return new LotManagerCheckResult(isManager, isManager ? null : SessionMessages.LotNotManagedByUser);
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
+        {
+            return new LotManagerCheckResult(false, SessionMessages.LotNotManagedByUser);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ParkingLotGrpc.GetParkingLotById failed for Manager={ManagerId}, Lot={LotId}.", managerUserId, parkingLotId);
+            return new LotManagerCheckResult(false, SessionMessages.LotOwnershipCheckUnavailable);
+        }
+    }
 }
 
 public class VehicleGrpcGateway : IVehicleGrpcGateway

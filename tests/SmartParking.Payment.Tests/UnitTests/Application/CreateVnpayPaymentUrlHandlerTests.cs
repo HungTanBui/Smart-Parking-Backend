@@ -6,6 +6,7 @@ using SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPay
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Payment.Infrastructure.Services;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -65,7 +66,7 @@ public class CreateVnpayPaymentUrlHandlerTests
     public void Validator_WithInvalidAmount_ShouldHaveValidationError()
     {
         // Arrange
-        var validator = new CreateVnpayPaymentUrlValidator();
+        var validator = new CreateVnpayPaymentUrlValidator(new ReturnUrlPolicy(new[] { "http://localhost:5173" }));
         var command = new CreateVnpayPaymentUrlCommand(
             Amount: 0,
             OrderInfo: "Valid info");

@@ -108,25 +108,58 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
         var wallet = await _walletRepository.GetByUserIdAsync(targetUserId, cancellationToken);
         var isWalletActive = wallet == null || wallet.Status == WalletStatus.Active;
 
-        var finalFullName = !string.IsNullOrWhiteSpace(resolvedFullName) ? resolvedFullName : "Hội viên SPACEIN";
-        var finalPhone = resolvedPhone ?? string.Empty;
-        var maskedPhone = MaskPhoneNumber(finalPhone);
+        var finalFullName = !string.IsNullOrWhiteSpace(resolvedFullName) ? MaskFullName(resolvedFullName) : "Hội viên SPACEIN";
+        var maskedPhone = MaskPhoneNumber(resolvedPhone ?? string.Empty);
 
-        _logger.LogInformation("Đã xác định người nhận tiền: UserId={UserId}, Tên={FullName}", targetUserId, finalFullName);
+        _logger.LogInformation("Đã xác định người nhận tiền: UserId={UserId}", targetUserId);
 
         return new WalletRecipientDto(
             UserId: targetUserId,
             FullName: finalFullName,
             MaskedPhone: maskedPhone,
-            PhoneNumber: finalPhone,
             IsWalletActive: isWalletActive);
+    }
+
+    /// <summary>
+    /// Masks a full name so the sender can recognise the recipient without learning the whole name,
+    /// e.g. "Nguyễn Văn An" becomes "Nguyễn V*** A".
+    /// </summary>
+    /// <param name="fullName">The recipient's full name.</param>
+    /// <returns>The masked name.</returns>
+    public static string MaskFullName(string fullName)
+    {
+        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (parts.Length == 1)
+        {
+            return MaskWord(parts[0]);
+        }
+
+        // Keep the family name readable; it is shared by many people and helps confirm the recipient.
+        var middle = parts.Skip(1).Take(parts.Length - 2).Select(MaskWord);
+        var last = parts[^1][..1];
+        return string.Join(" ", new[] { parts[0] }.Concat(middle).Append(last));
+    }
+
+    private static string MaskWord(string word)
+    {
+        return word.Length <= 1 ? word : word[0] + "***";
     }
 
     private static string MaskPhoneNumber(string phone)
     {
-        if (string.IsNullOrWhiteSpace(phone) || phone.Length < 7)
+        if (string.IsNullOrWhiteSpace(phone))
         {
-            return phone;
+            return string.Empty;
+        }
+
+        if (phone.Length < 7)
+        {
+            return new string('*', phone.Length);
         }
 
         // Ví dụ: 0912345678 -> 091****678

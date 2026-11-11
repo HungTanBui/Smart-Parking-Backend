@@ -16,7 +16,7 @@ public class JwtProviderTests
     {
         _settings = new JwtSettings
         {
-            Secret = "SuperSecretKeyForSmartParkingSystem_MakeItAtLeast32BytesLong!",
+            Secret = "unit-test-only-jwt-secret-0123456789abcdef0123",
             Issuer = "SmartParking.Identity",
             Audience = "SmartParking.Client",
             ExpiryMinutes = 60,

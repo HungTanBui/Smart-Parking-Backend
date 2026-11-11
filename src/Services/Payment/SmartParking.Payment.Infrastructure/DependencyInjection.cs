@@ -87,6 +87,8 @@ public static class DependencyInjection
         services.AddScoped<IWalletEmailService, WalletEmailService>();
         services.AddScoped<IWalletSmsService, WalletSmsService>();
         services.AddSingleton<IWalletQrService, WalletQrService>();
+        // Factory registration: the policy also has a test-only constructor, which makes DI activation ambiguous.
+        services.AddSingleton<IReturnUrlPolicy>(sp => new ReturnUrlPolicy(sp.GetRequiredService<IConfiguration>()));
 
         // Receipt & Electronic VAT Invoice Services
         services.AddSingleton<INumberToWordsConverter, VietnameseNumberToWordsConverter>();

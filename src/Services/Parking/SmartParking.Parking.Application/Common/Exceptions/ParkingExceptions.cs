@@ -26,6 +26,14 @@ public class UnauthorizedException(string message, string errorCode = CommonErro
     public string? ErrorField => null;
 }
 
+/// <summary>The caller is signed in but may not act on this resource (HTTP 403).</summary>
+public class ForbiddenException(string message, string errorCode = CommonErrorCodes.Forbidden) : Exception(message), IAppError
+{
+    public ErrorKind Kind => ErrorKind.Forbidden;
+    public string ErrorCode { get; } = errorCode;
+    public string? ErrorField => null;
+}
+
 /// <summary>
 /// Raised by the persistence layer when a unique index is violated (e.g. two admins creating the same code at once).
 /// Handlers translate it into a <see cref="ConflictException"/> with a user-facing message.

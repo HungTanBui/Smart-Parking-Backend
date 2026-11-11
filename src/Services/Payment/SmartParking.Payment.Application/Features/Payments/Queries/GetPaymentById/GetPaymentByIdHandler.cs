@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Payment.Application.Common.Services;
 using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Domain.Interfaces;
 
@@ -29,7 +30,9 @@ public class GetPaymentByIdHandler : IRequestHandler<GetPaymentByIdQuery, Paymen
     public async Task<PaymentTransactionDto?> Handle(GetPaymentByIdQuery request, CancellationToken cancellationToken)
     {
         var transaction = await _paymentRepository.GetByIdAsync(request.PaymentId, cancellationToken);
-        return transaction != null ? PaymentTransactionDto.FromEntity(transaction) : null;
+        return PaymentAccess.CanView(transaction, request.RequesterId, request.IsAdmin)
+            ? PaymentTransactionDto.FromEntity(transaction!)
+            : null;
     }
 }
 

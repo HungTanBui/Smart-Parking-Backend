@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Moq;
+using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
@@ -12,11 +13,15 @@ public class GetAllSlotsHandlerTests
 {
     private readonly Mock<IParkingSlotRepository> _slotRepositoryMock = new();
     private readonly Mock<IParkingLotRepository> _lotRepositoryMock = new();
+    private readonly Mock<IStaffAssignmentRepository> _assignmentRepositoryMock = new();
     private readonly GetAllSlotsHandler _handler;
 
     public GetAllSlotsHandlerTests()
     {
-        _handler = new GetAllSlotsHandler(_slotRepositoryMock.Object, _lotRepositoryMock.Object);
+        _handler = new GetAllSlotsHandler(
+            _slotRepositoryMock.Object,
+            _lotRepositoryMock.Object,
+            new LotAccess(_lotRepositoryMock.Object, _assignmentRepositoryMock.Object));
     }
 
     [Fact]
@@ -95,8 +100,11 @@ public class GetAllSlotsHandlerTests
             ParkingSlot.Create(lotId, floorId, zoneId, "L-01", 1, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Available)
         };
 
+        _lotRepositoryMock
+            .Setup(r => r.GetByIdAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ParkingLot.Create("LOT-GUID", "Bãi xe Guid", "Địa chỉ", 10));
         _slotRepositoryMock
-            .Setup(r => r.GetSlotsOfLotAsync(lotId, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetSlotsOfLotAsync(It.IsAny<Guid>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(slots);
 
         var query = new GetAllSlotsQuery(FloorNumber: null, LotId: lotId.ToString());
@@ -105,7 +113,7 @@ public class GetAllSlotsHandlerTests
 
         result.Should().HaveCount(1);
         result[0].SlotCode.Should().Be("L-01");
-        _slotRepositoryMock.Verify(r => r.GetSlotsOfLotAsync(lotId, null, It.IsAny<CancellationToken>()), Times.Once);
+        _lotRepositoryMock.Verify(r => r.GetByIdAsync(lotId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -133,66 +141,56 @@ public class GetAllSlotsHandlerTests
         _slotRepositoryMock.Verify(r => r.GetSlotsOfLotAsync(lot.Id, 1, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Fact]
-    public async Task Handle_WithCentralAlias_ShouldResolveNguyenHueFallback()
+    [Theory]
+    [InlineData("lot-central", 3)]
+    [InlineData("central", null)]
+    [InlineData("unknown-code", null)]
+    public async Task Handle_WithAnUnknownLotCode_ThrowsNotFound_InsteadOfReturningAnotherLotsSlots(string lotId, int? floor)
     {
-        var fallbackLot = ParkingLot.Create("bai-xe-nguyen-hue", "Bãi xe Nguyễn Huệ", "Nguyễn Huệ", 80);
-        var slots = new List<ParkingSlot>
-        {
-            ParkingSlot.Create(fallbackLot.Id, Guid.NewGuid(), Guid.NewGuid(), "NH-01", 1, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Available)
-        };
-
+        // M27: the hard-coded "lot-central" alias and the fall-back to every lot's slots are gone
         _lotRepositoryMock
-            .Setup(r => r.GetByCodeAsync("lot-central", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByCodeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ParkingLot?)null);
-        _lotRepositoryMock
-            .Setup(r => r.GetByCodeAsync("bai-xe-nguyen-hue", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fallbackLot);
-        _slotRepositoryMock
-            .Setup(r => r.GetSlotsOfLotAsync(fallbackLot.Id, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(slots);
 
-        var query = new GetAllSlotsQuery(FloorNumber: null, LotId: "lot-central");
+        var act = () => _handler.Handle(new GetAllSlotsQuery(FloorNumber: floor, LotId: lotId), CancellationToken.None);
 
-        var result = (await _handler.Handle(query, CancellationToken.None)).ToList();
-
-        result.Should().HaveCount(1);
-        result[0].SlotCode.Should().Be("NH-01");
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+        _slotRepositoryMock.Verify(r => r.GetAllSlotsAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _slotRepositoryMock.Verify(r => r.GetSlotsByFloorNumberAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Handle_WithUnresolvedLotIdAndFloor_FallsBackToFloorNumberAsync()
+    public async Task Handle_WithAnUnknownLotGuid_ThrowsNotFound()
     {
         _lotRepositoryMock
-            .Setup(r => r.GetByCodeAsync("unknown-code", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ParkingLot?)null);
-        _slotRepositoryMock
-            .Setup(r => r.GetSlotsByFloorNumberAsync(3, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ParkingSlot>());
 
-        var query = new GetAllSlotsQuery(FloorNumber: 3, LotId: "unknown-code");
+        var act = () => _handler.Handle(new GetAllSlotsQuery(FloorNumber: null, LotId: Guid.NewGuid().ToString()), CancellationToken.None);
 
-        var result = (await _handler.Handle(query, CancellationToken.None)).ToList();
-
-        result.Should().BeEmpty();
-        _slotRepositoryMock.Verify(r => r.GetSlotsByFloorNumberAsync(3, It.IsAny<CancellationToken>()), Times.Once);
+        await act.Should().ThrowAsync<KeyNotFoundException>();
     }
 
     [Fact]
-    public async Task Handle_WithUnresolvedLotIdAndNoFloor_FallsBackToGetAllSlotsAsync()
+    public async Task Handle_ShowsThePlate_OnlyToACallerWhoMayOperateTheLot()
     {
-        _lotRepositoryMock
-            .Setup(r => r.GetByCodeAsync("unknown-code", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ParkingLot?)null);
-        _slotRepositoryMock
-            .Setup(r => r.GetAllSlotsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ParkingSlot>());
+        var lot = ParkingLot.Create("LOT-PLATE", "Bãi xe", "Địa chỉ", 10);
+        var slot = ParkingSlot.Create(lot.Id, Guid.NewGuid(), Guid.NewGuid(), "P-01", 1, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Available);
+        slot.MarkAsOccupied("51K-777.66");
+        _slotRepositoryMock.Setup(r => r.GetAllSlotsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([slot]);
+        var manager = Guid.NewGuid();
+        _lotRepositoryMock.Setup(r => r.IsManagedByAsync(lot.Id, manager, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _assignmentRepositoryMock
+            .Setup(r => r.GetActiveAssignmentsByStaffIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
-        var query = new GetAllSlotsQuery(FloorNumber: null, LotId: "unknown-code");
+        var anonymous = (await _handler.Handle(new GetAllSlotsQuery(), CancellationToken.None)).Single();
+        var owner = (await _handler.Handle(new GetAllSlotsQuery(Caller: new LotCaller(manager, false, true, false)), CancellationToken.None)).Single();
+        var otherStaff = (await _handler.Handle(new GetAllSlotsQuery(Caller: new LotCaller(Guid.NewGuid(), false, false, true)), CancellationToken.None)).Single();
 
-        var result = (await _handler.Handle(query, CancellationToken.None)).ToList();
-
-        result.Should().BeEmpty();
-        _slotRepositoryMock.Verify(r => r.GetAllSlotsAsync(It.IsAny<CancellationToken>()), Times.Once);
+        anonymous.CurrentPlateNumber.Should().BeNull();
+        anonymous.ParkingLotId.Should().Be(lot.Id);
+        owner.CurrentPlateNumber.Should().Be("51K-777.66");
+        otherStaff.CurrentPlateNumber.Should().BeNull();
     }
 }

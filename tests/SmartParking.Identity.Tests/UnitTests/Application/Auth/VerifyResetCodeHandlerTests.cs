@@ -1,3 +1,4 @@
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode;
 using SmartParking.Identity.Application.Interfaces.Auth;
@@ -40,8 +41,9 @@ public class VerifyResetCodeHandlerTests
 
         Func<Task> act = async () => await _handler.Handle(new VerifyResetCodeCommand("test@gmail.com", "123456"), CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage(AuthMessages.UserNotFound);
+        var ex = await act.Should().ThrowAsync<BusinessRuleException>()
+                 .WithMessage(AuthMessages.VerificationCodeInvalidOrExpired);
+        ex.Which.ErrorCode.Should().Be(ErrorCodes.VerificationCodeInvalidOrExpired);
     }
 
     [Fact]

@@ -62,6 +62,14 @@ public static class PaymentMessages
     public const string InsufficientWalletBalance = "Số dư ví không đủ để thực hiện giao dịch.";
     public const string InvalidWithdrawAmount = "Số tiền rút không hợp lệ (tối thiểu 50,000 VND).";
     public const string InvalidTopupAmount = "Số tiền nạp không hợp lệ (tối thiểu 10,000 VND).";
+    public const string TopupMethodNotAllowed = "Phương thức nạp tiền không hợp lệ. Vui lòng chọn VNPAY hoặc PayOS.";
+    public const string WalletUnlockPinRequired = "Vui lòng nhập mã PIN ví để mở khóa.";
+    public const string WalletLockedByPinAttempts = "Ví bị khóa do nhập sai mã PIN quá số lần cho phép. Vui lòng dùng chức năng Quên mã PIN để đặt lại mã PIN và mở khóa ví.";
+    public const string InvalidUnlockPin = "Mã PIN không chính xác. Bạn còn {0} lần thử.";
+    public const string AmountTooLarge = "Số tiền vượt quá giới hạn cho phép (tối đa 1.000.000.000 VND).";
+    public const string AmountMustBeWholeNumber = "Số tiền phải là số nguyên VND, không có phần lẻ.";
+    public const string GatewayAmountTooSmall = "Số tiền thanh toán tối thiểu là 5.000 VND.";
+    public const string ReturnUrlNotAllowed = "Địa chỉ quay lại sau thanh toán không hợp lệ.";
     public const string BankInfoRequired = "Vui lòng nhập đầy đủ thông tin ngân hàng thụ hưởng.";
     public const string BookingNotFound = "Không tìm thấy thông tin lượt đặt chỗ.";
     public const string BookingAlreadyConfirmed = "Lượt đặt chỗ này đã được thanh toán hoặc xác nhận trước đó.";

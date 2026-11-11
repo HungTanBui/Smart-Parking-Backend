@@ -8,6 +8,7 @@ using SmartParking.Payment.Application.Features.Payments.Commands.CreateDebtPaym
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Payment.Infrastructure.Services;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -132,7 +133,7 @@ public class CreateDebtPaymentUrlHandlerTests
     public void Validator_WithInvalidInputs_ShouldHaveValidationErrors()
     {
         // Arrange
-        var validator = new CreateDebtPaymentUrlCommandValidator();
+        var validator = new CreateDebtPaymentUrlCommandValidator(new ReturnUrlPolicy(new[] { "http://localhost:5173" }));
 
         var invalidCommand = new CreateDebtPaymentUrlCommand(
             SessionId: "",
@@ -147,7 +148,7 @@ public class CreateDebtPaymentUrlHandlerTests
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(e => e.PropertyName == "SessionId" && e.ErrorMessage == PaymentMessages.SessionIdRequired);
         result.Errors.Should().Contain(e => e.PropertyName == "LicensePlate" && e.ErrorMessage == PaymentMessages.LicensePlateRequired);
-        result.Errors.Should().Contain(e => e.PropertyName == "Amount" && e.ErrorMessage == PaymentMessages.DebtAmountMustBePositive);
+        result.Errors.Should().Contain(e => e.PropertyName == "Amount" && e.ErrorMessage == PaymentMessages.GatewayAmountTooSmall);
         result.Errors.Should().Contain(e => e.PropertyName == "PaymentMethod" && e.ErrorMessage == PaymentMessages.DebtPaymentMethodInvalid);
     }
 }

@@ -28,7 +28,7 @@ public class VerifyResetCodeHandler : IRequestHandler<VerifyResetCodeCommand, bo
     }
 
     /// <summary>
-    /// Handles verifying the reset code's presence and validity in the cache.
+    /// Handles verifying the reset code's presence and validity in the cache; an unknown email fails like a wrong code.
     /// </summary>
     /// <param name="request">The verify reset code command containing email and code to test.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
@@ -38,9 +38,10 @@ public class VerifyResetCodeHandler : IRequestHandler<VerifyResetCodeCommand, bo
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var user = await _userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
 
+        // Same error as a wrong code, so the endpoint cannot be used to find out which emails are registered
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new BusinessRuleException(ErrorCodes.VerificationCodeInvalidOrExpired, AuthMessages.VerificationCodeInvalidOrExpired);
         }
 
         var isValid = await _verificationCodeService.ValidateCodeAsync(

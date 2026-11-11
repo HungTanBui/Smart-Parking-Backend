@@ -10,7 +10,7 @@ namespace SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateU
 /// <param name="FullName">Full name of the user.</param>
 /// <param name="Email">Login email address.</param>
 /// <param name="PhoneNumber">Optional contact phone number.</param>
-/// <param name="Password">Initial raw password (defaults to "Password@123" if omitted).</param>
+/// <param name="Password">Initial raw password; required and must meet the registration strength rules (BR-REG-01).</param>
 /// <param name="Role">Target system role ("admin", "manager", "staff", "user").</param>
 /// <param name="IsActive">Initial activation status (defaults to true).</param>
 public record CreateUserCommand(

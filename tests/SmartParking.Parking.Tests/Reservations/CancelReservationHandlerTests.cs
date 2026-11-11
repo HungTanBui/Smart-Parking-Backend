@@ -2,6 +2,7 @@ using FluentAssertions;
 using Moq;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.Features.Reservations.Commands.CancelReservation;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
@@ -21,6 +22,8 @@ public class CancelReservationHandlerTests
     private readonly Mock<IParkingSlotRepository> _slotRepoMock = new();
     private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
     private readonly Mock<INotificationSender> _notificationsMock = new();
+    private readonly Mock<IParkingLotRepository> _lotRepoMock = new();
+    private readonly Mock<IStaffAssignmentRepository> _assignmentRepoMock = new();
     private readonly CancelReservationCommandHandler _handler;
 
     public CancelReservationHandlerTests()
@@ -29,8 +32,11 @@ public class CancelReservationHandlerTests
             _reservationRepoMock.Object,
             _slotRepoMock.Object,
             _unitOfWorkMock.Object,
-            _notificationsMock.Object);
+            _notificationsMock.Object,
+            new LotAccess(_lotRepoMock.Object, _assignmentRepoMock.Object));
     }
+
+    private static LotCaller AsUser(Guid id) => new(id, IsAdmin: false, IsManager: false, IsStaff: false);
 
     [Fact]
     public async Task Handle_WhenValidPendingReservation_ShouldCancelAndReleaseSlot()
@@ -62,7 +68,7 @@ public class CancelReservationHandlerTests
             .Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
-        var command = new CancelReservationCommand(reservation.Id, userId);
+        var command = new CancelReservationCommand(reservation.Id, AsUser(userId));
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -93,7 +99,7 @@ public class CancelReservationHandlerTests
             .Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Reservation?)null);
 
-        var command = new CancelReservationCommand(resId, Guid.NewGuid());
+        var command = new CancelReservationCommand(resId, AsUser(Guid.NewGuid()));
 
         // Act
         var act = () => _handler.Handle(command, CancellationToken.None);
@@ -103,7 +109,7 @@ public class CancelReservationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenUserNotOwnerAndNotStaffOrAdmin_ShouldThrowUnauthorizedExceptionWithForbiddenCode()
+    public async Task Handle_WhenUserNotOwner_ShouldThrowNotFound()
     {
         // Arrange
         var ownerId = Guid.NewGuid();
@@ -117,18 +123,17 @@ public class CancelReservationHandlerTests
             .Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(reservation);
 
-        var command = new CancelReservationCommand(reservation.Id, callerId, IsStaffOrAdmin: false);
+        var command = new CancelReservationCommand(reservation.Id, AsUser(callerId));
 
         // Act
         var act = () => _handler.Handle(command, CancellationToken.None);
 
-        // Assert
-        var ex = await act.Should().ThrowAsync<UnauthorizedException>();
-        ex.Which.ErrorCode.Should().Be(ErrorCodes.CODE_FORBIDDEN);
+        // Assert: someone else's reservation answers like a missing one (H14)
+        await act.Should().ThrowAsync<KeyNotFoundException>();
     }
 
     [Fact]
-    public async Task Handle_WhenUserIsStaffOrAdmin_ShouldAllowCancelEvenIfNotOwner()
+    public async Task Handle_WhenCallerIsAdmin_ShouldAllowCancelEvenIfNotOwner()
     {
         // Arrange
         var ownerId = Guid.NewGuid();
@@ -147,7 +152,7 @@ public class CancelReservationHandlerTests
             .Setup(s => s.GetByIdAsync(slotId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((ParkingSlot?)null);
 
-        var command = new CancelReservationCommand(reservation.Id, staffId, IsStaffOrAdmin: true);
+        var command = new CancelReservationCommand(reservation.Id, new LotCaller(staffId, IsAdmin: true, IsManager: false, IsStaff: false));
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -155,6 +160,32 @@ public class CancelReservationHandlerTests
         // Assert
         result.Status.Should().Be("Cancelled");
         reservation.Status.Should().Be(ReservationStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Handle_WhenCallerIsStaffOnDutyAtTheLot_ShouldThrowNotFound()
+    {
+        // Arrange: doc Parking/58 does not let staff cancel a customer's booking
+        var staffId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var reservation = Reservation.CreatePending(
+            lotId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "B-05",
+            Guid.NewGuid(), "51A-99999", "car4",
+            DateTime.UtcNow.AddHours(1), DateTime.UtcNow.AddHours(2), 30_000);
+        _reservationRepoMock
+            .Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reservation);
+        _assignmentRepoMock
+            .Setup(r => r.GetActiveAssignmentsByStaffIdAsync(staffId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([StaffAssignment.Create(staffId, lotId)]);
+
+        // Act
+        var act = () => _handler.Handle(
+            new CancelReservationCommand(reservation.Id, new LotCaller(staffId, false, false, IsStaff: true)), CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+        reservation.Status.Should().Be(ReservationStatus.Pending);
     }
 
     [Fact]
@@ -173,7 +204,7 @@ public class CancelReservationHandlerTests
             .Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(reservation);
 
-        var command = new CancelReservationCommand(reservation.Id, userId);
+        var command = new CancelReservationCommand(reservation.Id, AsUser(userId));
 
         // Act
         var act = () => _handler.Handle(command, CancellationToken.None);

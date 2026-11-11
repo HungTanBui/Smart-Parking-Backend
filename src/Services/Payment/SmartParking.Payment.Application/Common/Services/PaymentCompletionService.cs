@@ -1,0 +1,136 @@
+using MediatR;
+using Microsoft.Extensions.Logging;
+using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Domain.Interfaces;
+
+namespace SmartParking.Payment.Application.Common.Services;
+
+/// <summary>
+/// Completes paid gateway transactions idempotently for VNPAY IPN/return, PayOS webhook and PayOS status polling.
+/// </summary>
+public class PaymentCompletionService : IPaymentCompletionService
+{
+    private readonly IPaymentRepository _paymentRepository;
+    private readonly IWalletRepository _walletRepository;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ISender _sender;
+    private readonly ILogger<PaymentCompletionService> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PaymentCompletionService"/> class.
+    /// </summary>
+    /// <param name="paymentRepository">The payment repository.</param>
+    /// <param name="walletRepository">The wallet repository.</param>
+    /// <param name="unitOfWork">The unit of work.</param>
+    /// <param name="sender">MediatR sender used to issue the receipt.</param>
+    /// <param name="logger">The logger.</param>
+    public PaymentCompletionService(
+        IPaymentRepository paymentRepository,
+        IWalletRepository walletRepository,
+        IUnitOfWork unitOfWork,
+        ISender sender,
+        ILogger<PaymentCompletionService> logger)
+    {
+        _paymentRepository = paymentRepository;
+        _walletRepository = walletRepository;
+        _unitOfWork = unitOfWork;
+        _sender = sender;
+        _logger = logger;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> CompleteAsync(
+        PaymentTransaction transaction,
+        PaymentCompletionDetails details,
+        CancellationToken cancellationToken = default)
+    {
+        if (transaction.Status == PaymentStatus.Completed)
+        {
+            _logger.LogInformation("Payment {PaymentId} is already completed. Skipping.", transaction.Id);
+            return false;
+        }
+
+        if (transaction.PaymentType == PaymentType.WalletTopup && transaction.UserId.HasValue)
+        {
+            await CreditWalletAsync(transaction, details, cancellationToken);
+        }
+
+        transaction.MarkAsCompleted(
+            vnpayTransactionNo: details.GatewayTransactionNo,
+            bankCode: details.BankCode,
+            bankTranNo: details.BankTranNo,
+            cardType: details.CardType,
+            responseCode: details.ResponseCode,
+            payDate: details.PayDate);
+
+        _paymentRepository.Update(transaction);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Payment {PaymentId} ({Reference}) completed. Amount: {Amount}",
+            transaction.Id, transaction.TransactionReference, transaction.Amount);
+
+        await IssueReceiptAsync(transaction, details.PayerName, cancellationToken);
+        return true;
+    }
+
+    private async Task CreditWalletAsync(
+        PaymentTransaction transaction,
+        PaymentCompletionDetails details,
+        CancellationToken cancellationToken)
+    {
+        var wallet = await _walletRepository.GetByUserIdAsync(transaction.UserId!.Value, cancellationToken);
+        if (wallet == null)
+        {
+            _logger.LogWarning(
+                "Wallet not found for user {UserId} while completing top-up {Reference}.",
+                transaction.UserId, transaction.TransactionReference);
+            return;
+        }
+
+        // A second notification (poll vs webhook, IPN vs return) must not credit the same top-up twice.
+        var alreadyCredited = await _walletRepository.HasTopupForReferenceAsync(
+            wallet.Id, transaction.TransactionReference, cancellationToken);
+        if (alreadyCredited)
+        {
+            _logger.LogInformation(
+                "Top-up {Reference} was already credited to wallet {WalletId}. Skipping deposit.",
+                transaction.TransactionReference, wallet.Id);
+            return;
+        }
+
+        var balanceBefore = wallet.Balance;
+        wallet.Deposit(transaction.Amount, details.TopupDescription);
+        await _walletRepository.UpdateAsync(wallet, cancellationToken);
+
+        var walletTx = WalletTransaction.CreateTopup(
+            walletId: wallet.Id,
+            userId: transaction.UserId.Value,
+            amount: transaction.Amount,
+            balanceBefore: balanceBefore,
+            description: details.TopupDescription,
+            referenceId: transaction.TransactionReference);
+
+        await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);
+    }
+
+    private async Task IssueReceiptAsync(PaymentTransaction transaction, string payerName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _sender.Send(new CreateReceiptCommand(
+                PaymentId: transaction.Id,
+                PayerName: payerName,
+                ActorId: transaction.UserId,
+                ActorEmail: null), cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            // The payment is already committed; a receipt failure must not undo it.
+            _logger.LogWarning(ex, "Failed to auto-issue receipt for Payment {PaymentId}", transaction.Id);
+        }
+    }
+}

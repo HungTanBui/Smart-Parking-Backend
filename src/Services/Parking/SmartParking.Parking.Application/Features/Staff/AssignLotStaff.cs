@@ -48,11 +48,7 @@ public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotS
     /// </summary>
     public async Task<LotStaffChangeResult> Handle(AssignLotStaffCommand request, CancellationToken cancellationToken)
     {
-        var person = await _directory.FindAsync(request.StaffUserId, cancellationToken);
-        if (person == null || !person.IsActive || !string.Equals(person.Role, "Staff", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new DetailedBusinessRuleException(ManagerStaffMessages.NotEligibleCode, "staffUserId", ManagerStaffMessages.NotEligible);
-        }
+        var person = await LotStaffEligibility.EnsureAssignableAsync(_directory, request.StaffUserId, cancellationToken);
 
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note;
         var assignment = StaffAssignment.Create(request.StaffUserId, request.LotId, request.ManagerId, note);
@@ -65,5 +61,28 @@ public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotS
         var member = new LotStaffMemberDto(
             person.UserId, person.FullName, person.PhoneNumber, person.IsActive, assignment.AssignedFrom.UtcDateTime, assignment.Note);
         return new LotStaffChangeResult(member, request.LotId, lot?.Name ?? string.Empty, lot?.Code ?? string.Empty);
+    }
+}
+
+/// <summary>Who may be put on duty at a lot; shared by the lot owner's route and the older /staff-assignments route.</summary>
+public static class LotStaffEligibility
+{
+    /// <summary>
+    /// Returns the person when Identity knows them as an active Staff account; otherwise 400 STAFF_NOT_ELIGIBLE
+    /// (500 when Identity cannot be reached).
+    /// </summary>
+    /// <param name="directory">Identity lookup.</param>
+    /// <param name="staffUserId">The person to assign.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The staff member's profile.</returns>
+    public static async Task<StaffBasicInfo> EnsureAssignableAsync(IStaffDirectory directory, Guid staffUserId, CancellationToken cancellationToken)
+    {
+        var person = await directory.FindAsync(staffUserId, cancellationToken);
+        if (person == null || !person.IsActive || !string.Equals(person.Role, "Staff", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DetailedBusinessRuleException(ManagerStaffMessages.NotEligibleCode, "staffUserId", ManagerStaffMessages.NotEligible);
+        }
+
+        return person;
     }
 }

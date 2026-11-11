@@ -14,7 +14,7 @@ public class CreateUserRequest
     /// <summary>Số điện thoại liên hệ (tùy chọn).</summary>
     public string? PhoneNumber { get; set; }
 
-    /// <summary>Mật khẩu khởi tạo (nếu để trống, hệ thống dùng mật khẩu mặc định "Password@123").</summary>
+    /// <summary>Initial password (required, same strength rules as registration).</summary>
     public string? Password { get; set; }
 
     /// <summary>Vai trò phân quyền ("admin", "manager", "staff", "user", mặc định: "user").</summary>

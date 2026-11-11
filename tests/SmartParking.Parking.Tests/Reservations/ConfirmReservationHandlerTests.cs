@@ -11,7 +11,7 @@ using Xunit;
 namespace SmartParking.Parking.Tests.Reservations;
 
 /// <summary>
-/// Unit tests for ConfirmReservationCommandHandler covering confirmation transitions, slot hold extension, authorization, and expiration checks.
+/// Unit tests for ConfirmReservationCommandHandler (internal gRPC path from Payment) covering confirmation transitions, slot hold extension, and expiration checks.
 /// </summary>
 public class ConfirmReservationHandlerTests
 {
@@ -60,7 +60,7 @@ public class ConfirmReservationHandlerTests
             .Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
-        var command = new ConfirmReservationCommand(reservation.Id, userId);
+        var command = new ConfirmReservationCommand(reservation.Id);
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -86,7 +86,7 @@ public class ConfirmReservationHandlerTests
             .Setup(r => r.GetByIdAsync(nonExistentId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Reservation?)null);
 
-        var command = new ConfirmReservationCommand(nonExistentId, Guid.NewGuid());
+        var command = new ConfirmReservationCommand(nonExistentId);
 
         // Act
         var act = () => _handler.Handle(command, CancellationToken.None);
@@ -96,44 +96,23 @@ public class ConfirmReservationHandlerTests
             .WithMessage(ErrorCodes.MSG_RESERVATION_NOT_FOUND);
     }
 
-    [Fact]
-    public async Task Handle_WhenUserNotOwnerAndNotStaffOrAdmin_ShouldThrowUnauthorizedException()
+    [Theory]
+    [InlineData(SlotStatus.Available)]
+    [InlineData(SlotStatus.Occupied)]
+    public async Task Handle_WhenTheSlotIsNotHeldByThisBooking_LeavesTheSlotAsItIs(SlotStatus current)
     {
-        // Arrange
-        var ownerId = Guid.NewGuid();
-        var otherUserId = Guid.NewGuid();
-        var reservation = Reservation.CreatePending(
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01",
-            ownerId, "51F-12345", "car4",
-            DateTime.UtcNow.AddMinutes(30), DateTime.UtcNow.AddHours(2), 50_000);
-
-        _reservationRepoMock
-            .Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(reservation);
-
-        var command = new ConfirmReservationCommand(reservation.Id, otherUserId, IsStaffOrAdmin: false);
-
-        // Act
-        var act = () => _handler.Handle(command, CancellationToken.None);
-
-        // Assert
-        await act.Should().ThrowAsync<UnauthorizedException>()
-            .WithMessage("Bạn không có quyền thao tác trên lượt đặt chỗ này.");
-    }
-
-    [Fact]
-    public async Task Handle_WhenStaffOrAdminConfirmsForDifferentUser_ShouldSucceed()
-    {
-        // Arrange
-        var ownerId = Guid.NewGuid();
-        var staffId = Guid.NewGuid();
+        // Arrange: a booking for tomorrow never held the slot; confirming it must not lock or overwrite the slot now (N12)
         var slotId = Guid.NewGuid();
         var reservation = Reservation.CreatePending(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), slotId, "A-01",
-            ownerId, "51F-12345", "car4",
-            DateTime.UtcNow.AddMinutes(30), DateTime.UtcNow.AddHours(2), 50_000);
+            Guid.NewGuid(), "51F-12345", "car4",
+            DateTime.UtcNow.AddDays(1), DateTime.UtcNow.AddDays(1).AddHours(2), 50_000);
 
         var slot = ParkingSlot.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01", 1, 0, 0, 0, 0);
+        if (current == SlotStatus.Occupied)
+        {
+            slot.MarkAsOccupied("30A-99999");
+        }
 
         _reservationRepoMock
             .Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>()))
@@ -143,14 +122,14 @@ public class ConfirmReservationHandlerTests
             .Setup(s => s.GetByIdAsync(slotId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(slot);
 
-        var command = new ConfirmReservationCommand(reservation.Id, staffId, IsStaffOrAdmin: true);
-
         // Act
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(new ConfirmReservationCommand(reservation.Id), CancellationToken.None);
 
         // Assert
-        result.Should().NotBeNull();
         result.Status.Should().Be(ReservationStatus.Confirmed.ToString());
+        slot.Status.Should().Be(current);
+        slot.ReservedUntil.Should().BeNull();
+        _slotRepoMock.Verify(s => s.UpdateAsync(It.IsAny<ParkingSlot>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -169,7 +148,7 @@ public class ConfirmReservationHandlerTests
             .Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(reservation);
 
-        var command = new ConfirmReservationCommand(reservation.Id, userId);
+        var command = new ConfirmReservationCommand(reservation.Id);
 
         // Act
         var act = () => _handler.Handle(command, CancellationToken.None);

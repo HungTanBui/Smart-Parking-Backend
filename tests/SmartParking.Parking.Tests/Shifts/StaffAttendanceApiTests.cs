@@ -456,6 +456,8 @@ public sealed class StaffAttendanceApiTests : ParkingApiTestBase
         {
             db.Shifts.Add(shift);
             db.ShiftAssignments.Add(assignment);
+            // Clocking needs the staff member on duty at the shift's lot (M31)
+            db.StaffAssignments.Add(StaffAssignment.Create(staff.UserId, lot.Id, manager.UserId));
             await db.SaveChangesAsync();
             return 0;
         });

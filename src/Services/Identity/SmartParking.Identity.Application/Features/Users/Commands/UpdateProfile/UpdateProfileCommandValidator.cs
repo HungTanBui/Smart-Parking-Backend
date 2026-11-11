@@ -1,18 +1,15 @@
-using System.Text.RegularExpressions;
 using FluentValidation;
 using SmartParking.Identity.Application.Common.Constants;
 
 namespace SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 
 /// <summary>
-/// Validator for <see cref="UpdateProfileCommand"/> ensuring profile fields and email domain rules are valid.
+/// Validator for <see cref="UpdateProfileCommand"/> ensuring profile fields are valid.
+/// Email has no rule here because the handler never changes it.
 /// </summary>
-public partial class UpdateProfileCommandValidator : AbstractValidator<UpdateProfileCommand>
+public class UpdateProfileCommandValidator : AbstractValidator<UpdateProfileCommand>
 {
     private const int MaxAvatarSizeInBytes = 5 * 1024 * 1024; // 5 MB
-
-    [GeneratedRegex(@"^[a-zA-Z0-9._%+-]+@(gmail\.com|googlemail\.com|outlook\.com|hotmail\.com|live\.com|msn\.com)$", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex GoogleOrMicrosoftEmailRegex();
 
     /// <summary>
     /// Initializes validation rules for updating a user profile.
@@ -43,28 +40,5 @@ public partial class UpdateProfileCommandValidator : AbstractValidator<UpdatePro
                 .LessThanOrEqualTo(MaxAvatarSizeInBytes)
                 .WithMessage(UserMessages.AvatarTooLarge);
         });
-
-        When(x => !string.IsNullOrEmpty(x.Email), () =>
-        {
-            RuleFor(x => x.Email!)
-                .Cascade(CascadeMode.Stop)
-                .EmailAddress().WithMessage(AuthMessages.EmailInvalidFormat)
-                .MaximumLength(256).WithMessage(UserMessages.EmailMaxLength)
-                .Must(BeGoogleOrMicrosoftEmail)
-                .WithMessage(AuthMessages.EmailDomainNotSupported);
-        });
-    }
-
-    /// <summary>
-    /// Checks whether the email belongs to supported Google Gmail or Microsoft Outlook domains.
-    /// </summary>
-    /// <param name="email">The email address to validate.</param>
-    /// <returns>True if the email domain is supported; otherwise, false.</returns>
-    private static bool BeGoogleOrMicrosoftEmail(string email)
-    {
-        if (string.IsNullOrWhiteSpace(email))
-            return false;
-
-        return GoogleOrMicrosoftEmailRegex().IsMatch(email.Trim());
     }
 }

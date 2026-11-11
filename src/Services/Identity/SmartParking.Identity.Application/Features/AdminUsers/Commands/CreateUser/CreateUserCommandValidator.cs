@@ -46,16 +46,15 @@ public partial class CreateUserCommandValidator : AbstractValidator<CreateUserCo
             .Must(BeGoogleOrMicrosoftEmail)
             .WithMessage(AuthMessages.EmailDomainNotSupported);
 
-        When(x => !string.IsNullOrWhiteSpace(x.Password), () =>
-        {
-            RuleFor(x => x.Password!)
-                .Cascade(CascadeMode.Stop)
-                .MinimumLength(8).WithMessage(AuthMessages.PasswordMinLength)
-                .Matches(UppercaseRegex()).WithMessage(AuthMessages.PasswordRequiresUppercase)
-                .Matches(LowercaseRegex()).WithMessage(AuthMessages.PasswordRequiresLowercase)
-                .Matches(DigitRegex()).WithMessage(AuthMessages.PasswordRequiresDigit)
-                .Matches(SpecialCharRegex()).WithMessage(AuthMessages.PasswordRequiresSpecial);
-        });
+        // A shared default password would let anyone who knows it sign in to every quickly created account
+        RuleFor(x => x.Password)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage(AuthMessages.PasswordRequired)
+            .MinimumLength(8).WithMessage(AuthMessages.PasswordMinLength)
+            .Matches(UppercaseRegex()).WithMessage(AuthMessages.PasswordRequiresUppercase)
+            .Matches(LowercaseRegex()).WithMessage(AuthMessages.PasswordRequiresLowercase)
+            .Matches(DigitRegex()).WithMessage(AuthMessages.PasswordRequiresDigit)
+            .Matches(SpecialCharRegex()).WithMessage(AuthMessages.PasswordRequiresSpecial);
 
         RuleFor(x => x.Role)
             .Cascade(CascadeMode.Stop)

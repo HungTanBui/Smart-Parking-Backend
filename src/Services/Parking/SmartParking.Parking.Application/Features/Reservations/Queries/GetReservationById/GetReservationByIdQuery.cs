@@ -1,6 +1,6 @@
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
-using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Domain.Interfaces;
 
@@ -8,14 +8,14 @@ namespace SmartParking.Parking.Application.Features.Reservations.Queries.GetRese
 
 /// <summary>
 /// Truy vấn lấy thông tin chi tiết của một lượt đặt chỗ theo ID.
+/// The owner, staff on duty at the reservation's lot, the lot's manager and admins may read it; anyone else gets 404
+/// so reservation ids cannot be probed.
 /// </summary>
 /// <param name="ReservationId">ID lượt đặt chỗ.</param>
-/// <param name="UserId">ID người dùng đang đăng nhập.</param>
-/// <param name="IsStaffOrAdmin">Cờ quyền quản trị/nhân viên.</param>
+/// <param name="Caller">The signed-in caller.</param>
 public record GetReservationByIdQuery(
     Guid ReservationId,
-    Guid UserId,
-    bool IsStaffOrAdmin = false
+    LotCaller Caller
 ) : IRequest<ReservationDto>;
 
 /// <summary>
@@ -24,23 +24,25 @@ public record GetReservationByIdQuery(
 public class GetReservationByIdQueryHandler : IRequestHandler<GetReservationByIdQuery, ReservationDto>
 {
     private readonly IReservationRepository _reservationRepository;
+    private readonly LotAccess _lotAccess;
 
-    public GetReservationByIdQueryHandler(IReservationRepository reservationRepository)
+    /// <summary>Creates the handler.</summary>
+    /// <param name="reservationRepository">Reservations.</param>
+    /// <param name="lotAccess">Per-lot permission checks.</param>
+    public GetReservationByIdQueryHandler(IReservationRepository reservationRepository, LotAccess lotAccess)
     {
         _reservationRepository = reservationRepository;
+        _lotAccess = lotAccess;
     }
 
     public async Task<ReservationDto> Handle(GetReservationByIdQuery request, CancellationToken cancellationToken)
     {
         var reservation = await _reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken);
-        if (reservation == null)
+        if (reservation == null ||
+            (reservation.UserId != request.Caller.UserId &&
+             !await _lotAccess.CanOperateAsync(request.Caller, reservation.ParkingLotId, cancellationToken)))
         {
             throw new KeyNotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND);
-        }
-
-        if (reservation.UserId != request.UserId && !request.IsStaffOrAdmin)
-        {
-            throw new UnauthorizedException("Bạn không có quyền xem thông tin lượt đặt chỗ này.", ErrorCodes.CODE_FORBIDDEN);
         }
 
         return ReservationDto.FromEntity(reservation);

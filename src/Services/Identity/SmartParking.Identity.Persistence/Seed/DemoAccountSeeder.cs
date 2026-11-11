@@ -41,8 +41,7 @@ public static class DemoAccountSeeder
                 continue;
             }
 
-            var accountHash = account.Password is null ? hash : BCrypt.Net.BCrypt.HashPassword(account.Password);
-            var user = User.Create(account.Email, accountHash, account.FullName, phoneNumber: null, roleId: roleId);
+            var user = User.Create(account.Email, hash, account.FullName, phoneNumber: null, roleId: roleId);
             user.MarkEmailAsVerified();
             var entry = context.Users.Add(user);
             entry.Property(u => u.UserId).CurrentValue = account.UserId;

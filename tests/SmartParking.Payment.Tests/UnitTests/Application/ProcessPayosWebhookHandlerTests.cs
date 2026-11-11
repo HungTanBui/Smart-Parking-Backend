@@ -8,6 +8,7 @@ using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWe
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Payment.Tests.UnitTests.TestDoubles;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -30,6 +31,7 @@ public class ProcessPayosWebhookHandlerTests
             _paymentRepoMock.Object,
             _unitOfWorkMock.Object,
             _payosServiceMock.Object,
+            CompletionServiceFactory.Create(_paymentRepoMock, _unitOfWorkMock),
             _loggerMock.Object);
     }
 

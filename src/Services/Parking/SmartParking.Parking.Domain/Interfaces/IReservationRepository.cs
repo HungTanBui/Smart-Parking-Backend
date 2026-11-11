@@ -53,6 +53,11 @@ public interface IReservationRepository
     Task<bool> HasOverlappingReservationAsync(Guid slotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether the slot has a Confirmed (paid) reservation overlapping [startUtc, endUtc); unpaid holds do not count.
+    /// </summary>
+    Task<bool> HasConfirmedReservationOverlappingAsync(Guid slotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Ids of the lot's slots that have an unexpired Pending or a Confirmed reservation overlapping [startUtc, endUtc).
     /// </summary>
     Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);

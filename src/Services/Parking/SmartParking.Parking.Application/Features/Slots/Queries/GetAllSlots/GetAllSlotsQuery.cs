@@ -1,4 +1,6 @@
 using MediatR;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
@@ -7,9 +9,11 @@ namespace SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
 
 /// <summary>
 /// Slots of one lot (optionally one floor number). Without <paramref name="LotId"/> it is the default lot
-/// (the seeded 3D lot), exactly as before multiple lots existed.
+/// (the seeded 3D lot), exactly as before multiple lots existed. A <paramref name="LotId"/> (id or code) that matches
+/// no lot is 404, never another lot's slots. Plate numbers are only filled in for a <paramref name="Caller"/> who may
+/// operate the slot's lot.
 /// </summary>
-public record GetAllSlotsQuery(int? FloorNumber = null, string? LotId = null) : IRequest<IEnumerable<ParkingSlotDto>>
+public record GetAllSlotsQuery(int? FloorNumber = null, string? LotId = null, LotCaller? Caller = null) : IRequest<IEnumerable<ParkingSlotDto>>
 {
     public GetAllSlotsQuery(int? floorNumber, Guid? lotId) : this(floorNumber, lotId?.ToString()) { }
 }
@@ -20,12 +24,18 @@ public record GetAllSlotsQuery(int? FloorNumber = null, string? LotId = null) : 
 public class GetAllSlotsHandler : IRequestHandler<GetAllSlotsQuery, IEnumerable<ParkingSlotDto>>
 {
     private readonly IParkingSlotRepository _slotRepository;
-    private readonly IParkingLotRepository? _lotRepository;
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly LotAccess _lotAccess;
 
-    public GetAllSlotsHandler(IParkingSlotRepository slotRepository, IParkingLotRepository? lotRepository = null)
+    /// <summary>Creates the handler.</summary>
+    /// <param name="slotRepository">Slots.</param>
+    /// <param name="lotRepository">Lots (resolves a lot code).</param>
+    /// <param name="lotAccess">Decides who may see plate numbers.</param>
+    public GetAllSlotsHandler(IParkingSlotRepository slotRepository, IParkingLotRepository lotRepository, LotAccess lotAccess)
     {
         _slotRepository = slotRepository;
         _lotRepository = lotRepository;
+        _lotAccess = lotAccess;
     }
 
     /// <summary>
@@ -37,29 +47,15 @@ public class GetAllSlotsHandler : IRequestHandler<GetAllSlotsQuery, IEnumerable<
         if (!string.IsNullOrWhiteSpace(request.LotId))
         {
             var search = request.LotId.Trim();
-            Guid? lotGuid = Guid.TryParse(search, out var parsedGuid) ? parsedGuid : null;
-            if (lotGuid == null && _lotRepository != null)
+            var lot = Guid.TryParse(search, out var lotGuid)
+                ? await _lotRepository.GetByIdAsync(lotGuid, cancellationToken)
+                : await _lotRepository.GetByCodeAsync(search, cancellationToken);
+            if (lot == null)
             {
-                var lotByCode = await _lotRepository.GetByCodeAsync(search, cancellationToken);
-                if (lotByCode == null && (search.Equals("lot-central", StringComparison.OrdinalIgnoreCase) || search.Equals("central", StringComparison.OrdinalIgnoreCase)))
-                {
-                    lotByCode = await _lotRepository.GetByCodeAsync("bai-xe-nguyen-hue", cancellationToken);
-                }
-                lotGuid = lotByCode?.Id;
+                throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
             }
 
-            if (lotGuid.HasValue)
-            {
-                slots = await _slotRepository.GetSlotsOfLotAsync(lotGuid.Value, request.FloorNumber, cancellationToken);
-            }
-            else if (request.FloorNumber.HasValue)
-            {
-                slots = await _slotRepository.GetSlotsByFloorNumberAsync(request.FloorNumber.Value, cancellationToken);
-            }
-            else
-            {
-                slots = await _slotRepository.GetAllSlotsAsync(cancellationToken);
-            }
+            slots = await _slotRepository.GetSlotsOfLotAsync(lot.Id, request.FloorNumber, cancellationToken);
         }
         else if (request.FloorNumber.HasValue)
         {
@@ -70,6 +66,16 @@ public class GetAllSlotsHandler : IRequestHandler<GetAllSlotsQuery, IEnumerable<
             slots = await _slotRepository.GetAllSlotsAsync(cancellationToken);
         }
 
-        return slots.Select(ParkingSlotDto.From);
+        var list = slots.ToList();
+        var platesVisible = new Dictionary<Guid, bool>();
+        if (request.Caller != null)
+        {
+            foreach (var lotId in list.Select(s => s.ParkingLotId).Distinct())
+            {
+                platesVisible[lotId] = await _lotAccess.CanOperateAsync(request.Caller, lotId, cancellationToken);
+            }
+        }
+
+        return list.Select(s => ParkingSlotDto.From(s, platesVisible.GetValueOrDefault(s.ParkingLotId))).ToList();
     }
 }

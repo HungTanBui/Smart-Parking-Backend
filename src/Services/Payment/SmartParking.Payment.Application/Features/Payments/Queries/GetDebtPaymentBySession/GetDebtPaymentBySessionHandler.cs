@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Payment.Application.Common.Services;
 using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -31,7 +32,9 @@ public class GetDebtPaymentBySessionHandler : IRequestHandler<GetDebtPaymentBySe
             PaymentType.DebtSettlement,
             cancellationToken);
 
-        return transaction == null ? null : PaymentTransactionDto.FromEntity(transaction);
+        return PaymentAccess.CanView(transaction, request.RequesterId, request.IsAdmin)
+            ? PaymentTransactionDto.FromEntity(transaction!)
+            : null;
     }
 }
 

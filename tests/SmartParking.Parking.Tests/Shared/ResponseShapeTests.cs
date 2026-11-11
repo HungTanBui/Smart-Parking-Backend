@@ -67,9 +67,12 @@ public class ResponseShapeTests
         var slot = new ParkingSlotDto(Guid.NewGuid(), "G-A01", Guid.NewGuid(), Guid.NewGuid(), "A", "Khu A", 1,
             SlotStatus.Reserved, SlotType.Standard, false, 0, 0, 0, 0, null, Guid.NewGuid(), DateTime.UtcNow, DateTime.UtcNow);
 
-        // Same System.Text.Json serializer as the SlotStatusChanged SignalR payload
-        AssertFields(Serialize(slot), ["reservedByUserId"],
-            ["id", "slotCode", "slotNumber", "floorId", "zoneName", "status", "slotType", "isNearElevator", "currentPlateNumber", "reservedUntil"]);
+        // Same System.Text.Json serializer as the SlotStatusChanged SignalR payload; no plate means no plate field (H3)
+        AssertFields(Serialize(slot), ["reservedByUserId", "currentPlateNumber"],
+            ["id", "slotCode", "slotNumber", "floorId", "zoneName", "status", "slotType", "isNearElevator", "reservedUntil", "parkingLotId"]);
+
+        // Lot staff (plate included on purpose) still get it
+        AssertFields(Serialize(slot with { CurrentPlateNumber = "51K-777.66" }), [], ["currentPlateNumber"]);
     }
 
     [Fact]

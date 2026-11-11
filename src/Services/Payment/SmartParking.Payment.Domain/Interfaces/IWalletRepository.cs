@@ -60,5 +60,14 @@ public interface IWalletRepository
     /// Tính tổng số tiền chi tiêu (thanh toán đặt chỗ, chuyển tiền) của ví từ mốc thời gian UTC (ví dụ từ đầu ngày).
     /// </summary>
     Task<decimal> GetDailySpentAmountAsync(Guid walletId, DateTime fromUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks whether a top-up entry already exists for the given wallet and gateway reference.
+    /// </summary>
+    /// <param name="walletId">The wallet identifier.</param>
+    /// <param name="referenceId">The gateway transaction reference.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the top-up was already credited.</returns>
+    Task<bool> HasTopupForReferenceAsync(Guid walletId, string referenceId, CancellationToken cancellationToken = default);
 }
 

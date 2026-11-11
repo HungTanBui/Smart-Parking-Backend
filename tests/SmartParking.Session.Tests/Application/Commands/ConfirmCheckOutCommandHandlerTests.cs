@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
@@ -33,7 +34,8 @@ public class ConfirmCheckOutCommandHandlerTests
             _unitOfWorkMock.Object,
             _imageStorageMock.Object,
             _parkingLotGatewayMock.Object,
-            _notificationsMock.Object);
+            _notificationsMock.Object,
+            NullLogger<ConfirmCheckOutCommandHandler>.Instance);
     }
 
     /// <summary>
@@ -82,7 +84,8 @@ public class ConfirmCheckOutCommandHandlerTests
             AssignedSlot: "G-A01",
             Confidence: 95.0,
             TotalFeeVnd: 30_000,
-            FullImageBytes: new byte[] { 0x1, 0x2 },
+            // Real JPEG magic bytes: exit images are now checked by content (M12).
+            FullImageBytes: new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 },
             FullImageContentType: "image/jpeg",
             CroppedPlateDataUrl: null,
             ParkingLotId: lotId,
@@ -236,6 +239,7 @@ public class ConfirmCheckOutCommandHandlerTests
 
     /// <summary>
     /// Tests fallback lookup by AssignedSlot when license plates fail to match.
+    /// The exit plate differs from the entry plate, so the operator must confirm the mismatch (M22).
     /// </summary>
     [Fact]
     public async Task Handle_WithFallbackToAssignedSlot_ShouldFindSessionAndCheckOut()
@@ -258,7 +262,8 @@ public class ConfirmCheckOutCommandHandlerTests
             FullImageBytes: null,
             FullImageContentType: null,
             CroppedPlateDataUrl: null,
-            ParkingLotId: lotId);
+            ParkingLotId: lotId,
+            ConfirmPlateMismatch: true);
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -361,7 +366,8 @@ public class ConfirmCheckOutCommandHandlerTests
         // Arrange
         var lotId = Guid.NewGuid();
         var session = CreateActiveSession(lotId);
-        var base64Data = Convert.ToBase64String(new byte[] { 0x5, 0x6 });
+        // Real PNG magic bytes: exit images are now checked by content (M12).
+        var base64Data = Convert.ToBase64String(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
         var dataUrl = $"data:image/png;base64,{base64Data}";
 
         _sessionRepositoryMock

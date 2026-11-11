@@ -43,7 +43,7 @@ public sealed record ParkingSessionDto(
     string EntryLicensePlate,
     string EntryDate,
     string EntryTime,
-    string EntryFullImageUrl,
+    string? EntryFullImageUrl,
     string? EntryCroppedPlateUrl,
     double EntryConfidence,
     // Exit data only exists after check-out; omit instead of sending seven nulls on check-in/lookup.
@@ -99,7 +99,9 @@ public sealed record ParkingSessionDto(
             EntryLicensePlate: session.EntryLicensePlate,
             EntryDate: entryDate,
             EntryTime: entryTime,
-            EntryFullImageUrl: $"/api/v1/sessions/{session.Id}/images/entry-full",
+            EntryFullImageUrl: !string.IsNullOrWhiteSpace(session.EntryFullImagePath)
+                ? $"/api/v1/sessions/{session.Id}/images/entry-full"
+                : null,
             EntryCroppedPlateUrl: !string.IsNullOrWhiteSpace(session.EntryCroppedPlatePath)
                 ? $"/api/v1/sessions/{session.Id}/images/entry-plate"
                 : null,
@@ -150,7 +152,7 @@ public sealed record SessionHistoryItemDto(
     double EntryConfidence,
     double? ExitConfidence,
     bool? IsPlateMatched,
-    string EntryFullImageUrl,
+    string? EntryFullImageUrl,
     string? EntryCroppedPlateUrl,
     string? ExitFullImageUrl,
     string? ExitCroppedPlateUrl,
@@ -193,7 +195,9 @@ public sealed record SessionHistoryItemDto(
             EntryConfidence: session.EntryConfidence,
             ExitConfidence: session.ExitConfidence,
             IsPlateMatched: session.IsPlateMatched,
-            EntryFullImageUrl: $"/api/v1/sessions/{session.Id}/images/entry-full",
+            EntryFullImageUrl: !string.IsNullOrWhiteSpace(session.EntryFullImagePath)
+                ? $"/api/v1/sessions/{session.Id}/images/entry-full"
+                : null,
             EntryCroppedPlateUrl: !string.IsNullOrWhiteSpace(session.EntryCroppedPlatePath)
                 ? $"/api/v1/sessions/{session.Id}/images/entry-plate"
                 : null,
@@ -243,7 +247,7 @@ public sealed record ParkingSessionDetailDto(
     double EntryConfidence,
     string EntryDate,
     string EntryTime,
-    string EntryFullImageUrl,
+    string? EntryFullImageUrl,
     string? EntryCroppedPlateUrl,
     Guid? CheckInStaffId,
     string? CheckInStaffName,
@@ -292,7 +296,9 @@ public sealed record ParkingSessionDetailDto(
             EntryConfidence: session.EntryConfidence,
             EntryDate: entryDate,
             EntryTime: entryTime,
-            EntryFullImageUrl: $"/api/v1/sessions/{session.Id}/images/entry-full",
+            EntryFullImageUrl: !string.IsNullOrWhiteSpace(session.EntryFullImagePath)
+                ? $"/api/v1/sessions/{session.Id}/images/entry-full"
+                : null,
             EntryCroppedPlateUrl: !string.IsNullOrWhiteSpace(session.EntryCroppedPlatePath)
                 ? $"/api/v1/sessions/{session.Id}/images/entry-plate"
                 : null,

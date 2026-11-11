@@ -30,9 +30,11 @@ namespace SmartParking.Payment.API.Controllers;
 /// <summary>
 /// Controller for managing parking payment transactions, VNPAY, PayOS gateway interactions, and debt settlement.
 /// Inherits ApiControllerBase for unified JWT claims extraction and MediatR dispatching.
+/// Every endpoint requires a signed-in user except the gateway callbacks (VNPAY IPN/return, PayOS webhook).
 /// </summary>
 [ApiController]
 [Route("api/v1/payments")]
+[Authorize]
 public class PaymentsController : ApiControllerBase
 {
     private readonly IPublishEndpoint? _publishEndpoint;
@@ -230,7 +232,6 @@ public class PaymentsController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Payment URL and QR code details.</returns>
     [HttpPost("pay-debt")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<CreateDebtPaymentUrlResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> CreateDebtPaymentUrl(
@@ -262,14 +263,13 @@ public class PaymentsController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Payment transaction outcome DTO.</returns>
     [HttpGet("debt/session/{sessionId}")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PaymentTransactionDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetDebtPaymentBySession(
         string sessionId,
         CancellationToken cancellationToken)
     {
-        var result = await Sender.Send(new GetDebtPaymentBySessionQuery(sessionId), cancellationToken);
+        var result = await Sender.Send(new GetDebtPaymentBySessionQuery(sessionId, GetUserId(), IsAdmin()), cancellationToken);
         if (result == null)
         {
             throw new NotFoundException(PaymentMessages.DebtPaymentNotFound, ErrorCodes.DebtPaymentNotFound);
@@ -285,14 +285,13 @@ public class PaymentsController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Payment transaction outcome DTO.</returns>
     [HttpGet("payos/status/{orderCode:long}")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PaymentTransactionDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPayosPaymentStatus(
         long orderCode,
         CancellationToken cancellationToken)
     {
-        var result = await Sender.Send(new GetPayosPaymentByOrderCodeQuery(orderCode), cancellationToken);
+        var result = await Sender.Send(new GetPayosPaymentByOrderCodeQuery(orderCode, GetUserId(), IsAdmin()), cancellationToken);
         if (result == null)
         {
             throw new NotFoundException(PaymentMessages.PaymentNotFound);
@@ -312,7 +311,7 @@ public class PaymentsController : ApiControllerBase
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPaymentById(Guid paymentId, CancellationToken cancellationToken)
     {
-        var result = await Sender.Send(new GetPaymentByIdQuery(paymentId), cancellationToken);
+        var result = await Sender.Send(new GetPaymentByIdQuery(paymentId, GetUserId(), IsAdmin()), cancellationToken);
         if (result == null)
         {
             throw new NotFoundException(PaymentMessages.PaymentNotFound);
@@ -333,7 +332,7 @@ public class PaymentsController : ApiControllerBase
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPaymentByReference(string reference, CancellationToken cancellationToken)
     {
-        var result = await Sender.Send(new GetPaymentByReferenceQuery(reference), cancellationToken);
+        var result = await Sender.Send(new GetPaymentByReferenceQuery(reference, GetUserId(), IsAdmin()), cancellationToken);
         if (result == null)
         {
             throw new NotFoundException(PaymentMessages.PaymentNotFound);
@@ -352,7 +351,6 @@ public class PaymentsController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Paginated user payments list.</returns>
     [HttpGet("history")]
-    [Authorize]
     [ProducesResponseType(typeof(ApiResponse<PagedPaymentHistoryDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetPaymentHistory(

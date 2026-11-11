@@ -1,5 +1,7 @@
 using FluentValidation;
 using SmartParking.Payment.Application.Common.Constants;
+using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Application.Common.Validation;
 using SmartParking.Payment.Domain.Enums;
 
 namespace SmartParking.Payment.Application.Features.Payments.Commands.CreateDebtPaymentUrl;
@@ -10,8 +12,16 @@ namespace SmartParking.Payment.Application.Features.Payments.Commands.CreateDebt
 /// </summary>
 public class CreateDebtPaymentUrlCommandValidator : AbstractValidator<CreateDebtPaymentUrlCommand>
 {
-    public CreateDebtPaymentUrlCommandValidator()
+    /// <summary>
+    /// Initializes validation rules for CreateDebtPaymentUrlCommand.
+    /// </summary>
+    /// <param name="returnUrlPolicy">Policy for allowed return/cancel URLs.</param>
+    public CreateDebtPaymentUrlCommandValidator(IReturnUrlPolicy returnUrlPolicy)
     {
+        RuleFor(x => x.UserId)
+            .NotEmpty()
+            .WithMessage(PaymentMessages.UnauthorizedAccess);
+
         RuleFor(x => x.SessionId)
             .NotEmpty()
             .WithMessage(PaymentMessages.SessionIdRequired);
@@ -21,8 +31,13 @@ public class CreateDebtPaymentUrlCommandValidator : AbstractValidator<CreateDebt
             .WithMessage(PaymentMessages.LicensePlateRequired);
 
         RuleFor(x => x.Amount)
-            .GreaterThan(0)
-            .WithMessage(PaymentMessages.DebtAmountMustBePositive);
+            .MustBeVndAmount(PaymentRuleExtensions.MinGatewayAmount, PaymentMessages.GatewayAmountTooSmall);
+
+        RuleFor(x => x.ReturnUrl)
+            .MustBeAllowedReturnUrl(returnUrlPolicy);
+
+        RuleFor(x => x.CancelUrl)
+            .MustBeAllowedReturnUrl(returnUrlPolicy);
 
         RuleFor(x => x.PaymentMethod)
             .Must(m => m == PaymentMethod.PayOs || m == PaymentMethod.Vnpay)

@@ -9,11 +9,20 @@ using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Common.Security;
+using SmartParking.Parking.Application.Features.Staff;
+using SmartParking.Parking.Application.Interfaces;
+using MediatR;
 using NotFoundException = SmartParking.Parking.Application.Common.Models.Exceptions.NotFoundException;
 using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Parking.API.Controllers;
 
+/// <summary>
+/// Older staff assignment routes, still used by the admin / manager staff pages. Admins act on every lot; a Manager
+/// only on lots assigned to them (H1): both lots of a transfer, the lot of a revoked assignment, and only their own
+/// lots in the list. Assigning follows the lot owner's route: only an active Staff account, one lot per person.
+/// </summary>
 [ApiController]
 [Route("api/v1/staff-assignments")]
 public class StaffAssignmentsController : ApiControllerBase
@@ -21,20 +30,30 @@ public class StaffAssignmentsController : ApiControllerBase
     private readonly IStaffAssignmentRepository _assignmentRepository;
     private readonly IParkingLotRepository _lotRepository;
     private readonly IHubContext<ParkingHub, IParkingHubClient> _hubContext;
+    private readonly LotAccess _lotAccess;
+    private readonly IStaffAssignmentWriter _writer;
+    private readonly IStaffDirectory _directory;
 
     public StaffAssignmentsController(
         IStaffAssignmentRepository assignmentRepository,
         IParkingLotRepository lotRepository,
-        IHubContext<ParkingHub, IParkingHubClient> hubContext)
+        IHubContext<ParkingHub, IParkingHubClient> hubContext,
+        ISender sender,
+        LotAccess lotAccess,
+        IStaffAssignmentWriter writer,
+        IStaffDirectory directory) : base(sender)
     {
         _assignmentRepository = assignmentRepository;
         _lotRepository = lotRepository;
         _hubContext = hubContext;
+        _lotAccess = lotAccess;
+        _writer = writer;
+        _directory = directory;
     }
 
     /// <summary>
     /// Retrieves parking lots assigned to the current authenticated staff member.
-    /// If the requester is an Admin or Manager, returns all active parking lots with full access flag set.
+    /// An Admin gets every active lot; a Manager gets the active lots assigned to them (M30).
     /// </summary>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing an ApiResponse with the assigned parking lot details.</returns>
@@ -43,7 +62,6 @@ public class StaffAssignmentsController : ApiControllerBase
     public async Task<IActionResult> GetMyAssignedLots(CancellationToken cancellationToken)
     {
         var userId = GetCurrentUserId();
-        var role = GetCurrentUserRole();
 
         if (!userId.HasValue || userId.Value == Guid.Empty)
         {
@@ -52,19 +70,19 @@ public class StaffAssignmentsController : ApiControllerBase
 
         }
 
-        var isAdminOrManager = string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase) ||
-                               string.Equals(role, "Manager", StringComparison.OrdinalIgnoreCase);
-
-        if (isAdminOrManager)
+        var isAdmin = User.IsInRole("Admin");
+        if (isAdmin || User.IsInRole("Manager"))
         {
             var allLots = await _lotRepository.GetAllAsync(cancellationToken);
-            var lotItems = allLots.Where(l => l.IsActive).Select(lot => new AssignedLotItemDto
-            {
-                LotId = lot.Id,
-                LotName = lot.Name,
-                LotCode = lot.Code,
-                LotAddress = lot.Address
-            }).ToList();
+            var lotItems = allLots
+                .Where(l => l.IsActive && (isAdmin || l.ManagerId == userId.Value))
+                .Select(lot => new AssignedLotItemDto
+                {
+                    LotId = lot.Id,
+                    LotName = lot.Name,
+                    LotCode = lot.Code,
+                    LotAddress = lot.Address
+                }).ToList();
 
             return Ok(ApiResponse<StaffMyLotsResponse>.Ok(new StaffMyLotsResponse { AssignedLots = lotItems }));
         }
@@ -91,7 +109,8 @@ public class StaffAssignmentsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Retrieves a filtered list of staff assignments for administrators and managers.
+    /// Retrieves a filtered list of staff assignments for administrators and managers. A Manager only sees the lots
+    /// assigned to them; filtering by another lot is 403.
     /// </summary>
     /// <param name="parkingLotId">Optional parking lot ID filter.</param>
     /// <param name="staffUserId">Optional staff user ID filter.</param>
@@ -106,26 +125,36 @@ public class StaffAssignmentsController : ApiControllerBase
         [FromQuery] bool? activeOnly = true,
         CancellationToken cancellationToken = default)
     {
-        var assignments = await _assignmentRepository.GetAllAssignmentsAsync(parkingLotId, staffUserId, activeOnly, cancellationToken);
-        var dtos = assignments.Select(a => new StaffAssignmentDto
+        var caller = GetLotCaller();
+        HashSet<Guid>? visibleLots = null;
+        if (!caller.IsAdmin)
         {
-            Id = a.Id,
-            StaffUserId = a.StaffUserId,
-            ParkingLotId = a.ParkingLotId,
-            LotName = a.ParkingLot?.Name ?? string.Empty,
-            LotCode = a.ParkingLot?.Code ?? string.Empty,
-            AssignedFrom = a.AssignedFrom,
-            AssignedTo = a.AssignedTo,
-            IsActive = a.IsActive,
-            AssignedBy = a.AssignedBy,
-            Note = a.Note
-        }).ToList();
+            if (parkingLotId.HasValue && parkingLotId.Value != Guid.Empty)
+            {
+                await EnsureCanManageAsync(caller, parkingLotId.Value, cancellationToken);
+            }
+            else
+            {
+                visibleLots = (await _lotRepository.GetAllAsync(cancellationToken))
+                    .Where(l => l.ManagerId == caller.UserId)
+                    .Select(l => l.Id)
+                    .ToHashSet();
+            }
+        }
+
+        var assignments = await _assignmentRepository.GetAllAssignmentsAsync(parkingLotId, staffUserId, activeOnly, cancellationToken);
+        var dtos = assignments
+            .Where(a => visibleLots == null || visibleLots.Contains(a.ParkingLotId))
+            .Select(ToDto)
+            .ToList();
 
         return Ok(ApiResponse<List<StaffAssignmentDto>>.Ok(dtos));
     }
 
     /// <summary>
     /// Assigns a staff member to an operational parking lot and broadcasts a real-time SignalR notification.
+    /// Same rules as the lot owner's route: a Manager only at their own lot (403), only an active Staff account
+    /// (400 STAFF_NOT_ELIGIBLE), and only someone not on duty at any lot (400 STAFF_ALREADY_ASSIGNED).
     /// </summary>
     /// <param name="request">The assignment request containing StaffUserId, ParkingLotId, and optional note.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
@@ -151,17 +180,12 @@ public class StaffAssignmentsController : ApiControllerBase
 
         }
 
-        var existingActive = await _assignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken);
-        if (existingActive.Any(a => a.ParkingLotId == request.ParkingLotId))
-        {
+        var caller = GetLotCaller();
+        await EnsureCanManageAsync(caller, lot.Id, cancellationToken);
 
-            throw new ConflictException("Nhân viên đã được phân công trực tại bãi đỗ này.", ErrorCodes.StaffAlreadyAssigned);
-
-        }
-
-        var adminId = GetCurrentUserId();
-        var assignment = StaffAssignment.Create(request.StaffUserId, request.ParkingLotId, adminId, request.Note);
-        await _assignmentRepository.AddAsync(assignment, cancellationToken);
+        await Sender.Send(new AssignLotStaffCommand(lot.Id, request.StaffUserId, request.Note, caller.UserId), cancellationToken);
+        var assignment = (await _assignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken))
+            .First(a => a.ParkingLotId == lot.Id);
 
         // Phát sự kiện SignalR tới nhân viên
         var notification = new StaffAssignmentNotificationDto
@@ -170,30 +194,21 @@ public class StaffAssignmentsController : ApiControllerBase
             ParkingLotId = lot.Id,
             LotName = lot.Name,
             LotCode = lot.Code,
-            Note = request.Note,
+            Note = assignment.Note,
             EffectiveTime = assignment.AssignedFrom
         };
 
         await _hubContext.Clients.Group($"staff_{request.StaffUserId}").StaffAssignmentChanged(notification);
         await _hubContext.Clients.All.StaffAssignmentChanged(notification);
 
-        return Ok(ApiResponse<StaffAssignmentDto>.Ok(new StaffAssignmentDto
-        {
-            Id = assignment.Id,
-            StaffUserId = assignment.StaffUserId,
-            ParkingLotId = assignment.ParkingLotId,
-            LotName = lot.Name,
-            LotCode = lot.Code,
-            AssignedFrom = assignment.AssignedFrom,
-            IsActive = assignment.IsActive,
-            AssignedBy = assignment.AssignedBy,
-            Note = assignment.Note
-        }, "Phân công nhân viên thành công."));
+        assignment.SetParkingLot(lot);
+        return Ok(ApiResponse<StaffAssignmentDto>.Ok(ToDto(assignment), "Phân công nhân viên thành công."));
     }
 
     /// <summary>
     /// Transfers a staff member from their current parking lot to a target lot in real time.
-    /// Deactivates previous active assignments and pushes SignalR live updates to connected clients.
+    /// Ends the previous active assignments and creates the new one in a single transaction, then pushes SignalR
+    /// live updates. A Manager must manage the target lot and every lot the person is on duty at (403).
     /// </summary>
     /// <param name="request">The transfer request containing StaffUserId, TargetLotId, and optional note.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
@@ -219,20 +234,27 @@ public class StaffAssignmentsController : ApiControllerBase
 
         }
 
-        var adminId = GetCurrentUserId();
-        var now = DateTimeOffset.UtcNow;
+        var caller = GetLotCaller();
+        await EnsureCanManageAsync(caller, targetLot.Id, cancellationToken);
 
-        // 1. Đóng toàn bộ các phân công đang active trước đó của nhân viên này
         var currentAssignments = await _assignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken);
-        foreach (var prev in currentAssignments)
+        foreach (var sourceLotId in currentAssignments.Select(a => a.ParkingLotId).Distinct())
         {
-            prev.Deactivate(now, $"Điều chuyển sang bãi {targetLot.Name}");
-            await _assignmentRepository.UpdateAsync(prev, cancellationToken);
+            await EnsureCanManageAsync(caller, sourceLotId, cancellationToken);
         }
 
-        // 2. Tạo phân công mới tại bãi đích
-        var newAssignment = StaffAssignment.Create(request.StaffUserId, request.TargetLotId, adminId, request.Note, now);
-        await _assignmentRepository.AddAsync(newAssignment, cancellationToken);
+        await LotStaffEligibility.EnsureAssignableAsync(_directory, request.StaffUserId, cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note;
+        var newAssignment = StaffAssignment.Create(request.StaffUserId, request.TargetLotId, caller.UserId, note, now);
+        var moved = await _writer.TryTransferAsync(
+            currentAssignments.Select(a => a.Id).ToList(), newAssignment, $"Điều chuyển sang bãi {targetLot.Name}", cancellationToken);
+        if (!moved)
+        {
+            // The person's assignments changed after the ownership check; asking the caller to retry is safer than guessing
+            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.StaffAlreadyAssigned);
+        }
 
         // 3. Bắn SignalR thông báo điều chuyển nóng (Live Transfer) tới nhân viên
         var notification = new StaffAssignmentNotificationDto
@@ -248,22 +270,13 @@ public class StaffAssignmentsController : ApiControllerBase
         await _hubContext.Clients.Group($"staff_{request.StaffUserId}").StaffAssignmentChanged(notification);
         await _hubContext.Clients.All.StaffAssignmentChanged(notification);
 
-        return Ok(ApiResponse<StaffAssignmentDto>.Ok(new StaffAssignmentDto
-        {
-            Id = newAssignment.Id,
-            StaffUserId = newAssignment.StaffUserId,
-            ParkingLotId = newAssignment.ParkingLotId,
-            LotName = targetLot.Name,
-            LotCode = targetLot.Code,
-            AssignedFrom = newAssignment.AssignedFrom,
-            IsActive = newAssignment.IsActive,
-            AssignedBy = newAssignment.AssignedBy,
-            Note = newAssignment.Note
-        }, $"Đã điều chuyển nhân viên sang bãi '{targetLot.Name}' thành công."));
+        newAssignment.SetParkingLot(targetLot);
+        return Ok(ApiResponse<StaffAssignmentDto>.Ok(ToDto(newAssignment), $"Đã điều chuyển nhân viên sang bãi '{targetLot.Name}' thành công."));
     }
 
     /// <summary>
     /// Revokes an active staff assignment, transitioning the staff member to unassigned status and notifying via SignalR.
+    /// A Manager may only revoke assignments at lots assigned to them (403).
     /// </summary>
     /// <param name="id">The unique identifier of the assignment to revoke.</param>
     /// <param name="request">Optional request containing the reason or note for revocation.</param>
@@ -283,6 +296,8 @@ public class StaffAssignmentsController : ApiControllerBase
             throw new NotFoundException(CommonErrorCodes.NotFound, "id", "Không tìm thấy thông tin phân công.");
 
         }
+
+        await EnsureCanManageAsync(GetLotCaller(), assignment.ParkingLotId, cancellationToken);
 
         var now = DateTimeOffset.UtcNow;
         assignment.Deactivate(now, request?.Note ?? "Quản trị viên thu hồi phân công bãi trực");
@@ -306,6 +321,28 @@ public class StaffAssignmentsController : ApiControllerBase
         return Ok(ApiResponse<object>.Ok(null!, "Đã thu hồi phân công bãi trực thành công."));
     }
 
+    private async Task EnsureCanManageAsync(LotCaller caller, Guid lotId, CancellationToken cancellationToken)
+    {
+        if (!await _lotAccess.CanManageAsync(caller, lotId, cancellationToken))
+        {
+            throw new ForbiddenException(ParkingLotMessages.Forbidden);
+        }
+    }
+
+    private static StaffAssignmentDto ToDto(StaffAssignment a) => new()
+    {
+        Id = a.Id,
+        StaffUserId = a.StaffUserId,
+        ParkingLotId = a.ParkingLotId,
+        LotName = a.ParkingLot?.Name ?? string.Empty,
+        LotCode = a.ParkingLot?.Code ?? string.Empty,
+        AssignedFrom = a.AssignedFrom,
+        AssignedTo = a.AssignedTo,
+        IsActive = a.IsActive,
+        AssignedBy = a.AssignedBy,
+        Note = a.Note
+    };
+
     /// <summary>
     /// Extracts the authenticated user's unique identifier from the current HttpContext claims.
     /// </summary>
@@ -314,15 +351,6 @@ public class StaffAssignmentsController : ApiControllerBase
     {
         var raw = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         return Guid.TryParse(raw, out var guid) ? guid : null;
-    }
-
-    /// <summary>
-    /// Extracts the role claim of the current authenticated user.
-    /// </summary>
-    /// <returns>The role string if present, otherwise null.</returns>
-    private string? GetCurrentUserRole()
-    {
-        return User.FindFirstValue(ClaimTypes.Role) ?? User.FindFirstValue("role");
     }
 }
 

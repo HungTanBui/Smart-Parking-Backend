@@ -72,7 +72,8 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             Address = lot.Address,
             TotalSlots = totalSlots,
             AvailableSlots = availableSlots,
-            IsActive = lot.IsActive
+            IsActive = lot.IsActive,
+            ManagerUserId = lot.ManagerId?.ToString() ?? string.Empty
         };
     }
 
@@ -546,7 +547,8 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 ParkingLotId = a.ParkingLotId.ToString(),
                 LotName = a.ParkingLot?.Name ?? string.Empty,
                 LotCode = a.ParkingLot?.Code ?? string.Empty,
-                AssignedFrom = a.AssignedFrom.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+                AssignedFrom = a.AssignedFrom.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                LotManagerUserId = a.ParkingLot?.ManagerId?.ToString() ?? string.Empty
             });
         }
 
@@ -617,7 +619,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
 
         try
         {
-            var command = new ConfirmReservationCommand(reservationId, null, IsStaffOrAdmin: true);
+            var command = new ConfirmReservationCommand(reservationId);
             var result = await _sender.Send(command, context.CancellationToken);
 
             var slot = await _slotRepository.GetByIdAsync(result.SlotId, context.CancellationToken);

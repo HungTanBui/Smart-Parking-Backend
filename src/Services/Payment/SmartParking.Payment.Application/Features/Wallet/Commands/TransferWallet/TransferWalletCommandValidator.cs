@@ -1,5 +1,6 @@
 using FluentValidation;
 using SmartParking.Payment.Application.Common.Constants;
+using SmartParking.Payment.Application.Common.Validation;
 
 namespace SmartParking.Payment.Application.Features.Wallet.Commands.TransferWallet;
 
@@ -21,7 +22,7 @@ public class TransferWalletCommandValidator : AbstractValidator<TransferWalletCo
         });
 
         RuleFor(x => x.Amount)
-            .GreaterThanOrEqualTo(10000m).WithMessage(PaymentMessages.InvalidTransferAmount);
+            .MustBeVndAmount(10000m, PaymentMessages.InvalidTransferAmount);
 
         RuleFor(x => x.Pin)
             .NotEmpty().WithMessage("Mã PIN ví không được để trống.")

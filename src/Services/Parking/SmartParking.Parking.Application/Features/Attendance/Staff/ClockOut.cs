@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.Features.Shifts;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -57,6 +58,7 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
     private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ClockOutHandler> _logger;
+    private readonly LotAccess _lotAccess;
 
     /// <summary>
     /// Initializes the clock-out handler.
@@ -70,6 +72,7 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
     /// <param name="unitOfWork">The persistence unit of work.</param>
     /// <param name="timeProvider">The server time provider.</param>
     /// <param name="logger">The handler logger.</param>
+    /// <param name="lotAccess">Checks that the staff member is still on duty at the lot.</param>
     public ClockOutHandler(
         IShiftAssignmentRepository assignments,
         IAttendanceRepository attendances,
@@ -79,7 +82,8 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
         AttendanceSettings settings,
         IUnitOfWork unitOfWork,
         TimeProvider timeProvider,
-        ILogger<ClockOutHandler> logger)
+        ILogger<ClockOutHandler> logger,
+        LotAccess lotAccess)
     {
         _assignments = assignments;
         _attendances = attendances;
@@ -90,6 +94,7 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
         _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
         _logger = logger;
+        _lotAccess = lotAccess;
     }
 
     /// <summary>
@@ -101,6 +106,7 @@ public sealed class ClockOutHandler : IRequestHandler<ClockOutCommand, Assignmen
     public async Task<AssignmentDto> Handle(ClockOutCommand request, CancellationToken cancellationToken)
     {
         var assignment = await GetOwnedAssignmentAsync(request, cancellationToken);
+        await StaffAttendanceSupport.EnsureOnDutyAsync(_lotAccess, assignment, cancellationToken);
         var attendance = await _attendances.GetByAssignmentIdAsync(assignment.Id, cancellationToken);
         if (attendance?.ClockInAt == null)
         {

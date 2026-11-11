@@ -7,6 +7,7 @@ using SmartParking.Payment.Application.Features.Payments.Queries.GetPayosPayment
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Payment.Tests.UnitTests.TestDoubles;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -29,6 +30,7 @@ public class GetPayosPaymentByOrderCodeHandlerTests
             _paymentRepoMock.Object,
             _unitOfWorkMock.Object,
             _payosServiceMock.Object,
+            CompletionServiceFactory.Create(_paymentRepoMock, _unitOfWorkMock),
             _loggerMock.Object);
     }
 
@@ -37,11 +39,13 @@ public class GetPayosPaymentByOrderCodeHandlerTests
     {
         // Arrange
         const long orderCode = 1730000000003;
+        var ownerId = Guid.NewGuid();
         var transaction = PaymentTransaction.Create(
             transactionReference: orderCode.ToString(),
             amount: 35000,
             orderInfo: "Do xe",
-            paymentMethod: PaymentMethod.PayOs);
+            paymentMethod: PaymentMethod.PayOs,
+            userId: ownerId);
 
         _paymentRepoMock.Setup(x => x.GetByReferenceAsync(orderCode.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(transaction);
@@ -61,7 +65,7 @@ public class GetPayosPaymentByOrderCodeHandlerTests
             .ReturnsAsync(payosInfo);
 
         // Act
-        var result = await _handler.Handle(new GetPayosPaymentByOrderCodeQuery(orderCode), CancellationToken.None);
+        var result = await _handler.Handle(new GetPayosPaymentByOrderCodeQuery(orderCode, ownerId, false), CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();
@@ -79,7 +83,7 @@ public class GetPayosPaymentByOrderCodeHandlerTests
             .ReturnsAsync((PaymentTransaction?)null);
 
         // Act
-        var result = await _handler.Handle(new GetPayosPaymentByOrderCodeQuery(orderCode), CancellationToken.None);
+        var result = await _handler.Handle(new GetPayosPaymentByOrderCodeQuery(orderCode, Guid.NewGuid(), false), CancellationToken.None);
 
         // Assert
         result.Should().BeNull();

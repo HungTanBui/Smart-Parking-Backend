@@ -9,6 +9,7 @@ namespace SmartParking.Payment.Tests.UnitTests.Application;
 
 public class GetDebtPaymentBySessionHandlerTests
 {
+    private static readonly Guid OwnerId = Guid.NewGuid();
     private readonly Mock<IPaymentRepository> _paymentRepoMock;
     private readonly GetDebtPaymentBySessionHandler _handler;
 
@@ -29,14 +30,15 @@ public class GetDebtPaymentBySessionHandlerTests
             orderInfo: "Thanh toan no",
             paymentMethod: PaymentMethod.PayOs,
             paymentType: PaymentType.DebtSettlement,
-            orderReferenceId: sessionId);
+            orderReferenceId: sessionId,
+            userId: OwnerId);
 
         _paymentRepoMock
             .Setup(x => x.GetLatestByOrderReferenceIdAndTypeAsync(sessionId, PaymentType.DebtSettlement, It.IsAny<CancellationToken>()))
             .ReturnsAsync(transaction);
 
         // Act
-        var result = await _handler.Handle(new GetDebtPaymentBySessionQuery(sessionId), CancellationToken.None);
+        var result = await _handler.Handle(new GetDebtPaymentBySessionQuery(sessionId, OwnerId, false), CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();
@@ -54,7 +56,7 @@ public class GetDebtPaymentBySessionHandlerTests
             .ReturnsAsync((PaymentTransaction?)null);
 
         // Act
-        var result = await _handler.Handle(new GetDebtPaymentBySessionQuery("SES-NONEXISTENT"), CancellationToken.None);
+        var result = await _handler.Handle(new GetDebtPaymentBySessionQuery("SES-NONEXISTENT", OwnerId, false), CancellationToken.None);
 
         // Assert
         result.Should().BeNull();
@@ -67,7 +69,7 @@ public class GetDebtPaymentBySessionHandlerTests
     public async Task Handle_WhenSessionIdEmpty_ShouldReturnNull(string? invalidSessionId)
     {
         // Act
-        var result = await _handler.Handle(new GetDebtPaymentBySessionQuery(invalidSessionId!), CancellationToken.None);
+        var result = await _handler.Handle(new GetDebtPaymentBySessionQuery(invalidSessionId!, OwnerId, false), CancellationToken.None);
 
         // Assert
         result.Should().BeNull();

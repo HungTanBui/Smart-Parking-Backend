@@ -236,12 +236,19 @@ using (var scope = app.Services.CreateScope())
         var dbContext = services.GetRequiredService<IdentityDbContext>();
         await dbContext.Database.MigrateAsync();
         await IdentityDataSeeder.SeedAsync(dbContext, configuration);
-        if (DemoAccounts.IsEnabled(configuration[DemoAccounts.EnabledKey], app.Environment.IsDevelopment()))
+        if (DemoAccounts.IsEnabled(configuration[DemoAccounts.EnabledKey]))
         {
-            var demoPassword = configuration[DemoAccounts.PasswordKey];
-            var added = await DemoAccountSeeder.SeedAsync(
-                dbContext, string.IsNullOrWhiteSpace(demoPassword) ? DemoAccounts.DefaultPassword : demoPassword);
-            logger.LogInformation("Demo accounts seeded: {Count} new.", added);
+            var demoPassword = DemoAccounts.ResolvePassword(configuration[DemoAccounts.PasswordKey]);
+            if (demoPassword is null)
+            {
+                // No built-in fallback: a password written in the code would be public
+                logger.LogWarning("DEMO_DATA_ENABLED is true but DEMO_DATA_PASSWORD is empty; demo accounts were not seeded.");
+            }
+            else
+            {
+                var added = await DemoAccountSeeder.SeedAsync(dbContext, demoPassword);
+                logger.LogInformation("Demo accounts seeded: {Count} new.", added);
+            }
         }
         logger.LogInformation("Database migrated, roles and default admin seeded successfully.");
     }

@@ -72,6 +72,12 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public Task<bool> HasConfirmedReservationOverlappingAsync(Guid slotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default) =>
+        _context.Reservations.AnyAsync(r => r.SlotId == slotId &&
+                                            r.Status == ReservationStatus.Confirmed &&
+                                            r.StartTime < endUtc && r.EndTime > startUtc, cancellationToken);
+
+    /// <inheritdoc/>
     public async Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;

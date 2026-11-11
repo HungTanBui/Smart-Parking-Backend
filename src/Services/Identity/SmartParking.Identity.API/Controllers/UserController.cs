@@ -10,6 +10,7 @@ using SmartParking.Identity.Application.Features.Users.Commands.LinkVneid;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 using SmartParking.Identity.Application.Common.Exceptions;
+using SmartParking.Identity.Domain.Constants;
 
 namespace SmartParking.Identity.API.Controllers;
 
@@ -188,7 +189,9 @@ public class UserController : ApiControllerBase
     }
 
     /// <summary>
-    /// Update a specific staff member's profile information (full name, phone number, email) by an administrator or manager.
+    /// Update a specific staff member's profile information (full name, phone number) by an administrator or manager.
+    /// The target must have the Staff role; a Manager may only edit staff working at a lot that manager runs.
+    /// The email cannot be changed here: a different email returns 400 EMAIL_CHANGE_NOT_ALLOWED.
     /// </summary>
     /// <param name="userId">The unique identifier of the staff member to update.</param>
     /// <param name="request">The update profile request containing modified staff details.</param>
@@ -199,13 +202,20 @@ public class UserController : ApiControllerBase
     [ProducesResponseType(typeof(ApiResponse<UserProfileResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateStaffProfile(
         Guid userId,
         [FromBody] UpdateStaffProfileRequest request,
         CancellationToken cancellationToken)
     {
-        var isManager = User.IsInRole("Manager");
+        Guid? actingManagerUserId = null;
+        if (User.IsInRole(Roles.Manager))
+        {
+            actingManagerUserId = User.GetUserId()
+                ?? throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
+        }
+
         var command = new UpdateProfileCommand(
             userId,
             request.FullName,
@@ -214,7 +224,8 @@ public class UserController : ApiControllerBase
             false,
             null,
             request.Email,
-            RequiredRole: isManager ? "Staff" : null);
+            RequiredRole: Roles.Staff,
+            ActingManagerUserId: actingManagerUserId);
 
         var result = await _sender.Send(command, cancellationToken);
 

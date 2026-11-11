@@ -113,10 +113,10 @@ public class CommandValidatorsTests
         var valid = new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", null, Email: "john.doe@gmail.com");
         validator.TestValidate(valid).ShouldNotHaveAnyValidationErrors();
 
-        // Unsupported email domain rejected
-        validator.TestValidate(new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", null, Email: "john.doe@yahoo.com"))
-            .ShouldHaveValidationErrorFor(x => x.Email)
-            .WithErrorMessage(AuthMessages.EmailDomainNotSupported);
+        // Email is never changed by this command (the handler rejects a different one), so an existing
+        // seed address such as @spacein.local must not block editing the other fields.
+        validator.TestValidate(new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", null, Email: "demo.staff1@spacein.local"))
+            .ShouldNotHaveValidationErrorFor(x => x.Email);
 
         // Empty UserId
         validator.TestValidate(new UpdateProfileCommand(Guid.Empty, "John Doe", "0987654321", null))
