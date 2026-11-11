@@ -264,6 +264,16 @@ public class ReservationsController : ApiControllerBase
     public async Task<IActionResult> ConfirmPayment(Guid id, CancellationToken cancellationToken)
     {
         var result = await _sender.Send(new ConfirmReservationPaymentCommand(id, GetUserId()), cancellationToken);
+
+        // Broadcast real-time SignalR event to reflect confirmed reserved slot on maps
+        var slot = await _slotRepository.GetByIdAsync(result.SlotId, cancellationToken);
+        if (slot != null)
+        {
+            var slotDto = ParkingSlotDto.From(slot);
+            await _hubContext.Clients.Group($"floor_{slot.FloorId}").SlotStatusChanged(slotDto);
+            await _hubContext.Clients.All.SlotStatusChanged(slotDto);
+        }
+
         return Ok(ApiResponse<ReservationDto>.Ok(result));
     }
 }

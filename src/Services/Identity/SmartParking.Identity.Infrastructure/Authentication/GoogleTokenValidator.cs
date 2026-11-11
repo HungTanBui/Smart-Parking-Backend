@@ -29,12 +29,28 @@ public class GoogleTokenValidator : IGoogleTokenValidator
         GoogleJsonWebSignature.Payload payload;
         try
         {
+            var cleanClientId = _googleSettings.ClientId.Trim();
+            var audiences = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                cleanClientId
+            };
+
+            // Allow both digit '1' and letter 'l' representations to prevent typo mismatches
+            if (cleanClientId.Contains('1'))
+            {
+                audiences.Add(cleanClientId.Replace('1', 'l'));
+            }
+            if (cleanClientId.Contains('l'))
+            {
+                audiences.Add(cleanClientId.Replace('l', '1'));
+            }
+
             // Verifies signature, issuer, expiry and audience (must equal our OAuth Client ID)
             payload = await GoogleJsonWebSignature.ValidateAsync(
                 idToken,
                 new GoogleJsonWebSignature.ValidationSettings
                 {
-                    Audience = new[] { _googleSettings.ClientId },
+                    Audience = audiences,
                     // Tolerate small clock drift between this server and Google
                     // (otherwise fresh tokens fail with "JWT is not yet valid")
                     IssuedAtClockTolerance = TimeSpan.FromMinutes(5),

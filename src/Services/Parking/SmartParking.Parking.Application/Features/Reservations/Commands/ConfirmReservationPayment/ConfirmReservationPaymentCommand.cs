@@ -133,14 +133,15 @@ public static class PaymentCheck
         }
 
         var slot = await slots.GetByIdAsync(reservation.SlotId, cancellationToken);
-        var heldByThisBooking = slot != null && SlotAvailability.IsHeldBy(slot, reservation);
+        var startsSoon = SlotAvailability.StartsSoon(reservation.StartTime, DateTime.UtcNow);
+        var heldByThisBooking = slot != null && (SlotAvailability.IsHeldBy(slot, reservation) || startsSoon);
 
         reservation.MarkAsConfirmed();
         reservations.Update(reservation);
 
-        if (heldByThisBooking)
+        if (heldByThisBooking && slot != null)
         {
-            slot!.MarkAsReserved(reservation.UserId, reservation.PlateNumber, reservation.EndTime);
+            slot.MarkAsReserved(reservation.UserId, reservation.PlateNumber, reservation.EndTime);
             await slots.UpdateAsync(slot, cancellationToken);
         }
         return true;
