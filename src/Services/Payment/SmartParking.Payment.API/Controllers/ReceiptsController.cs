@@ -18,6 +18,7 @@ namespace SmartParking.Payment.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/payments")]
+[Authorize]
 public class ReceiptsController : ApiControllerBase
 {
     public ReceiptsController(ISender sender) : base(sender)
@@ -33,7 +34,6 @@ public class ReceiptsController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Issued or existing receipt DTO.</returns>
     [HttpPost("{paymentId:guid}/receipt")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PaymentReceiptDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
@@ -42,6 +42,8 @@ public class ReceiptsController : ApiControllerBase
         [FromBody] CreateReceiptRequest? request,
         CancellationToken cancellationToken)
     {
+        await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
+
         var actorId = GetUserId();
         var actorEmail = User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -71,7 +73,6 @@ public class ReceiptsController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Updated receipt DTO with Cancelled status.</returns>
     [HttpPost("{paymentId:guid}/receipt/cancel")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PaymentReceiptDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
@@ -80,6 +81,8 @@ public class ReceiptsController : ApiControllerBase
         [FromBody] CancelReceiptRequest request,
         CancellationToken cancellationToken)
     {
+        EnsureAdmin();
+
         var actorId = GetUserId();
         var actorEmail = User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -105,11 +108,12 @@ public class ReceiptsController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Receipt structured DTO.</returns>
     [HttpGet("{paymentId:guid}/receipt")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PaymentReceiptDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetReceipt(Guid paymentId, CancellationToken cancellationToken)
     {
+        await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
+
         var query = new GetReceiptByPaymentIdQuery(paymentId);
         var result = await Sender.Send(query, cancellationToken);
 
@@ -123,11 +127,12 @@ public class ReceiptsController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Semantic HTML receipt document.</returns>
     [HttpGet("{paymentId:guid}/receipt/html")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetReceiptHtml(Guid paymentId, CancellationToken cancellationToken)
     {
+        await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
+
         var actorId = GetUserId();
         var actorEmail = User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();

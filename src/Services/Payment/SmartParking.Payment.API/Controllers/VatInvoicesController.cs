@@ -19,6 +19,7 @@ namespace SmartParking.Payment.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/payments")]
+[Authorize]
 public class VatInvoicesController : ApiControllerBase
 {
     public VatInvoicesController(ISender sender) : base(sender)
@@ -34,7 +35,6 @@ public class VatInvoicesController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Created or existing VAT invoice details.</returns>
     [HttpPost("{paymentId:guid}/vat-invoice")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<VatInvoiceDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
@@ -43,6 +43,8 @@ public class VatInvoicesController : ApiControllerBase
         [FromBody] CreateVatInvoiceRequest request,
         CancellationToken cancellationToken)
     {
+        await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
+
         var actorId = GetUserId();
         var actorEmail = User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -73,11 +75,12 @@ public class VatInvoicesController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>VAT invoice DTO.</returns>
     [HttpGet("{paymentId:guid}/vat-invoice")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<VatInvoiceDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetVatInvoice(Guid paymentId, CancellationToken cancellationToken)
     {
+        await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
+
         var query = new GetVatInvoiceByPaymentIdQuery(paymentId);
         var result = await Sender.Send(query, cancellationToken);
 
@@ -91,11 +94,12 @@ public class VatInvoicesController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>HTML representation of the electronic VAT invoice.</returns>
     [HttpGet("{paymentId:guid}/vat-invoice/html")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetVatInvoiceHtml(Guid paymentId, CancellationToken cancellationToken)
     {
+        await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
+
         var actorId = GetUserId();
         var actorEmail = User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -114,13 +118,15 @@ public class VatInvoicesController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Created audit log entry DTO.</returns>
     [HttpPost("invoices/audit-logs")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<InvoiceAuditLogDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> RecordInvoiceAudit(
         [FromBody] RecordInvoiceAuditRequest request,
         CancellationToken cancellationToken)
     {
+        // The audit trail is evidence; letting customers write or read it would defeat its purpose.
+        EnsureAdmin();
+
         var actorId = GetUserId();
         var actorEmail = User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -152,7 +158,6 @@ public class VatInvoicesController : ApiControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Paginated audit log entries.</returns>
     [HttpGet("invoices/audit-logs")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PagedInvoiceAuditLogsDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetInvoiceAuditLogs(
         [FromQuery] Guid? paymentId,
@@ -162,6 +167,8 @@ public class VatInvoicesController : ApiControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
+        EnsureAdmin();
+
         var query = new GetInvoiceAuditLogsQuery(paymentId, fromUtc, toUtc, page, pageSize);
         var result = await Sender.Send(query, cancellationToken);
 
