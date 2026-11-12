@@ -17,6 +17,9 @@ public class GetNotificationsQueryHandler : IRequestHandler<GetNotificationsQuer
     /// <summary>Largest page the server returns.</summary>
     public const int MaxPageSize = 50;
 
+    /// <summary>Largest page number accepted; beyond it (page - 1) * pageSize would overflow int.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
+
     private readonly INotificationRepository _repository;
 
     /// <summary>
@@ -33,7 +36,8 @@ public class GetNotificationsQueryHandler : IRequestHandler<GetNotificationsQuer
     /// <returns>The page.</returns>
     public async Task<PagedNotificationsDto> Handle(GetNotificationsQuery request, CancellationToken cancellationToken)
     {
-        var page = Math.Max(1, request.Page);
+        // Upper bound keeps (page - 1) * pageSize inside int; a huge page overflowed Skip into a 500
+        var page = Math.Clamp(request.Page, 1, MaxPage);
         var pageSize = Math.Clamp(request.PageSize, 1, MaxPageSize);
 
         var (items, total) = await _repository.GetPageAsync(request.UserId, request.UnreadOnly, page, pageSize, cancellationToken);
