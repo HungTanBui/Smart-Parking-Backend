@@ -93,6 +93,21 @@ public class UserScopedHandlerTests
     }
 
     [Fact]
+    public async Task GetNotifications_WhenPageIsHuge_ShouldClampInsteadOfOverflowing()
+    {
+        // Arrange
+        Add(_alice, "k1");
+
+        // Act
+        var page = await new GetNotificationsQueryHandler(_repo)
+            .Handle(new GetNotificationsQuery(_alice, false, int.MaxValue, 50), CancellationToken.None);
+
+        // Assert
+        page.Page.Should().Be(GetNotificationsQueryHandler.MaxPage);
+        page.Items.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Preferences_DefaultOnThenUpdate_ShouldPersistChoice()
     {
         // Arrange
