@@ -131,8 +131,8 @@ public class GetAttendanceSummaryHandler : IRequestHandler<GetAttendanceSummaryQ
 
                     if (attendance is { ClockInAt: { } clockIn, ClockOutAt: { } clockOut })
                     {
-                        workedMinutes += ShiftClock.WorkedMinutes(clockIn, clockOut, assignment.BreakMinutes);
-                        nightMinutes += ShiftClock.NightMinutes(clockIn, clockOut);
+                        workedMinutes += ShiftClock.PaidWorkedMinutes(assignment, clockIn, clockOut);
+                        nightMinutes += ShiftClock.PaidNightMinutes(assignment, clockIn, clockOut);
                     }
 
                     if (state.IsLate)

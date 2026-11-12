@@ -54,10 +54,10 @@ public sealed record AttendanceRowDto(
     {
         var state = ShiftClock.Evaluate(assignment, attendance, now);
         var workedMinutes = attendance is { ClockInAt: { } clockIn, ClockOutAt: { } clockOut }
-            ? ShiftClock.WorkedMinutes(clockIn, clockOut, assignment.BreakMinutes)
+            ? ShiftClock.PaidWorkedMinutes(assignment, clockIn, clockOut)
             : 0;
         var nightMinutes = attendance is { ClockInAt: { } inAt, ClockOutAt: { } outAt }
-            ? ShiftClock.NightMinutes(inAt, outAt)
+            ? ShiftClock.PaidNightMinutes(assignment, inAt, outAt)
             : 0;
 
         return new AttendanceRowDto(

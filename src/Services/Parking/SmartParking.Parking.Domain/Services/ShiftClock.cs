@@ -85,6 +85,47 @@ public static class ShiftClock
     }
 
     /// <summary>
+    /// The paid part of a shift: clock-in to clock-out cut to the scheduled shift hours. Coming in early or staying late
+    /// is not paid time (overtime needs its own approval), so it counts neither as worked nor as night minutes.
+    /// </summary>
+    public static (DateTimeOffset From, DateTimeOffset To) PaidWindow(ShiftAssignment assignment, DateTimeOffset clockIn, DateTimeOffset clockOut)
+    {
+        var from = clockIn > assignment.StartsAt ? clockIn : assignment.StartsAt;
+        var to = clockOut < assignment.EndsAt ? clockOut : assignment.EndsAt;
+        return (from, to < from ? from : to);
+    }
+
+    /// <summary>Paid worked minutes inside the shift hours, minus the part of the fixed break that falls inside them.</summary>
+    public static int PaidWorkedMinutes(ShiftAssignment assignment, DateTimeOffset clockIn, DateTimeOffset clockOut)
+    {
+        var (from, to) = PaidWindow(assignment, clockIn, clockOut);
+        var minutes = (int)(to - from).TotalMinutes;
+        if (assignment.BreakStartsAt is { } breakStart)
+        {
+            var breakEnd = breakStart.AddMinutes(assignment.BreakMinutes);
+            var overlapFrom = from > breakStart ? from : breakStart;
+            var overlapTo = to < breakEnd ? to : breakEnd;
+            if (overlapTo > overlapFrom)
+            {
+                minutes -= (int)(overlapTo - overlapFrom).TotalMinutes;
+            }
+        }
+        else
+        {
+            minutes -= assignment.BreakMinutes;
+        }
+
+        return Math.Max(0, minutes);
+    }
+
+    /// <summary>Night minutes (22:00–06:00) inside the paid part of the shift.</summary>
+    public static int PaidNightMinutes(ShiftAssignment assignment, DateTimeOffset clockIn, DateTimeOffset clockOut)
+    {
+        var (from, to) = PaidWindow(assignment, clockIn, clockOut);
+        return NightMinutes(from, to);
+    }
+
+    /// <summary>
     /// Calculates paid whole minutes between clock-in and clock-out.
     /// </summary>
     /// <param name="clockIn">The clock-in timestamp.</param>

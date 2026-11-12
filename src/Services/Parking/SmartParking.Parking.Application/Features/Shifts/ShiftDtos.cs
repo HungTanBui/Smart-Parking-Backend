@@ -106,10 +106,10 @@ public sealed record AssignmentDto(
     public static AttendanceSummaryDto SummaryOf(ShiftAssignment assignment, Attendance attendance)
     {
         var worked = attendance is { ClockInAt: { } clockIn, ClockOutAt: { } clockOut }
-            ? ShiftClock.WorkedMinutes(clockIn, clockOut, assignment.BreakMinutes)
+            ? ShiftClock.PaidWorkedMinutes(assignment, clockIn, clockOut)
             : 0;
         var night = attendance is { ClockInAt: { } inAt, ClockOutAt: { } outAt }
-            ? ShiftClock.NightMinutes(inAt, outAt)
+            ? ShiftClock.PaidNightMinutes(assignment, inAt, outAt)
             : 0;
         return new AttendanceSummaryDto(
             attendance.ClockInAt?.UtcDateTime,
