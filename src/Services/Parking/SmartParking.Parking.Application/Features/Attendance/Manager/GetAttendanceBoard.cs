@@ -117,7 +117,10 @@ public class GetAttendanceBoardHandler : IRequestHandler<GetAttendanceBoardQuery
         var staffIds = assignments.Select(a => a.StaffUserId).Distinct().ToList();
         var directory = await _directory.GetByIdsAsync(staffIds, cancellationToken);
 
+        // Started shifts first, newest on top (today's records to review land on page 1); upcoming shifts after, soonest first.
         var rows = assignments
+            .OrderBy(a => a.StartsAt > now)
+            .ThenBy(a => a.StartsAt > now ? a.StartsAt.Ticks : -a.StartsAt.Ticks)
             .Select(assignment =>
             {
                 attendanceByAssignmentId.TryGetValue(assignment.Id, out var attendance);
