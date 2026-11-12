@@ -25,6 +25,7 @@ public record VehicleResponse(
     bool HasImage,
     string? ImageUrl,
     string AccessRole,
+    string? SharedBy,
     DateTime? CreatedAt,
     DateTime? UpdatedAt)
 {
@@ -45,6 +46,7 @@ public record VehicleResponse(
         dto.HasImage,
         dto.HasImage ? $"{RoutePrefix}/{dto.Id}/image" : null,
         dto.AccessRole,
+        dto.SharedBy,
         dto.CreatedAt,
         dto.UpdatedAt);
 }
@@ -56,3 +58,46 @@ public record CertificateOcrResponse(
     string? VehicleColor,
     IReadOnlyList<string> NeedsReview
 );
+
+/// <summary>
+/// Pre-check verification details for a prospective recipient user.
+/// </summary>
+/// <param name="UserId">User identifier in Identity database.</param>
+/// <param name="Email">Registered email address.</param>
+/// <param name="FullName">Registered full name.</param>
+/// <param name="Role">Account role (must be "User").</param>
+public record CheckRecipientResponse(
+    Guid UserId,
+    string Email,
+    string FullName,
+    string Role)
+{
+    public static CheckRecipientResponse From(CheckRecipientDto dto) => new(
+        dto.UserId,
+        dto.Email,
+        dto.FullName,
+        dto.Role);
+}
+
+/// <summary>
+/// Simplified vehicle access share response (BR-VEH-03).
+/// </summary>
+/// <param name="Id">Unique identifier of the share record.</param>
+/// <param name="RecipientEmail">Recipient's registered email address.</param>
+/// <param name="RecipientName">Recipient's custom display name or nickname.</param>
+/// <param name="Status">Access status (Active, Revoked).</param>
+/// <param name="CreatedAt">Date and time when access was granted.</param>
+public record VehicleShareResponse(
+    Guid Id,
+    string RecipientEmail,
+    string? RecipientName,
+    string Status,
+    DateTime CreatedAt)
+{
+    public static VehicleShareResponse From(VehicleShareDto dto) => new(
+        dto.Id,
+        dto.RecipientEmail,
+        dto.RecipientName,
+        dto.Status,
+        dto.CreatedAt);
+}

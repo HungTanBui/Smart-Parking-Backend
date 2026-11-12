@@ -1,4 +1,4 @@
-﻿services:
+services:
   # ============ API GATEWAY ============
   api-gateway:
     build:
@@ -124,9 +124,13 @@
       - SupabaseSettings__Url=${SUPABASE_URL}
       - SupabaseSettings__ServiceRoleKey=${SUPABASE_SERVICE_ROLE_KEY}
       - SupabaseSettings__VehicleBucket=${SUPABASE_VEHICLE_BUCKET}
+      - GrpcServices__IdentityUrl=http://identity-service:5101
+      - GrpcServices__NotificationUrl=http://notification-service:5109
     depends_on:
       - sqlserver
       - redis
+      - identity-service
+      - notification-service
     networks:
       - smartparking-net
 

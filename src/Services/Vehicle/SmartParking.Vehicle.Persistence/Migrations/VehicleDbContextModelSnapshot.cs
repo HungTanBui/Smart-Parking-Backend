@@ -163,6 +163,57 @@ namespace SmartParking.Vehicle.Infrastructure.Persistence.Migrations
                     b.ToTable("VehicleRegistrationCertificates", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Vehicle.Domain.Entities.VehicleShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("AcceptedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RecipientEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("RecipientName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("SharedWithUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientEmail");
+
+                    b.HasIndex("SharedWithUserId");
+
+                    b.HasIndex("VehicleId");
+
+                    b.HasIndex("VehicleId", "RecipientEmail")
+                        .IsUnique()
+                        .HasFilter("[Status] = 1");
+
+                    b.ToTable("VehicleShares", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Vehicle.Domain.Entities.VehicleRegistrationCertificate", b =>
                 {
                     b.HasOne("SmartParking.Vehicle.Domain.Entities.Vehicle", "Vehicle")
@@ -173,9 +224,22 @@ namespace SmartParking.Vehicle.Infrastructure.Persistence.Migrations
                     b.Navigation("Vehicle");
                 });
 
+            modelBuilder.Entity("SmartParking.Vehicle.Domain.Entities.VehicleShare", b =>
+                {
+                    b.HasOne("SmartParking.Vehicle.Domain.Entities.Vehicle", "Vehicle")
+                        .WithMany("Shares")
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Vehicle");
+                });
+
             modelBuilder.Entity("SmartParking.Vehicle.Domain.Entities.Vehicle", b =>
                 {
                     b.Navigation("Certificates");
+
+                    b.Navigation("Shares");
                 });
 #pragma warning restore 612, 618
         }

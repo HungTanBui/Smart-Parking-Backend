@@ -5,6 +5,7 @@
     <ProjectReference Include="..\SmartParking.Vehicle.Domain\SmartParking.Vehicle.Domain.csproj" />
     <ProjectReference Include="..\SmartParking.Vehicle.Persistence\SmartParking.Vehicle.Persistence.csproj" />
     <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Grpc\SmartParking.Shared.Grpc.csproj" />
   </ItemGroup>
 
   <ItemGroup>

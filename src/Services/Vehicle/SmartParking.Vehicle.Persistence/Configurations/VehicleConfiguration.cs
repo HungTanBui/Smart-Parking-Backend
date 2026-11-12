@@ -79,5 +79,10 @@ public class VehicleConfiguration : IEntityTypeConfiguration<Domain.Entities.Veh
             .WithOne(c => c.Vehicle)
             .HasForeignKey(c => c.VehicleId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        entity.HasMany(v => v.Shares)
+            .WithOne(s => s.Vehicle)
+            .HasForeignKey(s => s.VehicleId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

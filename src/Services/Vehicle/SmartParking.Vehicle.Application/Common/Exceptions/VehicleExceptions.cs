@@ -48,6 +48,12 @@ public sealed class UnauthorizedException(string message, string errorCode = Com
     public override ErrorKind Kind => ErrorKind.Unauthorized;
 }
 
+/// <summary>The caller is authenticated but forbidden from performing this action (HTTP 403).</summary>
+public sealed class ForbiddenException(string message, string errorCode = CommonErrorCodes.Forbidden) : VehicleException(message, errorCode)
+{
+    public override ErrorKind Kind => ErrorKind.Forbidden;
+}
+
 /// <summary>A dependency such as image storage or OCR cannot be reached (HTTP 500).</summary>
 public sealed class ServiceUnavailableException(string message, string errorCode = CommonErrorCodes.ServiceUnavailable) : VehicleException(message, errorCode)
 {

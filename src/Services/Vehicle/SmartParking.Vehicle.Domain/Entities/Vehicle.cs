@@ -56,6 +56,9 @@ public class Vehicle
     private readonly List<VehicleRegistrationCertificate> _certificates = new();
     public IReadOnlyCollection<VehicleRegistrationCertificate> Certificates => _certificates.AsReadOnly();
 
+    private readonly List<VehicleShare> _shares = new();
+    public IReadOnlyCollection<VehicleShare> Shares => _shares.AsReadOnly();
+
     private Vehicle() { } // EF Core
 
     public static Vehicle Create(

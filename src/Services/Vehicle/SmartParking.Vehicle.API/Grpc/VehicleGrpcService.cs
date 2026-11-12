@@ -8,11 +8,16 @@ namespace SmartParking.Vehicle.API.Grpc;
 public class VehicleGrpcService : VehicleGrpc.VehicleGrpcBase
 {
     private readonly IVehicleRepository _vehicleRepository;
+    private readonly IVehicleShareRepository _shareRepository;
     private readonly ILogger<VehicleGrpcService> _logger;
 
-    public VehicleGrpcService(IVehicleRepository vehicleRepository, ILogger<VehicleGrpcService> logger)
+    public VehicleGrpcService(
+        IVehicleRepository vehicleRepository,
+        IVehicleShareRepository shareRepository,
+        ILogger<VehicleGrpcService> logger)
     {
         _vehicleRepository = vehicleRepository;
+        _shareRepository = shareRepository;
         _logger = logger;
     }
 
@@ -82,19 +87,31 @@ public class VehicleGrpcService : VehicleGrpc.VehicleGrpcBase
             };
         }
 
-        if (!Guid.TryParse(request.UserId, out var expectedUserId) || vehicle.UserId != expectedUserId)
+        if (!Guid.TryParse(request.UserId, out var expectedUserId))
         {
             return new ValidateVehicleOwnershipResponse
             {
                 IsOwner = false,
-                Message = "Phương tiện này không thuộc sở hữu của người dùng chỉ định."
+                Message = "ID người dùng không hợp lệ."
+            };
+        }
+
+        var isOwner = vehicle.UserId == expectedUserId;
+        var isShared = !isOwner && await _shareRepository.HasActiveShareAsync(vehicle.Id, expectedUserId, context.CancellationToken);
+
+        if (!isOwner && !isShared)
+        {
+            return new ValidateVehicleOwnershipResponse
+            {
+                IsOwner = false,
+                Message = "Phương tiện này không thuộc quyền sở hữu hoặc chia sẻ của người dùng chỉ định."
             };
         }
 
         return new ValidateVehicleOwnershipResponse
         {
             IsOwner = true,
-            Message = "Xác thực sở hữu phương tiện thành công."
+            Message = isOwner ? "Xác thực sở hữu phương tiện thành công." : "Xác thực quyền sử dụng xe được chia sẻ thành công."
         };
     }
 }

@@ -1,6 +1,6 @@
 [
   {
-    "Name": "New Profile",
+    "Name": "SpaceIn",
     "Projects": [
       {
         "Path": "src\\ApiGateway\\SmartParking.ApiGateway\\SmartParking.ApiGateway.csproj",
@@ -28,6 +28,10 @@
       },
       {
         "Path": "src\\Services\\Notification\\SmartParking.Notification.API\\SmartParking.Notification.API.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Booking\\SmartParking.Booking.API\\SmartParking.Booking.API.csproj",
         "Action": "Start"
       }
     ]

@@ -79,6 +79,38 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
     }
 
     /// <summary>
+    /// Looks up a registered user by email for vehicle access sharing (BR-VEH-03).
+    /// Returns 404 NotFound if the user does not exist in Identity database.
+    /// </summary>
+    /// <param name="request">The gRPC request containing target email.</param>
+    /// <param name="context">The server call context.</param>
+    /// <returns>The user details.</returns>
+    public override async Task<GetUserByIdResponse> GetUserByEmail(GetUserByEmailRequest request, ServerCallContext context)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "email must not be empty."));
+        }
+
+        var user = await _sender.Send(new GetUserByEmailQuery(request.Email.Trim()), context.CancellationToken);
+        if (user == null)
+        {
+            _logger.LogInformation("gRPC GetUserByEmail: email {Email} not found", request.Email);
+            throw new RpcException(new Status(StatusCode.NotFound, $"User with email '{request.Email}' not found."));
+        }
+
+        return new GetUserByIdResponse
+        {
+            UserId = user.UserId.ToString(),
+            Email = user.Email,
+            FullName = user.FullName,
+            PhoneNumber = user.PhoneNumber ?? string.Empty,
+            IsActive = user.IsActive,
+            Role = user.Role
+        };
+    }
+
+    /// <summary>
     /// Lists every Staff account that is not locked (name and phone only, no email), sorted by name.
     /// Parking uses it to offer lot owners the staff they can assign.
     /// </summary>
