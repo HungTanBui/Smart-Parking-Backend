@@ -5,6 +5,7 @@ using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Shared.Contracts.Events.Payment;
 
 namespace SmartParking.Payment.Application.Common.Services;
 
@@ -18,27 +19,25 @@ public class PaymentCompletionService : IPaymentCompletionService
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISender _sender;
     private readonly ILogger<PaymentCompletionService> _logger;
+    private readonly IPaymentEventPublisher? _eventPublisher;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PaymentCompletionService"/> class.
     /// </summary>
-    /// <param name="paymentRepository">The payment repository.</param>
-    /// <param name="walletRepository">The wallet repository.</param>
-    /// <param name="unitOfWork">The unit of work.</param>
-    /// <param name="sender">MediatR sender used to issue the receipt.</param>
-    /// <param name="logger">The logger.</param>
     public PaymentCompletionService(
         IPaymentRepository paymentRepository,
         IWalletRepository walletRepository,
         IUnitOfWork unitOfWork,
         ISender sender,
-        ILogger<PaymentCompletionService> logger)
+        ILogger<PaymentCompletionService> logger,
+        IPaymentEventPublisher? eventPublisher = null)
     {
         _paymentRepository = paymentRepository;
         _walletRepository = walletRepository;
         _unitOfWork = unitOfWork;
         _sender = sender;
         _logger = logger;
+        _eventPublisher = eventPublisher;
     }
 
     /// <inheritdoc />
@@ -72,6 +71,21 @@ public class PaymentCompletionService : IPaymentCompletionService
         _logger.LogInformation(
             "Payment {PaymentId} ({Reference}) completed. Amount: {Amount}",
             transaction.Id, transaction.TransactionReference, transaction.Amount);
+
+        if (_eventPublisher != null)
+        {
+            await _eventPublisher.PublishPaymentSucceededAsync(
+                new PaymentSucceededEvent(
+                    PaymentId: transaction.Id,
+                    TransactionReference: transaction.TransactionReference,
+                    OrderReferenceId: transaction.OrderReferenceId,
+                    UserId: transaction.UserId,
+                    Amount: transaction.Amount,
+                    PaymentMethod: transaction.PaymentMethod.ToString(),
+                    PaymentType: transaction.PaymentType.ToString(),
+                    PaidAtUtc: transaction.PayDate ?? DateTime.UtcNow),
+                cancellationToken);
+        }
 
         await IssueReceiptAsync(transaction, details.PayerName, cancellationToken);
         return true;

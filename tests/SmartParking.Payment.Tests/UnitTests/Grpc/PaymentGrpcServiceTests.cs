@@ -1,7 +1,10 @@
 using FluentAssertions;
 using Grpc.Core;
+using MediatR;
 using Moq;
 using SmartParking.Payment.API.Grpc;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -12,12 +15,14 @@ namespace SmartParking.Payment.Tests.UnitTests.Grpc;
 public class PaymentGrpcServiceTests
 {
     private readonly Mock<IPaymentRepository> _paymentRepoMock;
+    private readonly Mock<ISender> _senderMock;
     private readonly PaymentGrpcService _service;
 
     public PaymentGrpcServiceTests()
     {
         _paymentRepoMock = new Mock<IPaymentRepository>();
-        _service = new PaymentGrpcService(_paymentRepoMock.Object);
+        _senderMock = new Mock<ISender>();
+        _service = new PaymentGrpcService(_senderMock.Object);
     }
 
     [Fact]
@@ -42,8 +47,8 @@ public class PaymentGrpcServiceTests
         var request = new GetPaymentByBookingIdRequest { BookingId = "SESSION_123" };
         var context = new TestServerCallContext();
 
-        _paymentRepoMock.Setup(x => x.GetByOrderReferenceIdAsync("SESSION_123", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((PaymentTransaction?)null);
+        _senderMock.Setup(x => x.Send(It.Is<GetPaymentByBookingIdQuery>(q => q.BookingId == "SESSION_123"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PaymentByBookingResult?)null);
 
         // Act
         var act = async () => await _service.GetPaymentByBookingId(request, context);
@@ -67,6 +72,10 @@ public class PaymentGrpcServiceTests
         _paymentRepoMock.Setup(x => x.GetByOrderReferenceIdAsync("SESSION_456", It.IsAny<CancellationToken>()))
             .ReturnsAsync(transaction);
 
+        var handler = new GetPaymentByBookingIdHandler(_paymentRepoMock.Object);
+        _senderMock.Setup(x => x.Send(It.IsAny<GetPaymentByBookingIdQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetPaymentByBookingIdQuery q, CancellationToken ct) => handler.Handle(q, ct));
+
         var request = new GetPaymentByBookingIdRequest { BookingId = "SESSION_456" };
         var context = new TestServerCallContext();
 
@@ -88,6 +97,10 @@ public class PaymentGrpcServiceTests
         var transaction = PaymentTransaction.Create("TXN_STATUS_01", 20000m, "Test");
         _paymentRepoMock.Setup(x => x.GetByReferenceAsync("TXN_STATUS_01", It.IsAny<CancellationToken>()))
             .ReturnsAsync(transaction);
+
+        var handler = new GetPaymentStatusHandler(_paymentRepoMock.Object);
+        _senderMock.Setup(x => x.Send(It.IsAny<GetPaymentStatusQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetPaymentStatusQuery q, CancellationToken ct) => handler.Handle(q, ct));
 
         var request = new GetPaymentStatusRequest { PaymentId = "TXN_STATUS_01" };
         var context = new TestServerCallContext();

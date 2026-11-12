@@ -7,7 +7,6 @@ using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Infrastructure.ExternalServices.Vision;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Session.Infrastructure.Storage;
-using SmartParking.Session.Persistence;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Vehicle;
@@ -20,8 +19,6 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddSessionPersistence(configuration);
-
         // Vision AI Service HTTP Client (force IPv4 first so host.docker.internal works on Docker Desktop bridge networks)
         services.Configure<VisionServiceOptions>(
             configuration.GetSection(VisionServiceOptions.SectionName));

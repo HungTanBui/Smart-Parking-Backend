@@ -1,0 +1,638 @@
+using MediatR;
+using Microsoft.Extensions.Logging;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Pricing;
+using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Enums;
+using SmartParking.Parking.Domain.Interfaces;
+using SmartParking.Parking.Domain.ValueObjects;
+
+namespace SmartParking.Parking.Application.Features.Grpc;
+
+internal static class ParkingLotGrpcHelpers
+{
+    public static async Task<ParkingLot?> ResolveLotAsync(
+        IParkingLotRepository lotRepository,
+        string? lotIdOrCode,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(lotIdOrCode))
+        {
+            if (Guid.TryParse(lotIdOrCode.Trim(), out var lotGuid))
+            {
+                var lot = await lotRepository.GetByIdAsync(lotGuid, cancellationToken);
+                return lot ?? await lotRepository.GetSummaryAsync(lotGuid, cancellationToken);
+            }
+
+            return await lotRepository.GetByCodeAsync(lotIdOrCode.Trim(), cancellationToken);
+        }
+
+        var allLots = await lotRepository.GetAllAsync(cancellationToken);
+        return allLots.FirstOrDefault();
+    }
+
+    public static async Task<PricingTerms> GetEffectivePricingAsync(
+        ILotPricingRepository pricingRepository,
+        Guid lotId,
+        CancellationToken cancellationToken)
+    {
+        if (lotId == Guid.Empty)
+        {
+            return PricingTerms.Default;
+        }
+
+        var policy = await pricingRepository.GetEffectiveAsync(lotId, DateTime.UtcNow, cancellationToken);
+        return policy?.Terms ?? PricingTerms.Default;
+    }
+}
+
+public sealed record ParkingLotSummaryGrpcDto(
+    Guid ParkingLotId,
+    string Name,
+    string Address,
+    int TotalSlots,
+    int AvailableSlots,
+    bool IsActive,
+    Guid? ManagerUserId);
+
+public sealed record GetParkingLotSummaryForGrpcQuery(string ParkingLotIdOrCode) : IRequest<ParkingLotSummaryGrpcDto?>;
+
+public sealed class GetParkingLotSummaryForGrpcHandler
+    : IRequestHandler<GetParkingLotSummaryForGrpcQuery, ParkingLotSummaryGrpcDto?>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IParkingSlotRepository _slotRepository;
+
+    public GetParkingLotSummaryForGrpcHandler(
+        IParkingLotRepository lotRepository,
+        IParkingSlotRepository slotRepository)
+    {
+        _lotRepository = lotRepository;
+        _slotRepository = slotRepository;
+    }
+
+    public async Task<ParkingLotSummaryGrpcDto?> Handle(
+        GetParkingLotSummaryForGrpcQuery request,
+        CancellationToken cancellationToken)
+    {
+        var lot = await ParkingLotGrpcHelpers.ResolveLotAsync(_lotRepository, request.ParkingLotIdOrCode, cancellationToken);
+        if (lot == null)
+        {
+            return null;
+        }
+
+        var totalSlots = await _slotRepository.CountByLotAsync(lot.Id, cancellationToken);
+        var availableSlots = await _slotRepository.GetCountByStatusAsync(lot.Id, SlotStatus.Available, cancellationToken);
+
+        return new ParkingLotSummaryGrpcDto(
+            lot.Id,
+            lot.Name,
+            lot.Address,
+            totalSlots,
+            availableSlots,
+            lot.IsActive,
+            lot.ManagerId);
+    }
+}
+
+public sealed record CheckSlotAvailabilityGrpcResult(
+    bool IsAvailable,
+    Guid? ParkingLotId,
+    Guid? SlotId,
+    int FloorNumber,
+    string? SlotCode,
+    PricingTerms Pricing);
+
+public sealed record CheckSlotAvailabilityForGrpcQuery(
+    string ParkingLotIdOrCode,
+    string? PreferredSlotCode) : IRequest<CheckSlotAvailabilityGrpcResult?>;
+
+public sealed class CheckSlotAvailabilityForGrpcHandler
+    : IRequestHandler<CheckSlotAvailabilityForGrpcQuery, CheckSlotAvailabilityGrpcResult?>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IParkingSlotRepository _slotRepository;
+    private readonly ILotPricingRepository _pricingRepository;
+
+    public CheckSlotAvailabilityForGrpcHandler(
+        IParkingLotRepository lotRepository,
+        IParkingSlotRepository slotRepository,
+        ILotPricingRepository pricingRepository)
+    {
+        _lotRepository = lotRepository;
+        _slotRepository = slotRepository;
+        _pricingRepository = pricingRepository;
+    }
+
+    public async Task<CheckSlotAvailabilityGrpcResult?> Handle(
+        CheckSlotAvailabilityForGrpcQuery request,
+        CancellationToken cancellationToken)
+    {
+        var lot = await ParkingLotGrpcHelpers.ResolveLotAsync(_lotRepository, request.ParkingLotIdOrCode, cancellationToken);
+        if (lot == null)
+        {
+            return null;
+        }
+
+        var slots = (await _slotRepository.GetSlotsByLotAsync(lot.Id, cancellationToken)).ToList();
+        var availableSlot = !string.IsNullOrWhiteSpace(request.PreferredSlotCode)
+            ? slots.FirstOrDefault(s =>
+                s.SlotCode.Equals(request.PreferredSlotCode.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                s.Status == SlotStatus.Available)
+            : slots.FirstOrDefault(s => s.Status == SlotStatus.Available);
+
+        if (availableSlot == null && !string.IsNullOrWhiteSpace(request.PreferredSlotCode))
+        {
+            availableSlot = slots.FirstOrDefault(s => s.Status == SlotStatus.Available);
+        }
+
+        var pricing = await ParkingLotGrpcHelpers.GetEffectivePricingAsync(_pricingRepository, lot.Id, cancellationToken);
+
+        return availableSlot == null
+            ? new CheckSlotAvailabilityGrpcResult(false, lot.Id, null, 0, null, pricing)
+            : new CheckSlotAvailabilityGrpcResult(
+                true,
+                lot.Id,
+                availableSlot.Id,
+                availableSlot.Floor?.FloorNumber ?? 0,
+                availableSlot.SlotCode,
+                pricing);
+    }
+}
+
+public sealed record PrepareOccupySlotResult(
+    bool FoundSlot,
+    Guid? LotId,
+    string? SlotCodeToUse,
+    PricingTerms Pricing,
+    DynamicPricingDecision DynamicPricing);
+
+public sealed record PrepareOccupySlotQuery(
+    string ParkingLotIdOrCode,
+    string? RequestedSlotCode,
+    string? SessionId) : IRequest<PrepareOccupySlotResult>;
+
+public sealed class PrepareOccupySlotHandler : IRequestHandler<PrepareOccupySlotQuery, PrepareOccupySlotResult>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IParkingSlotRepository _slotRepository;
+    private readonly ILotPricingRepository _pricingRepository;
+    private readonly ILogger<PrepareOccupySlotHandler> _logger;
+
+    public PrepareOccupySlotHandler(
+        IParkingLotRepository lotRepository,
+        IParkingSlotRepository slotRepository,
+        ILotPricingRepository pricingRepository,
+        ILogger<PrepareOccupySlotHandler> logger)
+    {
+        _lotRepository = lotRepository;
+        _slotRepository = slotRepository;
+        _pricingRepository = pricingRepository;
+        _logger = logger;
+    }
+
+    public async Task<PrepareOccupySlotResult> Handle(PrepareOccupySlotQuery request, CancellationToken cancellationToken)
+    {
+        var lot = await ParkingLotGrpcHelpers.ResolveLotAsync(_lotRepository, request.ParkingLotIdOrCode, cancellationToken);
+        Guid? lotId = lot?.Id;
+
+        var slotCodeToUse = request.RequestedSlotCode?.Trim();
+        if (string.IsNullOrWhiteSpace(slotCodeToUse) && lot != null)
+        {
+            var slots = await _slotRepository.GetSlotsByLotAsync(lot.Id, cancellationToken);
+            slotCodeToUse = slots.FirstOrDefault(s => s.Status == SlotStatus.Available)?.SlotCode;
+        }
+
+        if (string.IsNullOrWhiteSpace(slotCodeToUse))
+        {
+            return new PrepareOccupySlotResult(false, lotId, null, PricingTerms.Default, DynamicPricingDecision.Standard);
+        }
+
+        var effectiveLotId = lot?.Id ?? Guid.Empty;
+        var pricing = await ParkingLotGrpcHelpers.GetEffectivePricingAsync(_pricingRepository, effectiveLotId, cancellationToken);
+        var dynamicPricing = await EvaluateDynamicPricingAsync(
+            effectiveLotId, lot?.OccupancySurgeActive ?? false, slotCodeToUse, pricing, request.SessionId, cancellationToken);
+
+        return new PrepareOccupySlotResult(true, lotId, slotCodeToUse, pricing, dynamicPricing);
+    }
+
+    private async Task<DynamicPricingDecision> EvaluateDynamicPricingAsync(
+        Guid lotId, bool wasNearlyFull, string slotCode, PricingTerms pricing, string? sessionId, CancellationToken cancellationToken)
+    {
+        if (lotId == Guid.Empty)
+        {
+            return DynamicPricingDecision.Standard;
+        }
+
+        try
+        {
+            var target = await _slotRepository.GetByCodeInLotAsync(lotId, slotCode, cancellationToken);
+            if (target?.Status == SlotStatus.Reserved && target.ReservedByUserId.HasValue)
+            {
+                _logger.LogInformation(
+                    "Dynamic pricing for session {SessionId} in lot {LotId}: x1.0 (booked slot {SlotCode}, price locked at booking)",
+                    sessionId, lotId, slotCode);
+                return DynamicPricingDecision.Standard;
+            }
+
+            var counts = (await _slotRepository.GetStatusCountsByLotsAsync([lotId], cancellationToken))?.GetValueOrDefault(lotId)
+                ?? LotSlotCounts.Empty;
+            var nearlyFull = await new OccupancySurgeTracker(_lotRepository, _slotRepository, _pricingRepository)
+                .RefreshAsync(lotId, wasNearlyFull, pricing, counts, cancellationToken);
+
+            var decision = DynamicPricingPolicy.Evaluate(pricing, DateTime.UtcNow, nearlyFull);
+            _logger.LogInformation(
+                "Dynamic pricing for session {SessionId} in lot {LotId}: x{Multiplier} ({Reason})",
+                sessionId, lotId, decision.Multiplier, decision.Reason);
+            return decision;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Dynamic pricing failed for lot {LotId}; the normal price applies.", lotId);
+            return DynamicPricingDecision.Standard;
+        }
+    }
+}
+
+public sealed record LotPricingGrpcResult(Guid ParkingLotId, bool HasTariff, PricingTerms Pricing);
+
+public sealed record GetLotPricingForGrpcQuery(Guid ParkingLotId) : IRequest<LotPricingGrpcResult?>;
+
+public sealed class GetLotPricingForGrpcHandler : IRequestHandler<GetLotPricingForGrpcQuery, LotPricingGrpcResult?>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly ILotPricingRepository _pricingRepository;
+
+    public GetLotPricingForGrpcHandler(
+        IParkingLotRepository lotRepository,
+        ILotPricingRepository pricingRepository)
+    {
+        _lotRepository = lotRepository;
+        _pricingRepository = pricingRepository;
+    }
+
+    public async Task<LotPricingGrpcResult?> Handle(GetLotPricingForGrpcQuery request, CancellationToken cancellationToken)
+    {
+        var lot = await _lotRepository.GetSummaryAsync(request.ParkingLotId, cancellationToken);
+        if (lot == null || !lot.IsActive)
+        {
+            return null;
+        }
+
+        var policy = await _pricingRepository.GetEffectiveAsync(lot.Id, DateTime.UtcNow, cancellationToken);
+        var pricing = policy?.Terms ?? PricingTerms.Default;
+        return new LotPricingGrpcResult(lot.Id, policy != null, pricing);
+    }
+}
+
+public sealed record CheckStaffLotAssignmentGrpcResult(bool IsAssigned, string Message, string LotName);
+
+public sealed record CheckStaffLotAssignmentForGrpcQuery(
+    Guid StaffUserId,
+    string ParkingLotIdOrCode) : IRequest<CheckStaffLotAssignmentGrpcResult>;
+
+public sealed class CheckStaffLotAssignmentForGrpcHandler
+    : IRequestHandler<CheckStaffLotAssignmentForGrpcQuery, CheckStaffLotAssignmentGrpcResult>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IStaffAssignmentRepository _staffAssignmentRepository;
+
+    public CheckStaffLotAssignmentForGrpcHandler(
+        IParkingLotRepository lotRepository,
+        IStaffAssignmentRepository staffAssignmentRepository)
+    {
+        _lotRepository = lotRepository;
+        _staffAssignmentRepository = staffAssignmentRepository;
+    }
+
+    public async Task<CheckStaffLotAssignmentGrpcResult> Handle(
+        CheckStaffLotAssignmentForGrpcQuery request,
+        CancellationToken cancellationToken)
+    {
+        var lot = await ParkingLotGrpcHelpers.ResolveLotAsync(_lotRepository, request.ParkingLotIdOrCode, cancellationToken);
+        if (lot == null)
+        {
+            return new CheckStaffLotAssignmentGrpcResult(false, ParkingLotMessages.LotNotFound, string.Empty);
+        }
+
+        var assignments = await _staffAssignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken);
+        var match = assignments.FirstOrDefault(a => a.ParkingLotId == lot.Id);
+
+        return match != null
+            ? new CheckStaffLotAssignmentGrpcResult(true, ParkingLotMessages.StaffAssignedToLot, lot.Name)
+            : new CheckStaffLotAssignmentGrpcResult(false, string.Format(ParkingLotMessages.StaffNotAssignedToLot, lot.Name, lot.Code), lot.Name);
+    }
+}
+
+public sealed record ActiveStaffAssignmentGrpcItem(
+    Guid AssignmentId,
+    Guid StaffUserId,
+    Guid ParkingLotId,
+    string LotName,
+    string LotCode,
+    DateTimeOffset AssignedFrom,
+    Guid? LotManagerUserId);
+
+public sealed record GetActiveStaffAssignmentsForGrpcQuery(
+    IReadOnlySet<Guid> StaffUserIds) : IRequest<List<ActiveStaffAssignmentGrpcItem>>;
+
+public sealed class GetActiveStaffAssignmentsForGrpcHandler
+    : IRequestHandler<GetActiveStaffAssignmentsForGrpcQuery, List<ActiveStaffAssignmentGrpcItem>>
+{
+    private readonly IStaffAssignmentRepository _staffAssignmentRepository;
+
+    public GetActiveStaffAssignmentsForGrpcHandler(IStaffAssignmentRepository staffAssignmentRepository)
+    {
+        _staffAssignmentRepository = staffAssignmentRepository;
+    }
+
+    public async Task<List<ActiveStaffAssignmentGrpcItem>> Handle(
+        GetActiveStaffAssignmentsForGrpcQuery request,
+        CancellationToken cancellationToken)
+    {
+        var assignments = await _staffAssignmentRepository.GetAllAssignmentsAsync(
+            parkingLotId: null,
+            staffUserId: null,
+            activeOnly: true,
+            ct: cancellationToken);
+
+        var items = new List<ActiveStaffAssignmentGrpcItem>();
+        foreach (var a in assignments)
+        {
+            if (request.StaffUserIds.Count > 0 && !request.StaffUserIds.Contains(a.StaffUserId))
+            {
+                continue;
+            }
+
+            items.Add(new ActiveStaffAssignmentGrpcItem(
+                a.Id,
+                a.StaffUserId,
+                a.ParkingLotId,
+                a.ParkingLot?.Name ?? string.Empty,
+                a.ParkingLot?.Code ?? string.Empty,
+                a.AssignedFrom,
+                a.ParkingLot?.ManagerId));
+        }
+
+        return items;
+    }
+}
+
+public sealed record BookableSlotGrpcResult(
+    bool Found,
+    bool IsBookable,
+    string Reason,
+    Guid SlotId,
+    string SlotCode,
+    Guid FloorId,
+    int FloorNumber,
+    Guid ZoneId,
+    string VehicleType,
+    string CurrentStatus,
+    Guid ParkingLotId,
+    string ParkingLotName);
+
+public sealed record GetBookableSlotForGrpcQuery(Guid SlotId, Guid? ParkingLotId) : IRequest<BookableSlotGrpcResult>;
+
+public sealed class GetBookableSlotForGrpcHandler : IRequestHandler<GetBookableSlotForGrpcQuery, BookableSlotGrpcResult>
+{
+    private readonly IParkingSlotRepository _slotRepository;
+    private readonly IParkingLotRepository _lotRepository;
+
+    public GetBookableSlotForGrpcHandler(
+        IParkingSlotRepository slotRepository,
+        IParkingLotRepository lotRepository)
+    {
+        _slotRepository = slotRepository;
+        _lotRepository = lotRepository;
+    }
+
+    public async Task<BookableSlotGrpcResult> Handle(GetBookableSlotForGrpcQuery request, CancellationToken cancellationToken)
+    {
+        var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
+        if (slot == null)
+        {
+            return new BookableSlotGrpcResult(false, false, "Không tìm thấy ô đỗ.", Guid.Empty, string.Empty, Guid.Empty, 0, Guid.Empty, string.Empty, string.Empty, Guid.Empty, string.Empty);
+        }
+
+        if (request.ParkingLotId.HasValue && request.ParkingLotId.Value != Guid.Empty && slot.ParkingLotId != request.ParkingLotId.Value)
+        {
+            return new BookableSlotGrpcResult(true, false, "Ô đỗ không thuộc bãi đỗ xe đã chọn.", Guid.Empty, string.Empty, Guid.Empty, 0, Guid.Empty, string.Empty, string.Empty, Guid.Empty, string.Empty);
+        }
+
+        var lot = await _lotRepository.GetByIdAsync(slot.ParkingLotId, cancellationToken);
+        var lotName = lot?.Name ?? string.Empty;
+
+        if (!slot.IsActive)
+        {
+            return new BookableSlotGrpcResult(true, false, "Ô đỗ hiện đang ngưng hoạt động.", Guid.Empty, string.Empty, Guid.Empty, 0, Guid.Empty, string.Empty, string.Empty, Guid.Empty, string.Empty);
+        }
+
+        if (slot.Floor?.Status == FloorStatus.Maintenance)
+        {
+            return new BookableSlotGrpcResult(true, false, "Tầng chứa ô đỗ đang trong trạng thái bảo trì.", Guid.Empty, string.Empty, Guid.Empty, 0, Guid.Empty, string.Empty, string.Empty, Guid.Empty, string.Empty);
+        }
+
+        var now = DateTime.UtcNow;
+        var isSlotCurrentlyHeld = slot.Status == SlotStatus.Reserved && slot.ReservedUntil.HasValue && slot.ReservedUntil.Value > now;
+        var isBookable = slot.Status == SlotStatus.Available || (!isSlotCurrentlyHeld && slot.Status == SlotStatus.Reserved);
+
+        return new BookableSlotGrpcResult(
+            true,
+            isBookable,
+            isBookable ? string.Empty : "Ô đỗ hiện không ở trạng thái sẵn sàng.",
+            slot.Id,
+            slot.SlotCode,
+            slot.FloorId,
+            slot.Floor?.FloorNumber ?? 0,
+            slot.ZoneId,
+            slot.SlotType.ToString(),
+            slot.Status.ToString(),
+            slot.ParkingLotId,
+            lotName);
+    }
+}
+
+public sealed record SlotOfLotGrpcItem(
+    Guid SlotId,
+    string SlotCode,
+    Guid FloorId,
+    int FloorNumber,
+    Guid ZoneId,
+    string ZoneName,
+    string SlotType,
+    string CurrentStatus,
+    bool IsActive);
+
+public sealed record SlotsOfLotGrpcResult(Guid ParkingLotId, string ParkingLotName, List<SlotOfLotGrpcItem> Slots);
+
+public sealed record GetSlotsOfLotForGrpcQuery(Guid ParkingLotId, int? FloorNumber) : IRequest<SlotsOfLotGrpcResult?>;
+
+public sealed class GetSlotsOfLotForGrpcHandler : IRequestHandler<GetSlotsOfLotForGrpcQuery, SlotsOfLotGrpcResult?>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IParkingSlotRepository _slotRepository;
+
+    public GetSlotsOfLotForGrpcHandler(
+        IParkingLotRepository lotRepository,
+        IParkingSlotRepository slotRepository)
+    {
+        _lotRepository = lotRepository;
+        _slotRepository = slotRepository;
+    }
+
+    public async Task<SlotsOfLotGrpcResult?> Handle(GetSlotsOfLotForGrpcQuery request, CancellationToken cancellationToken)
+    {
+        var lot = await _lotRepository.GetByIdAsync(request.ParkingLotId, cancellationToken);
+        if (lot == null)
+        {
+            return null;
+        }
+
+        var slots = await _slotRepository.GetSlotsOfLotAsync(request.ParkingLotId, request.FloorNumber, cancellationToken);
+        var items = slots.Select(s => new SlotOfLotGrpcItem(
+            s.Id,
+            s.SlotCode,
+            s.FloorId,
+            s.Floor?.FloorNumber ?? 0,
+            s.ZoneId,
+            s.Zone?.ZoneName ?? string.Empty,
+            s.SlotType.ToString(),
+            s.Status.ToString(),
+            s.IsActive)).ToList();
+
+        return new SlotsOfLotGrpcResult(lot.Id, lot.Name, items);
+    }
+}
+
+public sealed record HoldSlotCommand(
+    Guid SlotId,
+    Guid UserId,
+    string PlateNumber,
+    DateTime ReservedUntilUtc) : IRequest<HoldSlotCommandResult>;
+
+public sealed record HoldSlotCommandResult(
+    bool Success,
+    string Message,
+    string SlotCode,
+    Guid FloorId,
+    Guid ZoneId,
+    ParkingSlotDto? UpdatedSlotDto);
+
+public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, HoldSlotCommandResult>
+{
+    private readonly IParkingSlotRepository _slotRepository;
+    private readonly IUnitOfWork? _unitOfWork;
+    private readonly SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? _notifier;
+
+    public HoldSlotCommandHandler(
+        IParkingSlotRepository slotRepository,
+        IUnitOfWork? unitOfWork = null,
+        SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? notifier = null)
+    {
+        _slotRepository = slotRepository;
+        _unitOfWork = unitOfWork;
+        _notifier = notifier;
+    }
+
+    public async Task<HoldSlotCommandResult> Handle(HoldSlotCommand request, CancellationToken cancellationToken)
+    {
+        var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
+        if (slot == null)
+        {
+            return new HoldSlotCommandResult(false, "Không tìm thấy ô đỗ.", string.Empty, Guid.Empty, Guid.Empty, null);
+        }
+
+        if (slot.Status == SlotStatus.Reserved &&
+            slot.ReservedByUserId == request.UserId &&
+            slot.ReservedUntil >= request.ReservedUntilUtc.AddSeconds(-30))
+        {
+            return new HoldSlotCommandResult(true, "Ô đỗ đã được giữ trước đó.", slot.SlotCode, slot.FloorId, slot.ZoneId, null);
+        }
+
+        var now = DateTime.UtcNow;
+        var isHeldByOtherUser = slot.Status == SlotStatus.Reserved
+            && slot.ReservedUntil.HasValue
+            && slot.ReservedUntil.Value > now
+            && slot.ReservedByUserId != request.UserId;
+
+        if (slot.Status is SlotStatus.Occupied or SlotStatus.Maintenance || isHeldByOtherUser)
+        {
+            return new HoldSlotCommandResult(false, "Ô đỗ hiện đang bận hoặc đang được giữ bởi người khác.", string.Empty, Guid.Empty, Guid.Empty, null);
+        }
+
+        slot.MarkAsReserved(request.UserId, request.PlateNumber, request.ReservedUntilUtc);
+        await _slotRepository.UpdateAsync(slot, cancellationToken);
+        if (_unitOfWork != null)
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        var dto = ParkingSlotDto.From(slot);
+        if (_notifier != null)
+        {
+            await _notifier.NotifySlotStatusChangedAsync(dto, cancellationToken);
+        }
+
+        return new HoldSlotCommandResult(true, "Giữ ô đỗ thành công.", slot.SlotCode, slot.FloorId, slot.ZoneId, dto);
+    }
+}
+
+public sealed record ReleaseSlotHoldCommand(Guid SlotId) : IRequest<ReleaseSlotHoldCommandResult>;
+
+public sealed record ReleaseSlotHoldCommandResult(
+    bool Success,
+    string Message,
+    ParkingSlotDto? UpdatedSlotDto);
+
+public sealed class ReleaseSlotHoldCommandHandler : IRequestHandler<ReleaseSlotHoldCommand, ReleaseSlotHoldCommandResult>
+{
+    private readonly IParkingSlotRepository _slotRepository;
+    private readonly IUnitOfWork? _unitOfWork;
+    private readonly SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? _notifier;
+
+    public ReleaseSlotHoldCommandHandler(
+        IParkingSlotRepository slotRepository,
+        IUnitOfWork? unitOfWork = null,
+        SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? notifier = null)
+    {
+        _slotRepository = slotRepository;
+        _unitOfWork = unitOfWork;
+        _notifier = notifier;
+    }
+
+    public async Task<ReleaseSlotHoldCommandResult> Handle(ReleaseSlotHoldCommand request, CancellationToken cancellationToken)
+    {
+        var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
+        if (slot == null)
+        {
+            return new ReleaseSlotHoldCommandResult(false, "Không tìm thấy ô đỗ.", null);
+        }
+
+        if (slot.Status == SlotStatus.Available)
+        {
+            return new ReleaseSlotHoldCommandResult(true, "Ô đỗ đã ở trạng thái trống.", null);
+        }
+
+        ParkingSlotDto? dto = null;
+        if (slot.Status == SlotStatus.Reserved)
+        {
+            slot.MarkAsAvailable();
+            await _slotRepository.UpdateAsync(slot, cancellationToken);
+            if (_unitOfWork != null)
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            dto = ParkingSlotDto.From(slot);
+            if (_notifier != null)
+            {
+                await _notifier.NotifySlotStatusChangedAsync(dto, cancellationToken);
+            }
+        }
+
+        return new ReleaseSlotHoldCommandResult(true, "Đã giải phóng ô đỗ.", dto);
+    }
+}
+

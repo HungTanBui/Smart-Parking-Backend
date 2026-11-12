@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
 using SmartParking.Shared.Contracts.Seed;
@@ -14,8 +15,9 @@ public static class DemoAccountSeeder
     /// <summary>Adds the demo accounts that do not exist yet.</summary>
     /// <param name="context">The Identity database context.</param>
     /// <param name="password">Plain password for every demo account.</param>
+    /// <param name="passwordHasher">Password hashing abstraction.</param>
     /// <returns>The number of accounts created.</returns>
-    public static async Task<int> SeedAsync(IdentityDbContext context, string password)
+    public static async Task<int> SeedAsync(IdentityDbContext context, string password, IPasswordHasher passwordHasher)
     {
         var accounts = new List<(DemoAccount Account, int RoleId)>
         {
@@ -32,7 +34,7 @@ public static class DemoAccountSeeder
             .Select(u => new { u.UserId, u.Email })
             .ToListAsync();
 
-        var hash = BCrypt.Net.BCrypt.HashPassword(password);
+        var hash = passwordHasher.Hash(password);
         var created = 0;
         foreach (var (account, roleId) in accounts)
         {

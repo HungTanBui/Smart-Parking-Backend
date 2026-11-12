@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using SmartParking.Parking.API.Grpc;
 using SmartParking.Parking.API.Hubs;
+using SmartParking.Parking.Application.Features.Grpc;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
@@ -23,13 +24,13 @@ public class GetLotPricingGrpcTests
     public GetLotPricingGrpcTests()
     {
         _lots.Setup(r => r.GetSummaryAsync(_lot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_lot);
+        var sender = new Mock<ISender>();
+        var handler = new GetLotPricingForGrpcHandler(_lots.Object, _pricing.Object);
+        sender.Setup(s => s.Send(It.IsAny<GetLotPricingForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetLotPricingForGrpcQuery q, CancellationToken ct) => handler.Handle(q, ct));
+
         _service = new ParkingLotGrpcService(
-            _lots.Object,
-            Mock.Of<IParkingSlotRepository>(),
-            _pricing.Object,
-            Mock.Of<IStaffAssignmentRepository>(),
-            Mock.Of<ISender>(),
-            Mock.Of<IHubContext<ParkingHub, IParkingHubClient>>(),
+            sender.Object,
             Mock.Of<ILogger<ParkingLotGrpcService>>());
     }
 

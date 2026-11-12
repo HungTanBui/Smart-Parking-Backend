@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using SmartParking.Identity.API.Controllers;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Infrastructure.Authentication;
 
 namespace SmartParking.Identity.Tests.UnitTests.Infrastructure;
@@ -287,7 +288,7 @@ public class VneidMockFlowTests
         });
         var env = new Mock<IWebHostEnvironment>();
         env.SetupGet(e => e.EnvironmentName).Returns(environment);
-        var controller = new VneidMockController(new VneidMockProvider(settings, _time), settings, env.Object);
+        var controller = new VneidMockController(new VneidMockProvider(settings, _time), env.Object);
 
         // Act
         var discovery = controller.Discovery();

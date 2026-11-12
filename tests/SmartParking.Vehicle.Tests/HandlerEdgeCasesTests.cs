@@ -265,4 +265,44 @@ public class HandlerEdgeCasesTests
         var invalidFromNormalized = () => LicensePlate.FromNormalized("BAD-PLATE");
         invalidFromNormalized.Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public async Task GrpcVehicleUsageChecker_ShouldQuerySessionAndBookingClients()
+    {
+        var userId = Guid.NewGuid();
+        var vehicle = VehicleEntity.Create(userId, "51K-882.99", "51K88299", "veh-1");
+        _vehicleRepositoryMock
+            .Setup(r => r.GetByIdAsync(vehicle.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(vehicle);
+
+        var sessionClientMock = new Mock<SmartParking.Shared.Grpc.Session.SessionGrpc.SessionGrpcClient>();
+        var bookingClientMock = new Mock<SmartParking.Shared.Grpc.Booking.BookingGrpc.BookingGrpcClient>();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<SmartParking.Vehicle.Infrastructure.Usage.GrpcVehicleUsageChecker>.Instance;
+
+        var checker = new SmartParking.Vehicle.Infrastructure.Usage.GrpcVehicleUsageChecker(
+            _vehicleRepositoryMock.Object,
+            sessionClientMock.Object,
+            bookingClientMock.Object,
+            logger);
+
+        // Missing vehicle returns false without gRPC calls
+        var missingResult = await checker.IsInUseAsync(Guid.NewGuid(), CancellationToken.None);
+        missingResult.Should().BeFalse();
+
+        // Active session returns true
+        sessionClientMock
+            .Setup(c => c.HasActiveSessionByPlateAsync(
+                It.Is<SmartParking.Shared.Grpc.Session.HasActiveSessionByPlateRequest>(r => r.PlateNumber == "51K-882.99"),
+                null,
+                null,
+                It.IsAny<CancellationToken>()))
+            .Returns(new Grpc.Core.AsyncUnaryCall<SmartParking.Shared.Grpc.Session.HasActiveSessionByPlateResponse>(
+                Task.FromResult(new SmartParking.Shared.Grpc.Session.HasActiveSessionByPlateResponse { HasActiveSession = true }),
+                Task.FromResult(new Grpc.Core.Metadata()),
+                () => Grpc.Core.Status.DefaultSuccess,
+                () => new Grpc.Core.Metadata(),
+                () => { }));
+
+        (await checker.IsInUseAsync(vehicle.Id, CancellationToken.None)).Should().BeTrue();
+    }
 }

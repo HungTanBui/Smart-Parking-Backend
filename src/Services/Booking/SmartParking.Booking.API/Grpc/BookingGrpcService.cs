@@ -2,7 +2,7 @@ using Grpc.Core;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
-using SmartParking.Booking.Domain.Interfaces;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
 using SmartParking.Shared.Grpc.Booking;
 
 namespace SmartParking.Booking.API.Grpc;
@@ -12,22 +12,18 @@ namespace SmartParking.Booking.API.Grpc;
 /// </summary>
 public class BookingGrpcService : BookingGrpc.BookingGrpcBase
 {
-    private readonly IReservationRepository _reservationRepository;
     private readonly ISender _sender;
     private readonly ILogger<BookingGrpcService> _logger;
 
     /// <summary>
     /// Initializes a new instance of <see cref="BookingGrpcService"/>.
     /// </summary>
-    /// <param name="reservationRepository">Reservation repository.</param>
     /// <param name="sender">MediatR sender.</param>
     /// <param name="logger">Logger.</param>
     public BookingGrpcService(
-        IReservationRepository reservationRepository,
         ISender sender,
         ILogger<BookingGrpcService> logger)
     {
-        _reservationRepository = reservationRepository;
         _sender = sender;
         _logger = logger;
     }
@@ -47,26 +43,25 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new GetBookingResponse { Exists = false };
         }
 
-        var entity = await _reservationRepository.GetByIdAsync(reservationId, context.CancellationToken);
+        var entity = await _sender.Send(new GetBookingForGrpcQuery(reservationId), context.CancellationToken);
         if (entity == null)
         {
             return new GetBookingResponse { Exists = false };
         }
 
-        var now = DateTime.UtcNow;
         return new GetBookingResponse
         {
             Exists = true,
-            ReservationId = entity.Id.ToString(),
+            ReservationId = entity.ReservationId.ToString(),
             ReservationCode = entity.ReservationCode,
             UserId = entity.UserId.ToString(),
             ParkingLotId = entity.ParkingLotId.ToString(),
             SlotId = entity.SlotId.ToString(),
             SlotCode = entity.SlotCode,
             PlateNumber = entity.PlateNumber,
-            Status = entity.Status.ToString(),
+            Status = entity.Status,
             TotalAmount = entity.TotalAmount,
-            IsHoldExpired = entity.IsHoldExpired(now),
+            IsHoldExpired = entity.IsHoldExpired,
             HoldExpiresAt = entity.HoldExpiresAt.ToString("o"),
             StartTime = entity.StartTime.ToString("o"),
             EndTime = entity.EndTime.ToString("o")
@@ -126,10 +121,8 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new CheckActiveBookingResponse { HasActiveBooking = false };
         }
 
-        var booking = await _reservationRepository.GetActiveConfirmedForPlateAsync(
-            request.PlateNumber,
-            lotId,
-            DateTime.UtcNow,
+        var booking = await _sender.Send(
+            new CheckActiveBookingForCheckInQuery(request.PlateNumber, lotId),
             context.CancellationToken);
 
         if (booking == null)
@@ -140,12 +133,31 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
         return new CheckActiveBookingResponse
         {
             HasActiveBooking = true,
-            ReservationId = booking.Id.ToString(),
+            ReservationId = booking.ReservationId.ToString(),
             SlotId = booking.SlotId.ToString(),
             SlotCode = booking.SlotCode,
             UserId = booking.UserId.ToString(),
             StartTime = booking.StartTime.ToString("o"),
             EndTime = booking.EndTime.ToString("o")
         };
+    }
+
+    /// <summary>
+    /// Checks whether a vehicle plate currently has an active (unexpired Pending or Confirmed) reservation.
+    /// </summary>
+    public override async Task<HasActiveBookingByPlateResponse> HasActiveBookingByPlate(
+        HasActiveBookingByPlateRequest request,
+        ServerCallContext context)
+    {
+        if (string.IsNullOrWhiteSpace(request.PlateNumber))
+        {
+            return new HasActiveBookingByPlateResponse { HasActiveBooking = false };
+        }
+
+        var hasActive = await _sender.Send(
+            new HasActiveBookingByPlateQuery(request.PlateNumber),
+            context.CancellationToken);
+
+        return new HasActiveBookingByPlateResponse { HasActiveBooking = hasActive };
     }
 }

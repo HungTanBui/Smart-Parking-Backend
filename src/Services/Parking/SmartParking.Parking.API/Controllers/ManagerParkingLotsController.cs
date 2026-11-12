@@ -1,11 +1,9 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.API.DTOs;
-using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.DTOs;
@@ -152,13 +150,11 @@ public class ManagerParkingLotsController : ApiControllerBase
     public async Task<IActionResult> AssignStaff(
         Guid lotId,
         [FromBody] AssignLotStaffRequest request,
-        [FromServices] IHubContext<ParkingHub, IParkingHubClient> hub,
         CancellationToken cancellationToken)
     {
         var result = await Sender.Send(
             new AssignLotStaffCommand(lotId, request.StaffUserId, request.Note, GetUserId()), cancellationToken);
 
-        await NotifyStaffAsync(hub, result.Member.StaffUserId, result.LotId, result.LotName, result.LotCode, result.Member.Note);
         return StatusCode(StatusCodes.Status201Created, ApiResponse<LotStaffMemberDto>.Ok(result.Member, ManagerStaffMessages.Assigned));
     }
 
@@ -183,26 +179,9 @@ public class ManagerParkingLotsController : ApiControllerBase
     public async Task<IActionResult> UnassignStaff(
         Guid lotId,
         Guid staffUserId,
-        [FromServices] IHubContext<ParkingHub, IParkingHubClient> hub,
         CancellationToken cancellationToken)
     {
         await Sender.Send(new UnassignLotStaffCommand(lotId, staffUserId), cancellationToken);
-
-        // An empty lot id tells the staff app it has no lot any more (same convention as the admin revoke)
-        await NotifyStaffAsync(hub, staffUserId, Guid.Empty, string.Empty, string.Empty, null);
         return NoContent();
     }
-
-    // Only the staff member's own group is told, unlike the admin endpoints that broadcast to every client.
-    // The hub comes per action ([FromServices]) so the constructor stays the one the other actions need.
-    private static Task NotifyStaffAsync(IHubContext<ParkingHub, IParkingHubClient> hub, Guid staffUserId, Guid lotId, string lotName, string lotCode, string? note) =>
-        hub.Clients.Group($"staff_{staffUserId}").StaffAssignmentChanged(new StaffAssignmentNotificationDto
-        {
-            StaffUserId = staffUserId,
-            ParkingLotId = lotId,
-            LotName = lotName,
-            LotCode = lotCode,
-            Note = note,
-            EffectiveTime = DateTimeOffset.UtcNow
-        });
 }

@@ -43,6 +43,11 @@ public interface IReservationRepository
     Task<Reservation?> GetActiveConfirmedForPlateAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Kiểm tra biển số xe có đang gắn với lượt đặt chỗ đang có hiệu lực (Pending còn hạn hoặc Confirmed chưa hết giờ) hay không.
+    /// </summary>
+    Task<bool> HasActiveReservationForPlateAsync(string plateNumber, DateTime nowUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Kiểm tra người dùng có đang giữ lượt đặt chỗ nào ở trạng thái Pending chưa hoàn tất thanh toán không.
     /// </summary>
     /// <param name="userId">ID người dùng.</param>

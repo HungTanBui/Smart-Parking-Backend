@@ -1,5 +1,4 @@
 using FluentValidation;
-using Microsoft.EntityFrameworkCore;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Common.Models.Exceptions;
 using SmartParking.Shared.Contracts.Errors;
@@ -22,8 +21,7 @@ namespace SmartParking.Identity.API.Middlewares
             ExceptionHandling = new Dictionary<Type, Func<Exception, ErrorMessage>>
             {
                 { typeof(ValidationException), HandleValidationException },
-                { typeof(KeyNotFoundException), HandleKeyNotFoundException },
-                { typeof(DbUpdateException), HandleDbUpdateException }
+                { typeof(KeyNotFoundException), HandleKeyNotFoundException }
             };
         }
 
@@ -38,7 +36,9 @@ namespace SmartParking.Identity.API.Middlewares
                 ? HandleAppError(exception, appError)
                 : ExceptionHandling.TryGetValue(exception.GetType(), out var handler)
                     ? handler(exception)
-                    : HandleGenericException(exception);
+                    : IsDatabaseWriteException(exception)
+                        ? HandleDbUpdateException(exception)
+                        : HandleGenericException(exception);
 
             return (GetStatusCode(exception), errorMessage);
         }
@@ -55,12 +55,15 @@ namespace SmartParking.Identity.API.Middlewares
             {
                 IAppError appError => ErrorKinds.ToStatusCode(appError.Kind),
                 ValidationException => StatusCodes.Status400BadRequest,
-                DbUpdateException => StatusCodes.Status400BadRequest,
+                _ when IsDatabaseWriteException(exception) => StatusCodes.Status400BadRequest,
                 KeyNotFoundException => StatusCodes.Status404NotFound,
                 // Business errors are typed, so anything else (an untyped InvalidOperationException included) is a server fault
                 _ => StatusCodes.Status500InternalServerError
             };
         }
+
+        private static bool IsDatabaseWriteException(Exception exception) =>
+            exception.GetType().Name is "DbUpdateException" or "DbUpdateConcurrencyException";
 
         private static ErrorMessage HandleAppError(Exception exception, IAppError appError)
         {

@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using SmartParking.Identity.Persistence;
 
 namespace SmartParking.Identity.Infrastructure;
 
@@ -13,9 +12,6 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Persistence services
-        services.AddPersistenceServices(configuration);
-
         // Authentication
         services.Configure<SmartParking.Identity.Infrastructure.Authentication.JwtSettings>(
             configuration.GetSection(SmartParking.Identity.Infrastructure.Authentication.JwtSettings.SectionName));
@@ -35,8 +31,12 @@ public static class DependencyInjection
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IVneidPendingStore, SmartParking.Identity.Infrastructure.Authentication.VneidPendingStore>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<SmartParking.Identity.Infrastructure.Authentication.VneidMockProvider>();
+        services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IVneidMockProvider>(sp =>
+            sp.GetRequiredService<SmartParking.Identity.Infrastructure.Authentication.VneidMockProvider>());
 
         // Redis & Session Management
+        services.Configure<SmartParking.Shared.Infrastructure.Authentication.SessionValidationOptions>(
+            configuration.GetSection(SmartParking.Shared.Infrastructure.Authentication.SessionValidationOptions.SectionName));
         var redisConnectionString = configuration.GetConnectionString("Redis") ?? "localhost:6379";
         var redisOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisConnectionString);
         redisOptions.AbortOnConnectFail = false;
@@ -46,7 +46,7 @@ public static class DependencyInjection
         redisOptions.AsyncTimeout = 1000;
         services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
             StackExchange.Redis.ConnectionMultiplexer.Connect(redisOptions));
-        services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IUserSessionService, SmartParking.Identity.Infrastructure.Authentication.UserSessionService>();
+        services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IUserSessionService, SmartParking.Identity.Infrastructure.Authentication.UserSessionService>();
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IVerificationCodeService, SmartParking.Identity.Infrastructure.Authentication.VerificationCodeService>();
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IAccountLockoutService, SmartParking.Identity.Infrastructure.Authentication.AccountLockoutService>();
 

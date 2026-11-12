@@ -1,10 +1,11 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.API.Grpc;
 using SmartParking.Session.API.Middlewares;
 using SmartParking.Session.Application;
 using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Infrastructure;
+using SmartParking.Session.Persistence;
 using SmartParking.Session.Persistence.Context;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
@@ -15,11 +16,13 @@ DotEnv.Load();
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSessionApplication();
+builder.Services.AddSessionPersistence(builder.Configuration);
 builder.Services.AddSessionInfrastructure(builder.Configuration);
 
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<InternalPortInterceptor>();
 });
 
 builder.Services.AddControllers()

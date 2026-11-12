@@ -9,7 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="..\SmartParking.Identity.Application\SmartParking.Identity.Application.csproj" />
     <ProjectReference Include="..\SmartParking.Identity.Domain\SmartParking.Identity.Domain.csproj" />
-    <ProjectReference Include="..\SmartParking.Identity.Persistence\SmartParking.Identity.Persistence.csproj" />
     <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Grpc\SmartParking.Shared.Grpc.csproj" />
     <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
   </ItemGroup>

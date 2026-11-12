@@ -1,5 +1,4 @@
 using FluentValidation;
-using Microsoft.EntityFrameworkCore;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Models.Exceptions;
@@ -24,7 +23,6 @@ public class ErrorExceptionHandler
             { typeof(ValidationException), HandleValidationException },
             { typeof(NotFoundException), HandleNotFoundException },
             { typeof(KeyNotFoundException), HandleKeyNotFoundException },
-            { typeof(DbUpdateException), HandleDbUpdateException },
             { typeof(UniqueConstraintViolationException), HandleUniqueConstraintViolationException }
         };
     }
@@ -40,7 +38,9 @@ public class ErrorExceptionHandler
             ? HandleAppError(exception, appError)
             : _exceptionHandling.TryGetValue(exception.GetType(), out var handler)
                 ? handler(exception)
-                : HandleGenericException(exception);
+                : IsDatabaseWriteException(exception)
+                    ? HandleDbUpdateException(exception)
+                    : HandleGenericException(exception);
 
         return (GetStatusCode(exception), errorMessage);
     }
@@ -57,11 +57,14 @@ public class ErrorExceptionHandler
             IAppError appError => ErrorKinds.ToStatusCode(appError.Kind),
             ValidationException => StatusCodes.Status400BadRequest,
             UniqueConstraintViolationException => StatusCodes.Status400BadRequest,
-            DbUpdateException => StatusCodes.Status400BadRequest,
+            _ when IsDatabaseWriteException(exception) => StatusCodes.Status400BadRequest,
             KeyNotFoundException => StatusCodes.Status404NotFound,
             _ => StatusCodes.Status500InternalServerError
         };
     }
+
+    private static bool IsDatabaseWriteException(Exception exception) =>
+        exception.GetType().Name is "DbUpdateException" or "DbUpdateConcurrencyException";
 
     private static ErrorMessage HandleAppError(Exception exception, IAppError appError)
     {

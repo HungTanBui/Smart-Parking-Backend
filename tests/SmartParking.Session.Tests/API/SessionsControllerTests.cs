@@ -11,6 +11,7 @@ using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
+using SmartParking.Session.Application.Features.Sessions.Commands.EnsureAccess;
 using SmartParking.Session.Application.Features.Sessions.Commands.RecognizeVehicle;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByPlate;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
@@ -39,7 +40,14 @@ public class SessionsControllerTests
     /// </summary>
     public SessionsControllerTests()
     {
-        _controller = new SessionsController(_senderMock.Object, _parkingLotGatewayMock.Object);
+        var lotAccessHandler = new EnsureLotAccessCommandHandler(_parkingLotGatewayMock.Object);
+        var sessionAccessHandler = new EnsureSessionAccessCommandHandler(_senderMock.Object);
+        _senderMock.Setup(s => s.Send(It.IsAny<EnsureLotAccessCommand>(), It.IsAny<CancellationToken>()))
+            .Returns<EnsureLotAccessCommand, CancellationToken>((cmd, ct) => lotAccessHandler.Handle(cmd, ct));
+        _senderMock.Setup(s => s.Send(It.IsAny<EnsureSessionAccessCommand>(), It.IsAny<CancellationToken>()))
+            .Returns<EnsureSessionAccessCommand, CancellationToken>((cmd, ct) => sessionAccessHandler.Handle(cmd, ct));
+
+        _controller = new SessionsController(_senderMock.Object);
 
         var claims = new List<Claim>
         {

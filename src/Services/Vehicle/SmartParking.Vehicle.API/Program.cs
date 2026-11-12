@@ -11,6 +11,7 @@ using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Application.Common.Settings;
 using SmartParking.Vehicle.Infrastructure;
 using SmartParking.Vehicle.Infrastructure.Persistence.Context;
+using SmartParking.Vehicle.Persistence;
 
 // Load local environment variables from .env if present
 DotEnv.Load();
@@ -21,6 +22,7 @@ var builder = WebApplication.CreateBuilder(args);
 // 1. Application & Infrastructure Layers
 // =============================================
 builder.Services.AddVehicleApplication();
+builder.Services.AddVehiclePersistence(builder.Configuration);
 builder.Services.AddVehicleInfrastructure(builder.Configuration);
 
 // =============================================
@@ -29,6 +31,7 @@ builder.Services.AddVehicleInfrastructure(builder.Configuration);
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<InternalPortInterceptor>();
 });
 
 // =============================================

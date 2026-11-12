@@ -1,5 +1,7 @@
 using Grpc.Core;
-using SmartParking.Payment.Domain.Interfaces;
+using MediatR;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
 using SmartParking.Shared.Grpc.Payment;
 
 namespace SmartParking.Payment.API.Grpc;
@@ -9,15 +11,15 @@ namespace SmartParking.Payment.API.Grpc;
 /// </summary>
 public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
 {
-    private readonly IPaymentRepository _paymentRepository;
+    private readonly ISender _sender;
 
     /// <summary>
     /// Initializes a new instance of PaymentGrpcService.
     /// </summary>
-    /// <param name="paymentRepository">The payment repository.</param>
-    public PaymentGrpcService(IPaymentRepository paymentRepository)
+    /// <param name="sender">The MediatR sender.</param>
+    public PaymentGrpcService(ISender sender)
     {
-        _paymentRepository = paymentRepository;
+        _sender = sender;
     }
 
     /// <summary>
@@ -35,20 +37,20 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             throw new RpcException(new Status(StatusCode.InvalidArgument, "BookingId cannot be empty."));
         }
 
-        var transaction = await _paymentRepository.GetByOrderReferenceIdAsync(request.BookingId, context.CancellationToken);
-        if (transaction == null)
+        var result = await _sender.Send(new GetPaymentByBookingIdQuery(request.BookingId), context.CancellationToken);
+        if (result == null)
         {
             throw new RpcException(new Status(StatusCode.NotFound, $"Payment not found for BookingId '{request.BookingId}'."));
         }
 
         return new GetPaymentByBookingIdResponse
         {
-            PaymentId = transaction.Id.ToString(),
-            BookingId = transaction.OrderReferenceId ?? string.Empty,
-            Status = transaction.Status.ToString(),
-            Amount = (double)transaction.Amount,
-            PaymentMethod = transaction.PaymentMethod.ToString(),
-            PaidAt = transaction.PayDate?.ToString("o") ?? string.Empty
+            PaymentId = result.PaymentId.ToString(),
+            BookingId = result.BookingId,
+            Status = result.Status,
+            Amount = (double)result.Amount,
+            PaymentMethod = result.PaymentMethod,
+            PaidAt = result.PaidAt?.ToString("o") ?? string.Empty
         };
     }
 
@@ -68,21 +70,17 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
         }
 
         var query = request.PaymentId.Trim();
-        var transaction = Guid.TryParse(query, out var paymentGuid)
-            ? await _paymentRepository.GetByIdAsync(paymentGuid, context.CancellationToken)
-            : await _paymentRepository.GetByReferenceAsync(query, context.CancellationToken);
-
-        if (transaction == null)
+        var result = await _sender.Send(new GetPaymentStatusQuery(query), context.CancellationToken);
+        if (result == null)
         {
             throw new RpcException(new Status(StatusCode.NotFound, $"Payment transaction '{query}' not found."));
         }
 
         return new GetPaymentStatusResponse
         {
-            PaymentId = transaction.Id.ToString(),
-            Status = transaction.Status.ToString(),
-            Message = transaction.FailureReason ?? (transaction.Status == Domain.Enums.PaymentStatus.Completed ? "Payment completed successfully." : "Payment in progress.")
+            PaymentId = result.PaymentId.ToString(),
+            Status = result.Status,
+            Message = result.Message
         };
     }
 }
-

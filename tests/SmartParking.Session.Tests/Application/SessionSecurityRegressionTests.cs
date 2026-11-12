@@ -1,6 +1,7 @@
 using FluentAssertions;
 using FluentValidation.TestHelper;
 using Grpc.Core;
+using MediatR;
 using Microsoft.Extensions.Logging;
 using Moq;
 using SmartParking.Session.API.Grpc;
@@ -11,6 +12,8 @@ using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByUser;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionForGrpc;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
@@ -205,7 +208,11 @@ public class SessionSecurityRegressionTests
         var repo = new Mock<IParkingSessionRepository>();
         repo.Setup(r => r.GetByOwnerUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ParkingSession> { completed });
-        var service = new SessionGrpcService(repo.Object);
+        var handler = new GetActiveSessionByUserHandler(repo.Object);
+        var sender = new Mock<ISender>();
+        sender.Setup(s => s.Send(It.IsAny<GetActiveSessionByUserQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetActiveSessionByUserQuery q, CancellationToken ct) => handler.Handle(q, ct));
+        var service = new SessionGrpcService(sender.Object);
 
         var ex = await Assert.ThrowsAsync<RpcException>(() => service.GetActiveSessionByUser(
             new GetActiveSessionByUserRequest { UserId = userId.ToString() }, new TestServerCallContext()));

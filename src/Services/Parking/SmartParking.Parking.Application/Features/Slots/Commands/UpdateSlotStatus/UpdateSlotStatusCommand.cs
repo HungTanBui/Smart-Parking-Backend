@@ -2,7 +2,6 @@ using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Security;
-using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -38,31 +37,31 @@ public record UpdateSlotStatusCommand(
 public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, ParkingSlotDto>
 {
     private readonly IParkingSlotRepository _slotRepository;
-    private readonly IReservationRepository _reservationRepository;
     private readonly LotAccess _lotAccess;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IDistributedLockService? _lockService;
+    private readonly ILotStatusChangedNotifier? _notifier;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UpdateSlotStatusHandler"/> class.
     /// </summary>
     /// <param name="slotRepository">Repository access for parking slots.</param>
-    /// <param name="reservationRepository">Reservations (a live confirmed booking keeps its slot).</param>
     /// <param name="lotAccess">Per-lot permission checks for a manual change.</param>
     /// <param name="unitOfWork">Unit of work for transactional commits.</param>
     /// <param name="lockService">Optional distributed lock service for concurrency control.</param>
+    /// <param name="notifier">Optional real-time notifier.</param>
     public UpdateSlotStatusHandler(
         IParkingSlotRepository slotRepository,
-        IReservationRepository reservationRepository,
         LotAccess lotAccess,
         IUnitOfWork unitOfWork,
-        IDistributedLockService? lockService = null)
+        IDistributedLockService? lockService = null,
+        ILotStatusChangedNotifier? notifier = null)
     {
         _slotRepository = slotRepository;
-        _reservationRepository = reservationRepository;
         _lotAccess = lotAccess;
         _unitOfWork = unitOfWork;
         _lockService = lockService;
+        _notifier = notifier;
     }
 
     /// <summary>
@@ -107,12 +106,11 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
                 throw new ForbiddenException(ParkingLotMessages.Forbidden);
             }
 
-            // Freeing the slot by hand would let someone else take a slot that a paid booking uses now or within the
-            // near-start window, when booking already holds the slot (N11)
-            var now = DateTime.UtcNow;
+            // Freeing the slot by hand would let someone else take a slot held by a booking reservation (N11)
             if (request.NewStatus == SlotStatus.Available &&
-                await _reservationRepository.HasConfirmedReservationOverlappingAsync(
-                    slot.Id, now, now.AddMinutes(SlotAvailability.NearStartMinutes), cancellationToken))
+                slot.Status == SlotStatus.Reserved &&
+                slot.ReservedByUserId.HasValue &&
+                (slot.ReservedUntil == null || slot.ReservedUntil > DateTime.UtcNow))
             {
                 throw new ConflictException(ParkingStructureMessages.SlotHasActiveReservation, ErrorCodes.CODE_SLOT_HAS_ACTIVE_RESERVATION);
             }
@@ -186,7 +184,13 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             // Public view: every caller broadcasts the result over SignalR, whose groups anyone can join
-            return ParkingSlotDto.From(slot);
+            var dto = ParkingSlotDto.From(slot);
+            if (_notifier != null)
+            {
+                await _notifier.NotifySlotStatusChangedAsync(dto, cancellationToken);
+            }
+
+            return dto;
         }
         finally
         {

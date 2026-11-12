@@ -19,6 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 // =============================================
 // 1. Clean Architecture – Infrastructure & Application layers
 // =============================================
+builder.Services.AddPersistenceServices(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
 
@@ -234,8 +235,9 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var dbContext = services.GetRequiredService<IdentityDbContext>();
+        var passwordHasher = services.GetRequiredService<SmartParking.Identity.Application.Interfaces.Auth.IPasswordHasher>();
         await dbContext.Database.MigrateAsync();
-        await IdentityDataSeeder.SeedAsync(dbContext, configuration);
+        await IdentityDataSeeder.SeedAsync(dbContext, configuration, passwordHasher);
         if (DemoAccounts.IsEnabled(configuration[DemoAccounts.EnabledKey]))
         {
             var demoPassword = DemoAccounts.ResolvePassword(configuration[DemoAccounts.PasswordKey]);
@@ -246,7 +248,7 @@ using (var scope = app.Services.CreateScope())
             }
             else
             {
-                var added = await DemoAccountSeeder.SeedAsync(dbContext, demoPassword);
+                var added = await DemoAccountSeeder.SeedAsync(dbContext, demoPassword, passwordHasher);
                 logger.LogInformation("Demo accounts seeded: {Count} new.", added);
             }
         }

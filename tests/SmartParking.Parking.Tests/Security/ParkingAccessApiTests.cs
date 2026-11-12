@@ -5,7 +5,6 @@ using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Tests.Infrastructure;
 using SmartParking.Parking.Tests.ParkingLots;
 using SmartParking.Parking.Tests.ParkingStructure;
-using SmartParking.Parking.Tests.Reservations;
 
 namespace SmartParking.Parking.Tests.Security;
 
@@ -18,7 +17,6 @@ public class ParkingAccessApiTests : ParkingApiTestBase
 {
     private const string Plate = "51K-777.66";
     private const string AssignmentsBase = "/api/v1/staff-assignments";
-    private const string ReservationsBase = "/api/v1/reservations";
 
     public ParkingAccessApiTests(ParkingApiFactory factory) : base(factory) { }
 
@@ -69,29 +67,7 @@ public class ParkingAccessApiTests : ParkingApiTestBase
         return PatchAsync<object>($"/api/v1/slots/{slotCode}/status?lotId={lotId}", body, user);
     }
 
-    private Task<ApiResult<ReservationData>> ReserveAsync(TestUser user, Guid lotId, Guid slotId, DateTime startUtc, DateTime endUtc) =>
-        PostAsync<ReservationData>($"{ReservationsBase}/pending",
-            new { parkingLotId = lotId, slotId, plateNumber = "51A-123.45", vehicleType = "car4", startTime = startUtc, endTime = endUtc }, user);
-
-    private static DateTime TomorrowAt(int hourUtc) => DateTime.UtcNow.Date.AddDays(1).AddHours(hourUtc);
-
     // ── C3 + N12, H12: removed routes ──────────────────────────────────
-
-    [Fact]
-    public async Task ConfirmWithoutPayment_RouteIsGone_AndTheReservationStaysPending()
-    {
-        var (lot, slots) = await LotWithSlotsAsync(NewManager());
-        var user = NewUser();
-        var reservation = (await ReserveAsync(user, lot.Id, slots[0].Id, TomorrowAt(2), TomorrowAt(4))).Data!;
-
-        var confirm = await PostAsync<object>($"{ReservationsBase}/{reservation.Id}/confirm", new { }, user);
-
-        confirm.Status.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed);
-        var status = await Factory.WithDbAsync(db => db.Reservations.Where(r => r.Id == reservation.Id).Select(r => r.Status).SingleAsync());
-        status.Should().Be(ReservationStatus.Pending);
-        var slotStatus = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == slots[0].Id).Select(s => s.Status).SingleAsync());
-        slotStatus.Should().Be(SlotStatus.Available, "a booking for tomorrow must not lock the slot now");
-    }
 
     [Fact]
     public async Task HoldSlot_RouteIsGone_AndTheSlotStaysAvailable()
@@ -237,13 +213,10 @@ public class ParkingAccessApiTests : ParkingApiTestBase
     {
         var owner = NewManager();
         var (lot, slots) = await LotWithSlotsAsync(owner);
-        var start = DateTime.UtcNow.AddMinutes(5);
-        var reservation = await ReserveAsync(NewUser(), lot.Id, slots[0].Id, start, start.AddHours(1));
-        reservation.Status.Should().Be(HttpStatusCode.Created, reservation.Body);
         await Factory.WithDbAsync(async db =>
         {
-            var entity = await db.Reservations.SingleAsync(r => r.Id == reservation.Data!.Id);
-            entity.MarkAsConfirmed();
+            var slot = await db.ParkingSlots.SingleAsync(s => s.Id == slots[0].Id);
+            slot.MarkAsReserved(Guid.NewGuid(), Plate, DateTime.UtcNow.AddHours(1));
             return await db.SaveChangesAsync();
         });
 
@@ -253,60 +226,6 @@ public class ParkingAccessApiTests : ParkingApiTestBase
         free.ErrorCode.Should().Be("SLOT_HAS_ACTIVE_RESERVATION");
         (await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == slots[0].Id).Select(s => s.Status).SingleAsync()))
             .Should().Be(SlotStatus.Reserved);
-    }
-
-    // ── H14: GET / cancel reservation ──────────────────────────────────
-
-    [Fact]
-    public async Task ReservationDetail_IsVisibleToItsOwner_StaffOfItsLot_ItsLotOwner_AndAdmins_Only()
-    {
-        var owner = NewManager();
-        var (lot, slots) = await LotWithSlotsAsync(owner);
-        var customer = NewUser();
-        var reservation = (await ReserveAsync(customer, lot.Id, slots[0].Id, TomorrowAt(2), TomorrowAt(4))).Data!;
-        var url = $"{ReservationsBase}/{reservation.Id}";
-        var staff = NewStaff();
-        await OnDutyAsync(lot.Id, staff, owner);
-        var otherOwner = NewManager();
-        var otherLot = await CreateOkAsync(otherOwner);
-        var otherStaff = NewStaff();
-        await OnDutyAsync(otherLot.Id, otherStaff, otherOwner);
-
-        foreach (var allowed in new[] { customer, staff, owner, NewAdmin() })
-        {
-            var result = await GetAsync<ReservationData>(url, allowed);
-            result.Status.Should().Be(HttpStatusCode.OK, $"{allowed.Role}: {result.Body}");
-        }
-
-        foreach (var denied in new[] { NewUser(), otherStaff, otherOwner, NewStaff() })
-        {
-            var result = await GetAsync<object>(url, denied);
-            result.Status.Should().Be(HttpStatusCode.NotFound, $"{denied.Role}: {result.Body}");
-        }
-    }
-
-    [Fact]
-    public async Task CancelReservation_IsForItsOwner_ItsLotOwner_AndAdmins_NotForStaff()
-    {
-        var owner = NewManager();
-        var (lot, slots) = await LotWithSlotsAsync(owner, 3);
-        var staff = NewStaff();
-        await OnDutyAsync(lot.Id, staff, owner);
-        var otherOwner = NewManager();
-
-        async Task<Guid> BookAsync(int slot) =>
-            (await ReserveAsync(NewUser(), lot.Id, slots[slot].Id, TomorrowAt(2), TomorrowAt(4))).Data!.Id;
-
-        var first = await BookAsync(0);
-        (await PatchAsync<object>($"{ReservationsBase}/{first}/cancel", new { }, staff)).Status.Should().Be(HttpStatusCode.NotFound);
-        (await PatchAsync<object>($"{ReservationsBase}/{first}/cancel", new { }, otherOwner)).Status.Should().Be(HttpStatusCode.NotFound);
-        (await PatchAsync<object>($"{ReservationsBase}/{first}/cancel", new { }, NewUser())).Status.Should().Be(HttpStatusCode.NotFound);
-        (await Factory.WithDbAsync(db => db.Reservations.Where(r => r.Id == first).Select(r => r.Status).SingleAsync()))
-            .Should().Be(ReservationStatus.Pending);
-
-        (await PatchAsync<object>($"{ReservationsBase}/{first}/cancel", new { }, owner)).Status.Should().Be(HttpStatusCode.OK);
-        var second = await BookAsync(1);
-        (await PatchAsync<object>($"{ReservationsBase}/{second}/cancel", new { }, NewAdmin())).Status.Should().Be(HttpStatusCode.OK);
     }
 
     // ── H1 + M30: legacy /staff-assignments routes ─────────────────────

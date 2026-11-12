@@ -1,8 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
-using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
@@ -16,12 +14,10 @@ namespace SmartParking.Parking.API.Controllers;
 public class SlotsController : ApiControllerBase
 {
     private readonly ISender _sender;
-    private readonly IHubContext<ParkingHub, IParkingHubClient> _hubContext;
 
-    public SlotsController(ISender sender, IHubContext<ParkingHub, IParkingHubClient> hubContext) : base(sender)
+    public SlotsController(ISender sender) : base(sender)
     {
         _sender = sender;
-        _hubContext = hubContext;
     }
 
     /// <summary>
@@ -91,13 +87,6 @@ public class SlotsController : ApiControllerBase
         );
 
         var updatedSlot = await _sender.Send(command, cancellationToken);
-
-        // Broadcast real-time SignalR event tới các client đang kết nối
-        await _hubContext.Clients.Group($"floor_{updatedSlot.FloorId}")
-            .SlotStatusChanged(updatedSlot);
-
-        await _hubContext.Clients.All
-            .SlotStatusChanged(updatedSlot);
 
         return Ok(ApiResponse<ParkingSlotDto>.Ok(updatedSlot, "Cập nhật trạng thái ô đỗ thành công."));
     }

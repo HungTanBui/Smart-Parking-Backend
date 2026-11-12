@@ -5,7 +5,6 @@ using Grpc.Net.Client;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Infrastructure.Identity;
 using SmartParking.Parking.Infrastructure.Notifications;
-using SmartParking.Parking.Persistence;
 using SmartParking.Shared.Grpc.Identity;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.Payment;
@@ -16,9 +15,6 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddParkingInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        // Persistence services
-        services.AddParkingPersistence(configuration);
-
         // Redis cache & external infrastructure if configured.
         // TryAdd: keep the connection registered by AddSessionValidatedJwtBearer (short timeouts) when present.
         var redisConnectionString = configuration.GetConnectionString("Redis");
@@ -45,15 +41,10 @@ public static class DependencyInjection
         services.AddSingleton<IFaceTemplateProtector, Face.AesGcmFaceTemplateProtector>();
         services.AddHttpClient<IVisionFaceClient, Face.VisionFaceClient>(client =>
             client.Timeout = TimeSpan.FromSeconds(configuration.GetValue<int?>("VisionService:TimeoutSeconds") ?? 10));
-        services.TryAddScoped<IFaceVerifier, Application.Features.FaceEnrollment.VisionFaceVerifier>();
+        services.TryAddScoped<IFaceVerifier, Face.VisionFaceVerifier>();
         // Clock-in/out geofence (300 m around the lot): off unless Attendance:GeofenceEnabled=true
         services.AddSingleton(new Application.Features.StaffAttendance.AttendanceSettings(
             configuration.GetValue("Attendance:GeofenceEnabled", false)));
-
-        // Whether a reservation is paid comes from Payment over gRPC (:5107), never from the browser.
-        var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
-        services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(GrpcChannel.ForAddress(paymentGrpcUrl)));
-        services.AddScoped<IPaymentStatusClient, Payment.PaymentStatusGrpcClient>();
 
         // Booking notifications go to Notification Service over gRPC (:5109); the channel connects lazily, so startup never waits on it.
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";

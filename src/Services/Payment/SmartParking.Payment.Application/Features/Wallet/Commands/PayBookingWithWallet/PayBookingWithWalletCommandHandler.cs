@@ -176,15 +176,49 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
 
         await _paymentRepository.AddAsync(paymentTx, cancellationToken);
 
-        // 9. Gọi Parking Service để xác nhận đặt chỗ (ConfirmReservation)
-        var confirmed = await _bookingServiceGateway.ConfirmBookingAsync(request.BookingId, paymentTx.Id, cancellationToken);
-        if (!confirmed)
+        // 9. Commit lưu giao dịch ví và bản ghi thanh toán cục bộ trước khi gọi sang dịch vụ ngoài
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // 10. Gọi Booking Service để xác nhận đặt chỗ (ConfirmReservation); nếu thất bại thì hoàn tiền bù trừ (Compensating Transaction)
+        bool confirmed;
+        try
         {
-            _logger.LogWarning("Xác nhận đặt chỗ {BookingId} với Parking service trả về false.", request.BookingId);
+            confirmed = await _bookingServiceGateway.ConfirmBookingAsync(request.BookingId, paymentTx.Id, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Lỗi khi gọi Booking service xác nhận đặt chỗ {BookingId}. Tiến hành hoàn tiền ví.", request.BookingId);
+            confirmed = false;
         }
 
-        // 10. Commit lưu toàn bộ thay đổi
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        if (!confirmed)
+        {
+            _logger.LogWarning("Xác nhận đặt chỗ {BookingId} thất bại. Thực hiện hoàn tiền bù trừ {Amount} VND cho ví {WalletId}.",
+                request.BookingId, totalAmount, wallet.Id);
+
+            var balanceBeforeRefund = wallet.Balance;
+            var refundDesc = $"Hoàn tiền tự động do xác nhận đặt chỗ thất bại{codeInfo}";
+            wallet.Refund(totalAmount, refundDesc);
+            await _walletRepository.UpdateAsync(wallet, cancellationToken);
+
+            var refundTx = WalletTransaction.CreateRefund(
+                walletId: wallet.Id,
+                userId: request.UserId,
+                amount: totalAmount,
+                balanceBefore: balanceBeforeRefund,
+                description: refundDesc,
+                referenceId: request.BookingId.ToString());
+            await _walletRepository.AddTransactionAsync(refundTx, cancellationToken);
+
+            paymentTx.MarkAsFailed("Không thể xác nhận lượt đặt chỗ với dịch vụ Booking. Đã hoàn tiền về ví.");
+            _paymentRepository.Update(paymentTx);
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            throw new BadRequestException(
+                "Không thể xác nhận lượt đặt chỗ vào lúc này. Số tiền đã được hoàn trả về ví của bạn.",
+                ErrorCodes.CODE_BOOKING_ALREADY_CONFIRMED);
+        }
 
         var isLowBalance = wallet.IsLowBalance;
         var lowBalanceAlert = isLowBalance

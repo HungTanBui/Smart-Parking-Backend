@@ -2,15 +2,16 @@ using Grpc.Net.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using SmartParking.Shared.Grpc.Booking;
 using SmartParking.Shared.Grpc.Identity;
 using SmartParking.Shared.Grpc.Notification;
+using SmartParking.Shared.Grpc.Session;
 using SmartParking.Vehicle.Application.Common.Settings;
 using SmartParking.Vehicle.Application.Interfaces;
 using SmartParking.Vehicle.Infrastructure.Notifications;
 using SmartParking.Vehicle.Infrastructure.Services;
 using SmartParking.Vehicle.Infrastructure.Storage;
 using SmartParking.Vehicle.Infrastructure.Usage;
-using SmartParking.Vehicle.Persistence;
 
 namespace SmartParking.Vehicle.Infrastructure;
 
@@ -24,9 +25,6 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Persistence services
-        services.AddVehiclePersistence(configuration);
-
         // External services
         services.Configure<VisionServiceOptions>(configuration.GetSection(VisionServiceOptions.SectionName));
         services.AddHttpClient<IOcrService, VisionRegistrationClient>((sp, client) =>
@@ -44,8 +42,12 @@ public static class DependencyInjection
         services.AddHttpClient(SupabaseVehicleImageStorage.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
         services.AddSingleton<IVehicleImageStorage, SupabaseVehicleImageStorage>();
 
-        // Vehicle usage (Booking / Parking session / Subscription not available yet)
-        services.AddScoped<IVehicleUsageChecker, NoOpVehicleUsageChecker>();
+        // Session (:5104) & Booking (:5108) gRPC Clients + Vehicle usage checker
+        var sessionGrpcUrl = configuration["GrpcServices:SessionUrl"] ?? "http://localhost:5104";
+        services.AddSingleton(_ => new SessionGrpc.SessionGrpcClient(GrpcChannel.ForAddress(sessionGrpcUrl)));
+        var bookingGrpcUrl = configuration["GrpcServices:BookingUrl"] ?? "http://localhost:5108";
+        services.AddSingleton(_ => new BookingGrpc.BookingGrpcClient(GrpcChannel.ForAddress(bookingGrpcUrl)));
+        services.AddScoped<IVehicleUsageChecker, GrpcVehicleUsageChecker>();
 
         // Identity gRPC Client (:5101) & User lookup
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";

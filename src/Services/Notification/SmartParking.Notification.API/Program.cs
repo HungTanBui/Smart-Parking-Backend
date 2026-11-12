@@ -8,6 +8,7 @@ using SmartParking.Notification.Application;
 using SmartParking.Notification.Application.Common;
 using SmartParking.Notification.Application.Common.Interfaces;
 using SmartParking.Notification.Infrastructure;
+using SmartParking.Notification.Persistence;
 using SmartParking.Notification.Persistence.Context;
 using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Shared.Contracts.Responses;
@@ -20,9 +21,14 @@ DotEnv.Load();
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddNotificationApplication();
+builder.Services.AddNotificationPersistence(builder.Configuration);
 builder.Services.AddNotificationInfrastructure(builder.Configuration);
 
-builder.Services.AddGrpc(options => options.EnableDetailedErrors = builder.Environment.IsDevelopment());
+builder.Services.AddGrpc(options =>
+{
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<InternalPortInterceptor>();
+});
 builder.Services.AddSignalR()
     .AddJsonProtocol(options => options.PayloadSerializerOptions.AddUtcIsoDateTimeConverters());
 builder.Services.AddSingleton<INotificationPusher, SignalRNotificationPusher>();
