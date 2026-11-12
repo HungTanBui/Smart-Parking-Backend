@@ -1,0 +1,316 @@
+using System.Security.Claims;
+using FluentAssertions;
+using MediatR;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using SmartParking.Booking.API.Controllers;
+using SmartParking.Booking.API.Controllers.Base;
+using SmartParking.Booking.Application.Common.Constants;
+using SmartParking.Booking.Application.Common.Models;
+using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Features.Reservations.Commands.CancelReservation;
+using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
+using SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetActiveReservationByUser;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReservations;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationById;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotAvailability;
+using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Enums;
+using SmartParking.Shared.Contracts.Responses;
+using Xunit;
+
+namespace SmartParking.Booking.Tests.API;
+
+public class ReservationsControllerTests
+{
+    private readonly Mock<ISender> _senderMock = new();
+    private readonly ReservationsController _controller;
+    private readonly Guid _userId = Guid.NewGuid();
+
+    public ReservationsControllerTests()
+    {
+        _controller = new ReservationsController(_senderMock.Object);
+        SetupControllerUser(_userId, "User");
+    }
+
+    private void SetupControllerUser(Guid userId, string role)
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, userId.ToString()),
+            new(ClaimTypes.Role, role)
+        };
+        var identity = new ClaimsIdentity(claims, "TestAuth");
+        var claimsPrincipal = new ClaimsPrincipal(identity);
+
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = claimsPrincipal }
+        };
+    }
+
+    private static Reservation MakeReservation(Guid userId, ReservationStatus status = ReservationStatus.Pending)
+    {
+        var r = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-12",
+            userId, "51A-99999", "car4",
+            DateTime.UtcNow.AddHours(1), DateTime.UtcNow.AddHours(3),
+            totalAmount: 50_000, holdDurationMinutes: 15,
+            parkingLotName: "Bãi Bitexco");
+
+        if (status == ReservationStatus.Confirmed) r.MarkAsConfirmed();
+        if (status == ReservationStatus.Cancelled) r.MarkAsCancelled();
+        if (status == ReservationStatus.Expired) r.MarkAsExpired();
+
+        return r;
+    }
+
+    [Fact]
+    public async Task CreatePendingReservation_ShouldReturn201Created()
+    {
+        var request = new CreateReservationRequest(
+            ParkingLotId: Guid.NewGuid(),
+            SlotId: Guid.NewGuid(),
+            PlateNumber: "51F-12345",
+            VehicleType: "Car4To7",
+            StartTime: DateTime.UtcNow.AddHours(1),
+            EndTime: DateTime.UtcNow.AddHours(3),
+            BookingType: "Hourly");
+
+        var expectedDto = ReservationDto.FromEntity(MakeReservation(_userId));
+
+        _senderMock.Setup(s => s.Send(It.IsAny<CreatePendingReservationCommand>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(expectedDto);
+
+        var result = await _controller.CreatePendingReservation(request, CancellationToken.None);
+
+        var statusResult = result as ObjectResult;
+        statusResult.Should().NotBeNull();
+        statusResult!.StatusCode.Should().Be(StatusCodes.Status201Created);
+        var apiResponse = statusResult.Value as ApiResponse<ReservationDto>;
+        apiResponse.Should().NotBeNull();
+        apiResponse!.Success.Should().BeTrue();
+        apiResponse.Data.Should().BeEquivalentTo(expectedDto);
+    }
+
+    [Fact]
+    public async Task GetReservationById_ShouldReturn200Ok()
+    {
+        var resId = Guid.NewGuid();
+        var expectedDto = ReservationDto.FromEntity(MakeReservation(_userId));
+
+        _senderMock.Setup(s => s.Send(It.IsAny<GetReservationByIdQuery>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(expectedDto);
+
+        var result = await _controller.GetReservationById(resId, CancellationToken.None);
+
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var apiResponse = okResult!.Value as ApiResponse<ReservationDto>;
+        apiResponse.Should().NotBeNull();
+        apiResponse!.Data.Should().BeEquivalentTo(expectedDto);
+    }
+
+    [Fact]
+    public async Task GetAvailability_ShouldReturn200Ok()
+    {
+        var lotId = Guid.NewGuid();
+        var start = DateTime.UtcNow.AddHours(1);
+        var end = DateTime.UtcNow.AddHours(3);
+        var slots = new List<BookableSlotDto>
+        {
+            new(Guid.NewGuid(), "A-01", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", true)
+        };
+
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSlotAvailabilityQuery>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(slots);
+
+        var result = await _controller.GetAvailability(lotId, start, end, 1, CancellationToken.None);
+
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var apiResponse = okResult!.Value as ApiResponse<IReadOnlyList<BookableSlotDto>>;
+        apiResponse.Should().NotBeNull();
+        apiResponse!.Data.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task GetQuote_ShouldReturn200Ok()
+    {
+        var lotId = Guid.NewGuid();
+        var start = DateTime.UtcNow.AddHours(1);
+        var end = DateTime.UtcNow.AddHours(3);
+        var quote = new ReservationQuoteDto(lotId, start, end, "Hourly", 50000L, 2.0, 10000L);
+
+        _senderMock.Setup(s => s.Send(It.IsAny<GetReservationQuoteQuery>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(quote);
+
+        var result = await _controller.GetQuote(lotId, start, end, "Hourly", CancellationToken.None);
+
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var apiResponse = okResult!.Value as ApiResponse<ReservationQuoteDto>;
+        apiResponse.Should().NotBeNull();
+        apiResponse!.Data.Should().BeEquivalentTo(quote);
+    }
+
+    [Fact]
+    public async Task GetActiveReservation_ShouldReturn200Ok_WithItemOrNull()
+    {
+        var expectedDto = ReservationDto.FromEntity(MakeReservation(_userId, ReservationStatus.Confirmed));
+
+        _senderMock.Setup(s => s.Send(It.IsAny<GetActiveReservationByUserQuery>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(expectedDto);
+
+        var result = await _controller.GetActiveReservation(CancellationToken.None);
+
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var apiResponse = okResult!.Value as ApiResponse<ReservationDto?>;
+        apiResponse.Should().NotBeNull();
+        apiResponse!.Data.Should().BeEquivalentTo(expectedDto);
+    }
+
+    [Fact]
+    public async Task GetMyReservations_ShouldReturn200Ok_WithPagedResult()
+    {
+        var paged = new PagedResult<ReservationDto>(
+            new List<ReservationDto>(), 0, 1, 10);
+
+        _senderMock.Setup(s => s.Send(It.IsAny<GetMyReservationsQuery>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(paged);
+
+        var result = await _controller.GetMyReservations(1, 10, null, null, CancellationToken.None);
+
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var apiResponse = okResult!.Value as ApiResponse<PagedResult<ReservationDto>>;
+        apiResponse.Should().NotBeNull();
+        apiResponse!.Data.Should().BeEquivalentTo(paged);
+    }
+
+    [Fact]
+    public async Task CancelReservation_ShouldReturn200Ok()
+    {
+        var resId = Guid.NewGuid();
+        var cancelledDto = ReservationDto.FromEntity(MakeReservation(_userId, ReservationStatus.Cancelled));
+
+        _senderMock.Setup(s => s.Send(It.IsAny<CancelReservationCommand>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(cancelledDto);
+
+        var result = await _controller.CancelReservation(resId, CancellationToken.None);
+
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var apiResponse = okResult!.Value as ApiResponse<ReservationDto>;
+        apiResponse.Should().NotBeNull();
+        apiResponse!.Message.Should().Be(ErrorCodes.MSG_RESERVATION_CANCELLED);
+    }
+
+    [Fact]
+    public async Task ConfirmPayment_ShouldReturn200Ok()
+    {
+        var resId = Guid.NewGuid();
+        var confirmedDto = ReservationDto.FromEntity(MakeReservation(_userId, ReservationStatus.Confirmed));
+
+        _senderMock.Setup(s => s.Send(It.IsAny<ConfirmReservationPaymentCommand>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(confirmedDto);
+
+        var result = await _controller.ConfirmPayment(resId, CancellationToken.None);
+
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var apiResponse = okResult!.Value as ApiResponse<ReservationDto>;
+        apiResponse.Should().NotBeNull();
+        apiResponse!.Data.Should().BeEquivalentTo(confirmedDto);
+    }
+
+    [Fact]
+    public void ApiControllerBase_ShouldExtractUserId_FromVariousClaims()
+    {
+        // 1. sub claim
+        var subUserId = Guid.NewGuid();
+        var subPrincipal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("sub", subUserId.ToString()) }, "Auth"));
+        var testController = new TestApiController(_senderMock.Object)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = subPrincipal } }
+        };
+        testController.ExposedGetUserId().Should().Be(subUserId);
+
+        // 2. userId claim
+        var customUserId = Guid.NewGuid();
+        var customPrincipal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("userId", customUserId.ToString()) }, "Auth"));
+        testController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = customPrincipal } };
+        testController.ExposedGetUserId().Should().Be(customUserId);
+
+        // 3. invalid or missing throws UnauthorizedAccessException
+        var invalidPrincipal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("userId", "not-a-guid") }, "Auth"));
+        testController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = invalidPrincipal } };
+        var actInvalid = () => testController.ExposedGetUserId();
+        actInvalid.Should().Throw<UnauthorizedAccessException>();
+
+        var emptyPrincipal = new ClaimsPrincipal(new ClaimsIdentity());
+        testController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = emptyPrincipal } };
+        var actEmpty = () => testController.ExposedGetUserId();
+        actEmpty.Should().Throw<UnauthorizedAccessException>();
+    }
+
+    [Fact]
+    public void ApiControllerBase_ShouldDetectAdminRoleCorrectly()
+    {
+        var testController = new TestApiController(_senderMock.Object);
+
+        // Role = Admin
+        var adminPrincipal = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, "Admin"),
+            new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())
+        }, "Auth"));
+        testController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = adminPrincipal } };
+        testController.ExposedIsAdmin().Should().BeTrue();
+
+        // Role = User
+        var userPrincipal = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, "User"),
+            new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())
+        }, "Auth"));
+        testController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = userPrincipal } };
+        testController.ExposedIsAdmin().Should().BeFalse();
+
+        // Unauthenticated
+        testController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal() } };
+        testController.ExposedIsAdmin().Should().BeFalse();
+    }
+
+    private class TestApiController : ApiControllerBase
+    {
+        public TestApiController() : base() { }
+        public TestApiController(ISender sender) : base(sender) { }
+        public Guid ExposedGetUserId() => GetUserId();
+        public bool ExposedIsAdmin() => IsAdmin();
+        public ISender ExposedSender => Sender;
+    }
+
+    [Fact]
+    public void ApiControllerBase_SenderProperty_ShouldResolveFromServices_WhenNotProvidedInConstructor()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(_senderMock.Object);
+        var provider = services.BuildServiceProvider();
+
+        var controller = new TestApiController
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { RequestServices = provider }
+            }
+        };
+
+        controller.ExposedSender.Should().Be(_senderMock.Object);
+    }
+}

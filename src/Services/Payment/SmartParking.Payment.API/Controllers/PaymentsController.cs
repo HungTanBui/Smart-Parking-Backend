@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Payment.API.Controllers.Base;
 using SmartParking.Payment.API.DTOs;
+using SmartParking.Payment.API.Extensions;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Models;
@@ -58,7 +59,7 @@ public class PaymentsController : ApiControllerBase
         [FromBody] CreateVnpayPaymentRequest request,
         CancellationToken cancellationToken)
     {
-        var clientIp = GetClientIpAddress();
+        var clientIp = HttpContext.GetClientIpAddress();
         var userId = GetUserId();
 
         var command = new CreateVnpayPaymentUrlCommand(
@@ -184,7 +185,7 @@ public class PaymentsController : ApiControllerBase
         [FromBody] CreateDebtPaymentRequest request,
         CancellationToken cancellationToken)
     {
-        var clientIp = GetClientIpAddress();
+        var clientIp = HttpContext.GetClientIpAddress();
         var userId = GetUserId();
 
         var command = new CreateDebtPaymentUrlCommand(
@@ -315,15 +316,5 @@ public class PaymentsController : ApiControllerBase
         var actualPage = pageNumber.HasValue && pageNumber.Value > 0 ? pageNumber.Value : page;
         var result = await Sender.Send(new GetPaymentHistoryQuery(userId.Value, status, actualPage, pageSize), cancellationToken);
         return Ok(ApiResponse<PagedPaymentHistoryDto>.Ok(result, PaymentMessages.PaymentHistoryRetrievedSuccess));
-    }
-
-    private string GetClientIpAddress()
-    {
-        if (Request.Headers.TryGetValue("X-Forwarded-For", out var forwardedFor) && !string.IsNullOrWhiteSpace(forwardedFor))
-        {
-            return forwardedFor.ToString().Split(',')[0].Trim();
-        }
-
-        return HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
     }
 }

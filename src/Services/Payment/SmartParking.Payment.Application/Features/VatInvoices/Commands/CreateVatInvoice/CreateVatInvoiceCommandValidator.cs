@@ -9,7 +9,7 @@ namespace SmartParking.Payment.Application.Features.VatInvoices.Commands.CreateV
 /// </summary>
 public class CreateVatInvoiceCommandValidator : AbstractValidator<CreateVatInvoiceCommand>
 {
-    private static readonly Regex TaxCodeRegex = new(@"^[0-9]{10}(-[0-9]{3})?$", RegexOptions.Compiled);
+    private static readonly Regex TaxCodeRegex = new(@"^[0-9]{10}(-[0-9]{3})?$", RegexOptions.Compiled, TimeSpan.FromMilliseconds(250));
 
     public CreateVatInvoiceCommandValidator()
     {

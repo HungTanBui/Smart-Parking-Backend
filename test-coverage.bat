@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 title Smart Parking - Test and Code Coverage Runner
 echo =====================================================================
 echo    SMART PARKING SYSTEM - UNIT TEST AND CODE COVERAGE (TARGET: 90%+)
@@ -7,45 +7,52 @@ echo.
 
 cd /d "%~dp0"
 
+taskkill /f /im testhost.exe 2>nul
 echo [1/3] Don dep ket qua test va bao cao cu...
 rmdir /s /q TestResults 2>nul
 rmdir /s /q CoverageReport 2>nul
 
 echo.
 echo [2/3] Dang chay tat ca Unit Tests va thu thap Code Coverage (Coverlet)...
-dotnet test tests/SmartParking.Parking.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Parking -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+dotnet test tests/SmartParking.Parking.Tests --settings coverlet.runsettings --results-directory ./TestResults/Parking
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Parking.Tests that bai!
     exit /b %ERRORLEVEL%
 )
 
-dotnet test tests/SmartParking.Vehicle.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Vehicle -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+dotnet test tests/SmartParking.Vehicle.Tests --settings coverlet.runsettings --results-directory ./TestResults/Vehicle
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Vehicle.Tests that bai!
     exit /b %ERRORLEVEL%
 )
 
-dotnet test tests/SmartParking.Identity.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+dotnet test tests/SmartParking.Identity.Tests --settings coverlet.runsettings --results-directory ./TestResults/Identity
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Identity.Tests that bai!
     exit /b %ERRORLEVEL%
 )
 
-dotnet test tests/SmartParking.Session.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Session -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+dotnet test tests/SmartParking.Session.Tests --settings coverlet.runsettings --results-directory ./TestResults/Session
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Session.Tests that bai!
     exit /b %ERRORLEVEL%
 )
 
-dotnet test tests/SmartParking.Payment.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Payment -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+dotnet test tests/SmartParking.Payment.Tests --settings coverlet.runsettings --results-directory ./TestResults/Payment
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Payment.Tests that bai!
     exit /b %ERRORLEVEL%
 )
 
-dotnet test tests/SmartParking.Notification.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/Notification -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+dotnet test tests/SmartParking.Notification.Tests --settings coverlet.runsettings --results-directory ./TestResults/Notification
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Co test case trong SmartParking.Notification.Tests that bai!
+    exit /b %ERRORLEVEL%
+)
+
+dotnet test tests/SmartParking.Booking.Tests --settings coverlet.runsettings --results-directory ./TestResults/Booking
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Co test case trong SmartParking.Booking.Tests that bai!
     exit /b %ERRORLEVEL%
 )
 
@@ -63,7 +70,7 @@ if %ERRORLEVEL% NEQ 0 (
     )
 )
 
-%REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-*.Persistence;-SmartParking.Vehicle.API;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*ErrorExceptionHandler*;-*OpenApiXmlCommentSupport*;-*Flexible*;-*Generated*;-*ApiControllerBase*;-*.Entities.*;-*.DTOs.*;-*Dto*;-*Request*;-*Response*;-*Result*;-*Resources*;-*ErrorMessage*;-*ErrorDetail*" -filefilters:"-*.generated.cs"
+%REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-*.Persistence;-SmartParking.Vehicle.API;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*ErrorExceptionHandler*;-*OpenApiXmlCommentSupport*;-*Flexible*;-*Generated*;-*ApiControllerBase*;-*.Entities.*;-*.DTOs.*;-*Dto*;-*Request*;-*Response*;-*Result*;-*Resources*;-*ErrorMessage*;-*ErrorDetail*;-*Input*;-*Model*;-*Models*;-*BackgroundService*;-*Seeder*;-*Seed*" -filefilters:"-*.generated.cs"
 
 echo.
 echo =====================================================================

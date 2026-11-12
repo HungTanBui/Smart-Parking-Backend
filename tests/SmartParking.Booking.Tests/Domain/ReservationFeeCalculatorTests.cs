@@ -73,4 +73,52 @@ public class ReservationFeeCalculatorTests
         amount.Should().Be(170_000L);
         duration.Should().Be("10h 00m");
     }
+
+    [Fact]
+    public void Calculate_WhenExceeds24Hours_ShouldCalculateExtendedBlocks()
+    {
+        var start = new DateTime(2026, 11, 4, 8, 0, 0, DateTimeKind.Utc);
+        var end = start.AddHours(36); // 2160 minutes
+
+        var (minutes, amount, duration) = ReservationFeeCalculator.Calculate(start, end, _defaultPricing);
+
+        minutes.Should().Be(2160);
+        amount.Should().BeGreaterThan(0);
+        duration.Should().Be("36h 00m");
+    }
+
+    [Fact]
+    public void Calculate_WithCustomAndFallbackPricing_ShouldUseFallbacks()
+    {
+        var zeroPricing = _defaultPricing with
+        {
+            RoundingMinutes = 0,
+            FirstBlockMinutes = 0,
+            FirstBlockPrice = 0,
+            HourlyPrice = 0,
+            ExtendedBlockMinutes = 0,
+            ExtendedBlockPrice = 0,
+            OvernightStart = new TimeOnly(1, 0),
+            OvernightEnd = new TimeOnly(5, 0),
+            OvernightFee = -1
+        };
+
+        var start = new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddHours(2);
+
+        var (minutes, amount, duration) = ReservationFeeCalculator.Calculate(start, end, zeroPricing);
+
+        minutes.Should().Be(120);
+        amount.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void CountOvernightPeriods_WhenEndTimeBeforeStart_ShouldReturnZero()
+    {
+        var start = new DateTime(2026, 11, 4, 8, 0, 0, DateTimeKind.Utc);
+        var end = start.AddHours(-1);
+
+        var count = ReservationFeeCalculator.CountOvernightPeriods(start, end, new TimeOnly(21, 0), new TimeOnly(7, 0));
+        count.Should().Be(0);
+    }
 }

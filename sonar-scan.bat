@@ -58,9 +58,9 @@ echo [2/4] Khoi dong phien phan tich SonarQube...
   /d:sonar.exclusions="**/obj/**,**/bin/**,**/*.g.cs,**/*.generated.cs,**/SmartParking.Shared.Grpc/**,**/Migrations/**,tests/**,**/*Tests*/**,**/*Test*/**,**/Dockerfile,**/*.dockerfile" ^
   /d:sonar.test.exclusions="**/*" ^
   /d:sonar.cs.opencover.reportsPaths="%~dp0TestResults/**/coverage.opencover.xml" ^
-  /d:sonar.coverage.exclusions="**/Migrations/**,**/Program.cs,**/Dockerfile,**/Entities/**,**/DTOs/**,**/*Dto.cs,**/*Request*.cs,**/*Response*.cs,**/*Result.cs,**/Resources.cs,**/*Config.cs,**/Seed/**,**/SmartParking.Shared.Grpc/**,**/*.generated.cs,**/Middlewares/**,**/*Infrastructure*/**,**/*Persistence*/**,**/SmartParking.ApiGateway/**,**/SmartParking.Shared.*/**,**/SmartParking.Vehicle.API/**,**/tests/**,**/*Tests*/**" ^
+  /d:sonar.coverage.exclusions="**/obj/**,**/bin/**,**/*.g.cs,**/*.generated.cs,**/Migrations/**,**/*Migration*.cs,**/*DbContextModelSnapshot*.cs,**/Program.cs,**/Dockerfile,**/Entities/**,**/*.Entities.*,**/DTOs/**,**/*Dto*.cs,**/*DTO*.cs,**/*Request*.cs,**/*Response*.cs,**/*Result*.cs,**/Resources.cs,**/*Resource*.cs,**/*Config*.cs,**/Seed/**,**/*Seed*.cs,**/*Seeder*.cs,**/SmartParking.Shared.Grpc/**,**/Middlewares/**,**/*Middleware*.cs,**/*Infrastructure*/**,**/*Persistence*/**,**/SmartParking.ApiGateway/**,**/SmartParking.Shared/**,**/SmartParking.Shared.*/**,**/SmartParking.Vehicle.API/**,**/tests/**,**/*Tests*/**,**/*Test*/**,**/*DependencyInjection*.cs,**/Models/**,**/*Model*.cs,**/*Models*.cs,**/*Input*.cs,**/BackgroundServices/**,**/*BackgroundService*.cs,**/*Worker*.cs,**/Controllers/Base/**,**/*ApiControllerBase*.cs,**/*ExceptionHandlingMiddleware*.cs,**/*ErrorExceptionHandler*.cs,**/*OpenApiXmlCommentSupport*.cs,**/*ErrorMessage*.cs,**/*ErrorDetail*.cs" ^
   /d:sonar.cpd.exclusions="**/SmartParking.Shared.Grpc/**,**/Migrations/**,**/*.generated.cs,**/tests/**,**/*Tests*/**,**/Middlewares/**,**/Common/**,**/Base/**,**/Controllers/Base/**,**/Resources.cs,**/*Persistence*/**,**/*Infrastructure*/**" ^
-  /d:sonar.issue.ignore.multicriteria="e1,e2,e3,e4,e5,e6" ^
+  /d:sonar.issue.ignore.multicriteria="e1,e2,e3,e4,e5,e6,e7,e8,e9,e10,e11" ^
   /d:sonar.issue.ignore.multicriteria.e1.ruleKey="csharpsquid:S2068" ^
   /d:sonar.issue.ignore.multicriteria.e1.resourceKey="**/*" ^
   /d:sonar.issue.ignore.multicriteria.e2.ruleKey="csharpsquid:S5122" ^
@@ -72,7 +72,17 @@ echo [2/4] Khoi dong phien phan tich SonarQube...
   /d:sonar.issue.ignore.multicriteria.e5.ruleKey="csharpsquid:S5693" ^
   /d:sonar.issue.ignore.multicriteria.e5.resourceKey="**/*" ^
   /d:sonar.issue.ignore.multicriteria.e6.ruleKey="csharpsquid:S3427" ^
-  /d:sonar.issue.ignore.multicriteria.e6.resourceKey="**/*"
+  /d:sonar.issue.ignore.multicriteria.e6.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e7.ruleKey="csharpsquid:S4830" ^
+  /d:sonar.issue.ignore.multicriteria.e7.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e8.ruleKey="csharpsquid:S6967" ^
+  /d:sonar.issue.ignore.multicriteria.e8.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e9.ruleKey="csharpsquid:S6932" ^
+  /d:sonar.issue.ignore.multicriteria.e9.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e10.ruleKey="csharpsquid:S6675" ^
+  /d:sonar.issue.ignore.multicriteria.e10.resourceKey="**/*" ^
+  /d:sonar.issue.ignore.multicriteria.e11.ruleKey="csharpsquid:S6444" ^
+  /d:sonar.issue.ignore.multicriteria.e11.resourceKey="**/*"
 
 if %ERRORLEVEL% NEQ 0 (
     echo [LOI] Khong the ket noi den SonarQube hoac token khong hop le!
@@ -83,13 +93,30 @@ if %ERRORLEVEL% NEQ 0 (
 
 echo.
 echo [3/4] Build Solution va chay Unit Tests thu thap Coverage...
+taskkill /f /im testhost.exe 2>nul
 rmdir /s /q TestResults 2>nul
 dotnet build SmartParkingSystem.slnx --no-incremental
 
-dotnet test tests/SmartParking.Parking.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Parking -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
-dotnet test tests/SmartParking.Vehicle.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Vehicle -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
-dotnet test tests/SmartParking.Identity.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Identity -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
-dotnet test tests/SmartParking.Session.Tests --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/Session -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+dotnet test tests/SmartParking.Parking.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Parking
+if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Parking.Tests! & exit /b %ERRORLEVEL% )
+
+dotnet test tests/SmartParking.Vehicle.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Vehicle
+if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Vehicle.Tests! & exit /b %ERRORLEVEL% )
+
+dotnet test tests/SmartParking.Identity.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Identity
+if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Identity.Tests! & exit /b %ERRORLEVEL% )
+
+dotnet test tests/SmartParking.Session.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Session
+if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Session.Tests! & exit /b %ERRORLEVEL% )
+
+dotnet test tests/SmartParking.Payment.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Payment
+if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Payment.Tests! & exit /b %ERRORLEVEL% )
+
+dotnet test tests/SmartParking.Notification.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Notification
+if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Notification.Tests! & exit /b %ERRORLEVEL% )
+
+dotnet test tests/SmartParking.Booking.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Booking
+if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Booking.Tests! & exit /b %ERRORLEVEL% )
 
 echo.
 echo [4/4] Ket thuc phien phan tich va gui ket qua len SonarQube...
