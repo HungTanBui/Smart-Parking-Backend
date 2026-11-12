@@ -19,6 +19,15 @@ public static class VehicleMessages
     public const string VehicleNotFound = "Không tìm thấy xe.";
     public const string VehicleInUse = "Không thể xóa xe đang có đặt chỗ, phiên đỗ hoặc vé tháng còn hiệu lực.";
 
+    // Vehicle sharing (BR-VEH-03)
+    public const string UserNotFound = "Không tìm thấy người dùng với email này trong hệ thống.";
+    public const string OnlyUserRoleAllowed = "Chỉ có thể chia sẻ quyền sử dụng xe cho tài khoản người dùng (User).";
+    public const string CannotShareToSelf = "Không thể chia sẻ xe cho chính mình.";
+    public const string VehicleAlreadySharedWithUser = "Người dùng này đã được chia sẻ quyền sử dụng xe.";
+    public const string MaxSharesReached = "Xe đã đạt giới hạn tối đa người dùng được chia sẻ (tối đa 5 người).";
+    public const string VehicleShareNotFound = "Không tìm thấy thông tin chia sẻ xe.";
+    public const string SharedUserCannotManageVehicle = "Người dùng được chia sẻ không có quyền chỉnh sửa hoặc quản lý phương tiện này.";
+
     // Images
     public const string ImageInvalid = "Ảnh phải là JPG hoặc PNG và không quá 5MB.";
     public const string ImageNotFound = "Không tìm thấy ảnh xe.";

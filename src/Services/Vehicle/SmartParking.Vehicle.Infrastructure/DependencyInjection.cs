@@ -1,8 +1,12 @@
+using Grpc.Net.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using SmartParking.Shared.Grpc.Identity;
+using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Vehicle.Application.Common.Settings;
 using SmartParking.Vehicle.Application.Interfaces;
+using SmartParking.Vehicle.Infrastructure.Notifications;
 using SmartParking.Vehicle.Infrastructure.Services;
 using SmartParking.Vehicle.Infrastructure.Storage;
 using SmartParking.Vehicle.Infrastructure.Usage;
@@ -42,6 +46,16 @@ public static class DependencyInjection
 
         // Vehicle usage (Booking / Parking session / Subscription not available yet)
         services.AddScoped<IVehicleUsageChecker, NoOpVehicleUsageChecker>();
+
+        // Identity gRPC Client (:5101) & User lookup
+        var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
+        services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(GrpcChannel.ForAddress(identityGrpcUrl)));
+        services.AddScoped<IUserLookupService, IdentityUserLookupService>();
+
+        // Notification gRPC Client (:5109) & Notification sender
+        var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
+        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
+        services.AddScoped<IVehicleNotificationSender, VehicleNotificationSender>();
 
         return services;
     }

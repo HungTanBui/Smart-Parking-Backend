@@ -16,6 +16,11 @@ public record GetUserBasicInfoQuery(Guid UserId) : IRequest<UserBasicInfo?>;
 public record GetUserByPhoneQuery(string PhoneNumber) : IRequest<UserBasicInfo?>;
 
 /// <summary>
+/// Tra cứu thông tin cơ bản của người dùng qua email để hỗ trợ chia sẻ quyền sử dụng phương tiện (BR-VEH-03).
+/// </summary>
+public record GetUserByEmailQuery(string Email) : IRequest<UserBasicInfo?>;
+
+/// <summary>
 /// Minimal user profile. <see cref="IsActive"/> is false for a locked account; <see cref="Role"/> lets callers
 /// check the account kind (for example that only Staff are assigned to a lot).
 /// </summary>
@@ -58,6 +63,35 @@ public class GetUserByPhoneHandler : IRequestHandler<GetUserByPhoneQuery, UserBa
     public async Task<UserBasicInfo?> Handle(GetUserByPhoneQuery request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByPhoneNumberAsync(request.PhoneNumber, cancellationToken);
+        return user == null ? null : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, GetUserBasicInfoHandler.RoleName(user.RoleId), user.Email);
+    }
+}
+
+/// <summary>
+/// Handles retrieving basic user info by email for vehicle access sharing.
+/// </summary>
+public class GetUserByEmailHandler : IRequestHandler<GetUserByEmailQuery, UserBasicInfo?>
+{
+    private readonly IUserRepository _userRepository;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="GetUserByEmailHandler"/>.
+    /// </summary>
+    /// <param name="userRepository">The user repository.</param>
+    public GetUserByEmailHandler(IUserRepository userRepository)
+    {
+        _userRepository = userRepository;
+    }
+
+    /// <summary>
+    /// Executes the user lookup by email.
+    /// </summary>
+    /// <param name="request">The query containing the email.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>User basic info, or null if not found.</returns>
+    public async Task<UserBasicInfo?> Handle(GetUserByEmailQuery request, CancellationToken cancellationToken)
+    {
+        var user = await _userRepository.GetByEmailAsync(request.Email, cancellationToken);
         return user == null ? null : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, GetUserBasicInfoHandler.RoleName(user.RoleId), user.Email);
     }
 }
