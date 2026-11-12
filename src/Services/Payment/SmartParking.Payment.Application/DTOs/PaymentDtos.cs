@@ -46,13 +46,31 @@ public record PaymentTransactionDto(
             entity.OrderInfo,
             entity.VnpayTransactionNo,
             entity.BankCode,
-            entity.BankTranNo,
+            MaskBankTranNo(entity),
             entity.CardType,
             entity.VnpayResponseCode,
             entity.PayDate,
             entity.FailureReason,
             entity.CreatedAt,
             entity.UpdatedAt);
+    }
+
+    /// <summary>
+    /// Card type written by wallet withdrawals, whose BankTranNo holds the customer's bank account number.
+    /// </summary>
+    public const string BankTransferCardType = "BANK_TRANSFER";
+
+    private static string? MaskBankTranNo(PaymentTransaction entity)
+    {
+        if (string.IsNullOrEmpty(entity.BankTranNo) ||
+            !string.Equals(entity.CardType, BankTransferCardType, StringComparison.OrdinalIgnoreCase))
+        {
+            return entity.BankTranNo;
+        }
+
+        // Withdrawals store the bank account number here; only the last 4 digits may leave the service.
+        var value = entity.BankTranNo.Trim();
+        return value.Length <= 4 ? new string('*', value.Length) : "****" + value[^4..];
     }
 }
 

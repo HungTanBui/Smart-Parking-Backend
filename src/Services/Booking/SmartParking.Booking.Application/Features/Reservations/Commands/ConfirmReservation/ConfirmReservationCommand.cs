@@ -10,15 +10,11 @@ namespace SmartParking.Booking.Application.Features.Reservations.Commands.Confir
 
 /// <summary>
 /// Command to confirm payment for a pending reservation.
+/// Only Payment Service sends it (gRPC ConfirmBooking, after it has taken the money from the wallet); the public
+/// REST route that let a customer confirm without paying was removed, so there is no caller to check here.
 /// </summary>
 /// <param name="ReservationId">Reservation identifier.</param>
-/// <param name="UserId">Optional user identifier for ownership check.</param>
-/// <param name="IsStaffOrAdmin">Flag indicating staff/admin or internal gRPC call.</param>
-public record ConfirmReservationCommand(
-    Guid ReservationId,
-    Guid? UserId = null,
-    bool IsStaffOrAdmin = false
-) : IRequest<ReservationDto>;
+public record ConfirmReservationCommand(Guid ReservationId) : IRequest<ReservationDto>;
 
 /// <summary>
 /// Handles confirmation of a reservation and extends the slot hold until EndTime.
@@ -61,11 +57,6 @@ public class ConfirmReservationCommandHandler : IRequestHandler<ConfirmReservati
         if (reservation == null)
         {
             throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
-        }
-
-        if (request.UserId.HasValue && !request.IsStaffOrAdmin && reservation.UserId != request.UserId.Value)
-        {
-            throw new UnauthorizedException("Bạn không có quyền thao tác trên lượt đặt chỗ này.", ErrorCodes.CODE_FORBIDDEN);
         }
 
         if (reservation.Status != ReservationStatus.Pending)

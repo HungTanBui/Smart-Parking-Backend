@@ -42,7 +42,7 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
     }
 
     /// <summary>
-    /// Retrieves the most recent active parking session for a specific user via gRPC.
+    /// Retrieves the most recent active booking/session for a specific user via gRPC; NotFound when none is active.
     /// </summary>
     /// <param name="request">The gRPC request containing UserId.</param>
     /// <param name="context">The gRPC server call context.</param>
@@ -57,8 +57,8 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
         }
 
         var sessions = await _sessionRepository.GetByOwnerUserIdAsync(userId, context.CancellationToken);
+        // Only an open session counts: returning a finished one made callers think the user was still parked.
         var active = sessions.FirstOrDefault(s => s.Status == Domain.Enums.ParkingSessionStatus.Active)
-            ?? sessions.FirstOrDefault()
             ?? throw new RpcException(new Status(StatusCode.NotFound, "No active parking session found for user."));
 
         return MapToProto(active);

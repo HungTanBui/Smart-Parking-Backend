@@ -1,6 +1,9 @@
 using System.Reflection;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using SmartParking.Payment.Application.Common.Behaviors;
+using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Application.Common.Services;
 
 namespace SmartParking.Payment.Application;
 
@@ -18,7 +21,12 @@ public static class DependencyInjection
     {
         var assembly = Assembly.GetExecutingAssembly();
 
-        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(assembly));
+        services.AddMediatR(cfg =>
+        {
+            cfg.RegisterServicesFromAssembly(assembly);
+            cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+        });
+        services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
         services.AddValidatorsFromAssembly(assembly);
 
         return services;

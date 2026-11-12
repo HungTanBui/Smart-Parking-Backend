@@ -20,4 +20,11 @@ public static class SessionMessages
     public const string CheckOutSuccess = "Cho xe ra bãi thành công.";
     public const string RecognitionSuccess = "Xử lý nhận diện ảnh hoàn tất.";
     public const string Forbidden = "Bạn không có quyền thực hiện thao tác này.";
+    public const string LotIdRequired = "Vui lòng chọn bãi đỗ xe đang trực trước khi thao tác.";
+    public const string LotNotManagedByUser = "Bạn không quản lý bãi đỗ xe này.";
+    public const string LotOwnershipCheckUnavailable = "Không thể kiểm tra quyền quản lý bãi đỗ xe. Vui lòng thử lại sau.";
+    public const string PlateMismatch = "Biển số xe ra không khớp với biển số lúc vào. Kiểm tra lại xe hoặc xác nhận cho xe ra nếu chắc chắn đúng phiên.";
+    public const string InvalidImageFormat = "Ảnh phải là tệp JPEG hoặc PNG hợp lệ.";
+    public const string FeeOverrideNegative = "Phí gửi xe không được nhỏ hơn 0.";
+    public const string FeeOverrideReasonTooLong = "Lý do chỉnh phí tối đa 200 ký tự.";
 }

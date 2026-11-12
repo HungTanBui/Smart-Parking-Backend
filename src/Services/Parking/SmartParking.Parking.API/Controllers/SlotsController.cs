@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.DTOs;
-using SmartParking.Parking.Application.Features.Slots.Commands.HoldSlot;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetSlotsByFloor;
@@ -38,12 +37,13 @@ public class SlotsController : ApiControllerBase
 
     /// <summary>
     /// Lấy danh sách toàn bộ các ô đỗ hoặc lọc theo số tầng (0: Tầng G, 1: Tầng 1, 2: Tầng 2, 3: Rooftop).
-    /// Không truyền lotId: bãi mặc định (bãi seed 3D) như trước.
+    /// Không truyền lotId: bãi mặc định (bãi seed 3D) như trước. A lotId (id or code) that matches no lot gives 404.
+    /// Plate numbers are only included for staff on duty at the lot, its manager, or an admin (send the token).
     /// </summary>
     [HttpGet]
     public async Task<IActionResult> GetSlots([FromQuery] int? floor = null, CancellationToken cancellationToken = default, [FromQuery] string? lotId = null)
     {
-        var result = await _sender.Send(new GetAllSlotsQuery(floor, lotId), cancellationToken);
+        var result = await _sender.Send(new GetAllSlotsQuery(floor, lotId, GetLotCallerOrNull()), cancellationToken);
         return Ok(ApiResponse<IEnumerable<ParkingSlotDto>>.Ok(result));
     }
 
@@ -53,7 +53,7 @@ public class SlotsController : ApiControllerBase
     [HttpGet("floor-number/{floorNumber:int}")]
     public async Task<IActionResult> GetSlotsByFloorNumber(int floorNumber, CancellationToken cancellationToken = default, [FromQuery] string? lotId = null)
     {
-        var result = await _sender.Send(new GetAllSlotsQuery(floorNumber, lotId), cancellationToken);
+        var result = await _sender.Send(new GetAllSlotsQuery(floorNumber, lotId, GetLotCallerOrNull()), cancellationToken);
         return Ok(ApiResponse<IEnumerable<ParkingSlotDto>>.Ok(result));
     }
 
@@ -68,39 +68,10 @@ public class SlotsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Holds a parking slot for 15 minutes for an authenticated customer (US-4.1 &amp; US-4.2).
-    /// Uses Redis Distributed Locking and DB Optimistic Concurrency to prevent double-booking.
-    /// </summary>
-    /// <param name="slotCode">The code or GUID identifier of the target slot.</param>
-    /// <param name="request">Optional request containing the vehicle plate number.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <param name="lotId">Optional parking lot identifier when slot codes are shared across lots.</param>
-    /// <returns>The updated slot data wrapped in an API response.</returns>
-    [HttpPost("{slotCode}/hold")]
-    [Authorize]
-    public async Task<IActionResult> HoldSlot(
-        string slotCode,
-        [FromBody] HoldSlotRequest? request,
-        CancellationToken cancellationToken,
-        [FromQuery] Guid? lotId = null)
-    {
-        var userId = GetUserId();
-        var command = new HoldSlotCommand(slotCode, lotId, userId, request?.PlateNumber);
-        var updatedSlot = await _sender.Send(command, cancellationToken);
-
-        // Broadcast real-time SignalR event tới các client đang kết nối
-        await _hubContext.Clients.Group($"floor_{updatedSlot.FloorId}")
-            .SlotStatusChanged(updatedSlot);
-
-        await _hubContext.Clients.All
-            .SlotStatusChanged(updatedSlot);
-
-        return Ok(ApiResponse<ParkingSlotDto>.Ok(updatedSlot, "Tạm giữ chỗ thành công trong vòng 15 phút."));
-    }
-
-    /// <summary>
     /// Cập nhật trạng thái ô đỗ (Trống, Đặt trước, Đã đỗ, Bảo trì) và broadcast Real-time qua SignalR.
     /// Mã ô là duy nhất trong một bãi: mã có ở nhiều bãi thì phải truyền lotId (nếu không: 409).
+    /// Only staff on duty at the slot's lot, the lot's manager or an admin may do it (403 otherwise); a slot held by a
+    /// live paid booking cannot be set back to Available (400 SLOT_HAS_ACTIVE_RESERVATION).
     /// </summary>
     [HttpPatch("{slotCode}/status")]
     [Authorize(Roles = "Staff,Admin,Manager")]
@@ -114,10 +85,9 @@ public class SlotsController : ApiControllerBase
             slotCode,
             request.Status,
             request.PlateNumber,
-            request.ReservedByUserId,
-            request.ReservedUntil,
             request.Reason,
-            lotId
+            lotId,
+            GetLotCaller()
         );
 
         var updatedSlot = await _sender.Send(command, cancellationToken);

@@ -1,5 +1,7 @@
 using MediatR;
+using Microsoft.Extensions.Logging;
 using SmartParking.Session.Application.Common.Exceptions;
+using SmartParking.Session.Application.Common.Images;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Domain.Entities;
@@ -19,6 +21,7 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
     private readonly IVehicleGrpcGateway _vehicleGateway;
     private readonly INotificationSender _notifications;
+    private readonly ILogger<ConfirmCheckInCommandHandler> _logger;
 
     /// <summary>
     /// Creates the handler.
@@ -29,14 +32,17 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
     /// <param name="parkingLotGateway">Parking gRPC gateway.</param>
     /// <param name="vehicleGateway">Vehicle gRPC gateway.</param>
     /// <param name="notifications">Best-effort notification sender, called after commit.</param>
+    /// <param name="logger">Audit and compensation log.</param>
     public ConfirmCheckInCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
         ISessionImageStorage imageStorage,
         IParkingLotGrpcGateway parkingLotGateway,
         IVehicleGrpcGateway vehicleGateway,
-        INotificationSender notifications)
+        INotificationSender notifications,
+        ILogger<ConfirmCheckInCommandHandler> logger)
     {
+        _logger = logger;
         _notifications = notifications;
         _sessionRepository = sessionRepository;
         _unitOfWork = unitOfWork;
@@ -47,10 +53,13 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
 
     /// <summary>
     /// Opens a session, occupies the slot and notifies the registered owner after commit.
+    /// Images are checked before the slot is taken, and the slot is released again if anything fails before the session is saved.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The resulting DTO.</returns>
+    /// <exception cref="BadRequestException">Invalid plate, slot refused by Parking, or an image that is not JPEG/PNG (400).</exception>
+    /// <exception cref="ConflictException">The vehicle already has an active session (400, CONFLICT).</exception>
     public async Task<ParkingSessionDto> Handle(ConfirmCheckInCommand request, CancellationToken cancellationToken)
     {
         var normalizedPlate = LicensePlateNormalizer.Normalize(request.LicensePlate);
@@ -69,6 +78,20 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
         {
             throw new ConflictException(
                 $"Xe mang biển số {existingSession.EntryLicensePlate} đang có phiên gửi xe hoạt động tại ô {existingSession.SlotCode}.");
+        }
+
+        // The stored content type comes from the bytes, never from the client, so a disguised file cannot be served as HTML.
+        string? fullImageContentType = null;
+        if (request.FullImageBytes is { Length: > 0 })
+        {
+            fullImageContentType = SessionImageFormat.RequireSupported(request.FullImageBytes);
+        }
+
+        var croppedBytes = TryDecodeDataUrl(request.CroppedPlateDataUrl, out _);
+        string? croppedContentType = null;
+        if (croppedBytes is { Length: > 0 })
+        {
+            croppedContentType = SessionImageFormat.RequireSupported(croppedBytes);
         }
 
         var sessionId = Guid.NewGuid();
@@ -90,58 +113,67 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                     : occupyResult.Message);
         }
 
-        // 2. Check if vehicle belongs to a registered member in Vehicle Service via gRPC
-        var registeredVehicle = await _vehicleGateway.GetVehicleByPlateAsync(formattedPlate, cancellationToken);
-
-        // 3. Upload Entry Full Image & Entry Cropped Plate Image
-        var entryFullPath = string.Empty;
-        if (request.FullImageBytes is { Length: > 0 })
+        ParkingSession session;
+        try
         {
-            entryFullPath = await _imageStorage.UploadAsync(
-                sessionId,
-                "entry-full",
-                request.FullImageBytes,
-                request.FullImageContentType ?? "image/jpeg",
-                cancellationToken);
-        }
+            // 2. Check if vehicle belongs to a registered member in Vehicle Service via gRPC
+            var registeredVehicle = await _vehicleGateway.GetVehicleByPlateAsync(formattedPlate, cancellationToken);
 
-        string? entryPlatePath = null;
-        var croppedBytes = TryDecodeDataUrl(request.CroppedPlateDataUrl, out var croppedContentType);
-        if (croppedBytes is { Length: > 0 })
+            // 3. Upload Entry Full Image & Entry Cropped Plate Image
+            var entryFullPath = string.Empty;
+            if (fullImageContentType != null)
+            {
+                entryFullPath = await _imageStorage.UploadAsync(
+                    sessionId,
+                    "entry-full",
+                    request.FullImageBytes!,
+                    fullImageContentType,
+                    cancellationToken);
+            }
+
+            string? entryPlatePath = null;
+            if (croppedContentType != null)
+            {
+                entryPlatePath = await _imageStorage.UploadAsync(
+                    sessionId,
+                    "entry-plate",
+                    croppedBytes!,
+                    croppedContentType,
+                    cancellationToken);
+            }
+            else if (!string.IsNullOrWhiteSpace(entryFullPath))
+            {
+                entryPlatePath = entryFullPath;
+            }
+
+            // 4. Create & persist ParkingSession in SmartParking_Session DB
+            session = ParkingSession.CreateCheckIn(
+                id: sessionId,
+                parkingLotId: occupyResult.ParkingLotId,
+                slotId: occupyResult.SlotId,
+                slotCode: occupyResult.SlotCode,
+                entryLicensePlate: formattedPlate,
+                entryFullImagePath: entryFullPath,
+                entryCroppedPlatePath: entryPlatePath,
+                entryConfidence: request.Confidence,
+                entryAutoAccepted: request.AutoAccepted,
+                pricing: occupyResult.Pricing,
+                vehicleType: "Car",
+                bodyType: request.BodyType,
+                registeredVehicleId: registeredVehicle?.VehicleId,
+                ownerUserId: registeredVehicle?.OwnerUserId,
+                checkInStaffId: request.StaffUserId,
+                checkInStaffName: request.StaffName);
+
+            await _sessionRepository.AddAsync(session, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch
         {
-            entryPlatePath = await _imageStorage.UploadAsync(
-                sessionId,
-                "entry-plate",
-                croppedBytes,
-                croppedContentType,
-                cancellationToken);
+            // The slot is already Occupied in Parking; without a saved session nothing would ever free it.
+            await ReleaseOccupiedSlotAsync(occupyResult, sessionId);
+            throw;
         }
-        else if (!string.IsNullOrWhiteSpace(entryFullPath))
-        {
-            entryPlatePath = entryFullPath;
-        }
-
-        // 4. Create & persist ParkingSession in SmartParking_Session DB
-        var session = ParkingSession.CreateCheckIn(
-            id: sessionId,
-            parkingLotId: occupyResult.ParkingLotId,
-            slotId: occupyResult.SlotId,
-            slotCode: occupyResult.SlotCode,
-            entryLicensePlate: formattedPlate,
-            entryFullImagePath: entryFullPath,
-            entryCroppedPlatePath: entryPlatePath,
-            entryConfidence: request.Confidence,
-            entryAutoAccepted: request.AutoAccepted,
-            pricing: occupyResult.Pricing,
-            vehicleType: "Car",
-            bodyType: request.BodyType,
-            registeredVehicleId: registeredVehicle?.VehicleId,
-            ownerUserId: registeredVehicle?.OwnerUserId,
-            checkInStaffId: request.StaffUserId,
-            checkInStaffName: request.StaffName);
-
-        await _sessionRepository.AddAsync(session, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (SessionNotifications.CheckedIn(session) is { } notification)
         {
@@ -151,6 +183,53 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
         return ParkingSessionDto.From(session);
     }
 
+    /// <summary>
+    /// Best-effort compensation: frees a slot occupied for a check-in that could not be saved. Never throws,
+    /// so the caller can rethrow the original error.
+    /// </summary>
+    /// <param name="occupyResult">The slot that was occupied.</param>
+    /// <param name="sessionId">The session ID sent to Parking when occupying.</param>
+    /// <returns>A task that completes when the release was attempted.</returns>
+    private async Task ReleaseOccupiedSlotAsync(OccupySlotResult occupyResult, Guid sessionId)
+    {
+        try
+        {
+            // CancellationToken.None: the request may already be cancelled, but the slot must still be freed.
+            var released = await _parkingLotGateway.ReleaseSlotAsync(
+                occupyResult.SlotId,
+                occupyResult.SlotCode,
+                occupyResult.ParkingLotId,
+                sessionId,
+                CancellationToken.None);
+
+            if (released is { Success: false })
+            {
+                _logger.LogError(
+                    "Check-in failed and slot release was refused. Slot={SlotCode} Lot={LotId} SessionId={SessionId} Message={Message}",
+                    occupyResult.SlotCode, occupyResult.ParkingLotId, sessionId, released.Message);
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "Check-in failed after occupying the slot; slot released. Slot={SlotCode} Lot={LotId} SessionId={SessionId}",
+                    occupyResult.SlotCode, occupyResult.ParkingLotId, sessionId);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Check-in failed and slot release failed; slot must be freed by hand. Slot={SlotCode} Lot={LotId} SessionId={SessionId}",
+                occupyResult.SlotCode, occupyResult.ParkingLotId, sessionId);
+        }
+    }
+
+    /// <summary>
+    /// Decodes a data URL or raw base64 string into bytes.
+    /// </summary>
+    /// <param name="dataUrlOrBase64">A "data:&lt;mime&gt;;base64,..." URL or plain base64.</param>
+    /// <param name="contentType">The MIME type named in the data URL, or "image/jpeg". Not trusted for storage.</param>
+    /// <returns>The bytes, or null when the input is empty or not valid base64.</returns>
     public static byte[]? TryDecodeDataUrl(string? dataUrlOrBase64, out string contentType)
     {
         contentType = "image/jpeg";

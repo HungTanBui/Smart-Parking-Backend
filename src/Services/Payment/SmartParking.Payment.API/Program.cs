@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Payment.API.Grpc;
 using SmartParking.Payment.API.Middlewares;
+using SmartParking.Payment.API.RateLimiting;
 using SmartParking.Payment.Application;
 using SmartParking.Payment.Infrastructure;
 using SmartParking.Payment.Persistence;
@@ -95,6 +96,7 @@ builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>
 
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization();
+builder.Services.AddRecipientLookupRateLimit(builder.Configuration);
 
 var app = builder.Build();
 
@@ -130,6 +132,7 @@ app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseCors("AllowAll");
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();

@@ -1,3 +1,4 @@
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Auth.Commands.Login;
 using SmartParking.Identity.Application.Interfaces.Auth;
@@ -58,7 +59,7 @@ public class LoginHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenUserHasNoPassword_ShouldThrowPasswordNotSet()
+    public async Task Handle_WhenUserHasNoPassword_ShouldThrowGenericInvalidCredentials()
     {
         var user = User.CreateFromGoogle("google@gmail.com", "Google User", null, "sub-123", Roles.UserId);
         _userRepoMock.Setup(r => r.GetByEmailAsync("google@gmail.com", It.IsAny<CancellationToken>()))
@@ -68,8 +69,9 @@ public class LoginHandlerTests
 
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage(AuthMessages.PasswordNotSet);
+        var ex = await act.Should().ThrowAsync<UnauthorizedException>()
+                 .WithMessage(AuthMessages.InvalidCredentials);
+        ex.Which.ErrorCode.Should().Be(ErrorCodes.InvalidCredentials);
     }
 
     [Fact]
@@ -138,6 +140,22 @@ public class LoginHandlerTests
 
         await act.Should().ThrowAsync<InvalidOperationException>()
                  .WithMessage(AuthMessages.AccountLocked);
+    }
+
+    [Fact]
+    public async Task Handle_WhenUserHasNoPassword_WithLockoutService_ShouldRecordFailedAttempt()
+    {
+        var lockoutMock = new Mock<IAccountLockoutService>();
+        var user = User.CreateFromGoogle("google@gmail.com", "Google User", null, "sub-123", Roles.UserId);
+        _userRepoMock.Setup(r => r.GetByEmailAsync("google@gmail.com", It.IsAny<CancellationToken>()))
+                     .ReturnsAsync(user);
+
+        var handler = new LoginHandler(_userRepoMock.Object, _hasherMock.Object, _tokenIssuerMock.Object, lockoutMock.Object);
+
+        Func<Task> act = async () => await handler.Handle(new LoginCommand("google@gmail.com", "Pass123!", null, null), CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>().WithMessage(AuthMessages.InvalidCredentials);
+        lockoutMock.Verify(l => l.RecordFailedAttemptAsync("google@gmail.com", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

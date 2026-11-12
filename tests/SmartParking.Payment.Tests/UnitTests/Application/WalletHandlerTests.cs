@@ -143,7 +143,7 @@ public class WalletHandlerTests
             _payosServiceMock.Object,
             NullLogger<TopupWalletCommandHandler>.Instance);
 
-        var command = new TopupWalletCommand(userId, 50000m, "Direct");
+        var command = new TopupWalletCommand(userId, 50000m, "Direct", IsAdmin: true);
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);
@@ -206,7 +206,7 @@ public class WalletHandlerTests
             _payosServiceMock.Object,
             NullLogger<TopupWalletCommandHandler>.Instance);
 
-        var command = new TopupWalletCommand(userId, 50000m, "Direct");
+        var command = new TopupWalletCommand(userId, 50000m, "Direct", IsAdmin: true);
 
         // Act
         var act = () => handler.Handle(command, CancellationToken.None);
@@ -882,7 +882,10 @@ public class WalletHandlerTests
             _userContactGatewayMock.Object,
             NullLogger<ForgotWalletPinCommandHandler>.Instance);
 
-        var command = new ForgotWalletPinCommand(userId, "Email", "nguyenvana@gmail.com", null, "Nguyen Van A");
+        _userContactGatewayMock.Setup(g => g.GetUserContactAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserContactInfo(userId, "nguyenvana@gmail.com", "0912345678", "Nguyen Van A"));
+
+        var command = new ForgotWalletPinCommand(userId, "Email");
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);
@@ -915,7 +918,10 @@ public class WalletHandlerTests
             _userContactGatewayMock.Object,
             NullLogger<ForgotWalletPinCommandHandler>.Instance);
 
-        var command = new ForgotWalletPinCommand(userId, "Sms", "0912345678");
+        _userContactGatewayMock.Setup(g => g.GetUserContactAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserContactInfo(userId, "nguyenvana@gmail.com", "0912345678", "Nguyen Van A"));
+
+        var command = new ForgotWalletPinCommand(userId, "Sms");
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);
@@ -947,7 +953,7 @@ public class WalletHandlerTests
             _userContactGatewayMock.Object,
             NullLogger<ForgotWalletPinCommandHandler>.Instance);
 
-        var command = new ForgotWalletPinCommand(userId, "Telegram", "12345678");
+        var command = new ForgotWalletPinCommand(userId, "Telegram");
 
         // Act
         var act = () => handler.Handle(command, CancellationToken.None);
@@ -1141,6 +1147,7 @@ public class WalletHandlerTests
         var handler = new ToggleWalletLockCommandHandler(
             _walletRepoMock.Object,
             _unitOfWorkMock.Object,
+            _pinHasherMock.Object,
             NullLogger<ToggleWalletLockCommandHandler>.Instance);
 
         var command = new ToggleWalletLockCommand(userId);
@@ -1169,6 +1176,7 @@ public class WalletHandlerTests
         var handler = new ToggleWalletLockCommandHandler(
             _walletRepoMock.Object,
             _unitOfWorkMock.Object,
+            _pinHasherMock.Object,
             NullLogger<ToggleWalletLockCommandHandler>.Instance);
 
         var command = new ToggleWalletLockCommand(userId, Lock: false);
@@ -1534,7 +1542,7 @@ public class WalletHandlerTests
         // Assert
         result.Should().NotBeNull();
         result.UserId.Should().Be(recipientUserId);
-        result.FullName.Should().Be("Tran Thi B");
+        result.FullName.Should().Be("Tran T*** B");
         result.MaskedPhone.Should().Be("098****321");
     }
 
@@ -1566,7 +1574,7 @@ public class WalletHandlerTests
         // Assert
         result.Should().NotBeNull();
         result.UserId.Should().Be(recipientUserId);
-        result.FullName.Should().Be("Le Van C");
+        result.FullName.Should().Be("Le V*** C");
     }
 
     [Fact]

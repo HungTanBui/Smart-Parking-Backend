@@ -60,13 +60,8 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
             throw new UnauthorizedException(ErrorCodes.InvalidCredentials, AuthMessages.InvalidCredentials);
         }
 
-        // Account created via Google has no password yet
-        if (!user.HasPassword)
-        {
-            throw new BusinessRuleException(ErrorCodes.PasswordNotSet, AuthMessages.PasswordNotSet);
-        }
-
-        var isPasswordValid = _passwordHasher.Verify(request.Password, user.Password!);
+        // A Google/VNeID-only account answers like a wrong password, so the reply does not reveal that the email exists
+        var isPasswordValid = user.HasPassword && _passwordHasher.Verify(request.Password, user.Password!);
         if (!isPasswordValid)
         {
             if (_lockoutService != null)

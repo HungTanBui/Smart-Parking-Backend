@@ -1,0 +1,380 @@
+using System.Reflection;
+using System.Security.Claims;
+using FluentAssertions;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Moq;
+using SmartParking.Session.API.Controllers;
+using SmartParking.Session.API.DTOs;
+using SmartParking.Session.Application.Common.Constants;
+using SmartParking.Session.Application.Common.Exceptions;
+using SmartParking.Session.Application.Common.Interfaces;
+using SmartParking.Session.Application.DTOs;
+using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
+using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByPlate;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionAccessInfo;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
+using SmartParking.Session.Domain.Entities;
+using SmartParking.Session.Domain.ValueObjects;
+using SmartParking.Shared.Contracts.Errors;
+using Xunit;
+
+namespace SmartParking.Session.Tests.API;
+
+/// <summary>
+/// Regression tests for C1/M12: only lot operators run the desk, each only at their own lot,
+/// and customers only read their own sessions.
+/// </summary>
+public class SessionsControllerAccessTests
+{
+    private readonly Mock<ISender> _senderMock = new();
+    private readonly Mock<IParkingLotGrpcGateway> _gatewayMock = new();
+    private readonly SessionsController _controller;
+    private readonly Guid _userId = Guid.NewGuid();
+
+    /// <summary>
+    /// Creates the controller under test.
+    /// </summary>
+    public SessionsControllerAccessTests()
+    {
+        _controller = new SessionsController(_senderMock.Object, _gatewayMock.Object);
+    }
+
+    /// <summary>
+    /// Signs in the given role on the controller.
+    /// </summary>
+    /// <param name="role">The role claim.</param>
+    private void SignIn(string role)
+    {
+        var identity = new ClaimsIdentity(
+            new List<Claim> { new(ClaimTypes.NameIdentifier, _userId.ToString()), new(ClaimTypes.Role, role) },
+            "TestAuth");
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) }
+        };
+    }
+
+    /// <summary>
+    /// Builds a session DTO for sender mocks.
+    /// </summary>
+    /// <param name="lotId">The lot of the session.</param>
+    /// <returns>A session DTO.</returns>
+    private static ParkingSessionDto SessionDto(Guid lotId) =>
+        ParkingSessionDto.From(ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "G-A01", "51K-882.99", "img.jpg", null, 95.0, true, SessionPricingSnapshot.Default));
+
+    /// <summary>
+    /// Asserts that the thrown error maps to the given kind and, when given, error code.
+    /// </summary>
+    /// <param name="action">The call under test.</param>
+    /// <param name="kind">Expected error kind.</param>
+    /// <param name="errorCode">Expected error code, or null to skip.</param>
+    private static async Task ShouldFailWith(Func<Task> action, ErrorKind kind, string? errorCode = null)
+    {
+        var ex = await Assert.ThrowsAnyAsync<Exception>(action);
+        var appError = Assert.IsAssignableFrom<IAppError>(ex);
+        appError.Kind.Should().Be(kind);
+        if (errorCode != null)
+        {
+            appError.ErrorCode.Should().Be(errorCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(nameof(SessionsController.RecognizeVehicle))]
+    [InlineData(nameof(SessionsController.LookupActiveSession))]
+    [InlineData(nameof(SessionsController.ConfirmCheckIn))]
+    [InlineData(nameof(SessionsController.ConfirmCheckOut))]
+    [InlineData(nameof(SessionsController.GetSessionHistory))]
+    public void DeskEndpoints_RequireLotOperatorRoles(string actionName)
+    {
+        var method = typeof(SessionsController).GetMethod(actionName)!;
+
+        var roles = method.GetCustomAttributes<AuthorizeAttribute>().Select(a => a.Roles).ToList();
+
+        roles.Should().ContainSingle().Which.Should().Be("Staff,Manager,Admin");
+    }
+
+    [Fact]
+    public void SessionImage_IsNotAnonymous()
+    {
+        var method = typeof(SessionsController).GetMethod(nameof(SessionsController.GetSessionImage))!;
+
+        method.GetCustomAttributes<AllowAnonymousAttribute>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CheckIn_AsUser_Returns403()
+    {
+        SignIn("User");
+
+        await ShouldFailWith(
+            () => _controller.ConfirmCheckIn(new CheckInFormRequest { LicensePlate = "51K-882.99", AssignedSlot = "G-A01", LotId = Guid.NewGuid() }),
+            ErrorKind.Forbidden);
+        _senderMock.Verify(s => s.Send(It.IsAny<ConfirmCheckInCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CheckOut_AsUserWithoutLot_Returns403()
+    {
+        SignIn("User");
+
+        await ShouldFailWith(
+            () => _controller.ConfirmCheckOut(new CheckOutFormRequest { ExitLicensePlate = "51K-882.99" }),
+            ErrorKind.Forbidden);
+    }
+
+    [Fact]
+    public async Task CheckIn_AsManagerOfAnotherLot_Returns403()
+    {
+        SignIn("Manager");
+        var lotId = Guid.NewGuid();
+        _gatewayMock.Setup(g => g.CheckLotManagerAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LotManagerCheckResult(false, SessionMessages.LotNotManagedByUser));
+
+        await ShouldFailWith(
+            () => _controller.ConfirmCheckIn(new CheckInFormRequest { LicensePlate = "51K-882.99", AssignedSlot = "G-A01", LotId = lotId }),
+            ErrorKind.Forbidden,
+            ErrorCodes.LotNotManagedByUser);
+    }
+
+    [Fact]
+    public async Task CheckIn_AsManagerOfTheLot_Returns201()
+    {
+        SignIn("Manager");
+        var lotId = Guid.NewGuid();
+        _gatewayMock.Setup(g => g.CheckLotManagerAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LotManagerCheckResult(true, null));
+        _senderMock.Setup(s => s.Send(It.IsAny<ConfirmCheckInCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SessionDto(lotId));
+
+        var result = await _controller.ConfirmCheckIn(new CheckInFormRequest { LicensePlate = "51K-882.99", AssignedSlot = "G-A01", LotId = lotId });
+
+        Assert.IsType<ObjectResult>(result).StatusCode.Should().Be(StatusCodes.Status201Created);
+        _gatewayMock.Verify(g => g.CheckStaffLotAssignmentAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("Staff")]
+    [InlineData("Manager")]
+    public async Task CheckOut_AsOperatorWithoutLot_Returns400(string role)
+    {
+        SignIn(role);
+
+        await ShouldFailWith(
+            () => _controller.ConfirmCheckOut(new CheckOutFormRequest { ExitLicensePlate = "51K-882.99" }),
+            ErrorKind.BadRequest,
+            ErrorCodes.LotIdRequired);
+        _senderMock.Verify(s => s.Send(It.IsAny<ConfirmCheckOutCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("Staff")]
+    [InlineData("Manager")]
+    public async Task History_AsOperatorWithoutLot_Returns400(string role)
+    {
+        SignIn(role);
+
+        await ShouldFailWith(
+            () => _controller.GetSessionHistory(null, null, null, 1, 20),
+            ErrorKind.BadRequest,
+            ErrorCodes.LotIdRequired);
+        _senderMock.Verify(s => s.Send(It.IsAny<GetSessionHistoryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("Staff")]
+    [InlineData("Manager")]
+    public async Task ActiveLookup_AsOperatorWithoutLot_Returns400(string role)
+    {
+        SignIn(role);
+
+        await ShouldFailWith(
+            () => _controller.LookupActiveSession("51K-882.99"),
+            ErrorKind.BadRequest,
+            ErrorCodes.LotIdRequired);
+        _senderMock.Verify(s => s.Send(It.IsAny<GetActiveSessionByPlateQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ActiveLookup_AsUser_Returns403()
+    {
+        SignIn("User");
+
+        await ShouldFailWith(() => _controller.LookupActiveSession("51K-882.99", null, Guid.NewGuid()), ErrorKind.Forbidden);
+    }
+
+    [Fact]
+    public async Task ActiveLookup_AsStaffOfAnotherLot_Returns403()
+    {
+        SignIn("Staff");
+        var lotId = Guid.NewGuid();
+        _gatewayMock.Setup(g => g.CheckStaffLotAssignmentAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StaffAssignmentCheckResult(false, SessionMessages.StaffNotAssignedToLot, null));
+
+        await ShouldFailWith(
+            () => _controller.LookupActiveSession("51K-882.99", null, lotId),
+            ErrorKind.Forbidden,
+            ErrorCodes.StaffNotAssignedToLot);
+    }
+
+    [Fact]
+    public async Task History_AsAdminWithoutLot_IsAllowed()
+    {
+        SignIn("Admin");
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionHistoryQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PagedSessionHistoryDto(new List<SessionHistoryItemDto>(), 0, 1, 20, 1));
+
+        var result = await _controller.GetSessionHistory(null, null, null, 1, 20);
+
+        Assert.IsType<OkObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task Recognize_AsStaffWithoutLot_Returns400()
+    {
+        SignIn("Staff");
+        var file = new Mock<IFormFile>();
+        file.Setup(f => f.Length).Returns(3);
+
+        await ShouldFailWith(
+            () => _controller.RecognizeVehicle(new RecognizeVehicleRequest { Image = file.Object }),
+            ErrorKind.BadRequest,
+            ErrorCodes.LotIdRequired);
+    }
+
+    [Fact]
+    public async Task CheckOut_PassesCallerRoleReasonAndPlateConfirmation()
+    {
+        SignIn("Manager");
+        var lotId = Guid.NewGuid();
+        _gatewayMock.Setup(g => g.CheckLotManagerAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LotManagerCheckResult(true, null));
+        ConfirmCheckOutCommand? sent = null;
+        _senderMock.Setup(s => s.Send(It.IsAny<ConfirmCheckOutCommand>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<ParkingSessionDto>, CancellationToken>((c, _) => sent = (ConfirmCheckOutCommand)c)
+            .ReturnsAsync(SessionDto(lotId));
+
+        await _controller.ConfirmCheckOut(new CheckOutFormRequest
+        {
+            ExitLicensePlate = "51K-882.99",
+            LotId = lotId,
+            TotalFee = 0,
+            FeeOverrideReason = "Khách VIP",
+            ConfirmPlateMismatch = true
+        });
+
+        sent.Should().NotBeNull();
+        sent!.CallerRole.Should().Be("Manager");
+        sent.TotalFeeVnd.Should().Be(0);
+        sent.FeeOverrideReason.Should().Be("Khách VIP");
+        sent.ConfirmPlateMismatch.Should().BeTrue();
+        sent.ParkingLotId.Should().Be(lotId);
+    }
+
+    [Fact]
+    public async Task SessionDetail_AsUserOwner_ReturnsOk()
+    {
+        SignIn("User");
+        var session = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "G-A01", "51K-882.99", "img.jpg", null, 95.0, true,
+            SessionPricingSnapshot.Default, ownerUserId: _userId);
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(session.ParkingLotId, _userId));
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionDetailByIdQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ParkingSessionDetailDto.From(session));
+
+        var result = await _controller.GetSessionDetail(session.Id);
+
+        Assert.IsType<OkObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task SessionDetail_AsUserNotOwner_Returns404()
+    {
+        SignIn("User");
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(Guid.NewGuid(), Guid.NewGuid()));
+
+        await ShouldFailWith(() => _controller.GetSessionDetail(Guid.NewGuid()), ErrorKind.NotFound);
+        _senderMock.Verify(s => s.Send(It.IsAny<GetSessionDetailByIdQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SessionDetail_AsUserOnWalkInSession_Returns404()
+    {
+        SignIn("User");
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(Guid.NewGuid(), null));
+
+        await ShouldFailWith(() => _controller.GetSessionDetail(Guid.NewGuid()), ErrorKind.NotFound);
+    }
+
+    [Fact]
+    public async Task SessionDetail_AsStaffOfAnotherLot_Returns403()
+    {
+        SignIn("Staff");
+        var lotId = Guid.NewGuid();
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(lotId, null));
+        _gatewayMock.Setup(g => g.CheckStaffLotAssignmentAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StaffAssignmentCheckResult(false, SessionMessages.StaffNotAssignedToLot, null));
+
+        await ShouldFailWith(() => _controller.GetSessionDetail(Guid.NewGuid()), ErrorKind.Forbidden, ErrorCodes.StaffNotAssignedToLot);
+    }
+
+    [Fact]
+    public async Task SessionDetail_AsManagerOfAnotherLot_Returns403()
+    {
+        SignIn("Manager");
+        var lotId = Guid.NewGuid();
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(lotId, null));
+        _gatewayMock.Setup(g => g.CheckLotManagerAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LotManagerCheckResult(false, SessionMessages.LotNotManagedByUser));
+
+        await ShouldFailWith(() => _controller.GetSessionDetail(Guid.NewGuid()), ErrorKind.Forbidden, ErrorCodes.LotNotManagedByUser);
+    }
+
+    [Fact]
+    public async Task SessionImage_AsUserNotOwner_Returns404()
+    {
+        SignIn("User");
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(Guid.NewGuid(), Guid.NewGuid()));
+
+        await ShouldFailWith(() => _controller.GetSessionImage(Guid.NewGuid(), "entry-full"), ErrorKind.NotFound);
+        _senderMock.Verify(s => s.Send(It.IsAny<GetSessionImageQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SessionImage_AsStaffOfTheLot_ReturnsFile()
+    {
+        SignIn("Staff");
+        var lotId = Guid.NewGuid();
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(lotId, null));
+        _gatewayMock.Setup(g => g.CheckStaffLotAssignmentAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StaffAssignmentCheckResult(true, string.Empty, "Lot A"));
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionImageQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StoredSessionImage(new byte[] { 0xFF, 0xD8, 0xFF }, "image/jpeg"));
+
+        var result = await _controller.GetSessionImage(Guid.NewGuid(), "entry-full");
+
+        Assert.IsType<FileContentResult>(result).ContentType.Should().Be("image/jpeg");
+    }
+
+    [Fact]
+    public async Task SessionImage_Unauthenticated_Returns401()
+    {
+        _controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+
+        await ShouldFailWith(() => _controller.GetSessionImage(Guid.NewGuid(), "entry-full"), ErrorKind.Unauthorized);
+    }
+}

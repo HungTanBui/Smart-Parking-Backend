@@ -143,13 +143,13 @@ public class AdminUsersValidatorsTests
     }
 
     /// <summary>
-    /// Tests that CreateUserCommandValidator allows null or whitespace password so default password can be assigned.
+    /// Tests that CreateUserCommandValidator requires a password; there is no shared default password any more.
     /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void CreateUserCommandValidator_EmptyOrNullPassword_ShouldNotHavePasswordError(string? password)
+    public void CreateUserCommandValidator_EmptyOrNullPassword_ShouldHavePasswordRequiredError(string? password)
     {
         var command = new CreateUserCommand(
             FullName: "Valid Name",
@@ -158,7 +158,23 @@ public class AdminUsersValidatorsTests
             Password: password,
             Role: "staff");
 
-        _createValidator.TestValidate(command).ShouldNotHaveAnyValidationErrors();
+        _createValidator.TestValidate(command).ShouldHaveValidationErrorFor(x => x.Password)
+            .WithErrorMessage(AuthMessages.PasswordRequired);
+    }
+
+    /// <summary>
+    /// Tests that login accepts the reserved seed domain used by demo accounts, while account creation still rejects it.
+    /// </summary>
+    [Theory]
+    [InlineData("demo.manager@spacein.local")]
+    [InlineData("DEMO.STAFF1@SPACEIN.LOCAL")]
+    public void LoginCommandValidator_SeedDomain_ShouldPassButCreateUserShouldFail(string email)
+    {
+        _loginValidator.TestValidate(new LoginCommand(email, "Password@123")).ShouldNotHaveAnyValidationErrors();
+
+        var createCommand = new CreateUserCommand("Valid Name", email, null, "Password@123", "staff");
+        _createValidator.TestValidate(createCommand).ShouldHaveValidationErrorFor(x => x.Email)
+            .WithErrorMessage(AuthMessages.EmailDomainNotSupported);
     }
 
     /// <summary>

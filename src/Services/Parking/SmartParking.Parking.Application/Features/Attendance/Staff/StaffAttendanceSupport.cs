@@ -1,6 +1,9 @@
 using FluentValidation;
 using Microsoft.Extensions.Logging;
+using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Geo;
+using SmartParking.Parking.Application.Common.Security;
+using SmartParking.Parking.Application.Features.Shifts;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
@@ -16,6 +19,21 @@ internal static class StaffAttendanceSupport
     internal const int MaximumDateRangeDays = 31;
     internal const int MaximumFaceImages = 5;
     internal const int MaximumFaceImageBytes = 2 * 1024 * 1024;
+
+    /// <summary>
+    /// Clock-in and clock-out both need the staff member to still be on duty at the shift's lot: a shift left on the
+    /// schedule after they were taken off the lot must not record attendance (M31). 403 otherwise.
+    /// </summary>
+    /// <param name="lotAccess">Per-lot checks.</param>
+    /// <param name="assignment">The shift assignment being clocked.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    internal static async Task EnsureOnDutyAsync(LotAccess lotAccess, ShiftAssignment assignment, CancellationToken cancellationToken)
+    {
+        if (!await lotAccess.IsOnDutyAsync(assignment.StaffUserId, assignment.ParkingLotId, cancellationToken))
+        {
+            throw new ForbiddenException(ShiftMessages.StaffNotOnDuty, ShiftMessages.StaffNotOnDutyCode);
+        }
+    }
 
     /// <summary>
     /// Adds the common inclusive date-range rules to a validator.

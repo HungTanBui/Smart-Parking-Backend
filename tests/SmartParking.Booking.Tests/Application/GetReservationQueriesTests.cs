@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetActiveReservationByUser;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReservations;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationById;
@@ -31,8 +32,8 @@ public class GetReservationQueriesTests
 
         _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(res);
 
-        var handler = new GetReservationByIdQueryHandler(_repoMock.Object);
-        var result = await handler.Handle(new GetReservationByIdQuery(resId, userId), CancellationToken.None);
+        var handler = new GetReservationByIdQueryHandler(_repoMock.Object, new LotAccess(_gatewayMock.Object));
+        var result = await handler.Handle(new GetReservationByIdQuery(resId, new LotCaller(userId, false, false, false)), CancellationToken.None);
 
         result.Should().NotBeNull();
         result.SlotCode.Should().Be("A-01");
@@ -51,8 +52,8 @@ public class GetReservationQueriesTests
 
         _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(res);
 
-        var handler = new GetReservationByIdQueryHandler(_repoMock.Object);
-        var act = () => handler.Handle(new GetReservationByIdQuery(resId, otherId, false), CancellationToken.None);
+        var handler = new GetReservationByIdQueryHandler(_repoMock.Object, new LotAccess(_gatewayMock.Object));
+        var act = () => handler.Handle(new GetReservationByIdQuery(resId, new LotCaller(otherId, false, false, false)), CancellationToken.None);
 
         await act.Should().ThrowAsync<NotFoundException>();
     }

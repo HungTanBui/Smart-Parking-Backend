@@ -38,15 +38,16 @@ public class ResendCodeHandler : IRequestHandler<ResendCodeCommand, bool>
     /// </summary>
     /// <param name="request">The resend code command containing user email address.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>True indicating successful code generation and dispatch.</returns>
+    /// <returns>True when a code was sent, and also when the email is not registered (no email is sent then).</returns>
     public async Task<bool> Handle(ResendCodeCommand request, CancellationToken cancellationToken)
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var user = await _userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
 
+        // Same reply as a real resend, so the endpoint cannot be used to find out which emails are registered
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            return true;
         }
 
         if (user.IsEmailVerified)

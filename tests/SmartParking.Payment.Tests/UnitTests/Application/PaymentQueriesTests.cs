@@ -22,14 +22,15 @@ public class PaymentQueriesTests
     public async Task GetPaymentById_WhenFound_ShouldReturnDto()
     {
         // Arrange
-        var transaction = PaymentTransaction.Create("TXN_ID_TEST", 25000m, "Test");
+        var ownerId = Guid.NewGuid();
+        var transaction = PaymentTransaction.Create("TXN_ID_TEST", 25000m, "Test", userId: ownerId);
         _paymentRepoMock.Setup(x => x.GetByIdAsync(transaction.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(transaction);
 
         var handler = new GetPaymentByIdHandler(_paymentRepoMock.Object);
 
         // Act
-        var result = await handler.Handle(new GetPaymentByIdQuery(transaction.Id), CancellationToken.None);
+        var result = await handler.Handle(new GetPaymentByIdQuery(transaction.Id, ownerId, false), CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();
@@ -47,7 +48,7 @@ public class PaymentQueriesTests
         var handler = new GetPaymentByIdHandler(_paymentRepoMock.Object);
 
         // Act
-        var result = await handler.Handle(new GetPaymentByIdQuery(Guid.NewGuid()), CancellationToken.None);
+        var result = await handler.Handle(new GetPaymentByIdQuery(Guid.NewGuid(), Guid.NewGuid(), false), CancellationToken.None);
 
         // Assert
         result.Should().BeNull();
@@ -57,14 +58,15 @@ public class PaymentQueriesTests
     public async Task GetPaymentByReference_WhenFoundByTxnRef_ShouldReturnDto()
     {
         // Arrange
-        var transaction = PaymentTransaction.Create("TXN_REF_01", 30000m, "Test");
+        var ownerId = Guid.NewGuid();
+        var transaction = PaymentTransaction.Create("TXN_REF_01", 30000m, "Test", userId: ownerId);
         _paymentRepoMock.Setup(x => x.GetByReferenceAsync("TXN_REF_01", It.IsAny<CancellationToken>()))
             .ReturnsAsync(transaction);
 
         var handler = new GetPaymentByReferenceHandler(_paymentRepoMock.Object);
 
         // Act
-        var result = await handler.Handle(new GetPaymentByReferenceQuery("TXN_REF_01"), CancellationToken.None);
+        var result = await handler.Handle(new GetPaymentByReferenceQuery("TXN_REF_01", ownerId, false), CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();
@@ -75,7 +77,8 @@ public class PaymentQueriesTests
     public async Task GetPaymentByReference_WhenFoundByOrderRef_ShouldReturnDto()
     {
         // Arrange
-        var transaction = PaymentTransaction.Create("TXN_REF_02", 30000m, "Test", orderReferenceId: "BOOKING_999");
+        var ownerId = Guid.NewGuid();
+        var transaction = PaymentTransaction.Create("TXN_REF_02", 30000m, "Test", orderReferenceId: "BOOKING_999", userId: ownerId);
         _paymentRepoMock.Setup(x => x.GetByReferenceAsync("BOOKING_999", It.IsAny<CancellationToken>()))
             .ReturnsAsync((PaymentTransaction?)null);
         _paymentRepoMock.Setup(x => x.GetByOrderReferenceIdAsync("BOOKING_999", It.IsAny<CancellationToken>()))
@@ -84,7 +87,7 @@ public class PaymentQueriesTests
         var handler = new GetPaymentByReferenceHandler(_paymentRepoMock.Object);
 
         // Act
-        var result = await handler.Handle(new GetPaymentByReferenceQuery("BOOKING_999"), CancellationToken.None);
+        var result = await handler.Handle(new GetPaymentByReferenceQuery("BOOKING_999", ownerId, false), CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();

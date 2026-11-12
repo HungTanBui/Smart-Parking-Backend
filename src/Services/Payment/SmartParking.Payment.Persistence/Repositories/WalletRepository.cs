@@ -109,5 +109,15 @@ public class WalletRepository : IWalletRepository
                         (t.TransactionType == WalletTransactionType.Payment || t.TransactionType == WalletTransactionType.TransferOut))
             .SumAsync(t => (decimal?)t.Amount, cancellationToken) ?? 0m;
     }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasTopupForReferenceAsync(Guid walletId, string referenceId, CancellationToken cancellationToken = default)
+    {
+        return await _context.WalletTransactions
+            .AsNoTracking()
+            .AnyAsync(t => t.WalletId == walletId &&
+                           t.TransactionType == WalletTransactionType.Topup &&
+                           t.ReferenceId == referenceId, cancellationToken);
+    }
 }
 

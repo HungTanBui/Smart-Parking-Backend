@@ -1,5 +1,7 @@
 using FluentValidation;
 using SmartParking.Payment.Application.Common.Constants;
+using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Application.Common.Validation;
 
 namespace SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPaymentUrl;
 
@@ -11,11 +13,14 @@ public class CreateVnpayPaymentUrlValidator : AbstractValidator<CreateVnpayPayme
     /// <summary>
     /// Initializes validation rules for CreateVnpayPaymentUrlCommand.
     /// </summary>
-    public CreateVnpayPaymentUrlValidator()
+    /// <param name="returnUrlPolicy">Policy for allowed return/cancel URLs.</param>
+    public CreateVnpayPaymentUrlValidator(IReturnUrlPolicy returnUrlPolicy)
     {
         RuleFor(x => x.Amount)
-            .GreaterThan(0)
-            .WithMessage(PaymentMessages.PaymentAmountMustBePositive);
+            .MustBeVndAmount(PaymentRuleExtensions.MinGatewayAmount, PaymentMessages.GatewayAmountTooSmall);
+
+        RuleFor(x => x.ReturnUrl)
+            .MustBeAllowedReturnUrl(returnUrlPolicy);
 
         RuleFor(x => x.OrderInfo)
             .NotEmpty()

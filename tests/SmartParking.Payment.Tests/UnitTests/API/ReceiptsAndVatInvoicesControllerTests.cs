@@ -10,6 +10,7 @@ using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Application.Features.InvoiceAudits.Commands.RecordInvoiceAudit;
 using SmartParking.Payment.Application.Features.InvoiceAudits.Queries.GetInvoiceAuditLogs;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Receipts.Commands.CancelReceipt;
 using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Application.Features.Receipts.Queries.GetReceiptByPaymentId;
@@ -41,12 +42,18 @@ public class ReceiptsAndVatInvoicesControllerTests
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
-            new Claim(ClaimTypes.Name, "testuser@smartparking.vn")
+            new Claim(ClaimTypes.Name, "testuser@smartparking.vn"),
+            // Happy-path tests: an admin passes the owner check and the admin-only actions (F1).
+            new Claim(ClaimTypes.Role, "Admin")
         };
         httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
 
         _receiptsController.ControllerContext = new ControllerContext { HttpContext = httpContext };
         _invoicesController.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        _senderMock.Setup(s => s.Send(It.IsAny<GetPaymentByIdQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PaymentTransactionDto(Guid.NewGuid(), "REF", null, Guid.NewGuid(), 30000m, PaymentMethod.Vnpay,
+                PaymentType.SessionFee, PaymentStatus.Completed, "info", null, null, null, null, null, null, null, DateTime.UtcNow, null));
     }
 
     [Fact]

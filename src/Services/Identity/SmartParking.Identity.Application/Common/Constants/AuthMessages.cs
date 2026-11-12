@@ -60,6 +60,7 @@ public static class AuthMessages
 
     // Session
     public const string SessionTerminated = "Tài khoản của bạn đã được đăng nhập từ một thiết bị hoặc vị trí khác. Phiên làm việc này đã kết thúc.";
+    public const string SessionRevokeFailed = "Chưa kết thúc được phiên đăng nhập lúc này. Vui lòng thử lại sau.";
     public const string UnauthorizedAccess = "Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
     public const string ForbiddenAccess = "Bạn không có quyền thực hiện thao tác này.";
 

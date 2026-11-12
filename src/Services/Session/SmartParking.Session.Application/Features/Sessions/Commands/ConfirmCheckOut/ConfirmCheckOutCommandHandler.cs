@@ -1,5 +1,8 @@
 using MediatR;
+using Microsoft.Extensions.Logging;
+using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Exceptions;
+using SmartParking.Session.Application.Common.Images;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
@@ -19,6 +22,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     private readonly ISessionImageStorage _imageStorage;
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
     private readonly INotificationSender _notifications;
+    private readonly ILogger<ConfirmCheckOutCommandHandler> _logger;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Creates the handler.
@@ -28,13 +33,19 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     /// <param name="imageStorage">Image storage.</param>
     /// <param name="parkingLotGateway">Parking gRPC gateway.</param>
     /// <param name="notifications">Best-effort notification sender, called after commit.</param>
+    /// <param name="logger">Audit and compensation log.</param>
+    /// <param name="timeProvider">Clock for the exit time; defaults to the system clock.</param>
     public ConfirmCheckOutCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
         ISessionImageStorage imageStorage,
         IParkingLotGrpcGateway parkingLotGateway,
-        INotificationSender notifications)
+        INotificationSender notifications,
+        ILogger<ConfirmCheckOutCommandHandler> logger,
+        TimeProvider? timeProvider = null)
     {
+        _logger = logger;
+        _time = timeProvider ?? TimeProvider.System;
         _notifications = notifications;
         _sessionRepository = sessionRepository;
         _unitOfWork = unitOfWork;
@@ -44,35 +55,18 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
 
     /// <summary>
     /// Completes the session, releases the slot, then notifies the registered owner.
+    /// The fee is computed by the server unless a Manager/Admin overrides it with a reason, and a plate mismatch
+    /// is refused unless the operator confirms it; both cases are written to the warning log for audit.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The resulting DTO.</returns>
+    /// <exception cref="NotFoundException">No active session matches the request (404).</exception>
+    /// <exception cref="ConflictException">The session is at another lot, already closed, or the plates differ without confirmation (400, CONFLICT / PLATE_MISMATCH).</exception>
+    /// <exception cref="BadRequestException">An exit image is not JPEG/PNG (400, INVALID_IMAGE_FORMAT).</exception>
     public async Task<ParkingSessionDto> Handle(ConfirmCheckOutCommand request, CancellationToken cancellationToken)
     {
-        Domain.Entities.ParkingSession? session = null;
-
-        if (request.SessionId.HasValue && request.SessionId.Value != Guid.Empty)
-        {
-            session = await _sessionRepository.GetByIdAsync(request.SessionId.Value, cancellationToken);
-        }
-
-        if (session == null && !string.IsNullOrWhiteSpace(request.EntryLicensePlate))
-        {
-            var normEntry = LicensePlateNormalizer.Normalize(request.EntryLicensePlate);
-            session = await _sessionRepository.GetActiveByNormalizedPlateAsync(normEntry, request.ParkingLotId, cancellationToken);
-        }
-
-        if (session == null && !string.IsNullOrWhiteSpace(request.ExitLicensePlate))
-        {
-            var normExit = LicensePlateNormalizer.Normalize(request.ExitLicensePlate);
-            session = await _sessionRepository.GetActiveByNormalizedPlateAsync(normExit, request.ParkingLotId, cancellationToken);
-        }
-
-        if (session == null && !string.IsNullOrWhiteSpace(request.AssignedSlot))
-        {
-            session = await _sessionRepository.GetActiveBySlotCodeAsync(request.AssignedSlot, request.ParkingLotId, cancellationToken);
-        }
+        var session = await FindSessionAsync(request, cancellationToken);
 
         if (session == null)
         {
@@ -90,26 +84,48 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             throw new ConflictException("Phiên đỗ xe này đã được Check-out trước đó.");
         }
 
+        var plateMatches = string.Equals(
+            session.NormalizedEntryPlate,
+            LicensePlateNormalizer.Normalize(request.ExitLicensePlate),
+            StringComparison.OrdinalIgnoreCase);
+        if (!plateMatches && !request.ConfirmPlateMismatch)
+        {
+            throw new ConflictException(SessionMessages.PlateMismatch, ErrorCodes.PlateMismatch);
+        }
+
+        // Validate every image before writing anything, so a rejected upload leaves the session untouched.
+        string? exitFullContentType = null;
+        if (request.FullImageBytes is { Length: > 0 })
+        {
+            exitFullContentType = SessionImageFormat.RequireSupported(request.FullImageBytes);
+        }
+
+        var croppedBytes = ConfirmCheckInCommandHandler.TryDecodeDataUrl(request.CroppedPlateDataUrl, out _);
+        string? croppedContentType = null;
+        if (croppedBytes is { Length: > 0 })
+        {
+            croppedContentType = SessionImageFormat.RequireSupported(croppedBytes);
+        }
+
         // 1. Upload Exit Full Image & Exit Cropped Plate Image
         string? exitFullPath = null;
-        if (request.FullImageBytes is { Length: > 0 })
+        if (exitFullContentType != null)
         {
             exitFullPath = await _imageStorage.UploadAsync(
                 session.Id,
                 "exit-full",
-                request.FullImageBytes,
-                request.FullImageContentType ?? "image/jpeg",
+                request.FullImageBytes!,
+                exitFullContentType,
                 cancellationToken);
         }
 
         string? exitPlatePath = null;
-        var croppedBytes = ConfirmCheckInCommandHandler.TryDecodeDataUrl(request.CroppedPlateDataUrl, out var croppedContentType);
-        if (croppedBytes is { Length: > 0 })
+        if (croppedContentType != null)
         {
             exitPlatePath = await _imageStorage.UploadAsync(
                 session.Id,
                 "exit-plate",
-                croppedBytes,
+                croppedBytes!,
                 croppedContentType,
                 cancellationToken);
         }
@@ -119,6 +135,11 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         }
 
         // 2. Complete session in Domain
+        var exitTimeUtc = _time.GetUtcNow().UtcDateTime;
+        var computedFeeVnd = session.EstimateFeeAt(exitTimeUtc).FeeVnd;
+        var overrideFeeVnd = ResolveFeeOverride(request);
+        var overrideReason = overrideFeeVnd.HasValue ? request.FeeOverrideReason!.Trim() : null;
+
         session.CompleteCheckOut(
             exitLicensePlate: request.ExitLicensePlate,
             exitFullImagePath: exitFullPath,
@@ -126,10 +147,26 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             exitConfidence: request.Confidence,
             checkOutStaffId: request.StaffUserId,
             checkOutStaffName: request.StaffName,
-            overriddenFeeVnd: request.TotalFeeVnd);
+            exitTimeUtc: exitTimeUtc,
+            overriddenFeeVnd: overrideFeeVnd,
+            notes: overrideReason != null ? $"Lý do chỉnh phí: {overrideReason}" : null);
 
         await _sessionRepository.UpdateAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (overrideFeeVnd.HasValue)
+        {
+            _logger.LogWarning(
+                "Check-out fee overridden. UserId={UserId} Role={Role} SessionId={SessionId} ComputedFeeVnd={ComputedFee} FinalFeeVnd={FinalFee} Reason={Reason}",
+                request.StaffUserId, request.CallerRole, session.Id, computedFeeVnd, session.TotalFeeVnd, overrideReason);
+        }
+
+        if (!plateMatches)
+        {
+            _logger.LogWarning(
+                "Check-out closed with a plate mismatch confirmed by the operator. UserId={UserId} Role={Role} SessionId={SessionId}",
+                request.StaffUserId, request.CallerRole, session.Id);
+        }
 
         // 3. Release slot in Parking Service via gRPC (triggers SignalR broadcast to 3D/2D map)
         await _parkingLotGateway.ReleaseSlotAsync(
@@ -146,5 +183,64 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         }
 
         return ParkingSessionDto.From(session);
+    }
+
+    /// <summary>
+    /// Finds the session to close. A given session ID or entry plate is used alone, so a wrong pick never
+    /// falls through to another vehicle; the slot code is only tried at a known lot when nothing else identifies the car.
+    /// </summary>
+    /// <param name="request">The command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The session, or null when none matches.</returns>
+    private async Task<Domain.Entities.ParkingSession?> FindSessionAsync(ConfirmCheckOutCommand request, CancellationToken cancellationToken)
+    {
+        if (request.SessionId.HasValue && request.SessionId.Value != Guid.Empty)
+        {
+            return await _sessionRepository.GetByIdAsync(request.SessionId.Value, cancellationToken);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.EntryLicensePlate))
+        {
+            var normEntry = LicensePlateNormalizer.Normalize(request.EntryLicensePlate);
+            return await _sessionRepository.GetActiveByNormalizedPlateAsync(normEntry, request.ParkingLotId, cancellationToken);
+        }
+
+        Domain.Entities.ParkingSession? session = null;
+        if (!string.IsNullOrWhiteSpace(request.ExitLicensePlate))
+        {
+            var normExit = LicensePlateNormalizer.Normalize(request.ExitLicensePlate);
+            session = await _sessionRepository.GetActiveByNormalizedPlateAsync(normExit, request.ParkingLotId, cancellationToken);
+        }
+
+        var hasLot = request.ParkingLotId.HasValue && request.ParkingLotId.Value != Guid.Empty;
+        if (session == null && hasLot && !string.IsNullOrWhiteSpace(request.AssignedSlot))
+        {
+            session = await _sessionRepository.GetActiveBySlotCodeAsync(request.AssignedSlot, request.ParkingLotId, cancellationToken);
+        }
+
+        return session;
+    }
+
+    /// <summary>
+    /// Returns the requested fee only for a Manager/Admin who gave a reason; otherwise the computed fee is kept.
+    /// </summary>
+    /// <param name="request">The command.</param>
+    /// <returns>The fee override in VND, or null to use the computed fee.</returns>
+    private long? ResolveFeeOverride(ConfirmCheckOutCommand request)
+    {
+        if (!request.TotalFeeVnd.HasValue)
+        {
+            return null;
+        }
+
+        if (SessionRoles.CanOverrideFee(request.CallerRole) && !string.IsNullOrWhiteSpace(request.FeeOverrideReason))
+        {
+            return request.TotalFeeVnd.Value;
+        }
+
+        _logger.LogWarning(
+            "Ignored check-out fee from client. UserId={UserId} Role={Role} SessionId={SessionId}",
+            request.StaffUserId, request.CallerRole, request.SessionId);
+        return null;
     }
 }

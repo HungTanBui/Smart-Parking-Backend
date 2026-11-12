@@ -32,6 +32,8 @@ message GetParkingLotByIdResponse {
   int32 total_slots = 4;
   int32 available_slots = 5;
   bool is_active = 6;
+  // Empty when the lot has no manager; lets other services check lot ownership.
+  string manager_user_id = 7;
 }
 
 message CheckSlotAvailabilityRequest {
@@ -126,6 +128,8 @@ message StaffAssignmentInfo {
   string lot_name = 4;
   string lot_code = 5;
   string assigned_from = 6;
+  // Empty when the lot has no manager.
+  string lot_manager_user_id = 7;
 }
 
 message GetActiveStaffAssignmentsRequest {

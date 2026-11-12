@@ -21,6 +21,10 @@ public static class ErrorCodes
     public const string CODE_BAD_REQUEST = CommonErrorCodes.BadRequest;
 
     public const string CODE_STAFF_NOT_ASSIGNED_TO_LOT = "STAFF_NOT_ASSIGNED_TO_LOT";
+    public const string CODE_LOT_ID_REQUIRED = "LOT_ID_REQUIRED";
+    public const string CODE_LOT_NOT_MANAGED_BY_USER = "LOT_NOT_MANAGED_BY_USER";
+    public const string CODE_PLATE_MISMATCH = "PLATE_MISMATCH";
+    public const string CODE_INVALID_IMAGE_FORMAT = "INVALID_IMAGE_FORMAT";
 
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
@@ -49,6 +53,10 @@ public static class ErrorCodes
     // 4. BACKWARD COMPATIBILITY ALIASES
     // ==========================================
     public const string StaffNotAssignedToLot = CODE_STAFF_NOT_ASSIGNED_TO_LOT;
+    public const string LotIdRequired = CODE_LOT_ID_REQUIRED;
+    public const string LotNotManagedByUser = CODE_LOT_NOT_MANAGED_BY_USER;
+    public const string PlateMismatch = CODE_PLATE_MISMATCH;
+    public const string InvalidImageFormat = CODE_INVALID_IMAGE_FORMAT;
     public const string ValidationFailed = CODE_VALIDATION_FAILED;
     public const string UnexpectedError = CODE_UNEXPECTED_ERROR;
     public const string NotFound = CODE_NOT_FOUND;

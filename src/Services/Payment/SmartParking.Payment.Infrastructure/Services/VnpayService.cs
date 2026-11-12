@@ -172,8 +172,7 @@ public class VnpayService : IVnpayService
             hashDataBuilder.Append($"{encodedKey}={encodedValue}");
         }
 
-        var calculatedHash = ComputeHmacSha512(_settings.HashSecret, hashDataBuilder.ToString());
-        var isValidSignature = string.Equals(incomingHash, calculatedHash, StringComparison.OrdinalIgnoreCase);
+        var isValidSignature = VerifySignature(incomingHash, hashDataBuilder.ToString());
 
         filteredParams.TryGetValue("vnp_TxnRef", out var txnRef);
         filteredParams.TryGetValue("vnp_TransactionNo", out var vnpayTranNo);
@@ -213,6 +212,32 @@ public class VnpayService : IVnpayService
             TransactionStatus: transactionStatus,
             PayDate: payDate,
             ErrorMessage: isSuccess ? null : GetVnpayErrorMessage(responseCode));
+    }
+
+    /// <summary>
+    /// Verifies the incoming VNPAY checksum in constant time. Always fails when no hash secret is configured.
+    /// </summary>
+    /// <param name="incomingHash">The vnp_SecureHash value received.</param>
+    /// <param name="hashData">The canonical query string that was signed.</param>
+    /// <returns>True when the checksum matches.</returns>
+    private bool VerifySignature(string? incomingHash, string hashData)
+    {
+        if (string.IsNullOrWhiteSpace(_settings.HashSecret))
+        {
+            // Fail closed: without a secret every unsigned callback would otherwise match an empty hash.
+            _logger.LogError("Vnpay:HashSecret is not configured. Rejecting VNPAY callback.");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(incomingHash))
+        {
+            return false;
+        }
+
+        var calculatedHash = ComputeHmacSha512(_settings.HashSecret, hashData);
+        var expectedBytes = Encoding.ASCII.GetBytes(calculatedHash);
+        var incomingBytes = Encoding.ASCII.GetBytes(incomingHash.Trim().ToLowerInvariant());
+        return CryptographicOperations.FixedTimeEquals(expectedBytes, incomingBytes);
     }
 
     /// <summary>

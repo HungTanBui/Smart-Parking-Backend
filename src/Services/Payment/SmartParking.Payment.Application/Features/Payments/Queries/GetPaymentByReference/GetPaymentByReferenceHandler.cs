@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Payment.Application.Common.Services;
 using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Domain.Interfaces;
 
@@ -32,12 +33,12 @@ public class GetPaymentByReferenceHandler : IRequestHandler<GetPaymentByReferenc
             return null;
 
         var cleanRef = request.Reference.Trim();
-        var transaction = await _paymentRepository.GetByReferenceAsync(cleanRef, cancellationToken);
-        if (transaction != null)
-            return PaymentTransactionDto.FromEntity(transaction);
+        var transaction = await _paymentRepository.GetByReferenceAsync(cleanRef, cancellationToken)
+                          ?? await _paymentRepository.GetByOrderReferenceIdAsync(cleanRef, cancellationToken);
 
-        transaction = await _paymentRepository.GetByOrderReferenceIdAsync(cleanRef, cancellationToken);
-        return transaction != null ? PaymentTransactionDto.FromEntity(transaction) : null;
+        return PaymentAccess.CanView(transaction, request.RequesterId, request.IsAdmin)
+            ? PaymentTransactionDto.FromEntity(transaction!)
+            : null;
     }
 }
 

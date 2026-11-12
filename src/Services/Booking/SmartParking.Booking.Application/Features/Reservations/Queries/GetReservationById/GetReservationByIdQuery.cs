@@ -1,6 +1,7 @@
 using MediatR;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Domain.Interfaces;
 
@@ -8,14 +9,14 @@ namespace SmartParking.Booking.Application.Features.Reservations.Queries.GetRese
 
 /// <summary>
 /// Query to retrieve a reservation by its unique identifier.
+/// The owner, staff on duty at the reservation's lot, the lot's manager and admins may read it; anyone else gets 404
+/// so reservation ids cannot be probed.
 /// </summary>
 /// <param name="Id">Reservation identifier.</param>
-/// <param name="UserId">ID of the querying user.</param>
-/// <param name="IsStaffOrAdmin">Whether the caller is staff or administrator.</param>
+/// <param name="Caller">The signed-in caller.</param>
 public record GetReservationByIdQuery(
     Guid Id,
-    Guid UserId,
-    bool IsStaffOrAdmin = false
+    LotCaller Caller
 ) : IRequest<ReservationDto>;
 
 /// <summary>
@@ -24,14 +25,17 @@ public record GetReservationByIdQuery(
 public class GetReservationByIdQueryHandler : IRequestHandler<GetReservationByIdQuery, ReservationDto>
 {
     private readonly IReservationRepository _reservationRepository;
+    private readonly LotAccess _lotAccess;
 
     /// <summary>
     /// Initializes a new instance of <see cref="GetReservationByIdQueryHandler"/>.
     /// </summary>
     /// <param name="reservationRepository">Reservation repository.</param>
-    public GetReservationByIdQueryHandler(IReservationRepository reservationRepository)
+    /// <param name="lotAccess">Per-lot permission checks.</param>
+    public GetReservationByIdQueryHandler(IReservationRepository reservationRepository, LotAccess lotAccess)
     {
         _reservationRepository = reservationRepository;
+        _lotAccess = lotAccess;
     }
 
     /// <summary>
@@ -43,12 +47,9 @@ public class GetReservationByIdQueryHandler : IRequestHandler<GetReservationById
     public async Task<ReservationDto> Handle(GetReservationByIdQuery request, CancellationToken cancellationToken)
     {
         var reservation = await _reservationRepository.GetByIdAsync(request.Id, cancellationToken);
-        if (reservation == null)
-        {
-            throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
-        }
-
-        if (reservation.UserId != request.UserId && !request.IsStaffOrAdmin)
+        if (reservation == null ||
+            (reservation.UserId != request.Caller.UserId &&
+             !await _lotAccess.CanOperateAsync(request.Caller, reservation.ParkingLotId, cancellationToken)))
         {
             throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
         }

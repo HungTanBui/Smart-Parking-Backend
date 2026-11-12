@@ -97,7 +97,7 @@ public class GoogleLoginTests : ApiTestBase
         // Give the account an avatar so we can check it is not overwritten
         var login = await PasswordLoginAsync(email);
         var patch = await PatchAsync<ProfileData>("/api/user/profile",
-            new { fullName = (string?)null, phoneNumber = (string?)null, avatarUrl = "https://example.com/my-avatar.png" },
+            new { fullName = (string?)null, phoneNumber = (string?)null, avatarUrl = "https://lh3.googleusercontent.com/a/my-own-avatar" },
             login.Data!.AccessToken);
         Assert.Equal(HttpStatusCode.OK, patch.Status);
 
@@ -113,7 +113,7 @@ public class GoogleLoginTests : ApiTestBase
         Assert.Equal(sub, after!.GoogleSubject);
         Assert.Equal(before.Password, after.Password);
         Assert.Equal("Ten Dang Ky Goc", after.FullName);
-        Assert.Equal("https://example.com/my-avatar.png", after.AvatarUrl);
+        Assert.Equal("https://lh3.googleusercontent.com/a/my-own-avatar", after.AvatarUrl);
         Assert.Equal(1, await CountUsersAsync(email));
 
         // Both sign-in methods keep working
@@ -245,15 +245,16 @@ public class GoogleLoginTests : ApiTestBase
 
     // 10
     [Fact]
-    public async Task S10_GoogleOnlyAccount_PasswordLogin_ReturnsPasswordNotSet()
+    public async Task S10_GoogleOnlyAccount_PasswordLogin_ReturnsGenericInvalidCredentials()
     {
         var email = NewEmail("nopwd");
         Assert.Equal(HttpStatusCode.OK, (await GoogleLoginAsync(new GoogleUserInfo(NewSub(), email, true, "No Password", null))).Status);
 
         var result = await PasswordLoginAsync(email, "Whatever123!");
 
-        Assert.Equal(HttpStatusCode.BadRequest, result.Status);
-        Assert.Equal(AuthMessages.PasswordNotSet, result.Message);
+        // Same answer as a wrong password, so the response does not reveal that the email has an account.
+        Assert.Equal(HttpStatusCode.Unauthorized, result.Status);
+        Assert.Equal(AuthMessages.InvalidCredentials, result.Message);
     }
 
     // 11

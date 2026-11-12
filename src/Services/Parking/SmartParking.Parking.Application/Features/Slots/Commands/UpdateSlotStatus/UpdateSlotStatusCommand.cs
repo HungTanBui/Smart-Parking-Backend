@@ -1,6 +1,8 @@
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Common.Security;
+using SmartParking.Parking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -9,14 +11,24 @@ using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 
+/// <summary>
+/// Changes a slot's status. <paramref name="Caller"/> is set for a person using PATCH /slots/{slotCode}/status: they
+/// must be allowed to operate the slot's lot, cannot free a slot held by a live confirmed booking, and the history
+/// records them. Internal callers (gRPC check-in/out, booking) leave it null and are trusted.
+/// </summary>
+/// <param name="SlotCode">Slot code, or slot id.</param>
+/// <param name="NewStatus">Target status.</param>
+/// <param name="PlateNumber">Plate of the car on the slot (Occupied / Reserved).</param>
+/// <param name="Reason">Free-text reason kept in the history.</param>
+/// <param name="LotId">Lot of the slot; required when the code exists in several lots.</param>
+/// <param name="Caller">The signed-in person changing the slot by hand, or null for an internal caller.</param>
 public record UpdateSlotStatusCommand(
     string SlotCode,
     SlotStatus NewStatus,
     string? PlateNumber = null,
-    Guid? ReservedByUserId = null,
-    DateTime? ReservedUntil = null,
     string? Reason = null,
-    Guid? LotId = null
+    Guid? LotId = null,
+    LotCaller? Caller = null
 ) : IRequest<ParkingSlotDto>;
 
 /// <summary>
@@ -26,6 +38,8 @@ public record UpdateSlotStatusCommand(
 public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, ParkingSlotDto>
 {
     private readonly IParkingSlotRepository _slotRepository;
+    private readonly IReservationRepository _reservationRepository;
+    private readonly LotAccess _lotAccess;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IDistributedLockService? _lockService;
 
@@ -33,14 +47,20 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
     /// Initializes a new instance of the <see cref="UpdateSlotStatusHandler"/> class.
     /// </summary>
     /// <param name="slotRepository">Repository access for parking slots.</param>
+    /// <param name="reservationRepository">Reservations (a live confirmed booking keeps its slot).</param>
+    /// <param name="lotAccess">Per-lot permission checks for a manual change.</param>
     /// <param name="unitOfWork">Unit of work for transactional commits.</param>
     /// <param name="lockService">Optional distributed lock service for concurrency control.</param>
     public UpdateSlotStatusHandler(
         IParkingSlotRepository slotRepository,
+        IReservationRepository reservationRepository,
+        LotAccess lotAccess,
         IUnitOfWork unitOfWork,
         IDistributedLockService? lockService = null)
     {
         _slotRepository = slotRepository;
+        _reservationRepository = reservationRepository;
+        _lotAccess = lotAccess;
         _unitOfWork = unitOfWork;
         _lockService = lockService;
     }
@@ -78,6 +98,24 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
         if (!isGuidIdentifier && !request.LotId.HasValue && await _slotRepository.CountByCodeAsync(request.SlotCode, cancellationToken) > 1)
         {
             throw new ConflictException(string.Format(ParkingStructureMessages.SlotCodeAmbiguous, slot.SlotCode));
+        }
+
+        if (request.Caller != null)
+        {
+            if (!await _lotAccess.CanOperateAsync(request.Caller, slot.ParkingLotId, cancellationToken))
+            {
+                throw new ForbiddenException(ParkingLotMessages.Forbidden);
+            }
+
+            // Freeing the slot by hand would let someone else take a slot that a paid booking uses now or within the
+            // near-start window, when booking already holds the slot (N11)
+            var now = DateTime.UtcNow;
+            if (request.NewStatus == SlotStatus.Available &&
+                await _reservationRepository.HasConfirmedReservationOverlappingAsync(
+                    slot.Id, now, now.AddMinutes(SlotAvailability.NearStartMinutes), cancellationToken))
+            {
+                throw new ConflictException(ParkingStructureMessages.SlotHasActiveReservation, ErrorCodes.CODE_SLOT_HAS_ACTIVE_RESERVATION);
+            }
         }
 
         // Distributed Lock: acquire lock when reserving or occupying a slot to prevent double-booking
@@ -130,14 +168,14 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
             }
             else
             {
-                slot.UpdateStatus(request.NewStatus, request.PlateNumber, request.ReservedByUserId, request.ReservedUntil);
+                slot.UpdateStatus(request.NewStatus, request.PlateNumber);
 
                 var history = SlotStatusHistory.Create(
                     slot.Id,
                     oldStatus,
                     request.NewStatus,
                     request.Reason,
-                    request.ReservedByUserId?.ToString() ?? "System/Sensor",
+                    request.Caller?.UserId.ToString() ?? "System/Sensor",
                     request.PlateNumber
                 );
                 slot.StatusHistories.Add(history);
@@ -147,6 +185,7 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
             await _slotRepository.UpdateAsync(slot, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+            // Public view: every caller broadcasts the result over SignalR, whose groups anyone can join
             return ParkingSlotDto.From(slot);
         }
         finally

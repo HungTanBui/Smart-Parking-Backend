@@ -142,7 +142,7 @@ public class UserControllerTests
         var request = new UpdateStaffProfileRequest("Staff Updated", "0911222333", "newstaff@gmail.com");
         var profileResult = new UserProfileResult(staffId, "newstaff@gmail.com", "Staff Updated", "0911222333", "Staff", null);
 
-        _senderMock.Setup(s => s.Send(It.Is<UpdateProfileCommand>(c => c.UserId == staffId && c.RequiredRole == "Staff" && c.Email == "newstaff@gmail.com"), It.IsAny<CancellationToken>()))
+        _senderMock.Setup(s => s.Send(It.Is<UpdateProfileCommand>(c => c.UserId == staffId && c.RequiredRole == "Staff" && c.Email == "newstaff@gmail.com" && c.ActingManagerUserId == _userId), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(profileResult);
 
         var response = await _controller.UpdateStaffProfile(staffId, request, CancellationToken.None);
@@ -153,7 +153,7 @@ public class UserControllerTests
     }
 
     [Fact]
-    public async Task UpdateStaffProfile_AsAdmin_ShouldSendNullRequiredRoleAndReturn200Ok()
+    public async Task UpdateStaffProfile_AsAdmin_ShouldStillRequireStaffRoleWithoutLotScope()
     {
         var staffId = Guid.NewGuid();
         var adminClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
@@ -166,7 +166,7 @@ public class UserControllerTests
         var request = new UpdateStaffProfileRequest("Admin Target", "0911222333", null);
         var profileResult = new UserProfileResult(staffId, "admintarget@gmail.com", "Admin Target", "0911222333", "Manager", null);
 
-        _senderMock.Setup(s => s.Send(It.Is<UpdateProfileCommand>(c => c.UserId == staffId && c.RequiredRole == null), It.IsAny<CancellationToken>()))
+        _senderMock.Setup(s => s.Send(It.Is<UpdateProfileCommand>(c => c.UserId == staffId && c.RequiredRole == "Staff" && c.ActingManagerUserId == null), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(profileResult);
 
         var response = await _controller.UpdateStaffProfile(staffId, request, CancellationToken.None);

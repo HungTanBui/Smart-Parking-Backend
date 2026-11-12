@@ -20,6 +20,7 @@ public static class ShiftMessages
     public const string ShiftDateInPastCode = "SHIFT_DATE_IN_PAST";
     public const string StaffNotOnLotCode = ManagerStaffMessages.NotOnLotCode;
     public const string AttendanceOutsideWindowCode = "ATTENDANCE_OUTSIDE_WINDOW";
+    public const string StaffNotOnDutyCode = "STAFF_NOT_ON_DUTY";
     public const string AttendanceAlreadyClockedInCode = "ATTENDANCE_ALREADY_CLOCKED_IN";
     public const string AttendanceNotClockedInCode = "ATTENDANCE_NOT_CLOCKED_IN";
     public const string AttendanceAlreadyClockedOutCode = "ATTENDANCE_ALREADY_CLOCKED_OUT";
@@ -50,6 +51,7 @@ public static class ShiftMessages
     public const string ShiftDateInPast = "Không thể phân công ca vào ngày đã qua.";
     public const string StaffNotOnLot = ManagerStaffMessages.NotOnLot;
     public const string AttendanceOutsideWindow = "Thao tác chấm công nằm ngoài khung giờ cho phép.";
+    public const string StaffNotOnDuty = "Bạn không còn được phân công trực ở bãi của ca này nên không thể chấm công. Vui lòng liên hệ quản lý bãi.";
     public const string AttendanceAlreadyClockedIn = "Nhân viên đã vào ca.";
     public const string AttendanceNotClockedIn = "Nhân viên chưa vào ca.";
     public const string AttendanceAlreadyClockedOut = "Nhân viên đã kết thúc ca.";

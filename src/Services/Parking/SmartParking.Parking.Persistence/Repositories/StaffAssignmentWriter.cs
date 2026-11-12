@@ -65,4 +65,50 @@ public class StaffAssignmentWriter : IStaffAssignmentWriter
             throw;
         }
     }
+
+    /// <summary>
+    /// Same serializable range locks as <see cref="TryAddIfStaffUnassignedAsync"/>, so a concurrent assign of the
+    /// same person waits for (or loses to) the transfer.
+    /// </summary>
+    public async Task<bool> TryTransferAsync(
+        IReadOnlyCollection<Guid> expectedActiveIds,
+        StaffAssignment replacement,
+        string endNote,
+        CancellationToken cancellationToken)
+    {
+        var strategy = _context.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+            var active = await _context.StaffAssignments
+                .Where(a => a.StaffUserId == replacement.StaffUserId && a.IsActive)
+                .ToListAsync(cancellationToken);
+            if (active.Count != expectedActiveIds.Count || active.Any(a => !expectedActiveIds.Contains(a.Id)))
+            {
+                return false;
+            }
+
+            foreach (var previous in active)
+            {
+                previous.Deactivate(replacement.AssignedFrom, endNote);
+            }
+
+            _context.StaffAssignments.Add(replacement);
+            try
+            {
+                await _context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch
+            {
+                // Detach so a retry does not insert the replacement twice; the ended assignments are tracked and
+                // simply ended again by the retry
+                _context.Entry(replacement).State = EntityState.Detached;
+                throw;
+            }
+
+            return true;
+        });
+    }
 }

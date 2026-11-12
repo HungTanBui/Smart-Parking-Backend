@@ -39,8 +39,39 @@ public class TopupWalletCommandHandler : IRequestHandler<TopupWalletCommand, Top
         _logger = logger;
     }
 
+    /// <summary>
+    /// Returns true when the caller may use the payment method. Direct credits the wallet without any payment,
+    /// so only administrators may use it.
+    /// </summary>
+    /// <param name="paymentMethod">Requested method.</param>
+    /// <param name="isAdmin">True when the caller is an administrator.</param>
+    /// <returns>True when allowed.</returns>
+    public static bool IsMethodAllowed(string? paymentMethod, bool isAdmin)
+    {
+        if (string.IsNullOrWhiteSpace(paymentMethod))
+        {
+            return false;
+        }
+
+        return paymentMethod.Equals("Vnpay", StringComparison.OrdinalIgnoreCase) ||
+               paymentMethod.Equals("Payos", StringComparison.OrdinalIgnoreCase) ||
+               (isAdmin && paymentMethod.Equals("Direct", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Handles a wallet top-up: Direct (admin only) credits immediately, VNPAY/PayOS create a pending gateway payment.
+    /// </summary>
+    /// <param name="request">The top-up command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The top-up result.</returns>
     public async Task<TopupWalletResponseDto> Handle(TopupWalletCommand request, CancellationToken cancellationToken)
     {
+        // Re-checked here so a missing validator registration can never let users mint balance.
+        if (!IsMethodAllowed(request.PaymentMethod, request.IsAdmin))
+        {
+            throw new BadRequestException(PaymentMessages.TopupMethodNotAllowed, ErrorCodes.CODE_TOPUP_METHOD_NOT_ALLOWED);
+        }
+
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
         if (wallet == null)
         {

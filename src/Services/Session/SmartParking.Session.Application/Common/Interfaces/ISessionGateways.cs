@@ -84,6 +84,15 @@ public sealed record StaffAssignmentCheckResult(
     string Message,
     string? LotName);
 
+/// <summary>
+/// Result of checking whether a user is the manager (owner) of a parking lot.
+/// </summary>
+/// <param name="IsManager">True only when Parking confirms the user manages the lot.</param>
+/// <param name="Message">Vietnamese reason shown to the caller when the check fails.</param>
+public sealed record LotManagerCheckResult(
+    bool IsManager,
+    string? Message);
+
 public interface IParkingLotGrpcGateway
 {
     /// <summary>
@@ -139,6 +148,18 @@ public interface IParkingLotGrpcGateway
     /// <returns>Result indicating assignment validity and lot name.</returns>
     Task<StaffAssignmentCheckResult> CheckStaffLotAssignmentAsync(
         Guid staffUserId,
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Verifies via gRPC whether a user is the manager of a given parking lot. Fails closed when Parking cannot be reached.
+    /// </summary>
+    /// <param name="managerUserId">The manager user ID taken from the token.</param>
+    /// <param name="parkingLotId">The parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Result indicating whether the user manages the lot.</returns>
+    Task<LotManagerCheckResult> CheckLotManagerAsync(
+        Guid managerUserId,
         Guid parkingLotId,
         CancellationToken cancellationToken = default);
 }

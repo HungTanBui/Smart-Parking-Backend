@@ -7,6 +7,7 @@ using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIp
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Payment.Tests.UnitTests.TestDoubles;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -27,6 +28,7 @@ public class ProcessVnpayIpnHandlerTests
             _paymentRepoMock.Object,
             _unitOfWorkMock.Object,
             _vnpayServiceMock.Object,
+            CompletionServiceFactory.Create(_paymentRepoMock, _unitOfWorkMock),
             NullLogger<ProcessVnpayIpnHandler>.Instance);
     }
 

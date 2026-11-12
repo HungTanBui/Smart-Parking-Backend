@@ -196,19 +196,19 @@ public class SessionsControllerStaffAuthorizationTests
 
     }
     [Fact]
-    public async Task GetSessionHistory_WhenStaffNotAssignedToLot_Returns403Forbidden()
+    public async Task GetSessionHistory_WhenStaffSendsNoLotId_Returns400LotIdRequired()
     {
         // Arrange
         var staffId = Guid.NewGuid();
         SetUserContext(staffId, "Staff");
 
-        // Act - Staff calls GetSessionHistory without lotId (unassigned)
-        var ex = await Assert.ThrowsAsync<ForbiddenException>(() => _controller.GetSessionHistory(search: null, status: null, lotId: null, page: 1, pageSize: 20, CancellationToken.None));
+        // Act - Staff calls GetSessionHistory without lotId; the lot is now a required input for operators (C1)
+        var ex = await Assert.ThrowsAsync<BadRequestException>(() => _controller.GetSessionHistory(search: null, status: null, lotId: null, page: 1, pageSize: 20, CancellationToken.None));
 
 
-        // Assert: 403, told apart by errorCode instead of text inside the message
-        ex.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.Forbidden);
-        ex.ErrorCode.Should().Be(ErrorCodes.StaffNotAssignedToLot);
+        // Assert: 400, told apart by errorCode instead of text inside the message
+        ex.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.BadRequest);
+        ex.ErrorCode.Should().Be(ErrorCodes.LotIdRequired);
 
     }
 }

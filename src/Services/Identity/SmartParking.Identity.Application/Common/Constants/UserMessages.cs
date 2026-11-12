@@ -10,6 +10,9 @@ public static class UserMessages
     public const string StaffListRetrievedSuccess = "Lấy danh sách nhân viên vận hành thành công.";
     public const string StaffProfileUpdatedSuccess = "Cập nhật thông tin nhân viên thành công.";
     public const string OnlyStaffCanBeManaged = "Quản lý bãi chỉ được cập nhật tài khoản nhân viên.";
+    public const string StaffNotInManagedLot = "Bạn chỉ được sửa thông tin nhân viên đang làm ở bãi do bạn quản lý.";
+    public const string StaffAssignmentLookupFailed = "Chưa kiểm tra được phân công bãi của nhân viên lúc này. Vui lòng thử lại sau.";
+    public const string StaffEmailChangeNotAllowed = "Không thể đổi email nhân viên tại đây. Nhân viên tự đổi trong hồ sơ.";
     public const string InvalidAvatarUrl = "Đường dẫn ảnh đại diện phải là liên kết HTTPS hợp lệ.";
     public const string UnsupportedImageFormat = "Định dạng ảnh không được hỗ trợ. Vui lòng dùng ảnh JPEG, PNG, GIF hoặc WebP.";
     public const string ImageStorageFailed = "Chưa lưu được ảnh lúc này. Vui lòng thử lại sau.";

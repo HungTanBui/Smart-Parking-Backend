@@ -219,6 +219,9 @@ public static class DotEnv
                 case "VNPAY_TMN_CODE":
                     Environment.SetEnvironmentVariable("Vnpay__TmnCode", val);
                     break;
+                case "PAYMENT_ALLOWED_RETURN_ORIGINS":
+                    Environment.SetEnvironmentVariable("Payment__AllowedReturnOrigins", val);
+                    break;
                 case "VNPAY_HASH_SECRET":
                     Environment.SetEnvironmentVariable("Vnpay__HashSecret", val);
                     break;

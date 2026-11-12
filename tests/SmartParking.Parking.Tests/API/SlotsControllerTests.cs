@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Controllers;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.DTOs;
-using SmartParking.Parking.Application.Features.Slots.Commands.HoldSlot;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo;
@@ -16,7 +15,7 @@ using SmartParking.Parking.Domain.Enums;
 namespace SmartParking.Parking.Tests.API;
 
 /// <summary>
-/// Unit tests for <see cref="SlotsController"/> testing query endpoints, status updates, and slot holds.
+/// Unit tests for <see cref="SlotsController"/> testing query endpoints, and status updates.
 /// </summary>
 public class SlotsControllerTests
 {
@@ -132,54 +131,22 @@ public class SlotsControllerTests
             SlotStatus.Occupied, SlotType.Standard, false, 0, 0, 0, 0, "51A-99999", null, null, DateTime.UtcNow
         );
 
-        _senderMock.Setup(s => s.Send(It.IsAny<UpdateSlotStatusCommand>(), It.IsAny<CancellationToken>()))
+        // The caller from the token goes into the command (lot check and audit happen in the handler)
+        _senderMock.Setup(s => s.Send(It.Is<UpdateSlotStatusCommand>(c => c.Caller != null && c.Caller.IsStaff), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(updatedDto);
+
+        var staffId = Guid.NewGuid();
+        _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, staffId.ToString()), new Claim(ClaimTypes.Role, "Staff")], "TestAuth"));
 
         var request = new UpdateSlotStatusRequest(
             SlotStatus.Occupied,
             "51A-99999",
-            null,
-            null,
             "Car parked"
         );
 
         var result = await _controller.UpdateSlotStatus(slotCode, request, CancellationToken.None);
 
-        var okResult = result as OkObjectResult;
-        okResult.Should().NotBeNull();
-        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
-
-        _clientProxyMock.Verify(c => c.SlotStatusChanged(updatedDto), Times.Exactly(2));
-    }
-
-    /// <summary>
-    /// Verifies that HoldSlot extracts user ID from token claims, sends HoldSlotCommand, and broadcasts SignalR notifications.
-    /// </summary>
-    [Fact]
-    public async Task HoldSlot_ShouldSendHoldSlotCommand_BroadcastSignalR_AndReturnOk()
-    {
-        // Arrange
-        var userId = Guid.NewGuid();
-        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, userId.ToString()) };
-        var identity = new ClaimsIdentity(claims, "TestAuth");
-        _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(identity);
-
-        var slotCode = "A-01";
-        var floorId = Guid.NewGuid();
-        var updatedDto = new ParkingSlotDto(
-            Guid.NewGuid(), slotCode, floorId, Guid.NewGuid(), "Z1", "Zone 1", 1,
-            SlotStatus.Reserved, SlotType.Standard, false, 0, 0, 0, 0, "51K-888.88", userId, DateTime.UtcNow.AddMinutes(15), DateTime.UtcNow
-        );
-
-        _senderMock.Setup(s => s.Send(It.Is<HoldSlotCommand>(c => c.SlotCode == slotCode && c.UserId == userId), It.IsAny<CancellationToken>()))
-                   .ReturnsAsync(updatedDto);
-
-        var request = new HoldSlotRequest("51K-888.88");
-
-        // Act
-        var result = await _controller.HoldSlot(slotCode, request, CancellationToken.None);
-
-        // Assert
         var okResult = result as OkObjectResult;
         okResult.Should().NotBeNull();
         okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);

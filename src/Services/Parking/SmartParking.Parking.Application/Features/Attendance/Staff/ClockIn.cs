@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Parking.Application.Common.Exceptions;
+using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.Features.Shifts;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -57,6 +58,7 @@ public sealed class ClockInHandler : IRequestHandler<ClockInCommand, AssignmentD
     private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ClockInHandler> _logger;
+    private readonly LotAccess _lotAccess;
 
     /// <summary>
     /// Initializes the clock-in handler.
@@ -70,6 +72,7 @@ public sealed class ClockInHandler : IRequestHandler<ClockInCommand, AssignmentD
     /// <param name="unitOfWork">The persistence unit of work.</param>
     /// <param name="timeProvider">The server time provider.</param>
     /// <param name="logger">The handler logger.</param>
+    /// <param name="lotAccess">Checks that the staff member is still on duty at the lot.</param>
     public ClockInHandler(
         IShiftAssignmentRepository assignments,
         IAttendanceRepository attendances,
@@ -79,7 +82,8 @@ public sealed class ClockInHandler : IRequestHandler<ClockInCommand, AssignmentD
         AttendanceSettings settings,
         IUnitOfWork unitOfWork,
         TimeProvider timeProvider,
-        ILogger<ClockInHandler> logger)
+        ILogger<ClockInHandler> logger,
+        LotAccess lotAccess)
     {
         _assignments = assignments;
         _attendances = attendances;
@@ -90,6 +94,7 @@ public sealed class ClockInHandler : IRequestHandler<ClockInCommand, AssignmentD
         _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
         _logger = logger;
+        _lotAccess = lotAccess;
     }
 
     /// <summary>
@@ -101,6 +106,7 @@ public sealed class ClockInHandler : IRequestHandler<ClockInCommand, AssignmentD
     public async Task<AssignmentDto> Handle(ClockInCommand request, CancellationToken cancellationToken)
     {
         var assignment = await GetOwnedAssignmentAsync(request, cancellationToken);
+        await StaffAttendanceSupport.EnsureOnDutyAsync(_lotAccess, assignment, cancellationToken);
         var now = _timeProvider.GetUtcNow();
         if (now < assignment.StartsAt.AddMinutes(-ShiftClock.ClockInEarlyMinutes) || now >= assignment.EndsAt)
         {

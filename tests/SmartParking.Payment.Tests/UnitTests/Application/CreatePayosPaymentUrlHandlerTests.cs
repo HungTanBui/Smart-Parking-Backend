@@ -6,6 +6,7 @@ using SmartParking.Payment.Application.Features.Payments.Commands.CreatePayosPay
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Payment.Infrastructure.Services;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -83,7 +84,7 @@ public class CreatePayosPaymentUrlHandlerTests
     public void Validator_WithInvalidAmount_ShouldHaveValidationError()
     {
         // Arrange
-        var validator = new CreatePayosPaymentUrlValidator();
+        var validator = new CreatePayosPaymentUrlValidator(new ReturnUrlPolicy(new[] { "http://localhost:5173" }));
         var command = new CreatePayosPaymentUrlCommand(
             Amount: -1000m,
             OrderInfo: "Invalid amount");

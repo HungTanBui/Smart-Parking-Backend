@@ -229,29 +229,48 @@ public class AdminUsersHandlerTests
     [InlineData("admin", Roles.AdminId)]
     [InlineData("manager", Roles.ManagerId)]
     [InlineData("other_role", Roles.UserId)]
-    public async Task CreateUserHandler_WithVariousRolesAndEmptyPassword_ShouldResolveRoleAndUseDefaultPassword(string roleInput, int expectedRoleId)
+    public async Task CreateUserHandler_WithVariousRoles_ShouldResolveRoleAndHashGivenPassword(string roleInput, int expectedRoleId)
     {
         var role = Role.Create(roleInput, roleInput, expectedRoleId);
         _userRepoMock.Setup(r => r.ExistsByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
         _roleRepoMock.Setup(r => r.GetByIdAsync(expectedRoleId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(role);
-        _passwordHasherMock.Setup(p => p.Hash("Password@123"))
-            .Returns("hashedDefaultPassword");
+        _passwordHasherMock.Setup(p => p.Hash("Strong#Pass9"))
+            .Returns("hashedPassword");
 
         var handler = new CreateUserHandler(_userRepoMock.Object, _roleRepoMock.Object, _passwordHasherMock.Object);
         var result = await handler.Handle(new CreateUserCommand(
             "Auto User",
             $"{roleInput}@gmail.com",
             null,
-            "   ",
+            "Strong#Pass9",
             roleInput,
             false
         ), CancellationToken.None);
 
         result.Should().NotBeNull();
         result.IsActive.Should().BeFalse();
-        _passwordHasherMock.Verify(p => p.Hash("Password@123"), Times.AtLeastOnce);
+        _passwordHasherMock.Verify(p => p.Hash("Strong#Pass9"), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CreateUserHandler_WhenPasswordMissing_ShouldRejectWithoutDefaultPassword(string? password)
+    {
+        _userRepoMock.Setup(r => r.ExistsByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _roleRepoMock.Setup(r => r.GetByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Role.Create(Roles.Staff, "Staff", Roles.StaffId));
+
+        var handler = new CreateUserHandler(_userRepoMock.Object, _roleRepoMock.Object, _passwordHasherMock.Object);
+        var act = () => handler.Handle(new CreateUserCommand("Name", "new@gmail.com", null, password, "staff"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<SmartParking.Identity.Application.Common.Exceptions.BusinessRuleException>().WithMessage(AuthMessages.PasswordRequired);
+        _passwordHasherMock.Verify(p => p.Hash(It.IsAny<string>()), Times.Never);
+        _userRepoMock.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

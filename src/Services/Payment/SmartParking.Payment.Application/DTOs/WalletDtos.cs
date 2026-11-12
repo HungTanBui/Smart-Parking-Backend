@@ -93,9 +93,9 @@ public class TopupWalletRequest
     public decimal Amount { get; set; }
 
     /// <summary>
-    /// Phương thức nạp tiền: "Direct" (Nạp trực tiếp/thử nghiệm), "Vnpay", hoặc "Payos".
+    /// Phương thức nạp tiền: "Vnpay" hoặc "Payos" ("Direct" chỉ dành cho Admin).
     /// </summary>
-    public string PaymentMethod { get; set; } = "Direct";
+    public string PaymentMethod { get; set; } = string.Empty;
 
     /// <summary>
     /// Nội dung hoặc ghi chú nạp tiền.
@@ -303,11 +303,6 @@ public class ForgotWalletPinRequest
     /// Kênh nhận mã OTP: "Email" hoặc "Sms" (mặc định: "Email").
     /// </summary>
     public string Channel { get; set; } = "Email";
-
-    /// <summary>
-    /// Địa chỉ Email hoặc Số điện thoại tùy chọn (nếu không truyền, hệ thống tự động lấy từ hồ sơ tài khoản đã đăng ký).
-    /// </summary>
-    public string? Destination { get; set; }
 }
 
 /// <summary>
@@ -376,6 +371,11 @@ public class ToggleWalletLockRequest
     /// Lý do tạm khóa / mở khóa ví (tùy chọn).
     /// </summary>
     public string? Reason { get; set; }
+
+    /// <summary>
+    /// Mã PIN ví 6 số, bắt buộc khi mở khóa ví đã thiết lập PIN.
+    /// </summary>
+    public string? Pin { get; set; }
 }
 
 /// <summary>
@@ -392,11 +392,11 @@ public record WalletQrDto(
 /// <summary>
 /// DTO thông tin người thụ hưởng khi tra cứu qua Số điện thoại hoặc quét mã QR.
 /// </summary>
+/// <remarks>Only masked contact data is returned, so the lookup cannot be used to harvest phone numbers or names.</remarks>
 public record WalletRecipientDto(
     Guid UserId,
     string FullName,
     string MaskedPhone,
-    string PhoneNumber,
     bool IsWalletActive);
 
 /// <summary>

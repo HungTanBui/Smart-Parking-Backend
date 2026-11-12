@@ -56,24 +56,19 @@ public class ForgotWalletPinCommandHandler : IRequestHandler<ForgotWalletPinComm
         string targetContact = string.Empty;
         string fullName = request.UserFullNameFromToken ?? "Quý khách";
 
+        // The OTP resets the PIN, so it may only go to contact data owned by the account, never to a client value.
+        var accountContact = await _userContactGateway.GetUserContactAsync(request.UserId, cancellationToken);
+
         if (isEmail)
         {
-            if (!string.IsNullOrWhiteSpace(request.Destination))
+            if (accountContact != null && !string.IsNullOrWhiteSpace(accountContact.Email))
             {
-                targetContact = request.Destination.Trim().ToLowerInvariant();
+                targetContact = accountContact.Email.Trim().ToLowerInvariant();
+                fullName = string.IsNullOrWhiteSpace(accountContact.FullName) ? fullName : accountContact.FullName;
             }
             else if (!string.IsNullOrWhiteSpace(request.UserEmailFromToken))
             {
                 targetContact = request.UserEmailFromToken.Trim().ToLowerInvariant();
-            }
-            else
-            {
-                var contact = await _userContactGateway.GetUserContactAsync(request.UserId, cancellationToken);
-                if (contact != null && !string.IsNullOrWhiteSpace(contact.Email))
-                {
-                    targetContact = contact.Email.Trim().ToLowerInvariant();
-                    fullName = contact.FullName;
-                }
             }
 
             if (string.IsNullOrWhiteSpace(targetContact))
@@ -83,18 +78,10 @@ public class ForgotWalletPinCommandHandler : IRequestHandler<ForgotWalletPinComm
         }
         else // Sms
         {
-            if (!string.IsNullOrWhiteSpace(request.Destination))
+            if (accountContact != null && !string.IsNullOrWhiteSpace(accountContact.PhoneNumber))
             {
-                targetContact = request.Destination.Trim();
-            }
-            else
-            {
-                var contact = await _userContactGateway.GetUserContactAsync(request.UserId, cancellationToken);
-                if (contact != null && !string.IsNullOrWhiteSpace(contact.PhoneNumber))
-                {
-                    targetContact = contact.PhoneNumber.Trim();
-                    fullName = contact.FullName;
-                }
+                targetContact = accountContact.PhoneNumber.Trim();
+                fullName = string.IsNullOrWhiteSpace(accountContact.FullName) ? fullName : accountContact.FullName;
             }
 
             if (string.IsNullOrWhiteSpace(targetContact))

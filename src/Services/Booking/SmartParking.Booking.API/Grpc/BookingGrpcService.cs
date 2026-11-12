@@ -91,7 +91,7 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
         try
         {
             await _sender.Send(
-                new ConfirmReservationCommand(reservationId, null, IsStaffOrAdmin: true),
+                new ConfirmReservationCommand(reservationId),
                 context.CancellationToken);
 
             return new ConfirmBookingResponse

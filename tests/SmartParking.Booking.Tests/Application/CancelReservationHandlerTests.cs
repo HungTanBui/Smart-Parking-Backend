@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CancelReservation;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
@@ -23,7 +24,8 @@ public class CancelReservationHandlerTests
             _repoMock.Object,
             _gatewayMock.Object,
             _uowMock.Object,
-            _notifMock.Object);
+            _notifMock.Object,
+            new LotAccess(_gatewayMock.Object));
     }
 
     [Fact]
@@ -39,7 +41,7 @@ public class CancelReservationHandlerTests
 
         _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(res);
 
-        var cmd = new CancelReservationCommand(resId, userId);
+        var cmd = new CancelReservationCommand(resId, new LotCaller(userId, false, false, false));
         var result = await _handler.Handle(cmd, CancellationToken.None);
 
         result.Status.Should().Be("Cancelled");
@@ -49,7 +51,7 @@ public class CancelReservationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenDifferentUserAndNotStaff_ShouldThrowUnauthorizedException()
+    public async Task Handle_WhenDifferentUserAndNotStaff_ShouldThrowNotFoundException()
     {
         var resId = Guid.NewGuid();
         var ownerUserId = Guid.NewGuid();
@@ -61,9 +63,9 @@ public class CancelReservationHandlerTests
 
         _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(res);
 
-        var cmd = new CancelReservationCommand(resId, otherUserId, IsStaffOrAdmin: false);
+        var cmd = new CancelReservationCommand(resId, new LotCaller(otherUserId, false, false, false));
         var act = () => _handler.Handle(cmd, CancellationToken.None);
 
-        await act.Should().ThrowAsync<UnauthorizedException>();
+        await act.Should().ThrowAsync<NotFoundException>();
     }
 }

@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
@@ -35,7 +36,8 @@ public class ConfirmCheckInCommandHandlerTests
             _imageStorageMock.Object,
             _parkingLotGatewayMock.Object,
             _vehicleGatewayMock.Object,
-            _notificationsMock.Object);
+            _notificationsMock.Object,
+            NullLogger<ConfirmCheckInCommandHandler>.Instance);
     }
 
     /// <summary>
@@ -67,7 +69,8 @@ public class ConfirmCheckInCommandHandlerTests
             AssignedSlot: slotCode,
             Confidence: 96.0,
             AutoAccepted: true,
-            FullImageBytes: new byte[] { 0x1, 0x2, 0x3 },
+            // Real JPEG magic bytes: entry images are now checked by content (M12).
+            FullImageBytes: new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 },
             FullImageContentType: "image/jpeg",
             CroppedPlateDataUrl: null,
             BodyType: "SUV",
@@ -99,7 +102,8 @@ public class ConfirmCheckInCommandHandlerTests
         var slotId = Guid.NewGuid();
         var plate = "51K-882.99";
         var slotCode = "G-A01";
-        var base64Data = Convert.ToBase64String(new byte[] { 0x10, 0x20 });
+        // Real PNG magic bytes: entry images are now checked by content (M12).
+        var base64Data = Convert.ToBase64String(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
         var dataUrl = $"data:image/png;base64,{base64Data}";
 
         _sessionRepositoryMock

@@ -1,6 +1,9 @@
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using SmartParking.Payment.Application.Common.Constants;
+using SmartParking.Payment.Application.Common.Exceptions;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 
 namespace SmartParking.Payment.API.Controllers.Base;
 
@@ -69,5 +72,30 @@ public abstract class ApiControllerBase : ControllerBase
     /// </summary>
     protected bool IsManager() =>
         User.Identity?.IsAuthenticated == true && (User.IsInRole("Manager") || string.Equals(GetUserRole(), "Manager", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Throws 404 unless the caller owns the payment or is an admin (same rule as GET /payments/{id}),
+    /// so receipt and invoice routes cannot be used to probe or read other people's payments.
+    /// </summary>
+    /// <param name="paymentId">Payment transaction GUID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    protected async Task EnsureCanViewPaymentAsync(Guid paymentId, CancellationToken cancellationToken)
+    {
+        if (await Sender.Send(new GetPaymentByIdQuery(paymentId, GetUserId(), IsAdmin()), cancellationToken) == null)
+        {
+            throw new NotFoundException(PaymentMessages.PaymentNotFound);
+        }
+    }
+
+    /// <summary>
+    /// Throws 403 unless the caller is an admin.
+    /// </summary>
+    protected void EnsureAdmin()
+    {
+        if (!IsAdmin())
+        {
+            throw new ForbiddenException();
+        }
+    }
 }
 

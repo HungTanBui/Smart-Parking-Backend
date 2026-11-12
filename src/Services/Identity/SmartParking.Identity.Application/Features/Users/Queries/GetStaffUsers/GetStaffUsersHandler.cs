@@ -22,6 +22,14 @@ public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedSta
             IReadOnlyDictionary<Guid, StaffAssignmentSummary> empty = new Dictionary<Guid, StaffAssignmentSummary>();
             return Task.FromResult(empty);
         }
+
+        public Task<IReadOnlyList<StaffAssignmentSummary>> GetActiveAssignmentsForStaffAsync(
+            Guid staffUserId,
+            CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<StaffAssignmentSummary> empty = [];
+            return Task.FromResult(empty);
+        }
     }
 
     /// <summary>

@@ -35,6 +35,7 @@ public static class ErrorCodes
     public const string CODE_USER_NOT_FOUND = "USER_NOT_FOUND";
     public const string CODE_ROLE_NOT_FOUND = "AUTH_ROLE_NOT_FOUND";
     public const string CODE_PASSWORD_NOT_SET = "AUTH_PASSWORD_NOT_SET";
+    public const string CODE_EMAIL_CHANGE_NOT_ALLOWED = "EMAIL_CHANGE_NOT_ALLOWED";
 
     // Verification Code Errors
     public const string CODE_VERIFICATION_CODE_INVALID_OR_EXPIRED = "AUTH_CODE_INVALID";
@@ -149,6 +150,7 @@ public static class ErrorCodes
     public const string UserNotFound = CODE_USER_NOT_FOUND;
     public const string RoleNotFound = CODE_ROLE_NOT_FOUND;
     public const string PasswordNotSet = CODE_PASSWORD_NOT_SET;
+    public const string EmailChangeNotAllowed = CODE_EMAIL_CHANGE_NOT_ALLOWED;
 
     public const string VerificationCodeInvalidOrExpired = CODE_VERIFICATION_CODE_INVALID_OR_EXPIRED;
     public const string VerificationCodeFailedToSend = CODE_VERIFICATION_CODE_FAILED_TO_SEND;
