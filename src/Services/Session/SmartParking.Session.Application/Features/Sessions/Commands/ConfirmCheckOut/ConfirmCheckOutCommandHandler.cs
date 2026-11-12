@@ -100,7 +100,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             exitFullContentType = SessionImageFormat.RequireSupported(request.FullImageBytes);
         }
 
-        var croppedBytes = ConfirmCheckInCommandHandler.TryDecodeDataUrl(request.CroppedPlateDataUrl, out _);
+        var croppedBytes = SessionImageFormat.TryDecodeDataUrl(request.CroppedPlateDataUrl, out _);
         string? croppedContentType = null;
         if (croppedBytes is { Length: > 0 })
         {

@@ -227,13 +227,15 @@ public class PricingAndSlotsBranchTests
         hubClientsMock.Setup(c => c.Group(It.IsAny<string>())).Returns(clientProxyMock.Object);
         hubClientsMock.Setup(c => c.All).Returns(clientProxyMock.Object);
 
-        var service = new ParkingLotGrpcService(
+        ParkingLotGrpcServiceTests.WireGrpcHandlers(
+            senderMock,
             _lotRepoMock.Object,
             _slotRepoMock.Object,
             _pricingRepoMock.Object,
-            _staffAssignmentRepoMock.Object,
+            _staffAssignmentRepoMock.Object);
+
+        var service = new ParkingLotGrpcService(
             senderMock.Object,
-            hubContextMock.Object,
             NullLogger<ParkingLotGrpcService>.Instance);
 
         var lot = ParkingLot.Create("LOT-G1", "Bãi G1", "Địa chỉ", 50);

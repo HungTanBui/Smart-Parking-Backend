@@ -131,8 +131,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         await _reservationRepository.AddAsync(reservation, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // 7. If booking starts soon, coordinate slot hold in Parking service
-        if (startsSoon)
+        // 7. Hold the slot for 15 minutes while payment is pending (unless a future booking targets a currently occupied slot)
+        if (startsSoon || string.Equals(slot.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase))
         {
             var holdResult = await _parkingSlotGateway.HoldSlotAsync(
                 slot.SlotId,

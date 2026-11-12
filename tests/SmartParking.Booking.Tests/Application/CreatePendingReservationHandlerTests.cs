@@ -162,4 +162,47 @@ public class CreatePendingReservationHandlerTests
         result.SlotCode.Should().Be("A-01");
         _notificationsMock.Verify(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task Handle_WhenFutureBookingOnAvailableSlot_ShouldHoldSlotFor15Minutes()
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var slotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+
+        _reservationRepoMock
+            .Setup(r => r.HasActivePendingReservationAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        _slotGatewayMock
+            .Setup(g => g.GetBookableSlotAsync(slotId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookableSlotInfo(
+                slotId, "A-01", floorId, 1, zoneId, "Zone A", "car4", "Available", lotId, "Bãi A", true, true, string.Empty));
+
+        _reservationRepoMock
+            .Setup(r => r.HasOverlappingReservationAsync(slotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        _slotGatewayMock
+            .Setup(g => g.GetLotPricingAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PricingTerms.Default);
+
+        _slotGatewayMock
+            .Setup(g => g.HoldSlotAsync(slotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), userId, "51A-12345", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SlotHoldResult(true, "Giữ ô đỗ thành công.", "A-01", floorId, zoneId));
+
+        var cmd = new CreatePendingReservationCommand(
+            userId, lotId, slotId, "51A-12345", "car4",
+            DateTime.UtcNow.AddHours(2), DateTime.UtcNow.AddHours(4));
+
+        var result = await _handler.Handle(cmd, CancellationToken.None);
+
+        result.Should().NotBeNull();
+        result.Status.Should().Be("Pending");
+        _slotGatewayMock.Verify(
+            g => g.HoldSlotAsync(slotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), userId, "51A-12345", It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
 }

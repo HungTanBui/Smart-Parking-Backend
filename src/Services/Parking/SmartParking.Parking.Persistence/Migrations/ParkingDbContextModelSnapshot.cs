@@ -758,107 +758,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.ToTable("ParkingZones", (string)null);
                 });
 
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.Reservation", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<byte>("BookingType")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("tinyint")
-                        .HasDefaultValue((byte)0);
-
-                    b.Property<DateTime?>("CancelledAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("ConfirmedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime>("EndTime")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid>("FloorId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("HoldExpiresAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid>("ParkingLotId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("PlateNumber")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<string>("ReservationCode")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("nvarchar(30)");
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
-
-                    b.Property<string>("SlotCode")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<Guid>("SlotId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("StartTime")
-                        .HasColumnType("datetime2");
-
-                    b.Property<byte>("Status")
-                        .HasColumnType("tinyint");
-
-                    b.Property<long>("TotalAmount")
-                        .HasColumnType("bigint");
-
-                    b.Property<DateTime?>("UpdatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("VehicleType")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasDefaultValue("car4");
-
-                    b.Property<Guid>("ZoneId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ParkingLotId");
-
-                    b.HasIndex("ReservationCode")
-                        .IsUnique()
-                        .HasDatabaseName("IX_Reservations_ReservationCode");
-
-                    b.HasIndex("HoldExpiresAt", "Status")
-                        .HasDatabaseName("IX_Reservations_HoldExpiresAt_Status");
-
-                    b.HasIndex("SlotId", "Status")
-                        .HasDatabaseName("IX_Reservations_SlotId_Status");
-
-                    b.HasIndex("UserId", "Status")
-                        .HasDatabaseName("IX_Reservations_UserId_Status");
-
-                    b.ToTable("Reservations", (string)null);
-                });
-
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.Shift", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1161,25 +1060,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Navigation("Floor");
 
                     b.Navigation("ParkingLot");
-                });
-
-            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.Reservation", b =>
-                {
-                    b.HasOne("SmartParking.Parking.Domain.Entities.ParkingLot", "ParkingLot")
-                        .WithMany()
-                        .HasForeignKey("ParkingLotId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("SmartParking.Parking.Domain.Entities.ParkingSlot", "Slot")
-                        .WithMany()
-                        .HasForeignKey("SlotId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("ParkingLot");
-
-                    b.Navigation("Slot");
                 });
 
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.Shift", b =>

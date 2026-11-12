@@ -279,17 +279,20 @@ public class BatchUpdateSlotsHandler : IRequestHandler<BatchUpdateSlotsCommand, 
     private readonly IParkingFloorRepository _floors;
     private readonly IParkingSlotRepository _slots;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? _notifier;
 
     public BatchUpdateSlotsHandler(
         IParkingLotRepository lots,
         IParkingFloorRepository floors,
         IParkingSlotRepository slots,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? notifier = null)
     {
         _lots = lots;
         _floors = floors;
         _slots = slots;
         _unitOfWork = unitOfWork;
+        _notifier = notifier;
     }
 
     public async Task<BatchUpdateSlotsResultDto> Handle(BatchUpdateSlotsCommand request, CancellationToken cancellationToken)
@@ -357,11 +360,20 @@ public class BatchUpdateSlotsHandler : IRequestHandler<BatchUpdateSlotsCommand, 
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+        var rawSlots = slots.Select(ParkingSlotDto.From).ToList();
+        if (_notifier != null)
+        {
+            foreach (var floorGroup in rawSlots.GroupBy(s => s.FloorId))
+            {
+                await _notifier.NotifySlotsBatchUpdatedAsync(lot.Id, floorGroup.Key, floorGroup.ToList(), cancellationToken);
+            }
+        }
+
         return new BatchUpdateSlotsResultDto(
             UpdatedCount: slots.Count,
             SafetySwitchArmedCount: safetySwitchArmedCount,
             Slots: slots.Select(s => ManagedSlotDto.From(s, s.Zone?.ZoneCode ?? string.Empty)).ToList(),
-            RawSlots: slots.Select(ParkingSlotDto.From).ToList());
+            RawSlots: rawSlots);
     }
 }
 
@@ -422,17 +434,20 @@ public class SaveFloorLayoutHandler : IRequestHandler<SaveFloorLayoutCommand, Sa
     private readonly IParkingFloorRepository _floors;
     private readonly IParkingSlotRepository _slots;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? _notifier;
 
     public SaveFloorLayoutHandler(
         IParkingLotRepository lots,
         IParkingFloorRepository floors,
         IParkingSlotRepository slots,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? notifier = null)
     {
         _lots = lots;
         _floors = floors;
         _slots = slots;
         _unitOfWork = unitOfWork;
+        _notifier = notifier;
     }
 
     public async Task<SaveFloorLayoutResultDto> Handle(SaveFloorLayoutCommand request, CancellationToken cancellationToken)
@@ -477,6 +492,11 @@ public class SaveFloorLayoutHandler : IRequestHandler<SaveFloorLayoutCommand, Sa
             request.AdminId);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (_notifier != null)
+        {
+            await _notifier.NotifyFloorLayoutUpdatedAsync(lot.Id, floor.Id, cancellationToken);
+        }
 
         return new SaveFloorLayoutResultDto(floor.Id, syncedCount);
     }

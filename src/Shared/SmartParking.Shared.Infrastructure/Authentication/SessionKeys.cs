@@ -1,3 +1,5 @@
+using SmartParking.Shared.Contracts.Auth;
+
 namespace SmartParking.Shared.Infrastructure.Authentication;
 
 /// <summary>
@@ -7,7 +9,7 @@ namespace SmartParking.Shared.Infrastructure.Authentication;
 /// </summary>
 public static class SessionKeys
 {
-    public const string UserSessionPrefix = "session:user:";
+    public const string UserSessionPrefix = SessionCacheContract.UserSessionPrefix;
 
-    public static string ForUser(Guid userId) => $"{UserSessionPrefix}{userId}";
+    public static string ForUser(Guid userId) => SessionCacheContract.ForUser(userId);
 }

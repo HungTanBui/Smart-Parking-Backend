@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -39,14 +39,33 @@ public class StaffAssignmentsControllerTests
             .Setup(w => w.TryTransferAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<StaffAssignment>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        _controller = new StaffAssignmentsController(
-            _assignmentRepoMock.Object,
-            _lotRepoMock.Object,
-            _hubContextMock.Object,
-            _senderMock.Object,
-            new LotAccess(_lotRepoMock.Object, _assignmentRepoMock.Object),
-            _writerMock.Object,
-            _directory);
+        var notifier = new SignalRLotStatusChangedNotifier(_hubContextMock.Object);
+        var lotAccess = new LotAccess(_lotRepoMock.Object, _assignmentRepoMock.Object);
+        var getMyLotsHandler = new GetMyAssignedLotsHandler(_lotRepoMock.Object, _assignmentRepoMock.Object);
+        var getAssignmentsHandler = new GetStaffAssignmentsHandler(_lotRepoMock.Object, _assignmentRepoMock.Object, lotAccess);
+        var assignHandler = new AssignStaffHandler(_lotRepoMock.Object, _assignmentRepoMock.Object, lotAccess, _senderMock.Object, notifier);
+        var transferHandler = new TransferStaffHandler(_lotRepoMock.Object, _assignmentRepoMock.Object, lotAccess, _writerMock.Object, _directory, notifier);
+        var revokeHandler = new RevokeStaffAssignmentHandler(_assignmentRepoMock.Object, lotAccess, notifier);
+
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetMyAssignedLotsQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetMyAssignedLotsQuery q, CancellationToken ct) => getMyLotsHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetStaffAssignmentsQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetStaffAssignmentsQuery q, CancellationToken ct) => getAssignmentsHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<AssignStaffCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((AssignStaffCommand c, CancellationToken ct) => assignHandler.Handle(c, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<TransferStaffCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((TransferStaffCommand c, CancellationToken ct) => transferHandler.Handle(c, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<RevokeStaffAssignmentCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((RevokeStaffAssignmentCommand c, CancellationToken ct) => revokeHandler.Handle(c, ct));
+
+        _controller = new StaffAssignmentsController(_senderMock.Object);
+
+        SetUserContext(Guid.NewGuid(), "Admin");
     }
 
     private void SetUserContext(Guid userId, string? role)

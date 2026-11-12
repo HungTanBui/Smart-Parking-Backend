@@ -21,7 +21,6 @@ public class ParkingDbContext : DbContext
     public DbSet<SlotStatusHistory> SlotStatusHistories => Set<SlotStatusHistory>();
     public DbSet<LotPricingPolicy> LotPricingPolicies => Set<LotPricingPolicy>();
     public DbSet<StaffAssignment> StaffAssignments => Set<StaffAssignment>();
-    public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<ShiftAssignment> ShiftAssignments => Set<ShiftAssignment>();
     public DbSet<LotPosition> LotPositions => Set<LotPosition>();

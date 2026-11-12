@@ -126,7 +126,7 @@ public class PaymentSecurityApiTests
 
     private static PaymentsController CreatePaymentsController(Mock<ISender> sender, Guid userId, string role)
     {
-        var controller = new PaymentsController(sender.Object, new Mock<IPublishEndpoint>().Object, NullLogger<PaymentsController>.Instance);
+        var controller = new PaymentsController(sender.Object, NullLogger<PaymentsController>.Instance);
         controller.ControllerContext = new ControllerContext { HttpContext = HttpContextFor(userId, role) };
         return controller;
     }

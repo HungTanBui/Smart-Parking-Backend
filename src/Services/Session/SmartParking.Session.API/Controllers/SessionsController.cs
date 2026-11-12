@@ -1,17 +1,17 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Session.API.Controllers.Base;
 using SmartParking.Session.API.DTOs;
 using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Exceptions;
-using SmartParking.Session.Application.Common.Interfaces;
+using SmartParking.Session.Application.Common.Images;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
+using SmartParking.Session.Application.Features.Sessions.Commands.EnsureAccess;
 using SmartParking.Session.Application.Features.Sessions.Commands.RecognizeVehicle;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByPlate;
-using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionAccessInfo;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
@@ -28,11 +28,8 @@ namespace SmartParking.Session.API.Controllers;
 [Route("api/v1/sessions")]
 public class SessionsController : ApiControllerBase
 {
-    private readonly IParkingLotGrpcGateway _parkingLotGateway;
-
-    public SessionsController(ISender sender, IParkingLotGrpcGateway parkingLotGateway) : base(sender)
+    public SessionsController(ISender sender) : base(sender)
     {
-        _parkingLotGateway = parkingLotGateway;
     }
 
     /// <summary>
@@ -58,7 +55,9 @@ public class SessionsController : ApiControllerBase
         }
 
         // Recognition matches active sessions, so an operator without a lot would see other lots' vehicles.
-        await EnsureLotAccessAsync(request.LotId, lotIdRequired: true, cancellationToken);
+        await Sender.Send(
+            new EnsureLotAccessCommand(GetUserId(), GetUserRole(), request.LotId, LotIdRequired: true),
+            cancellationToken);
 
         await using var ms = new MemoryStream();
         await request.Image.CopyToAsync(ms, cancellationToken);
@@ -92,7 +91,9 @@ public class SessionsController : ApiControllerBase
         [FromQuery] Guid? lotId = null,
         CancellationToken cancellationToken = default)
     {
-        await EnsureLotAccessAsync(lotId, lotIdRequired: true, cancellationToken);
+        await Sender.Send(
+            new EnsureLotAccessCommand(GetUserId(), GetUserRole(), lotId, LotIdRequired: true),
+            cancellationToken);
 
         var session = await Sender.Send(
             new GetActiveSessionByPlateQuery(plate, slotCode, lotId),
@@ -123,7 +124,9 @@ public class SessionsController : ApiControllerBase
         [FromForm] CheckInFormRequest request,
         CancellationToken cancellationToken = default)
     {
-        await EnsureLotAccessAsync(request.LotId, lotIdRequired: false, cancellationToken);
+        await Sender.Send(
+            new EnsureLotAccessCommand(GetUserId(), GetUserRole(), request.LotId, LotIdRequired: false),
+            cancellationToken);
 
         byte[]? fullImageBytes = null;
         string? contentType = null;
@@ -137,7 +140,7 @@ public class SessionsController : ApiControllerBase
         }
         else if (!string.IsNullOrWhiteSpace(request.FullImageDataUrl))
         {
-            fullImageBytes = ConfirmCheckInCommandHandler.TryDecodeDataUrl(request.FullImageDataUrl, out var parsedMime);
+            fullImageBytes = SessionImageFormat.TryDecodeDataUrl(request.FullImageDataUrl, out var parsedMime);
             contentType = parsedMime;
         }
 
@@ -179,7 +182,9 @@ public class SessionsController : ApiControllerBase
         [FromForm] CheckOutFormRequest request,
         CancellationToken cancellationToken = default)
     {
-        await EnsureLotAccessAsync(request.LotId, lotIdRequired: true, cancellationToken);
+        await Sender.Send(
+            new EnsureLotAccessCommand(GetUserId(), GetUserRole(), request.LotId, LotIdRequired: true),
+            cancellationToken);
 
         byte[]? fullImageBytes = null;
         string? contentType = null;
@@ -193,7 +198,7 @@ public class SessionsController : ApiControllerBase
         }
         else if (!string.IsNullOrWhiteSpace(request.FullImageDataUrl))
         {
-            fullImageBytes = ConfirmCheckInCommandHandler.TryDecodeDataUrl(request.FullImageDataUrl, out var parsedMime);
+            fullImageBytes = SessionImageFormat.TryDecodeDataUrl(request.FullImageDataUrl, out var parsedMime);
             contentType = parsedMime;
         }
 
@@ -243,7 +248,9 @@ public class SessionsController : ApiControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
-        await EnsureLotAccessAsync(lotId, lotIdRequired: true, cancellationToken);
+        await Sender.Send(
+            new EnsureLotAccessCommand(GetUserId(), GetUserRole(), lotId, LotIdRequired: true),
+            cancellationToken);
 
         var result = await Sender.Send(
             new GetSessionHistoryQuery(search, status, lotId, page, pageSize),
@@ -266,7 +273,9 @@ public class SessionsController : ApiControllerBase
         Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        await EnsureSessionAccessAsync(sessionId, cancellationToken);
+        await Sender.Send(
+            new EnsureSessionAccessCommand(GetUserId(), GetUserRole(), sessionId),
+            cancellationToken);
 
         var result = await Sender.Send(
             new GetSessionDetailByIdQuery(sessionId),
@@ -291,128 +300,14 @@ public class SessionsController : ApiControllerBase
         string imageType,
         CancellationToken cancellationToken = default)
     {
-        await EnsureSessionAccessAsync(sessionId, cancellationToken);
+        await Sender.Send(
+            new EnsureSessionAccessCommand(GetUserId(), GetUserRole(), sessionId),
+            cancellationToken);
 
         var storedImage = await Sender.Send(
             new GetSessionImageQuery(sessionId, imageType),
             cancellationToken);
 
         return File(storedImage.Bytes, storedImage.ContentType);
-    }
-
-    /// <summary>
-    /// Checks that the caller may operate at a parking lot: Admin always, Staff when assigned to the lot,
-    /// Manager when they manage the lot, any other role never.
-    /// </summary>
-    /// <param name="lotId">The parking lot ID to validate against.</param>
-    /// <param name="lotIdRequired">True when a missing lot ID is a bad request for Staff and Manager instead of a refusal.</param>
-    /// <param name="ct">Cancellation token for the asynchronous operation.</param>
-    /// <exception cref="UnauthorizedException">The caller is not signed in (401).</exception>
-    /// <exception cref="BadRequestException">Staff or Manager sent no lot ID where it is required (400, LOT_ID_REQUIRED).</exception>
-    /// <exception cref="ForbiddenException">The caller may not operate at the lot (403, STAFF_NOT_ASSIGNED_TO_LOT / LOT_NOT_MANAGED_BY_USER / FORBIDDEN).</exception>
-    private async Task EnsureLotAccessAsync(Guid? lotId, bool lotIdRequired, CancellationToken ct)
-    {
-        var (userId, role) = RequireCaller();
-
-        if (SessionRoles.Is(role, SessionRoles.Admin))
-        {
-            return;
-        }
-
-        var isStaff = SessionRoles.Is(role, SessionRoles.Staff);
-        var isManager = SessionRoles.Is(role, SessionRoles.Manager);
-        if (!isStaff && !isManager)
-        {
-            throw new ForbiddenException(SessionMessages.Forbidden, ErrorCodes.Forbidden);
-        }
-
-        if (!lotId.HasValue || lotId.Value == Guid.Empty)
-        {
-            if (lotIdRequired)
-            {
-                throw new BadRequestException(SessionMessages.LotIdRequired, ErrorCodes.LotIdRequired);
-            }
-
-            throw new ForbiddenException(SessionMessages.StaffNotAssignedToLot, ErrorCodes.StaffNotAssignedToLot);
-        }
-
-        if (isStaff)
-        {
-            var check = await _parkingLotGateway.CheckStaffLotAssignmentAsync(userId, lotId.Value, ct);
-            if (!check.IsAssigned)
-            {
-                throw new ForbiddenException(
-                    string.IsNullOrWhiteSpace(check.Message) ? SessionMessages.StaffNotAssignedToLot : check.Message,
-                    ErrorCodes.StaffNotAssignedToLot);
-            }
-
-            return;
-        }
-
-        var managerCheck = await _parkingLotGateway.CheckLotManagerAsync(userId, lotId.Value, ct);
-        if (managerCheck?.IsManager != true)
-        {
-            throw new ForbiddenException(
-                string.IsNullOrWhiteSpace(managerCheck?.Message) ? SessionMessages.LotNotManagedByUser : managerCheck.Message,
-                ErrorCodes.LotNotManagedByUser);
-        }
-    }
-
-    /// <summary>
-    /// Checks that the caller may read one session: Admin always, Staff/Manager when they may operate at the session's lot,
-    /// a customer only when the session belongs to their registered vehicle.
-    /// </summary>
-    /// <param name="sessionId">The session ID.</param>
-    /// <param name="ct">Cancellation token for the asynchronous operation.</param>
-    /// <exception cref="UnauthorizedException">The caller is not signed in (401).</exception>
-    /// <exception cref="ForbiddenException">Staff/Manager outside the session's lot, or an unknown role (403).</exception>
-    /// <exception cref="NotFoundException">The session does not exist, or it is not the customer's own (404).</exception>
-    private async Task EnsureSessionAccessAsync(Guid sessionId, CancellationToken ct)
-    {
-        var (userId, role) = RequireCaller();
-
-        if (SessionRoles.Is(role, SessionRoles.Admin))
-        {
-            return;
-        }
-
-        var isOperator = SessionRoles.Is(role, SessionRoles.Staff) || SessionRoles.Is(role, SessionRoles.Manager);
-        var isCustomer = SessionRoles.Is(role, SessionRoles.User);
-        if (!isOperator && !isCustomer)
-        {
-            throw new ForbiddenException(SessionMessages.Forbidden, ErrorCodes.Forbidden);
-        }
-
-        var access = await Sender.Send(new GetSessionAccessInfoQuery(sessionId), ct);
-
-        if (isOperator)
-        {
-            await EnsureLotAccessAsync(access.ParkingLotId, lotIdRequired: true, ct);
-            return;
-        }
-
-        // 404 rather than 403 so a customer cannot learn which session IDs exist.
-        if (access.OwnerUserId != userId)
-        {
-            throw new NotFoundException(SessionMessages.SessionDetailNotFound);
-        }
-    }
-
-    /// <summary>
-    /// Reads the caller's user ID and role from the token.
-    /// </summary>
-    /// <returns>The user ID and role.</returns>
-    /// <exception cref="UnauthorizedException">The token has no user ID or role (401).</exception>
-    private (Guid UserId, string Role) RequireCaller()
-    {
-        var userId = GetUserId();
-        var role = GetUserRole();
-
-        if (!userId.HasValue || string.IsNullOrEmpty(role))
-        {
-            throw new UnauthorizedException("Người dùng chưa được xác thực danh tính.");
-        }
-
-        return (userId.Value, role);
     }
 }

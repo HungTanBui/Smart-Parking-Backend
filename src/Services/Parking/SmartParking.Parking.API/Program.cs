@@ -78,6 +78,7 @@ builder.Services.AddSignalR()
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<SmartParking.Parking.API.Grpc.InternalPortInterceptor>();
 });
 
 // Authentication: JWT issued by Identity + single-session check in Redis (shared with Vehicle).
@@ -97,8 +98,10 @@ builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthori
 
 // Application & Infrastructure Layers
 builder.Services.AddParkingApplication();
+builder.Services.AddParkingPersistence(builder.Configuration);
 builder.Services.AddParkingInfrastructure(builder.Configuration);
-builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.ReservationExpirationWorker>();
+builder.Services.AddScoped<SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier, SignalRLotStatusChangedNotifier>();
+// Reservation expiration is now handled by SmartParking.Booking.API.
 builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.OccupancySurgeWorker>();
 
 // CORS for Frontend & SignalR

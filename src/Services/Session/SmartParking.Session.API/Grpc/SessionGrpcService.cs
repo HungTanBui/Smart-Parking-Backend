@@ -1,5 +1,7 @@
 using Grpc.Core;
-using SmartParking.Session.Domain.Interfaces;
+using MediatR;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByUser;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionForGrpc;
 using SmartParking.Shared.Grpc.Session;
 
 namespace SmartParking.Session.API.Grpc;
@@ -9,15 +11,15 @@ namespace SmartParking.Session.API.Grpc;
 /// </summary>
 public class SessionGrpcService : SessionGrpc.SessionGrpcBase
 {
-    private readonly IParkingSessionRepository _sessionRepository;
+    private readonly ISender _sender;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SessionGrpcService"/> class.
     /// </summary>
-    /// <param name="sessionRepository">The parking session repository.</param>
-    public SessionGrpcService(IParkingSessionRepository sessionRepository)
+    /// <param name="sender">The MediatR sender.</param>
+    public SessionGrpcService(ISender sender)
     {
-        _sessionRepository = sessionRepository;
+        _sender = sender;
     }
 
     /// <summary>
@@ -35,7 +37,7 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid session ID."));
         }
 
-        var session = await _sessionRepository.GetByIdAsync(sessionId, context.CancellationToken)
+        var session = await _sender.Send(new GetSessionForGrpcQuery(sessionId), context.CancellationToken)
             ?? throw new RpcException(new Status(StatusCode.NotFound, "Parking session not found."));
 
         return MapToProto(session);
@@ -56,28 +58,42 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid user ID."));
         }
 
-        var sessions = await _sessionRepository.GetByOwnerUserIdAsync(userId, context.CancellationToken);
-        // Only an open session counts: returning a finished one made callers think the user was still parked.
-        var active = sessions.FirstOrDefault(s => s.Status == Domain.Enums.ParkingSessionStatus.Active)
+        var active = await _sender.Send(new GetActiveSessionByUserQuery(userId), context.CancellationToken)
             ?? throw new RpcException(new Status(StatusCode.NotFound, "No active parking session found for user."));
 
         return MapToProto(active);
     }
 
     /// <summary>
-    /// Maps a <see cref="Domain.Entities.ParkingSession"/> entity to its gRPC proto response.
+    /// Checks whether an active parking session exists for the given license plate.
     /// </summary>
-    /// <param name="session">The parking session entity.</param>
+    public override async Task<HasActiveSessionByPlateResponse> HasActiveSessionByPlate(
+        HasActiveSessionByPlateRequest request,
+        ServerCallContext context)
+    {
+        if (string.IsNullOrWhiteSpace(request.PlateNumber))
+        {
+            return new HasActiveSessionByPlateResponse { HasActiveSession = false };
+        }
+
+        var hasActive = await _sender.Send(new HasActiveSessionByPlateQuery(request.PlateNumber), context.CancellationToken);
+        return new HasActiveSessionByPlateResponse { HasActiveSession = hasActive };
+    }
+
+    /// <summary>
+    /// Maps a <see cref="SessionGrpcDto"/> to its gRPC proto response.
+    /// </summary>
+    /// <param name="session">The parking session DTO.</param>
     /// <returns>A mapped <see cref="GetSessionByIdResponse"/>.</returns>
-    private static GetSessionByIdResponse MapToProto(Domain.Entities.ParkingSession session) =>
+    private static GetSessionByIdResponse MapToProto(SessionGrpcDto session) =>
         new()
         {
-            SessionId = session.Id.ToString(),
+            SessionId = session.SessionId.ToString(),
             UserId = session.OwnerUserId?.ToString() ?? string.Empty,
             ParkingLotId = session.ParkingLotId.ToString(),
             SlotId = session.SlotCode,
-            VehicleId = session.RegisteredVehicleId ?? session.EntryLicensePlate,
-            Status = session.Status.ToString(),
+            VehicleId = session.VehicleIdentifier,
+            Status = session.Status,
             CheckInTime = session.EntryTimeUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
             CheckOutTime = session.ExitTimeUtc.HasValue ? session.ExitTimeUtc.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") : string.Empty,
             Fee = session.TotalFeeVnd

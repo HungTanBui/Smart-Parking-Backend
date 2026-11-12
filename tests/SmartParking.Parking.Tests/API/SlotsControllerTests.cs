@@ -34,7 +34,7 @@ public class SlotsControllerTests
         _hubClientsMock.Setup(c => c.Group(It.IsAny<string>())).Returns(_clientProxyMock.Object);
         _hubClientsMock.Setup(c => c.All).Returns(_clientProxyMock.Object);
 
-        _controller = new SlotsController(_senderMock.Object, _hubContextMock.Object);
+        _controller = new SlotsController(_senderMock.Object);
         _controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()
@@ -131,9 +131,14 @@ public class SlotsControllerTests
             SlotStatus.Occupied, SlotType.Standard, false, 0, 0, 0, 0, "51A-99999", null, null, DateTime.UtcNow
         );
 
-        // The caller from the token goes into the command (lot check and audit happen in the handler)
+        // The caller from the token goes into the command (lot check, audit, and real-time notification happen in the handler)
+        var notifier = new SignalRLotStatusChangedNotifier(_hubContextMock.Object);
         _senderMock.Setup(s => s.Send(It.Is<UpdateSlotStatusCommand>(c => c.Caller != null && c.Caller.IsStaff), It.IsAny<CancellationToken>()))
-                   .ReturnsAsync(updatedDto);
+                   .Returns<UpdateSlotStatusCommand, CancellationToken>(async (_, ct) =>
+                   {
+                       await notifier.NotifySlotStatusChangedAsync(updatedDto, ct);
+                       return updatedDto;
+                   });
 
         var staffId = Guid.NewGuid();
         _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(

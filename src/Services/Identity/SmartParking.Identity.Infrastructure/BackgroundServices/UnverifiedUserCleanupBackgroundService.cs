@@ -1,8 +1,7 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using SmartParking.Identity.Persistence;
+using SmartParking.Identity.Domain.Interfaces;
 
 namespace SmartParking.Identity.Infrastructure.BackgroundServices;
 
@@ -65,14 +64,12 @@ public class UnverifiedUserCleanupBackgroundService : BackgroundService
     private async Task CleanupExpiredUsersAsync(CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var userRepository = scope.ServiceProvider.GetRequiredService<IUserRepository>();
 
         var cutoffTime = DateTime.UtcNow.AddHours(-24);
 
-        var deletedCount = await dbContext.Users
-            // VNeID accounts are identity-verified even when the typed email is not
-            .Where(u => !u.IsEmailVerified && u.VneidSubject == null && u.CreatedAt < cutoffTime)
-            .ExecuteDeleteAsync(cancellationToken);
+        // VNeID accounts are identity-verified even when the typed email is not
+        var deletedCount = await userRepository.DeleteUnverifiedExpiredUsersAsync(cutoffTime, cancellationToken);
 
         if (deletedCount > 0)
         {

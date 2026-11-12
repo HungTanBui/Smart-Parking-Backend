@@ -7,6 +7,15 @@ package session;
 service SessionGrpc {
   rpc GetSessionById (GetSessionByIdRequest) returns (GetSessionByIdResponse);
   rpc GetActiveSessionByUser (GetActiveSessionByUserRequest) returns (GetSessionByIdResponse);
+  rpc HasActiveSessionByPlate (HasActiveSessionByPlateRequest) returns (HasActiveSessionByPlateResponse);
+}
+
+message HasActiveSessionByPlateRequest {
+  string plate_number = 1;
+}
+
+message HasActiveSessionByPlateResponse {
+  bool has_active_session = 1;
 }
 
 message GetSessionByIdRequest {

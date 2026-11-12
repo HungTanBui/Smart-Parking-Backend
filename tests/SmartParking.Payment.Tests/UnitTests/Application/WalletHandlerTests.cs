@@ -564,6 +564,57 @@ public class WalletHandlerTests
             .WithMessage("*Số dư ví không đủ*");
     }
 
+    [Fact]
+    public async Task PayBookingWithWallet_WhenBookingConfirmationFails_ShouldRefundWalletAndThrowBadRequestException()
+    {
+        // Arrange
+        var userId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var wallet = Wallet.Create(userId);
+        wallet.Deposit(100000m);
+
+        var bookingInfo = new BookingDetails(
+            Id: bookingId,
+            Code: "BK-12345",
+            UserId: userId,
+            ParkingLotId: Guid.NewGuid(),
+            SlotId: Guid.NewGuid(),
+            SlotCode: "A-01",
+            PlateNumber: "51F-12345",
+            Status: "Pending",
+            TotalAmount: 50000m,
+            IsHoldExpired: false,
+            HoldExpiresAt: DateTime.UtcNow.AddMinutes(10));
+
+        _walletRepoMock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(wallet);
+        _bookingGatewayMock.Setup(b => b.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(bookingInfo);
+        _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var handler = new PayBookingWithWalletCommandHandler(
+            _walletRepoMock.Object,
+            _paymentRepoMock.Object,
+            _bookingGatewayMock.Object,
+            _unitOfWorkMock.Object,
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+
+        var command = new PayBookingWithWalletCommand(userId, bookingId, "Thanh toan giu cho");
+
+        // Act
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BadRequestException>()
+            .WithMessage("*hoàn trả về ví*");
+        wallet.Balance.Should().Be(100000m);
+        _walletRepoMock.Verify(r => r.AddTransactionAsync(
+            It.Is<WalletTransaction>(t => t.TransactionType == WalletTransactionType.Refund && t.Amount == 50000m),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
     // -------------------------------------------------------------
     // 6. SetWalletPinCommandHandler
     // -------------------------------------------------------------

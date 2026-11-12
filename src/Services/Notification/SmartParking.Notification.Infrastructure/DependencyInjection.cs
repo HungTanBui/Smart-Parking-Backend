@@ -7,7 +7,6 @@ using SmartParking.Notification.Application.Features.Maintenance;
 using SmartParking.Notification.Infrastructure.Email;
 using SmartParking.Notification.Infrastructure.Identity;
 using SmartParking.Notification.Infrastructure.Mail;
-using SmartParking.Notification.Persistence;
 using SmartParking.Shared.Grpc.Identity;
 
 namespace SmartParking.Notification.Infrastructure;
@@ -18,15 +17,13 @@ namespace SmartParking.Notification.Infrastructure;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Adds persistence, SMTP, the Identity gRPC client and the background email queue, plus the retention job.
+    /// Adds SMTP, the Identity gRPC client and the background email queue, plus the retention job.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">Configuration.</param>
     /// <returns>The same service collection.</returns>
     public static IServiceCollection AddNotificationInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddNotificationPersistence(configuration);
-
         services.Configure<MailSettings>(options =>
         {
             configuration.GetSection(MailSettings.SectionName).Bind(options);

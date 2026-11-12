@@ -94,3 +94,26 @@ public interface IVneidPendingStore
     /// <returns>A task that completes when the login is removed.</returns>
     Task RemoveAsync(string ticket, CancellationToken cancellationToken = default);
 }
+
+public class VneidMockException(string message) : Exception(message);
+
+public record VneidMockCitizen(string IdNumber, string Password, string FullName, string Gender, string BirthYear);
+
+public record VneidMockOtpSent(string Otp, string Channel, int ResendAfterSeconds);
+
+public interface IVneidMockProvider
+{
+    bool IsMockEnabled { get; }
+    IReadOnlyList<VneidMockCitizen> GetDemoCitizens();
+    object Discovery();
+    string JwksJson();
+    string StartSession(string? clientId, string? redirectUri, string? state, string? nonce,
+        string? codeChallenge, string? codeChallengeMethod, string? responseType);
+    string CancelUrl(string sessionId);
+    VneidMockOtpSent SubmitPassword(string sessionId, string? idNumber, string? password);
+    VneidMockOtpSent ResendOtp(string sessionId, bool viaSms);
+    string VerifyOtp(string sessionId, string? otp);
+    string ScanQr(string sessionId, int citizenIndex);
+    string? ExchangeCode(string? grantType, string? code, string? redirectUri, string? clientId,
+        string? clientSecret, string? codeVerifier);
+}

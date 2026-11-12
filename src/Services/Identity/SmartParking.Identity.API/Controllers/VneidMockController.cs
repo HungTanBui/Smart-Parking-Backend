@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
-using SmartParking.Identity.Infrastructure.Authentication;
+using SmartParking.Identity.Application.Interfaces.Auth;
 
 namespace SmartParking.Identity.API.Controllers;
 
@@ -20,24 +19,21 @@ public class VneidMockController : ControllerBase
     public record OtpRequest(string SessionId, string? Otp);
     public record QrRequest(string SessionId, int CitizenIndex);
 
-    private readonly VneidMockProvider _provider;
-    private readonly VneidSettings _settings;
+    private readonly IVneidMockProvider _provider;
     private readonly IWebHostEnvironment _environment;
 
     /// <summary>
     /// Creates the mock VNeID controller.
     /// </summary>
-    /// <param name="provider">In-memory fake VNeID provider.</param>
-    /// <param name="settings">VNeID settings; the mock runs only when Mode is Mock.</param>
+    /// <param name="provider">In-memory fake VNeID provider port.</param>
     /// <param name="environment">Host environment; the mock runs only in Development.</param>
-    public VneidMockController(VneidMockProvider provider, IOptions<VneidSettings> settings, IWebHostEnvironment environment)
+    public VneidMockController(IVneidMockProvider provider, IWebHostEnvironment environment)
     {
         _provider = provider;
-        _settings = settings.Value;
         _environment = environment;
     }
 
-    private bool Enabled => _environment.IsDevelopment() && _settings.IsMock && _settings.IsEnabled;
+    private bool Enabled => _environment.IsDevelopment() && _provider.IsMockEnabled;
 
     /// <summary>
     /// Serves the OpenID Connect discovery document of the fake provider.
@@ -87,10 +83,7 @@ public class VneidMockController : ControllerBase
             return Content(VneidMockPage.Error(ex.Message), "text/html; charset=utf-8");
         }
 
-        var citizens = VneidMockProvider.Citizens.Select(c => new
-        {
-            c.IdNumber, c.Password, c.FullName, c.Gender, BirthYear = c.Birthdate[..4]
-        });
+        var citizens = _provider.GetDemoCitizens();
         return Content(VneidMockPage.Render(sessionId, JsonSerializer.Serialize(citizens, JsonSerializerOptions.Web)), "text/html; charset=utf-8");
     }
 

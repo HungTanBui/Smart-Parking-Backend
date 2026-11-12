@@ -3,7 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="..\SmartParking.Payment.Application\SmartParking.Payment.Application.csproj" />
     <ProjectReference Include="..\SmartParking.Payment.Domain\SmartParking.Payment.Domain.csproj" />
-    <ProjectReference Include="..\SmartParking.Payment.Persistence\SmartParking.Payment.Persistence.csproj" />
     <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
     <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Grpc\SmartParking.Shared.Grpc.csproj" />
   </ItemGroup>
@@ -14,7 +13,6 @@
     <PackageReference Include="MailKit" />
     <PackageReference Include="MassTransit" />
     <PackageReference Include="MassTransit.RabbitMQ" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="StackExchange.Redis" />

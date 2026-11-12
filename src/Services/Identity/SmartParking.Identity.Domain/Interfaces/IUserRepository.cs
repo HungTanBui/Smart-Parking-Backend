@@ -36,5 +36,6 @@ public interface IUserRepository
     void Update(User user);
     void Delete(User user);
     Task<bool> ExistsByEmailAsync(string email, CancellationToken cancellationToken = default);
+    Task<int> DeleteUnverifiedExpiredUsersAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default);
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }

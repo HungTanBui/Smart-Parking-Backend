@@ -12,7 +12,6 @@ public class UpdateSlotStatusHandlerTests
 {
     private readonly Mock<IParkingSlotRepository> _slotRepositoryMock;
     private readonly Mock<IUnitOfWork> _unitOfWorkMock;
-    private readonly Mock<IReservationRepository> _reservationRepositoryMock = new();
     private readonly Mock<IParkingLotRepository> _lotRepositoryMock = new();
     private readonly Mock<IStaffAssignmentRepository> _assignmentRepositoryMock = new();
     private readonly UpdateSlotStatusHandler _handler;
@@ -26,7 +25,6 @@ public class UpdateSlotStatusHandlerTests
             .ReturnsAsync([]);
         _handler = new UpdateSlotStatusHandler(
             _slotRepositoryMock.Object,
-            _reservationRepositoryMock.Object,
             new LotAccess(_lotRepositoryMock.Object, _assignmentRepositoryMock.Object),
             _unitOfWorkMock.Object);
     }
@@ -202,9 +200,6 @@ public class UpdateSlotStatusHandlerTests
         _slotRepositoryMock
             .Setup(r => r.GetByCodeAsync("R-01", It.IsAny<CancellationToken>()))
             .ReturnsAsync(existingSlot);
-        _reservationRepositoryMock
-            .Setup(r => r.HasConfirmedReservationOverlappingAsync(existingSlot.Id, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
 
         var command = new UpdateSlotStatusCommand("R-01", SlotStatus.Available,
             Caller: new LotCaller(Guid.NewGuid(), IsAdmin: true, IsManager: false, IsStaff: false));

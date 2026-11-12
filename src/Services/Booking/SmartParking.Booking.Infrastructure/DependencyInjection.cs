@@ -1,10 +1,11 @@
 using Grpc.Net.Client;
+using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Infrastructure.Consumers;
 using SmartParking.Booking.Infrastructure.GrpcClients;
 using SmartParking.Booking.Infrastructure.Notifications;
-using SmartParking.Booking.Persistence;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Payment;
@@ -24,9 +25,6 @@ public static class DependencyInjection
     /// <returns>The service collection for chaining.</returns>
     public static IServiceCollection AddBookingInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        // Persistence
-        services.AddBookingPersistence(configuration);
-
         // Parking gRPC client (:5002 / :5102)
         var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5002";
         services.AddSingleton(_ => new ParkingLotGrpc.ParkingLotGrpcClient(GrpcChannel.ForAddress(parkingGrpcUrl)));
@@ -41,6 +39,41 @@ public static class DependencyInjection
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
         services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
         services.AddScoped<INotificationSender, NotificationGrpcSender>();
+
+        var provider = configuration["MESSAGE_BROKER_PROVIDER"]
+            ?? Environment.GetEnvironmentVariable("MESSAGE_BROKER_PROVIDER")
+            ?? configuration["MessageBroker:Provider"]
+            ?? "InMemory";
+        var rabbitHost = configuration["RABBITMQ_HOST"]
+            ?? Environment.GetEnvironmentVariable("RABBITMQ_HOST")
+            ?? configuration["MessageBroker:Host"]
+            ?? "localhost";
+        var rabbitUser = configuration["MessageBroker:Username"] ?? "guest";
+        var rabbitPass = configuration["MessageBroker:Password"] ?? "guest";
+
+        services.AddMassTransit(x =>
+        {
+            x.SetKebabCaseEndpointNameFormatter();
+            x.AddConsumer<PaymentSucceededReservationConsumer>();
+            x.AddConsumer<PaymentExpiredReservationConsumer>();
+
+            if (string.Equals(provider, "RabbitMQ", StringComparison.OrdinalIgnoreCase))
+            {
+                x.UsingRabbitMq((context, cfg) =>
+                {
+                    cfg.Host(rabbitHost, "/", h =>
+                    {
+                        h.Username(rabbitUser);
+                        h.Password(rabbitPass);
+                    });
+                    cfg.ConfigureEndpoints(context);
+                });
+            }
+            else
+            {
+                x.UsingInMemory((context, cfg) => cfg.ConfigureEndpoints(context));
+            }
+        });
 
         return services;
     }

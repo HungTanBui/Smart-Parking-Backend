@@ -1,7 +1,10 @@
 using FluentAssertions;
 using Grpc.Core;
+using MediatR;
 using Moq;
 using SmartParking.Session.API.Grpc;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByUser;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionForGrpc;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
@@ -16,6 +19,7 @@ namespace SmartParking.Session.Tests.API;
 public class SessionGrpcServiceTests
 {
     private readonly Mock<IParkingSessionRepository> _sessionRepositoryMock = new();
+    private readonly Mock<ISender> _senderMock = new();
     private readonly SessionGrpcService _service;
 
     /// <summary>
@@ -23,7 +27,17 @@ public class SessionGrpcServiceTests
     /// </summary>
     public SessionGrpcServiceTests()
     {
-        _service = new SessionGrpcService(_sessionRepositoryMock.Object);
+        var getSessionHandler = new GetSessionForGrpcHandler(_sessionRepositoryMock.Object);
+        var getActiveByUserHandler = new GetActiveSessionByUserHandler(_sessionRepositoryMock.Object);
+
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetSessionForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetSessionForGrpcQuery q, CancellationToken ct) => getSessionHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetActiveSessionByUserQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetActiveSessionByUserQuery q, CancellationToken ct) => getActiveByUserHandler.Handle(q, ct));
+
+        _service = new SessionGrpcService(_senderMock.Object);
     }
 
     /// <summary>

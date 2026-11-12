@@ -4,10 +4,9 @@ using System.Text;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using SmartParking.Identity.Application.Interfaces.Auth;
 
 namespace SmartParking.Identity.Infrastructure.Authentication;
-
-public class VneidMockException(string message) : Exception(message);
 
 /// <summary>
 /// Fake VNeID OpenID Connect provider for development and demos: the real VNeID needs a written agreement
@@ -15,7 +14,7 @@ public class VneidMockException(string message) : Exception(message);
 /// citizen ID + password, then a 6-digit code pushed to the VNeID app (or SMS), or a QR scan.
 /// State lives in memory, so it only works with a single Identity instance.
 /// </summary>
-public class VneidMockProvider
+public class VneidMockProvider : IVneidMockProvider
 {
     // Like the real VNeID, no citizen carries an email: SPACEIN asks for one and verifies it
     public record Citizen(string IdNumber, string Password, string FullName, string Gender, string PhoneNumber, string Birthdate)
@@ -84,6 +83,11 @@ public class VneidMockProvider
     }
 
     public string Issuer => _settings.Authority.TrimEnd('/');
+
+    public bool IsMockEnabled => _settings.IsMock && _settings.IsEnabled;
+
+    public IReadOnlyList<VneidMockCitizen> GetDemoCitizens() =>
+        Citizens.Select(c => new VneidMockCitizen(c.IdNumber, c.Password, c.FullName, c.Gender, c.Birthdate[..4])).ToList();
 
     /// <summary>
     /// Builds the OpenID Connect discovery document.
@@ -161,6 +165,18 @@ public class VneidMockProvider
     {
         var session = TakeSession(sessionId);
         return AppendQuery(session.RedirectUri, ("error", "access_denied"), ("state", session.State));
+    }
+
+    VneidMockOtpSent IVneidMockProvider.SubmitPassword(string sessionId, string? idNumber, string? password)
+    {
+        var sent = SubmitPassword(sessionId, idNumber, password);
+        return new VneidMockOtpSent(sent.Otp, sent.Channel, sent.ResendAfterSeconds);
+    }
+
+    VneidMockOtpSent IVneidMockProvider.ResendOtp(string sessionId, bool viaSms)
+    {
+        var sent = ResendOtp(sessionId, viaSms);
+        return new VneidMockOtpSent(sent.Otp, sent.Channel, sent.ResendAfterSeconds);
     }
 
     /// <summary>

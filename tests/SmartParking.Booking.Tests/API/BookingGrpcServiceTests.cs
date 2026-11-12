@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Booking.API.Grpc;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Interfaces;
 using SmartParking.Shared.Grpc.Booking;
@@ -20,8 +21,17 @@ public class BookingGrpcServiceTests
 
     public BookingGrpcServiceTests()
     {
+        var getBookingHandler = new GetBookingForGrpcHandler(_repoMock.Object);
+        var checkActiveHandler = new CheckActiveBookingForCheckInHandler(_repoMock.Object);
+
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetBookingForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetBookingForGrpcQuery q, CancellationToken ct) => getBookingHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<CheckActiveBookingForCheckInQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((CheckActiveBookingForCheckInQuery q, CancellationToken ct) => checkActiveHandler.Handle(q, ct));
+
         _service = new BookingGrpcService(
-            _repoMock.Object,
             _senderMock.Object,
             NullLogger<BookingGrpcService>.Instance);
     }

@@ -24,6 +24,7 @@ builder.Services.AddPaymentInfrastructure(builder.Configuration);
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<InternalPortInterceptor>();
 });
 
 builder.Services.AddControllers()

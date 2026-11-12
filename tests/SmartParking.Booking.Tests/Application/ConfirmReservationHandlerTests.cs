@@ -60,4 +60,39 @@ public class ConfirmReservationHandlerTests
         _uowMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         _notifMock.Verify(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task PaymentReservationConsumers_ShouldSendConfirmAndExpireCommands()
+    {
+        var senderMock = new Mock<MediatR.ISender>();
+        var succeededConsumer = new SmartParking.Booking.Infrastructure.Consumers.PaymentSucceededReservationConsumer(
+            senderMock.Object,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SmartParking.Booking.Infrastructure.Consumers.PaymentSucceededReservationConsumer>.Instance);
+        var expiredConsumer = new SmartParking.Booking.Infrastructure.Consumers.PaymentExpiredReservationConsumer(
+            senderMock.Object,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SmartParking.Booking.Infrastructure.Consumers.PaymentExpiredReservationConsumer>.Instance);
+
+        var reservationId = Guid.NewGuid();
+        var succeededCtx = new Mock<MassTransit.ConsumeContext<SmartParking.Shared.Contracts.Events.Payment.PaymentSucceededEvent>>();
+        succeededCtx.SetupGet(c => c.Message).Returns(new SmartParking.Shared.Contracts.Events.Payment.PaymentSucceededEvent(
+            Guid.NewGuid(), "TXN-1", reservationId.ToString(), Guid.NewGuid(), 50_000m, "PayOs", "Booking", DateTime.UtcNow));
+        succeededCtx.SetupGet(c => c.CancellationToken).Returns(CancellationToken.None);
+
+        await succeededConsumer.Consume(succeededCtx.Object);
+
+        senderMock.Verify(s => s.Send(
+            It.Is<ConfirmReservationCommand>(c => c.ReservationId == reservationId),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        var expiredCtx = new Mock<MassTransit.ConsumeContext<SmartParking.Shared.Contracts.Events.Payment.PaymentExpiredEvent>>();
+        expiredCtx.SetupGet(c => c.Message).Returns(new SmartParking.Shared.Contracts.Events.Payment.PaymentExpiredEvent(
+            Guid.NewGuid(), "TXN-2", reservationId.ToString(), DateTime.UtcNow));
+        expiredCtx.SetupGet(c => c.CancellationToken).Returns(CancellationToken.None);
+
+        await expiredConsumer.Consume(expiredCtx.Object);
+
+        senderMock.Verify(s => s.Send(
+            It.IsAny<SmartParking.Booking.Application.Features.Reservations.Commands.ExpirePendingReservations.ExpirePendingReservationsCommand>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
 }

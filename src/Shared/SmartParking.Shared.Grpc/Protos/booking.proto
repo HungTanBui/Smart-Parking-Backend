@@ -8,6 +8,15 @@ service BookingGrpc {
   rpc GetBookingById (GetBookingRequest) returns (GetBookingResponse);
   rpc ConfirmBooking (ConfirmBookingRequest) returns (ConfirmBookingResponse);
   rpc CheckActiveBookingForCheckIn (CheckActiveBookingRequest) returns (CheckActiveBookingResponse);
+  rpc HasActiveBookingByPlate (HasActiveBookingByPlateRequest) returns (HasActiveBookingByPlateResponse);
+}
+
+message HasActiveBookingByPlateRequest {
+  string plate_number = 1;
+}
+
+message HasActiveBookingByPlateResponse {
+  bool has_active_booking = 1;
 }
 
 message GetBookingRequest {

@@ -178,6 +178,13 @@ public class UserRepository : IUserRepository
         return await _context.Users.AnyAsync(u => u.Email == normalizedEmail, cancellationToken);
     }
 
+    public async Task<int> DeleteUnverifiedExpiredUsersAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default)
+    {
+        return await _context.Users
+            .Where(u => !u.IsEmailVerified && u.VneidSubject == null && u.CreatedAt < cutoffUtc)
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         await _context.SaveChangesAsync(cancellationToken);

@@ -38,4 +38,47 @@ public static class SessionImageFormat
     /// <exception cref="BadRequestException">The bytes are not a JPEG or PNG image (400, INVALID_IMAGE_FORMAT).</exception>
     public static string RequireSupported(ReadOnlySpan<byte> content) =>
         Detect(content) ?? throw new BadRequestException(SessionMessages.InvalidImageFormat, ErrorCodes.InvalidImageFormat);
+
+    /// <summary>
+    /// Decodes a data URL or raw base64 string into bytes.
+    /// </summary>
+    /// <param name="dataUrlOrBase64">A "data:&lt;mime&gt;;base64,..." URL or plain base64.</param>
+    /// <param name="contentType">The MIME type named in the data URL, or "image/jpeg". Not trusted for storage.</param>
+    /// <returns>The bytes, or null when the input is empty or not valid base64.</returns>
+    public static byte[]? TryDecodeDataUrl(string? dataUrlOrBase64, out string contentType)
+    {
+        contentType = Jpeg;
+        if (string.IsNullOrWhiteSpace(dataUrlOrBase64))
+        {
+            return null;
+        }
+
+        var raw = dataUrlOrBase64.Trim();
+        if (raw.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            var commaIdx = raw.IndexOf(',');
+            if (commaIdx < 0)
+            {
+                return null;
+            }
+
+            var header = raw[5..commaIdx];
+            var semiIdx = header.IndexOf(';');
+            if (semiIdx > 0)
+            {
+                contentType = header[..semiIdx];
+            }
+
+            raw = raw[(commaIdx + 1)..];
+        }
+
+        try
+        {
+            return Convert.FromBase64String(raw);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }

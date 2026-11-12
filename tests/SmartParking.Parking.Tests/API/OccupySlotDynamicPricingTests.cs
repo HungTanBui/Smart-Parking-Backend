@@ -5,6 +5,7 @@ using Moq;
 using SmartParking.Parking.API.Grpc;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Grpc;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
@@ -28,15 +29,13 @@ public class OccupySlotDynamicPricingTests
 
     public OccupySlotDynamicPricingTests()
     {
-        var hub = new Mock<IHubContext<ParkingHub, IParkingHubClient>>();
-        var clients = new Mock<IHubClients<IParkingHubClient>>();
-        clients.Setup(c => c.Group(It.IsAny<string>())).Returns(new Mock<IParkingHubClient>().Object);
-        clients.Setup(c => c.All).Returns(new Mock<IParkingHubClient>().Object);
-        hub.Setup(h => h.Clients).Returns(clients.Object);
+        var prepHandler = new PrepareOccupySlotHandler(
+            _lots.Object, _slots.Object, _pricing.Object, new Mock<ILogger<PrepareOccupySlotHandler>>().Object);
+        _sender.Setup(s => s.Send(It.IsAny<PrepareOccupySlotQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((PrepareOccupySlotQuery q, CancellationToken ct) => prepHandler.Handle(q, ct));
 
         _service = new ParkingLotGrpcService(
-            _lots.Object, _slots.Object, _pricing.Object, new Mock<IStaffAssignmentRepository>().Object,
-            _sender.Object, hub.Object, new Mock<ILogger<ParkingLotGrpcService>>().Object);
+            _sender.Object, new Mock<ILogger<ParkingLotGrpcService>>().Object);
 
         _lots.Setup(r => r.GetByIdAsync(_lot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_lot);
 

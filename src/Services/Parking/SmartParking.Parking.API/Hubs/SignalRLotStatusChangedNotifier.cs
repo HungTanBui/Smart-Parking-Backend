@@ -1,0 +1,78 @@
+using Microsoft.AspNetCore.SignalR;
+using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Interfaces;
+
+namespace SmartParking.Parking.API.Hubs;
+
+public sealed class SignalRLotStatusChangedNotifier(
+    IHubContext<ParkingHub, IParkingHubClient> hubContext) : ILotStatusChangedNotifier
+{
+    public Task NotifyAsync(LotStatusChange change, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    public async Task NotifySlotStatusChangedAsync(ParkingSlotDto slot, CancellationToken cancellationToken = default)
+    {
+        await hubContext.Clients.Group($"floor_{slot.FloorId}").SlotStatusChanged(slot);
+        await hubContext.Clients.All.SlotStatusChanged(slot);
+    }
+
+    public async Task NotifySlotsBatchUpdatedAsync(
+        Guid lotId,
+        Guid floorId,
+        IReadOnlyList<ParkingSlotDto> slots,
+        CancellationToken cancellationToken = default)
+    {
+        await hubContext.Clients.Group($"floor_{floorId}").SlotsBatchUpdated(lotId, floorId, slots);
+        await hubContext.Clients.Group($"lot_{lotId}").SlotsBatchUpdated(lotId, floorId, slots);
+        await hubContext.Clients.All.SlotsBatchUpdated(lotId, floorId, slots);
+    }
+
+    public async Task NotifyFloorStatusChangedAsync(
+        Guid floorId,
+        IReadOnlyList<ParkingSlotDto> changedSlots,
+        int availableCount,
+        int totalCount,
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var slot in changedSlots)
+        {
+            await hubContext.Clients.All.SlotStatusChanged(slot);
+        }
+
+        await hubContext.Clients.Group($"floor_{floorId}")
+            .FloorCapacityChanged(floorId, availableCount, totalCount);
+    }
+
+    public async Task NotifyFloorLayoutUpdatedAsync(
+        Guid lotId,
+        Guid floorId,
+        CancellationToken cancellationToken = default)
+    {
+        await hubContext.Clients.Group($"floor_{floorId}").FloorLayoutUpdated(lotId, floorId);
+        await hubContext.Clients.Group($"lot_{lotId}").FloorLayoutUpdated(lotId, floorId);
+        await hubContext.Clients.All.FloorLayoutUpdated(lotId, floorId);
+    }
+
+    public async Task NotifyStaffAssignmentChangedAsync(
+        StaffAssignmentChangedNotice notice,
+        bool broadcastToAll = true,
+        CancellationToken cancellationToken = default)
+    {
+        var dto = new StaffAssignmentNotificationDto
+        {
+            StaffUserId = notice.StaffUserId,
+            ParkingLotId = notice.ParkingLotId,
+            LotName = notice.LotName,
+            LotCode = notice.LotCode,
+            Note = notice.Note,
+            EffectiveTime = notice.EffectiveTime
+        };
+
+        await hubContext.Clients.Group($"staff_{notice.StaffUserId}").StaffAssignmentChanged(dto);
+        if (broadcastToAll)
+        {
+            await hubContext.Clients.All.StaffAssignmentChanged(dto);
+        }
+    }
+}
+

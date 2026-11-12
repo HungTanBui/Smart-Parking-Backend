@@ -67,6 +67,26 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasActiveReservationForPlateAsync(string plateNumber, DateTime nowUtc, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(plateNumber))
+        {
+            return false;
+        }
+
+        var raw = plateNumber.Trim().ToUpperInvariant();
+        var normalized = raw.Replace("-", string.Empty).Replace(".", string.Empty).Replace(" ", string.Empty);
+
+        return await _context.Reservations
+            .AnyAsync(r =>
+                (r.PlateNumber == raw ||
+                 r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == normalized) &&
+                ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > nowUtc) ||
+                 (r.Status == ReservationStatus.Confirmed && r.EndTime >= nowUtc)),
+                cancellationToken);
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> HasActivePendingReservationAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;

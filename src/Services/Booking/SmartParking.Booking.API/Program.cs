@@ -6,6 +6,7 @@ using SmartParking.Booking.API.Middlewares;
 using SmartParking.Booking.Application;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Infrastructure;
+using SmartParking.Booking.Persistence;
 using SmartParking.Booking.Persistence.Context;
 using SmartParking.Shared.Contracts.Responses;
 using SmartParking.Shared.Infrastructure.Authentication;
@@ -17,6 +18,7 @@ DotEnv.Load();
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddBookingApplication();
+builder.Services.AddBookingPersistence(builder.Configuration);
 builder.Services.AddBookingInfrastructure(builder.Configuration);
 
 builder.Services.AddSingleton<InternalPortInterceptor>();

@@ -158,6 +158,7 @@ public static class DependencyInjection
 
         services.AddScoped<IBookingServiceGateway, BookingServiceGateway>();
         services.AddScoped<IUserContactGateway, UserContactGateway>();
+        services.AddScoped<IPaymentEventPublisher, MassTransitPaymentEventPublisher>();
 
         // ============ MASSTRANSIT CONFIGURATION (MICROSOFT PATTERN) ============
         var brokerSettings = configuration

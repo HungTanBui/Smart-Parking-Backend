@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Application.Features.Staff;
@@ -16,22 +17,26 @@ public class UnassignLotStaffHandler : IRequestHandler<UnassignLotStaffCommand>
     private readonly IShiftAssignmentRepository _shifts;
     private readonly IAttendanceRepository _attendance;
     private readonly TimeProvider _timeProvider;
+    private readonly ILotStatusChangedNotifier? _notifier;
 
     /// <summary>Creates the handler.</summary>
     /// <param name="assignments">Staff assignments.</param>
     /// <param name="shifts">Shift assignments (the schedule).</param>
     /// <param name="attendance">Attendance (a shift already clocked into is kept).</param>
     /// <param name="timeProvider">Server clock.</param>
+    /// <param name="notifier">Optional real-time notifier.</param>
     public UnassignLotStaffHandler(
         IStaffAssignmentRepository assignments,
         IShiftAssignmentRepository shifts,
         IAttendanceRepository attendance,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        ILotStatusChangedNotifier? notifier = null)
     {
         _assignments = assignments;
         _shifts = shifts;
         _attendance = attendance;
         _timeProvider = timeProvider;
+        _notifier = notifier;
     }
 
     /// <summary>
@@ -62,5 +67,19 @@ public class UnassignLotStaffHandler : IRequestHandler<UnassignLotStaffCommand>
         assignment.Deactivate();
         // UpdateAsync saves the whole unit of work, so the removed shifts and the ended assignment commit together
         await _assignments.UpdateAsync(assignment, cancellationToken);
+
+        if (_notifier != null)
+        {
+            await _notifier.NotifyStaffAssignmentChangedAsync(
+                new StaffAssignmentChangedNotice(
+                    request.StaffUserId,
+                    Guid.Empty,
+                    string.Empty,
+                    string.Empty,
+                    null,
+                    DateTimeOffset.UtcNow),
+                broadcastToAll: false,
+                cancellationToken);
+        }
     }
 }
