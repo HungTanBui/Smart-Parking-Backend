@@ -33,5 +33,10 @@ public enum WalletTransactionType
     /// <summary>
     /// Nhận tiền chuyển đến từ người dùng khác trong hệ thống.
     /// </summary>
-    TransferIn = 6
+    TransferIn = 6,
+
+    /// <summary>
+    /// Điều chỉnh số dư ví có ghi nhận biến động trước và sau.
+    /// </summary>
+    Adjustment = 7
 }

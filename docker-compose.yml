@@ -184,6 +184,11 @@ services:
       - JwtSettings__Secret=${JWT_SECRET}
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - PAYMENT_ALLOWED_RETURN_ORIGINS=${PAYMENT_ALLOWED_RETURN_ORIGINS:-http://localhost:5173}
+      - Payos__ClientId=${PAYOS_CLIENT_ID:-}
+      - Payos__ApiKey=${PAYOS_API_KEY:-}
+      - Payos__ChecksumKey=${PAYOS_CHECKSUM_KEY:-}
+      - Payos__ReturnUrl=${PAYOS_RETURN_URL:-http://localhost:5173/payment/payos-return}
+      - Payos__CancelUrl=${PAYOS_CANCEL_URL:-http://localhost:5173/payment/payos-return?cancel=true}
       - Vnpay__TmnCode=${VNPAY_TMN_CODE:-}
       - Vnpay__HashSecret=${VNPAY_HASH_SECRET:-}
       - Vnpay__BaseUrl=${VNPAY_BASE_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
