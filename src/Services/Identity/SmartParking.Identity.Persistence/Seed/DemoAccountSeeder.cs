@@ -17,7 +17,7 @@ public static class DemoAccountSeeder
     /// <param name="password">Plain password for every demo account.</param>
     /// <param name="passwordHasher">Password hashing abstraction.</param>
     /// <returns>The number of accounts created.</returns>
-    public static async Task<int> SeedAsync(IdentityDbContext context, string password, IPasswordHasher passwordHasher)
+    public static async Task<int> SeedAsync(IdentityDbContext context, string? sharedPassword, IPasswordHasher passwordHasher)
     {
         var accounts = new List<(DemoAccount Account, int RoleId)>
         {
@@ -34,7 +34,6 @@ public static class DemoAccountSeeder
             .Select(u => new { u.UserId, u.Email })
             .ToListAsync();
 
-        var hash = passwordHasher.Hash(password);
         var created = 0;
         foreach (var (account, roleId) in accounts)
         {
@@ -43,7 +42,14 @@ public static class DemoAccountSeeder
                 continue;
             }
 
-            var user = User.Create(account.Email, hash, account.FullName, phoneNumber: null, roleId: roleId);
+            // Fixed per-account password, else the shared one; without either the account is skipped
+            var password = account.Password ?? sharedPassword;
+            if (password is null)
+            {
+                continue;
+            }
+
+            var user = User.Create(account.Email, passwordHasher.Hash(password), account.FullName, phoneNumber: null, roleId: roleId);
             user.MarkEmailAsVerified();
             var entry = context.Users.Add(user);
             entry.Property(u => u.UserId).CurrentValue = account.UserId;

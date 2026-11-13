@@ -18,11 +18,14 @@ public class DemoAccountsTests
         DemoAccounts.IsEnabled(configured).Should().Be(expected);
     }
 
-    [Fact]
-    public void IsEnabled_WithDevelopmentFlag_ShouldStillDefaultToOff()
+    [Theory]
+    [InlineData(null, true, true)]
+    [InlineData(null, false, false)]
+    [InlineData("false", true, false)]
+    [InlineData("true", false, true)]
+    public void IsEnabled_DefaultsToOnInDevelopmentAndTheSettingWins(string? configured, bool isDevelopment, bool expected)
     {
-        DemoAccounts.IsEnabled(null, isDevelopment: true).Should().BeFalse();
-        DemoAccounts.IsEnabled("true", isDevelopment: false).Should().BeTrue();
+        DemoAccounts.IsEnabled(configured, isDevelopment).Should().Be(expected);
     }
 
     [Theory]
@@ -41,9 +44,19 @@ public class DemoAccountsTests
     }
 
     [Fact]
-    public void DemoAccount_ShouldNotCarryItsOwnPassword()
+    public void LotBAccounts_HaveTheTeamLoginsWithFixedPasswords()
     {
-        typeof(DemoAccount).GetProperty("Password").Should().BeNull();
+        DemoAccounts.OutdoorManager.Email.Should().Be("manager2@gmail.com");
+        DemoAccounts.OutdoorManager.Password.Should().Be("manager123");
+        DemoAccounts.OutdoorStaff.Select(s => s.Email).Should().Equal("staff3@gmail.com", "staff4@gmail.com");
+        DemoAccounts.OutdoorStaff.Should().OnlyContain(s => s.Password == "staff123");
+    }
+
+    [Fact]
+    public void LotCAccounts_StillUseTheSharedPassword()
+    {
+        DemoAccounts.Manager.Password.Should().BeNull();
+        DemoAccounts.Staff.Should().OnlyContain(s => s.Password == null);
     }
 
     [Fact]

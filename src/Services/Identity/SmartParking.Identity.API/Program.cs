@@ -238,19 +238,17 @@ using (var scope = app.Services.CreateScope())
         var passwordHasher = services.GetRequiredService<SmartParking.Identity.Application.Interfaces.Auth.IPasswordHasher>();
         await dbContext.Database.MigrateAsync();
         await IdentityDataSeeder.SeedAsync(dbContext, configuration, passwordHasher);
-        if (DemoAccounts.IsEnabled(configuration[DemoAccounts.EnabledKey]))
+        if (DemoAccounts.IsEnabled(configuration[DemoAccounts.EnabledKey], app.Environment.IsDevelopment()))
         {
+            // Lot B accounts carry their own local test password; the other demo accounts need DEMO_DATA_PASSWORD
             var demoPassword = DemoAccounts.ResolvePassword(configuration[DemoAccounts.PasswordKey]);
             if (demoPassword is null)
             {
-                // No built-in fallback: a password written in the code would be public
-                logger.LogWarning("DEMO_DATA_ENABLED is true but DEMO_DATA_PASSWORD is empty; demo accounts were not seeded.");
+                logger.LogInformation("DEMO_DATA_PASSWORD is empty; only the lot B demo accounts are seeded.");
             }
-            else
-            {
-                var added = await DemoAccountSeeder.SeedAsync(dbContext, demoPassword, passwordHasher);
-                logger.LogInformation("Demo accounts seeded: {Count} new.", added);
-            }
+
+            var added = await DemoAccountSeeder.SeedAsync(dbContext, demoPassword, passwordHasher);
+            logger.LogInformation("Demo accounts seeded: {Count} new.", added);
         }
         logger.LogInformation("Database migrated, roles and default admin seeded successfully.");
     }
