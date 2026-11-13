@@ -118,7 +118,7 @@ public class EmailService : IEmailService
             using var smtp = new SmtpClient();
             smtp.Timeout = 15000;
             smtp.CheckCertificateRevocation = false;
-            smtp.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true;
+            smtp.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => sslPolicyErrors == System.Net.Security.SslPolicyErrors.None;
 
             var socketOptions = _mailSettings.Port == 465
                 ? SecureSocketOptions.SslOnConnect

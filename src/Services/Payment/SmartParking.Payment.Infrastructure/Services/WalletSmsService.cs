@@ -23,7 +23,7 @@ public class WalletSmsService : IWalletSmsService
             "[SMS GATEWAY - NOTICE] Tin nhắn SMS chứa mã OTP đặt lại mã PIN ví:\n" +
             "  Đến số điện thoại: {PhoneNumber}\n" +
             "  Nội dung: [SmartParking] Ma OTP dat lai ma PIN vi cua ban la {OtpCode}. Hieu luc 10 phut.\n" +
-            "  >>> MÃ OTP SMS LÀ: [{OtpCode}] <<<\n" +
+            "  >>> MÃ OTP SMS LÀ: [{OtpCodeDisplay}] <<<\n" +
             "========================================================================================",
             phoneNumber, otpCode, otpCode);
 

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using SmartParking.Payment.API.RateLimiting;
 using SmartParking.Payment.API.Controllers.Base;
+using SmartParking.Payment.API.Extensions;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.DTOs;
@@ -113,7 +114,7 @@ public class WalletController : ApiControllerBase
             throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
         }
 
-        var clientIp = GetClientIpAddress();
+        var clientIp = HttpContext.GetClientIpAddress();
         var command = new TopupWalletCommand(
             UserId: userId.Value,
             Amount: request.Amount,
@@ -499,15 +500,5 @@ public class WalletController : ApiControllerBase
 
         var result = await Sender.Send(command, cancellationToken);
         return Ok(ApiResponse<WalletDto>.Ok(result, PaymentMessages.WalletLockStatusUpdatedSuccess));
-    }
-
-    private string GetClientIpAddress()
-    {
-        if (Request.Headers.TryGetValue("X-Forwarded-For", out var forwardedFor) && !string.IsNullOrWhiteSpace(forwardedFor))
-        {
-            return forwardedFor.ToString().Split(',')[0].Trim();
-        }
-
-        return HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
     }
 }

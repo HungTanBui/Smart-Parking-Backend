@@ -71,7 +71,7 @@ public class WalletEmailService : IWalletEmailService
             using var client = new SmtpClient();
             client.Timeout = 15000;
             client.CheckCertificateRevocation = false;
-            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true;
+            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => sslPolicyErrors == System.Net.Security.SslPolicyErrors.None;
 
             var secureOption = _mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto;
             await client.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
@@ -134,7 +134,7 @@ public class WalletEmailService : IWalletEmailService
             using var client = new SmtpClient();
             client.Timeout = 15000;
             client.CheckCertificateRevocation = false;
-            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true;
+            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => sslPolicyErrors == System.Net.Security.SslPolicyErrors.None;
 
             var secureOption = _mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto;
             await client.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);

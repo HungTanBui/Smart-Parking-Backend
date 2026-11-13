@@ -1,0 +1,241 @@
+using FluentAssertions;
+using FluentValidation.TestHelper;
+using Microsoft.Extensions.Logging;
+using Moq;
+using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Features.Reservations.Commands.ExpirePendingReservations;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReservations;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotAvailability;
+using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Enums;
+using SmartParking.Booking.Domain.Interfaces;
+using Xunit;
+
+namespace SmartParking.Booking.Tests.Application;
+
+public class AdditionalQueriesAndCommandsTests
+{
+    private readonly Mock<IReservationRepository> _repoMock = new();
+    private readonly Mock<IParkingSlotGateway> _slotGatewayMock = new();
+    private readonly Mock<IPaymentStatusClient> _paymentClientMock = new();
+    private readonly Mock<IUnitOfWork> _uowMock = new();
+    private readonly Mock<INotificationSender> _notificationSenderMock = new();
+    private readonly Mock<ILogger<ExpirePendingReservationsHandler>> _expireLoggerMock = new();
+
+    private static Reservation MakeReservation(Guid slotId, string slotCode, ReservationStatus status, DateTime holdExpiresAt)
+    {
+        var r = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), slotId, slotCode,
+            Guid.NewGuid(), "51A-12345", "Car4To7",
+            DateTime.UtcNow.AddHours(1), DateTime.UtcNow.AddHours(3),
+            totalAmount: 50_000, holdDurationMinutes: 15,
+            parkingLotName: "Lot A");
+
+        if (status == ReservationStatus.Confirmed) r.MarkAsConfirmed();
+        if (status == ReservationStatus.Cancelled) r.MarkAsCancelled();
+        if (status == ReservationStatus.Expired) r.MarkAsExpired();
+
+        return r;
+    }
+
+    [Fact]
+    public void GetSlotAvailabilityQueryValidator_ShouldValidateCorrectly()
+    {
+        var validator = new GetSlotAvailabilityQueryValidator();
+
+        var valid = new GetSlotAvailabilityQuery(Guid.NewGuid(), DateTime.UtcNow, DateTime.UtcNow.AddHours(2), 1);
+        validator.TestValidate(valid).ShouldNotHaveAnyValidationErrors();
+
+        var invalidLot = new GetSlotAvailabilityQuery(Guid.Empty, DateTime.UtcNow, DateTime.UtcNow.AddHours(2));
+        validator.TestValidate(invalidLot).ShouldHaveValidationErrorFor(x => x.ParkingLotId);
+
+        var invalidTime = new GetSlotAvailabilityQuery(Guid.NewGuid(), DateTime.UtcNow.AddHours(2), DateTime.UtcNow);
+        validator.TestValidate(invalidTime).ShouldHaveValidationErrorFor(x => x.EndTime);
+    }
+
+    [Fact]
+    public void GetReservationQuoteQueryValidator_ShouldValidateCorrectly()
+    {
+        var validator = new GetReservationQuoteQueryValidator();
+
+        var valid = new GetReservationQuoteQuery(Guid.NewGuid(), DateTime.UtcNow, DateTime.UtcNow.AddHours(2), "Hourly");
+        validator.TestValidate(valid).ShouldNotHaveAnyValidationErrors();
+
+        var invalidLot = new GetReservationQuoteQuery(Guid.Empty, DateTime.UtcNow, DateTime.UtcNow.AddHours(2));
+        validator.TestValidate(invalidLot).ShouldHaveValidationErrorFor(x => x.ParkingLotId);
+
+        var invalidTime = new GetReservationQuoteQuery(Guid.NewGuid(), DateTime.UtcNow.AddHours(2), DateTime.UtcNow);
+        validator.TestValidate(invalidTime).ShouldHaveValidationErrorFor(x => x.EndTime);
+    }
+
+    [Fact]
+    public async Task GetSlotAvailabilityQueryHandler_ShouldFilterBusyAndInactiveSlots()
+    {
+        var lotId = Guid.NewGuid();
+        var start = DateTime.UtcNow.AddHours(1);
+        var end = DateTime.UtcNow.AddHours(3);
+        var busySlotId = Guid.NewGuid();
+        var availableSlotId = Guid.NewGuid();
+        var maintenanceSlotId = Guid.NewGuid();
+        var inactiveSlotId = Guid.NewGuid();
+
+        var allSlots = new List<BookableSlotInfo>
+        {
+            new(availableSlotId, "A-01", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", lotId, "Central Lot", true, true, ""),
+            new(busySlotId, "A-02", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", lotId, "Central Lot", true, true, ""),
+            new(maintenanceSlotId, "A-03", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Maintenance", lotId, "Central Lot", true, false, ""),
+            new(inactiveSlotId, "A-04", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", lotId, "Central Lot", false, false, "")
+        };
+
+        _slotGatewayMock.Setup(g => g.GetSlotsOfLotAsync(lotId, null, It.IsAny<CancellationToken>()))
+                        .ReturnsAsync(allSlots);
+        _repoMock.Setup(r => r.GetBusySlotIdsAsync(lotId, start, end, It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(new HashSet<Guid> { busySlotId });
+
+        var handler = new GetSlotAvailabilityQueryHandler(_slotGatewayMock.Object, _repoMock.Object);
+        var result = await handler.Handle(new GetSlotAvailabilityQuery(lotId, start, end), CancellationToken.None);
+
+        result.Should().HaveCount(1);
+        result[0].Id.Should().Be(availableSlotId);
+    }
+
+    [Fact]
+    public async Task GetMyReservationsQueryHandler_ShouldReturnPagedReservations()
+    {
+        var userId = Guid.NewGuid();
+        var r1 = MakeReservation(Guid.NewGuid(), "A-01", ReservationStatus.Pending, DateTime.UtcNow.AddMinutes(15));
+        var r2 = MakeReservation(Guid.NewGuid(), "A-02", ReservationStatus.Confirmed, DateTime.UtcNow.AddMinutes(15));
+
+        _repoMock.Setup(r => r.GetPagedByUserAsync(userId, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync((new List<Reservation> { r1, r2 }, 2));
+
+        var handler = new GetMyReservationsQueryHandler(_repoMock.Object);
+        var result = await handler.Handle(new GetMyReservationsQuery(userId, 0, 100), CancellationToken.None);
+
+        result.Items.Should().HaveCount(2);
+        result.TotalCount.Should().Be(2);
+        result.Page.Should().Be(1);
+        result.PageSize.Should().Be(50); // Capped at 50
+    }
+
+    [Fact]
+    public async Task HasActiveBookingByPlateHandler_ShouldCallRepository()
+    {
+        _repoMock.Setup(r => r.HasActiveReservationForPlateAsync("51F-12345", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(true);
+
+        var handler = new HasActiveBookingByPlateHandler(_repoMock.Object);
+        var result = await handler.Handle(new HasActiveBookingByPlateQuery("51F-12345"), CancellationToken.None);
+
+        result.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CheckActiveBookingForCheckInHandler_ShouldReturnDto_OrNull()
+    {
+        var lotId = Guid.NewGuid();
+        var r = MakeReservation(Guid.NewGuid(), "A-01", ReservationStatus.Confirmed, DateTime.UtcNow.AddMinutes(15));
+
+        _repoMock.Setup(r => r.GetActiveConfirmedForPlateAsync("51F-12345", lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(r);
+
+        var handler = new CheckActiveBookingForCheckInHandler(_repoMock.Object);
+        var found = await handler.Handle(new CheckActiveBookingForCheckInQuery("51F-12345", lotId), CancellationToken.None);
+
+        found.Should().NotBeNull();
+        found!.SlotCode.Should().Be("A-01");
+
+        _repoMock.Setup(r => r.GetActiveConfirmedForPlateAsync("51F-00000", lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync((Reservation?)null);
+
+        var notFound = await handler.Handle(new CheckActiveBookingForCheckInQuery("51F-00000", lotId), CancellationToken.None);
+        notFound.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ExpirePendingReservationsHandler_WhenEmpty_ShouldReturnZero()
+    {
+        _repoMock.Setup(r => r.GetExpiredPendingReservationsAsync(It.IsAny<DateTime>(), 50, It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(new List<Reservation>());
+
+        var handler = new ExpirePendingReservationsHandler(
+            _repoMock.Object, _slotGatewayMock.Object, _paymentClientMock.Object,
+            _uowMock.Object, _notificationSenderMock.Object, _expireLoggerMock.Object);
+
+        var count = await handler.Handle(new ExpirePendingReservationsCommand(), CancellationToken.None);
+        count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ExpirePendingReservationsHandler_WhenUnpaid_ShouldExpireAndReleaseSlot()
+    {
+        var slotId = Guid.NewGuid();
+        var r = MakeReservation(slotId, "A-01", ReservationStatus.Pending, DateTime.UtcNow.AddMinutes(-5));
+
+        _repoMock.Setup(r => r.GetExpiredPendingReservationsAsync(It.IsAny<DateTime>(), 50, It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(new List<Reservation> { r });
+        _paymentClientMock.Setup(p => p.GetLatestForReservationAsync(r.Id, It.IsAny<CancellationToken>()))
+                          .ReturnsAsync(new PaymentStatusInfo("Pending", 0, null));
+
+        var handler = new ExpirePendingReservationsHandler(
+            _repoMock.Object, _slotGatewayMock.Object, _paymentClientMock.Object,
+            _uowMock.Object, _notificationSenderMock.Object, _expireLoggerMock.Object);
+
+        var count = await handler.Handle(new ExpirePendingReservationsCommand(), CancellationToken.None);
+
+        count.Should().Be(1);
+        r.Status.Should().Be(ReservationStatus.Expired);
+        _slotGatewayMock.Verify(g => g.ReleaseSlotHoldAsync(slotId, r.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _uowMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _notificationSenderMock.Verify(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExpirePendingReservationsHandler_WhenPaidLateAndNotOverlapping_ShouldConfirm()
+    {
+        var slotId = Guid.NewGuid();
+        var r = MakeReservation(slotId, "A-01", ReservationStatus.Pending, DateTime.UtcNow.AddMinutes(-5));
+
+        _repoMock.Setup(r => r.GetExpiredPendingReservationsAsync(It.IsAny<DateTime>(), 50, It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(new List<Reservation> { r });
+        _paymentClientMock.Setup(p => p.GetLatestForReservationAsync(r.Id, It.IsAny<CancellationToken>()))
+                          .ReturnsAsync(new PaymentStatusInfo("Completed", r.TotalAmount, DateTime.UtcNow));
+        _repoMock.Setup(r => r.HasOverlappingReservationAsync(slotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(false);
+
+        var handler = new ExpirePendingReservationsHandler(
+            _repoMock.Object, _slotGatewayMock.Object, _paymentClientMock.Object,
+            _uowMock.Object, _notificationSenderMock.Object, _expireLoggerMock.Object);
+
+        var count = await handler.Handle(new ExpirePendingReservationsCommand(), CancellationToken.None);
+
+        count.Should().Be(1);
+        r.Status.Should().Be(ReservationStatus.Confirmed);
+        _slotGatewayMock.Verify(g => g.HoldSlotAsync(slotId, r.Id, r.EndTime, r.UserId, r.PlateNumber, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExpirePendingReservationsHandler_WhenPaymentDown_ShouldRespectGracePeriod()
+    {
+        var slotId = Guid.NewGuid();
+        var rWithinGrace = MakeReservation(slotId, "A-01", ReservationStatus.Pending, DateTime.UtcNow.AddMinutes(-5));
+
+        _repoMock.Setup(r => r.GetExpiredPendingReservationsAsync(It.IsAny<DateTime>(), 50, It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(new List<Reservation> { rWithinGrace });
+        _paymentClientMock.Setup(p => p.GetLatestForReservationAsync(rWithinGrace.Id, It.IsAny<CancellationToken>()))
+                          .ThrowsAsync(new ServiceUnavailableException("Payment service down"));
+
+        var handler = new ExpirePendingReservationsHandler(
+            _repoMock.Object, _slotGatewayMock.Object, _paymentClientMock.Object,
+            _uowMock.Object, _notificationSenderMock.Object, _expireLoggerMock.Object);
+
+        var count = await handler.Handle(new ExpirePendingReservationsCommand(), CancellationToken.None);
+
+        count.Should().Be(1);
+        rWithinGrace.Status.Should().Be(ReservationStatus.Pending); // Still in grace period
+    }
+}

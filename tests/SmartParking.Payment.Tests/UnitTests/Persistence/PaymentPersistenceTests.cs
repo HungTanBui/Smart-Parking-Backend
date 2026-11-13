@@ -1,0 +1,279 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Persistence.Context;
+using SmartParking.Payment.Persistence.Repositories;
+using Xunit;
+
+namespace SmartParking.Payment.Tests.UnitTests.Persistence;
+
+public class PaymentPersistenceTests : IAsyncLifetime
+{
+    private const string ConnectionString =
+        @"Server=(localdb)\MSSQLLocalDB;Database=SmartParking_Payment_RepositoryTests;Trusted_Connection=True;TrustServerCertificate=true;";
+
+    private static PaymentDbContext NewContext() =>
+        new(new DbContextOptionsBuilder<PaymentDbContext>().UseSqlServer(ConnectionString).Options);
+
+    public async Task InitializeAsync()
+    {
+        await using var db = NewContext();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.EnsureCreatedAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await using var db = NewContext();
+        await db.Database.EnsureDeletedAsync();
+    }
+
+    [Fact]
+    public async Task PaymentRepository_And_UnitOfWork_ShouldExecuteCrudAndQueries()
+    {
+        var paymentId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var orderRef = "ORDER_12345";
+        var txnRef = "TXN_998877";
+
+        var tx = PaymentTransaction.Create(
+            txnRef, 50000m, "Payment for booking",
+            PaymentMethod.Vnpay, PaymentType.BookingDeposit,
+            orderRef, userId);
+
+        await using (var db = NewContext())
+        {
+            var repo = new PaymentRepository(db);
+            var uow = new UnitOfWork(db);
+
+            await repo.AddAsync(tx);
+            await uow.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new PaymentRepository(db);
+
+            var byId = await repo.GetByIdAsync(tx.Id);
+            byId.Should().NotBeNull();
+            byId!.TransactionReference.Should().Be(txnRef);
+
+            var byRef = await repo.GetByReferenceAsync(txnRef);
+            byRef.Should().NotBeNull();
+            byRef!.Id.Should().Be(tx.Id);
+
+            var byOrder = await repo.GetByOrderReferenceIdAsync(orderRef);
+            byOrder.Should().NotBeNull();
+            byOrder!.Id.Should().Be(tx.Id);
+
+            (await repo.GetByReferenceAsync("NON_EXIST")).Should().BeNull();
+            (await repo.GetByOrderReferenceIdAsync("NON_EXIST")).Should().BeNull();
+
+            // Test update
+            byId!.MarkAsSuccess("VNP_123", "NCB", "123", "ATM", "00", DateTime.UtcNow);
+            repo.Update(byId);
+            await db.SaveChangesAsync();
+
+            var updated = await repo.GetByIdAsync(tx.Id);
+            updated!.Status.Should().Be(PaymentStatus.Success);
+        }
+    }
+
+    [Fact]
+    public async Task WalletRepository_ShouldExecuteAllMethods()
+    {
+        var userId = Guid.NewGuid();
+        var wallet = Wallet.Create(userId, 100000m);
+
+        await using (var db = NewContext())
+        {
+            var repo = new WalletRepository(db);
+            await repo.AddAsync(wallet);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new WalletRepository(db);
+
+            var byUser = await repo.GetByUserIdAsync(userId);
+            byUser.Should().NotBeNull();
+            byUser!.Balance.Should().Be(100000m);
+
+            var byId = await repo.GetByIdAsync(wallet.Id);
+            byId.Should().NotBeNull();
+
+            (await repo.GetByUserIdAsync(Guid.NewGuid())).Should().BeNull();
+            (await repo.GetByIdAsync(Guid.NewGuid())).Should().BeNull();
+
+            // Add transaction
+            var wTxn = WalletTransaction.CreateTopup(wallet.Id, userId, 50000m, 100000m, "Top up wallet", "REF_TOPUP_1");
+            await repo.AddTransactionAsync(wTxn);
+            await db.SaveChangesAsync();
+
+            var txById = await repo.GetTransactionByIdAsync(wTxn.Id);
+            txById.Should().NotBeNull();
+            txById!.Amount.Should().Be(50000m);
+
+            var count = await repo.CountTransactionsByWalletIdAsync(wallet.Id);
+            count.Should().Be(1);
+
+            var countTopup = await repo.CountTransactionsByWalletIdAsync(wallet.Id, WalletTransactionType.Topup);
+            countTopup.Should().Be(1);
+
+            var countPayment = await repo.CountTransactionsByWalletIdAsync(wallet.Id, WalletTransactionType.Payment);
+            countPayment.Should().Be(0);
+
+            var list = await repo.GetTransactionsByWalletIdAsync(wallet.Id, 1, 10);
+            list.Should().HaveCount(1);
+
+            var listTopup = await repo.GetTransactionsByWalletIdAsync(wallet.Id, 1, 10, WalletTransactionType.Topup);
+            listTopup.Should().HaveCount(1);
+
+            var hasTopup = await repo.HasTopupForReferenceAsync(wallet.Id, "REF_TOPUP_1");
+            hasTopup.Should().BeTrue();
+
+            var hasNoTopup = await repo.HasTopupForReferenceAsync(wallet.Id, "NON_EXIST");
+            hasNoTopup.Should().BeFalse();
+
+            var dailySpent = await repo.GetDailySpentAmountAsync(wallet.Id, DateTime.UtcNow.Date);
+            dailySpent.Should().Be(0m);
+
+            // UpdateAsync
+            byId.Deposit(50000m, "REF_TOPUP_1");
+            await repo.UpdateAsync(byId);
+            await db.SaveChangesAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ReceiptRepository_ShouldExecuteAllMethods()
+    {
+        var payment = PaymentTransaction.Create("TXN_REC_01", 30000m, "Receipt Order", PaymentMethod.Wallet, PaymentType.SessionFee);
+        var receipt = PaymentReceipt.Create(
+            "REC-20261112-0001", payment.Id, "ORDER_REC",
+            Guid.NewGuid(), "Nguyen Van A", "51H-123.45",
+            30000m, PaymentMethod.Wallet, PaymentType.SessionFee,
+            "Bai do A", "Da thanh toan");
+
+        await using (var db = NewContext())
+        {
+            var pRepo = new PaymentRepository(db);
+            await pRepo.AddAsync(payment);
+
+            var repo = new ReceiptRepository(db);
+            await repo.AddAsync(receipt);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new ReceiptRepository(db);
+
+            var byId = await repo.GetByIdAsync(receipt.Id);
+            byId.Should().NotBeNull();
+            byId!.ReceiptNumber.Should().Be("REC-20261112-0001");
+
+            var byPayment = await repo.GetByPaymentIdAsync(payment.Id);
+            byPayment.Should().NotBeNull();
+
+            var byNumber = await repo.GetByReceiptNumberAsync("REC-20261112-0001");
+            byNumber.Should().NotBeNull();
+
+            (await repo.GetByReceiptNumberAsync("REC-NON")).Should().BeNull();
+
+            var nextSeq = await repo.GetNextSequenceForDateAsync(DateTime.UtcNow);
+            nextSeq.Should().Be(2);
+
+            byId.Cancel("Thanh toan bi loi");
+            repo.Update(byId);
+            await db.SaveChangesAsync();
+
+            var updated = await repo.GetByIdAsync(receipt.Id);
+            updated!.Status.Should().Be(ReceiptStatus.Cancelled);
+        }
+    }
+
+    [Fact]
+    public async Task VatInvoiceRepository_ShouldExecuteAllMethods()
+    {
+        var payment = PaymentTransaction.Create("TXN_INV_01", 110000m, "Invoice Order", PaymentMethod.Vnpay, PaymentType.SessionFee);
+        var invoice = VatInvoice.Create(
+            "INV-20261112-0001", "C26TAV", payment.Id,
+            null, Guid.NewGuid(),
+            "Cong ty SpaceIn", "0312345678", "Quan 1, HCM", "02812345678",
+            "Cong ty TNHH Khach Hang", "0398765432", "Quan 3, HCM", "kh@example.com",
+            "Nguyen Van B", 110000m, 0.10m, "Mot tram muoi nghin dong");
+
+        await using (var db = NewContext())
+        {
+            var pRepo = new PaymentRepository(db);
+            await pRepo.AddAsync(payment);
+
+            var repo = new VatInvoiceRepository(db);
+            await repo.AddAsync(invoice);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new VatInvoiceRepository(db);
+
+            var byId = await repo.GetByIdAsync(invoice.Id);
+            byId.Should().NotBeNull();
+            byId!.InvoiceNumber.Should().Be("INV-20261112-0001");
+
+            var byPayment = await repo.GetByPaymentIdAsync(payment.Id);
+            byPayment.Should().NotBeNull();
+
+            var byNumber = await repo.GetByInvoiceNumberAsync("INV-20261112-0001");
+            byNumber.Should().NotBeNull();
+
+            var nextSeq = await repo.GetNextInvoiceNumberSequenceAsync();
+            nextSeq.Should().Be(2);
+
+            byId.Cancel();
+            repo.Update(byId);
+            await db.SaveChangesAsync();
+
+            var updated = await repo.GetByIdAsync(invoice.Id);
+            updated!.Status.Should().Be(VatInvoiceStatus.Cancelled);
+        }
+    }
+
+    [Fact]
+    public async Task InvoiceAuditLogRepository_ShouldExecuteAllMethods()
+    {
+        var paymentId = Guid.NewGuid();
+        var invoiceId = Guid.NewGuid();
+        var log = InvoiceAuditLog.Record(
+            InvoiceAuditAction.CreateReceipt, invoiceId, paymentId,
+            Guid.NewGuid(), "admin@spacein.vn", "127.0.0.1", "Mozilla/5.0", "Tao hoa don dien tu");
+
+        await using (var db = NewContext())
+        {
+            var repo = new InvoiceAuditLogRepository(db);
+            await repo.AddAsync(log);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new InvoiceAuditLogRepository(db);
+
+            var byPayment = await repo.GetByPaymentIdAsync(paymentId);
+            byPayment.Should().HaveCount(1);
+
+            var byInvoice = await repo.GetByInvoiceIdAsync(invoiceId);
+            byInvoice.Should().HaveCount(1);
+
+            var (items, total) = await repo.GetPagedAsync(paymentId, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(1), 1, 10);
+            total.Should().Be(1);
+            items.Should().HaveCount(1);
+
+            var (emptyItems, emptyTotal) = await repo.GetPagedAsync(Guid.NewGuid(), null, null, 1, 10);
+            emptyTotal.Should().Be(0);
+        }
+    }
+}
