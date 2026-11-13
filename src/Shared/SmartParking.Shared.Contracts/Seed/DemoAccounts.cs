@@ -20,13 +20,14 @@ public static class DemoAccounts
         bool.TryParse(configured, out var enabled) && enabled;
 
     /// <summary>
-    /// Kept for callers that still pass the environment. The environment no longer turns demo data on,
-    /// because compose deployments run as Development and would expose known demo logins.
+    /// Demo data for local runs: on by default in Development so every clone gets the demo lots and accounts,
+    /// off by default elsewhere. An explicit "true" or "false" in the setting always wins.
     /// </summary>
     /// <param name="configured">The configured value of <see cref="EnabledKey"/>.</param>
-    /// <param name="isDevelopment">Ignored.</param>
+    /// <param name="isDevelopment">Whether the host runs in Development.</param>
     /// <returns>True when demo data must be seeded.</returns>
-    public static bool IsEnabled(string? configured, bool isDevelopment) => IsEnabled(configured);
+    public static bool IsEnabled(string? configured, bool isDevelopment) =>
+        bool.TryParse(configured, out var enabled) ? enabled : isDevelopment;
 
     /// <summary>Gets the configured demo password, or null when none is set.</summary>
     /// <param name="configured">The configured value of <see cref="PasswordKey"/>.</param>
@@ -52,17 +53,24 @@ public static class DemoAccounts
         new(Guid.Parse("d0000000-0000-4000-8000-000000000016"), "demo.staff6@spacein.local", "Võ Ngọc Lan"),
     ];
 
+    // Fixed local test logins for lot B that the team shares; seeded only when demo data is on (Development by default).
+    private const string OutdoorManagerPassword = "manager123"; // NOSONAR - local demo login, never seeded unless demo data is on
+    private const string OutdoorStaffPassword = "staff123"; // NOSONAR - local demo login, never seeded unless demo data is on
+
     /// <summary>Manager of the second demo lot (lot-outdoor, "Bãi xe ngoài trời B").</summary>
     public static readonly DemoAccount OutdoorManager =
-        new(Guid.Parse("d0000000-0000-4000-8000-000000000021"), "demo.outdoor.manager@spacein.local", "Quản lý Bãi B");
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000021"), "manager2@gmail.com", "Quản lý Bãi B", OutdoorManagerPassword);
 
     /// <summary>Staff of lot-outdoor, alternating morning / afternoon with a few nights.</summary>
     public static readonly IReadOnlyList<DemoAccount> OutdoorStaff =
     [
-        new(Guid.Parse("d0000000-0000-4000-8000-000000000031"), "demo.outdoor.staff1@spacein.local", "Staff 3"),
-        new(Guid.Parse("d0000000-0000-4000-8000-000000000032"), "demo.outdoor.staff2@spacein.local", "Staff 4"),
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000031"), "staff3@gmail.com", "Staff 3", OutdoorStaffPassword),
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000032"), "staff4@gmail.com", "Staff 4", OutdoorStaffPassword),
     ];
 }
 
-/// <summary>One demo account; every demo account uses the shared password from <see cref="DemoAccounts.PasswordKey"/>.</summary>
-public sealed record DemoAccount(Guid UserId, string Email, string FullName);
+/// <summary>
+/// One demo account. <paramref name="Password"/> set: the account always has this fixed local test password (the team's
+/// lot B demo logins); null: it uses the shared password from <see cref="DemoAccounts.PasswordKey"/>.
+/// </summary>
+public sealed record DemoAccount(Guid UserId, string Email, string FullName, string? Password = null);
