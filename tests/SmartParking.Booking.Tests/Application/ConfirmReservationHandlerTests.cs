@@ -61,6 +61,41 @@ public class ConfirmReservationHandlerTests
         _notifMock.Verify(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(10_000)]
+    [InlineData(49_999)]
+    [InlineData(60_000)]
+    public async Task Handle_WhenPaidAmountDiffersFromTotal_ShouldNotConfirm(long paid)
+    {
+        var resId = Guid.NewGuid();
+        var res = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01",
+            Guid.NewGuid(), "51A-12345", "car4",
+            DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2), 50_000);
+        _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(res);
+
+        var act = () => _handler.Handle(new ConfirmReservationCommand(resId, paid), CancellationToken.None);
+
+        await act.Should().ThrowAsync<BusinessRuleException>();
+        res.Status.Should().Be(ReservationStatus.Pending);
+        _uowMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenPaidAmountEqualsTotal_ShouldConfirm()
+    {
+        var resId = Guid.NewGuid();
+        var res = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01",
+            Guid.NewGuid(), "51A-12345", "car4",
+            DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2), 50_000);
+        _repoMock.Setup(r => r.GetByIdAsync(resId, It.IsAny<CancellationToken>())).ReturnsAsync(res);
+
+        var result = await _handler.Handle(new ConfirmReservationCommand(resId, 50_000m), CancellationToken.None);
+
+        result.Status.Should().Be("Confirmed");
+    }
+
     [Fact]
     public async Task PaymentReservationConsumers_ShouldSendConfirmAndExpireCommands()
     {
@@ -81,7 +116,7 @@ public class ConfirmReservationHandlerTests
         await succeededConsumer.Consume(succeededCtx.Object);
 
         senderMock.Verify(s => s.Send(
-            It.Is<ConfirmReservationCommand>(c => c.ReservationId == reservationId),
+            It.Is<ConfirmReservationCommand>(c => c.ReservationId == reservationId && c.PaidAmount == 50_000m),
             It.IsAny<CancellationToken>()), Times.Once);
 
         var expiredCtx = new Mock<MassTransit.ConsumeContext<SmartParking.Shared.Contracts.Events.Payment.PaymentExpiredEvent>>();

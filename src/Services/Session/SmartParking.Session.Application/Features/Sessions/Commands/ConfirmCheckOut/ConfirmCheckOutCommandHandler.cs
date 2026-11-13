@@ -24,6 +24,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     private readonly INotificationSender _notifications;
     private readonly ILogger<ConfirmCheckOutCommandHandler> _logger;
     private readonly TimeProvider _time;
+    private readonly IPrepaidBookingLookup? _prepaidBookings;
 
     /// <summary>
     /// Creates the handler.
@@ -42,8 +43,10 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         IParkingLotGrpcGateway parkingLotGateway,
         INotificationSender notifications,
         ILogger<ConfirmCheckOutCommandHandler> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IPrepaidBookingLookup? prepaidBookings = null)
     {
+        _prepaidBookings = prepaidBookings;
         _logger = logger;
         _time = timeProvider ?? TimeProvider.System;
         _notifications = notifications;
@@ -139,6 +142,21 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         var computedFeeVnd = session.EstimateFeeAt(exitTimeUtc).FeeVnd;
         var overrideFeeVnd = ResolveFeeOverride(request);
         var overrideReason = overrideFeeVnd.HasValue ? request.FeeOverrideReason!.Trim() : null;
+        var notes = overrideReason != null ? $"Lý do chỉnh phí: {overrideReason}" : null;
+
+        // A manager's override is final; otherwise a booking paid in full at reservation time is deducted.
+        // shortcut: matched by plate + lot + entry time; store ReservationId on the session at check-in (needs a migration).
+        PrepaidBookingInfo? prepaid = null;
+        if (!overrideFeeVnd.HasValue && computedFeeVnd > 0 && _prepaidBookings != null)
+        {
+            prepaid = await _prepaidBookings.FindAsync(
+                session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+            if (prepaid is { PrepaidAmountVnd: > 0 })
+            {
+                overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid);
+                notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd);
+            }
+        }
 
         session.CompleteCheckOut(
             exitLicensePlate: request.ExitLicensePlate,
@@ -149,12 +167,18 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             checkOutStaffName: request.StaffName,
             exitTimeUtc: exitTimeUtc,
             overriddenFeeVnd: overrideFeeVnd,
-            notes: overrideReason != null ? $"Lý do chỉnh phí: {overrideReason}" : null);
+            notes: notes);
 
         await _sessionRepository.UpdateAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        if (overrideFeeVnd.HasValue)
+        if (prepaid is { PrepaidAmountVnd: > 0 })
+        {
+            _logger.LogInformation(
+                "Check-out deducted a prepaid booking. SessionId={SessionId} ReservationId={ReservationId} ComputedFeeVnd={ComputedFee} PrepaidVnd={Prepaid} FinalFeeVnd={FinalFee}",
+                session.Id, prepaid.ReservationId, computedFeeVnd, prepaid.PrepaidAmountVnd, session.TotalFeeVnd);
+        }
+        else if (overrideFeeVnd.HasValue)
         {
             _logger.LogWarning(
                 "Check-out fee overridden. UserId={UserId} Role={Role} SessionId={SessionId} ComputedFeeVnd={ComputedFee} FinalFeeVnd={FinalFee} Reason={Reason}",

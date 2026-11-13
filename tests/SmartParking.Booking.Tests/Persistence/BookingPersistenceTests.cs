@@ -116,6 +116,11 @@ public class BookingPersistenceTests : IAsyncLifetime
             var confirmed = await repo.GetActiveConfirmedForPlateAsync("51F-12345", lotId, start.AddMinutes(10));
             confirmed.Should().NotBeNull();
             confirmed!.Id.Should().Be(r.Id);
+
+            // The exit camera formats plates differently from what the customer typed when booking.
+            (await repo.GetActiveConfirmedForPlateAsync("51F12345", lotId, start.AddMinutes(10)))?.Id.Should().Be(r.Id);
+            (await repo.GetActiveConfirmedForPlateAsync("51f-123.45", lotId, start.AddMinutes(10)))?.Id.Should().Be(r.Id);
+            (await repo.GetActiveConfirmedForPlateAsync("51F12346", lotId, start.AddMinutes(10))).Should().BeNull();
         }
 
         // 12. UnitOfWork SaveChangesAsync with new entity

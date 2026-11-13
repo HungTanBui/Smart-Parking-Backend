@@ -152,6 +152,7 @@ services:
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__VehicleUrl=http://vehicle-service:5103
       - GrpcServices__NotificationUrl=http://notification-service:5109
+      - GrpcServices__BookingUrl=http://booking-service:5108
       - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
       - VisionService__ApiKey=${VISION_API_KEY:-}
       - SupabaseSettings__Url=${SUPABASE_URL:-}

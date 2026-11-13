@@ -7,6 +7,7 @@ using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Infrastructure.ExternalServices.Vision;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Session.Infrastructure.Storage;
+using SmartParking.Shared.Grpc.Booking;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Vehicle;
@@ -90,6 +91,11 @@ public static class DependencyInjection
         services.AddScoped<IParkingLotGrpcGateway, ParkingLotGrpcGateway>();
         services.AddScoped<ILotPricingGateway, LotPricingGrpcGateway>();
         services.AddScoped<IVehicleGrpcGateway, VehicleGrpcGateway>();
+
+        // Prepaid bookings live in Booking Service (gRPC :5108); check-out deducts them from the fee.
+        var bookingGrpcUrl = configuration["GrpcServices:BookingUrl"] ?? "http://localhost:5108";
+        services.AddSingleton(_ => new BookingGrpc.BookingGrpcClient(GrpcChannel.ForAddress(bookingGrpcUrl)));
+        services.AddScoped<IPrepaidBookingLookup, PrepaidBookingGrpcLookup>();
 
         // Check-in/out notifications go to Notification Service (:5109); the channel connects lazily, so startup never waits on it.
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
