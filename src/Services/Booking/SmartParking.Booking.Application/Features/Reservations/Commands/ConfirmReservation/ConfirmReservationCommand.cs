@@ -10,11 +10,13 @@ namespace SmartParking.Booking.Application.Features.Reservations.Commands.Confir
 
 /// <summary>
 /// Command to confirm payment for a pending reservation.
-/// Only Payment Service sends it (gRPC ConfirmBooking, after it has taken the money from the wallet); the public
-/// REST route that let a customer confirm without paying was removed, so there is no caller to check here.
+/// Only Payment sends it: gRPC ConfirmBooking after taking the booking total from the wallet, or the
+/// PaymentSucceededEvent consumer, which passes the amount actually paid. The public REST route that let a
+/// customer confirm without paying was removed.
 /// </summary>
 /// <param name="ReservationId">Reservation identifier.</param>
-public record ConfirmReservationCommand(Guid ReservationId) : IRequest<ReservationDto>;
+/// <param name="PaidAmount">Amount actually paid when the caller knows it; must equal the reservation total.</param>
+public record ConfirmReservationCommand(Guid ReservationId, decimal? PaidAmount = null) : IRequest<ReservationDto>;
 
 /// <summary>
 /// Handles confirmation of a reservation and extends the slot hold until EndTime.
@@ -63,6 +65,14 @@ public class ConfirmReservationCommandHandler : IRequestHandler<ConfirmReservati
         {
             throw new BusinessRuleException(
                 $"Chỉ có thể xác nhận lượt đặt chỗ ở trạng thái Pending (hiện tại: {reservation.Status}).",
+                ErrorCodes.CODE_BAD_REQUEST);
+        }
+
+        // Check-out deducts the full booking total as prepaid, so a short payment must never confirm the booking.
+        if (request.PaidAmount.HasValue && request.PaidAmount.Value != reservation.TotalAmount)
+        {
+            throw new BusinessRuleException(
+                $"Số tiền đã thanh toán ({request.PaidAmount.Value:N0} ₫) không khớp với tổng tiền đặt chỗ ({reservation.TotalAmount:N0} ₫).",
                 ErrorCodes.CODE_BAD_REQUEST);
         }
 

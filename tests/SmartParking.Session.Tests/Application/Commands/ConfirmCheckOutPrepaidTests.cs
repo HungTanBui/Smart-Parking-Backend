@@ -1,0 +1,170 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using SmartParking.Session.Application.Common.Interfaces;
+using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
+using SmartParking.Session.Domain.Entities;
+using SmartParking.Session.Domain.Interfaces;
+using SmartParking.Session.Domain.ValueObjects;
+using Xunit;
+
+namespace SmartParking.Session.Tests.Application.Commands;
+
+/// <summary>
+/// A booking paid in full at reservation time must be deducted at check-out instead of being charged again.
+/// </summary>
+public class ConfirmCheckOutPrepaidTests
+{
+    private readonly Mock<IParkingSessionRepository> _sessions = new();
+    private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private readonly Mock<ISessionImageStorage> _images = new();
+    private readonly Mock<IParkingLotGrpcGateway> _parkingLot = new();
+    private readonly Mock<INotificationSender> _notifications = new();
+    private readonly Mock<IPrepaidBookingLookup> _prepaid = new();
+    private readonly Guid _lotId = Guid.NewGuid();
+
+    private ConfirmCheckOutCommandHandler CreateHandler(IPrepaidBookingLookup? lookup) =>
+        new(
+            _sessions.Object,
+            _unitOfWork.Object,
+            _images.Object,
+            _parkingLot.Object,
+            _notifications.Object,
+            NullLogger<ConfirmCheckOutCommandHandler>.Instance,
+            FixedTimeProvider.Daytime,
+            lookup);
+
+    private ParkingSession ArrangeSession(int minutesParked)
+    {
+        var session = ParkingSession.CreateCheckIn(
+            id: Guid.NewGuid(),
+            parkingLotId: _lotId,
+            slotId: Guid.NewGuid(),
+            slotCode: "A01",
+            entryLicensePlate: "51H-611.01",
+            entryFullImagePath: "sessions/test/entry-full.jpg",
+            entryCroppedPlatePath: "sessions/test/entry-plate.jpg",
+            entryConfidence: 95.0,
+            entryAutoAccepted: true,
+            pricing: SessionPricingSnapshot.Default,
+            entryTimeUtc: FixedTimeProvider.DaytimeUtc.AddMinutes(-minutesParked));
+        _sessions.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
+        return session;
+    }
+
+    private void ArrangeBooking(ParkingSession session, long prepaidVnd) =>
+        _prepaid
+            .Setup(p => p.FindAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrepaidBookingInfo(Guid.NewGuid(), "RSV-TEST", prepaidVnd));
+
+    private ConfirmCheckOutCommand CheckOut(ParkingSession session, long? fee = null, string? role = "Staff", string? reason = null) =>
+        new(
+            SessionId: session.Id,
+            EntryLicensePlate: "51H-611.01",
+            ExitLicensePlate: "51H-611.01",
+            AssignedSlot: "A01",
+            Confidence: 95,
+            TotalFeeVnd: fee,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: _lotId,
+            CallerRole: role,
+            FeeOverrideReason: reason);
+
+    [Fact]
+    public async Task OnTime_PrepaidCoversFee_ChargesNothingAndExplainsWhy()
+    {
+        var session = ArrangeSession(60); // default tariff: first 90 min = 30,000
+        ArrangeBooking(session, 30_000);
+
+        var result = await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(0);
+        session.Notes.Should().Contain("Đã trừ").And.Contain("RSV-TEST");
+    }
+
+    [Fact]
+    public async Task PrepaidMoreThanFee_NeverGoesNegative()
+    {
+        var session = ArrangeSession(60);
+        ArrangeBooking(session, 50_000);
+
+        var result = await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Overstay_ChargesOnlyTheDifference()
+    {
+        var session = ArrangeSession(150); // 30,000 first 90 min + 1 hour x 10,000 = 40,000
+        ArrangeBooking(session, 30_000);
+
+        var result = await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(10_000);
+    }
+
+    [Fact]
+    public async Task NoBooking_ChargesFullFee()
+    {
+        var session = ArrangeSession(60);
+        _prepaid
+            .Setup(p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PrepaidBookingInfo?)null);
+
+        var result = await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(30_000);
+        session.Notes.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ManagerOverride_IsKeptAndBookingIsNotLookedUp()
+    {
+        var session = ArrangeSession(60);
+        ArrangeBooking(session, 30_000);
+
+        var result = await CreateHandler(_prepaid.Object)
+            .Handle(CheckOut(session, fee: 15_000, role: "Manager", reason: "Khách khiếu nại"), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(15_000);
+        _prepaid.Verify(
+            p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task WithinGracePeriod_NothingToDeduct_NoLookupAndNoNote()
+    {
+        var session = ArrangeSession(5);
+        ArrangeBooking(session, 30_000);
+
+        var result = await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(0);
+        session.Notes.Should().BeNull();
+        _prepaid.Verify(
+            p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task WithoutLookup_BehavesAsBefore()
+    {
+        var session = ArrangeSession(60);
+
+        var result = await CreateHandler(null).Handle(CheckOut(session), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(30_000);
+    }
+
+    [Theory]
+    [InlineData(40_000, 30_000, 10_000)]
+    [InlineData(30_000, 30_000, 0)]
+    [InlineData(20_000, 30_000, 0)]
+    [InlineData(40_000, 0, 40_000)]
+    public void Remaining_IsFeeMinusPrepaidButNeverNegative(long fee, long prepaid, long expected) =>
+        PrepaidBookingFee.Remaining(fee, new PrepaidBookingInfo(Guid.NewGuid(), "RSV", prepaid)).Should().Be(expected);
+}

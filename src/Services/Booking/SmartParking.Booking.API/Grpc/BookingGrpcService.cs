@@ -121,8 +121,16 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new CheckActiveBookingResponse { HasActiveBooking = false };
         }
 
+        DateTime? atUtc = DateTime.TryParse(
+            request.AtUtc,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var parsedAt)
+            ? parsedAt
+            : null;
+
         var booking = await _sender.Send(
-            new CheckActiveBookingForCheckInQuery(request.PlateNumber, lotId),
+            new CheckActiveBookingForCheckInQuery(request.PlateNumber, lotId, atUtc),
             context.CancellationToken);
 
         if (booking == null)
@@ -138,7 +146,9 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             SlotCode = booking.SlotCode,
             UserId = booking.UserId.ToString(),
             StartTime = booking.StartTime.ToString("o"),
-            EndTime = booking.EndTime.ToString("o")
+            EndTime = booking.EndTime.ToString("o"),
+            TotalAmount = booking.TotalAmount,
+            ReservationCode = booking.ReservationCode ?? string.Empty
         };
     }
 

@@ -53,6 +53,8 @@ message ConfirmBookingResponse {
 message CheckActiveBookingRequest {
   string plate_number = 1;
   string parking_lot_id = 2;
+  // Optional ISO-8601 UTC time to match against (e.g. the session's entry time); empty means now.
+  string at_utc = 3;
 }
 
 message CheckActiveBookingResponse {
@@ -63,4 +65,7 @@ message CheckActiveBookingResponse {
   string user_id = 5;
   string start_time = 6;
   string end_time = 7;
+  // Amount the customer prepaid in full when the booking was confirmed (VND).
+  int64 total_amount = 8;
+  string reservation_code = 9;
 }

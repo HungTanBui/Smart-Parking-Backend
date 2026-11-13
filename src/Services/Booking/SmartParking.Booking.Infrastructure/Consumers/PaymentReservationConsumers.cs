@@ -34,7 +34,7 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
 
         try
         {
-            await _sender.Send(new ConfirmReservationCommand(reservationId), context.CancellationToken);
+            await _sender.Send(new ConfirmReservationCommand(reservationId, message.Amount), context.CancellationToken);
             _logger.LogInformation(
                 "Confirmed reservation {ReservationId} via PaymentSucceededEvent ({PaymentId})",
                 reservationId, message.PaymentId);

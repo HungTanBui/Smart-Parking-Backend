@@ -24,11 +24,17 @@ public sealed record ActiveBookingForCheckInDto(
     string SlotCode,
     Guid UserId,
     DateTime StartTime,
-    DateTime EndTime);
+    DateTime EndTime,
+    long TotalAmount = 0,
+    string ReservationCode = "");
 
 public sealed record GetBookingForGrpcQuery(Guid ReservationId) : IRequest<BookingForGrpcDto?>;
 
-public sealed record CheckActiveBookingForCheckInQuery(string PlateNumber, Guid ParkingLotId) : IRequest<ActiveBookingForCheckInDto?>;
+/// <summary>
+/// Looks up the confirmed booking of a plate in a lot around <paramref name="AtUtc"/> (now when null).
+/// Session passes the vehicle's entry time at check-out so an overstay still finds the booking.
+/// </summary>
+public sealed record CheckActiveBookingForCheckInQuery(string PlateNumber, Guid ParkingLotId, DateTime? AtUtc = null) : IRequest<ActiveBookingForCheckInDto?>;
 
 public sealed record HasActiveBookingByPlateQuery(string PlateNumber) : IRequest<bool>;
 
@@ -81,7 +87,7 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
         var booking = await _reservationRepository.GetActiveConfirmedForPlateAsync(
             request.PlateNumber,
             request.ParkingLotId,
-            DateTime.UtcNow,
+            request.AtUtc ?? DateTime.UtcNow,
             cancellationToken);
 
         if (booking == null)
@@ -95,7 +101,9 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
             booking.SlotCode,
             booking.UserId,
             booking.StartTime,
-            booking.EndTime);
+            booking.EndTime,
+            booking.TotalAmount,
+            booking.ReservationCode);
     }
 }
 

@@ -15,6 +15,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     private readonly IParkingSessionRepository _sessionRepository;
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
     private readonly ISessionImageStorage _imageStorage;
+    private readonly IPrepaidBookingLookup? _prepaidBookings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RecognizeVehicleCommandHandler"/> class.
@@ -23,12 +24,15 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     /// <param name="sessionRepository">The session repository.</param>
     /// <param name="parkingLotGateway">The parking lot gRPC gateway.</param>
     /// <param name="imageStorage">The session image storage.</param>
+    /// <param name="prepaidBookings">Prepaid booking lookup, so the exit gate shows only what is still owed.</param>
     public RecognizeVehicleCommandHandler(
         IVisionPlateRecognizer visionRecognizer,
         IParkingSessionRepository sessionRepository,
         IParkingLotGrpcGateway parkingLotGateway,
-        ISessionImageStorage imageStorage)
+        ISessionImageStorage imageStorage,
+        IPrepaidBookingLookup? prepaidBookings = null)
     {
+        _prepaidBookings = prepaidBookings;
         _visionRecognizer = visionRecognizer;
         _sessionRepository = sessionRepository;
         _parkingLotGateway = parkingLotGateway;
@@ -124,6 +128,12 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         {
             var (entryDateStr, entryTimeStr) = ParkingSessionDto.FormatVietnamDateTime(activeSession.EntryTimeUtc);
             var (_, estimatedFeeVnd, formattedDuration) = activeSession.EstimateFeeAt(nowUtc);
+            if (estimatedFeeVnd > 0 && _prepaidBookings != null)
+            {
+                var prepaid = await _prepaidBookings.FindAsync(
+                    activeSession.EntryLicensePlate, activeSession.ParkingLotId, activeSession.EntryTimeUtc, cancellationToken);
+                estimatedFeeVnd = PrepaidBookingFee.Remaining(estimatedFeeVnd, prepaid);
+            }
 
             // Đọc ảnh xe vào & biển số vào đã lưu trong kho lưu trữ để trả về trực tiếp dưới dạng Data URL
             var storedEntryFull = !string.IsNullOrWhiteSpace(activeSession.EntryFullImagePath)

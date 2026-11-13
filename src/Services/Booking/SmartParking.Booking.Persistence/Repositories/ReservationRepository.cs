@@ -55,10 +55,12 @@ public class ReservationRepository : IReservationRepository
     /// <inheritdoc/>
     public async Task<Reservation?> GetActiveConfirmedForPlateAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
-        var normalized = plateNumber.Trim().ToUpperInvariant();
+        // Camera plates come formatted ("51H-611.01") while customers type "51H61101": compare without separators.
+        // shortcut: REPLACE on the column prevents an index seek; add a normalized plate column when volume grows.
+        var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
         return await _context.Reservations
             .Where(r => r.ParkingLotId == lotId &&
-                        r.PlateNumber == normalized &&
+                        r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
                         r.Status == ReservationStatus.Confirmed &&
                         r.StartTime <= nowUtc.AddMinutes(30) &&
                         r.EndTime >= nowUtc)
@@ -176,4 +178,7 @@ public class ReservationRepository : IReservationRepository
     {
         _context.Reservations.Update(reservation);
     }
+
+    private static string StripPlateSeparators(string plate) =>
+        plate.Replace("-", string.Empty).Replace(".", string.Empty).Replace(" ", string.Empty);
 }
