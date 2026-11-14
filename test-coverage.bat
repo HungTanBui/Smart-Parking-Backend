@@ -56,6 +56,12 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b %ERRORLEVEL%
 )
 
+dotnet test tests/SmartParking.Workforce.Tests --settings coverlet.runsettings --results-directory ./TestResults/Workforce
+if %ERRORLEVEL% NEQ 0 (
+    echo [LOI] Co test case trong SmartParking.Workforce.Tests that bai!
+    exit /b %ERRORLEVEL%
+)
+
 echo.
 echo [3/3] Dang tao bao cao HTML truc quan (ReportGenerator)...
 set REPORTGEN_EXE=reportgenerator

@@ -12,6 +12,8 @@ service ParkingLotGrpc {
   rpc ReleaseSlot (ReleaseSlotRequest) returns (ReleaseSlotResponse);
   rpc CheckStaffLotAssignment (CheckStaffLotAssignmentRequest) returns (CheckStaffLotAssignmentResponse);
   rpc GetActiveStaffAssignments (GetActiveStaffAssignmentsRequest) returns (GetActiveStaffAssignmentsResponse);
+  // Workforce: the staff currently on duty at one lot.
+  rpc ListLotStaffAssignments (ListLotStaffAssignmentsRequest) returns (GetActiveStaffAssignmentsResponse);
   rpc GetLotPricing (GetLotPricingRequest) returns (GetLotPricingResponse);
   rpc GetReservationById (GetReservationRequest) returns (GetReservationResponse);
   rpc ConfirmReservation (ConfirmReservationRequest) returns (ConfirmReservationResponse);
@@ -34,6 +36,13 @@ message GetParkingLotByIdResponse {
   bool is_active = 6;
   // Empty when the lot has no manager; lets other services check lot ownership.
   string manager_user_id = 7;
+  // Workforce: lot code and coordinates for the attendance location check.
+  string code = 8;
+  double latitude = 9;
+  double longitude = 10;
+  bool has_entrance = 11;
+  double entrance_latitude = 12;
+  double entrance_longitude = 13;
 }
 
 message CheckSlotAvailabilityRequest {
@@ -130,6 +139,10 @@ message StaffAssignmentInfo {
   string assigned_from = 6;
   // Empty when the lot has no manager.
   string lot_manager_user_id = 7;
+}
+
+message ListLotStaffAssignmentsRequest {
+  string parking_lot_id = 1;
 }
 
 message GetActiveStaffAssignmentsRequest {

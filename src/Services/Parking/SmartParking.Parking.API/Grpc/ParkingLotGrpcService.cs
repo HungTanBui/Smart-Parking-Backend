@@ -39,7 +39,13 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             TotalSlots = summary.TotalSlots,
             AvailableSlots = summary.AvailableSlots,
             IsActive = summary.IsActive,
-            ManagerUserId = summary.ManagerUserId?.ToString() ?? string.Empty
+            ManagerUserId = summary.ManagerUserId?.ToString() ?? string.Empty,
+            Code = summary.Code,
+            Latitude = (double)summary.Latitude,
+            Longitude = (double)summary.Longitude,
+            HasEntrance = summary.EntranceLatitude.HasValue && summary.EntranceLongitude.HasValue,
+            EntranceLatitude = (double)(summary.EntranceLatitude ?? 0),
+            EntranceLongitude = (double)(summary.EntranceLongitude ?? 0)
         };
     }
 
@@ -268,6 +274,35 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             .ToHashSet();
 
         var items = await _sender.Send(new GetActiveStaffAssignmentsForGrpcQuery(requestedIds), context.CancellationToken);
+        return ToResponse(items);
+    }
+
+    /// <summary>
+    /// Lists the staff currently on duty at one lot (used by the Workforce service).
+    /// </summary>
+    /// <param name="request">The lot id.</param>
+    /// <param name="context">The gRPC call context.</param>
+    /// <returns>The active assignments of the lot; empty for an unknown lot.</returns>
+    public override async Task<GetActiveStaffAssignmentsResponse> ListLotStaffAssignments(
+        ListLotStaffAssignmentsRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "parking_lot_id must be a GUID."));
+        }
+
+        var items = await _sender.Send(new ListLotStaffAssignmentsForGrpcQuery(lotId), context.CancellationToken);
+        return ToResponse(items);
+    }
+
+    /// <summary>
+    /// Maps assignment items to the gRPC response.
+    /// </summary>
+    /// <param name="items">The assignment items.</param>
+    /// <returns>The gRPC response.</returns>
+    private static GetActiveStaffAssignmentsResponse ToResponse(IEnumerable<ActiveStaffAssignmentGrpcItem> items)
+    {
         var response = new GetActiveStaffAssignmentsResponse();
         foreach (var item in items)
         {

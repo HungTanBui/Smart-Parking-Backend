@@ -11,6 +11,7 @@ services:
       - JwtSettings__Secret=${JWT_SECRET}
       - ReverseProxy__Clusters__identity-cluster__Destinations__identity__Address=http://identity-service:5001
       - ReverseProxy__Clusters__booking-cluster__Destinations__booking__Address=http://booking-service:5008
+      - ReverseProxy__Clusters__workforce-cluster__Destinations__workforce__Address=http://workforce-service:5010
       - ReverseProxy__Clusters__parking-cluster__Destinations__parking__Address=http://parking-service:5002
       - ReverseProxy__Clusters__vehicle-cluster__Destinations__vehicle__Address=http://vehicle-service:5003
       - ReverseProxy__Clusters__session-cluster__Destinations__session__Address=http://session-service:5004
@@ -22,6 +23,7 @@ services:
     depends_on:
       - identity-service
       - booking-service
+      - workforce-service
       - parking-service
       - vehicle-service
       - session-service
@@ -86,16 +88,13 @@ services:
       - GoogleMaps__CacheMinutes=${GOOGLE_MAPS_CACHE_MINUTES:-10}
       - GoogleMaps__EnableFallback=${GOOGLE_MAPS_ENABLE_FALLBACK:-true}
       - GoongMaps__ApiKey=${GOONG_API_KEY}
-      - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
-      - VisionService__ApiKey=${VISION_API_KEY:-}
-      - FaceTemplate__EncryptionKey=${FACE_TEMPLATE_KEY:-}
-      - Attendance__GeofenceEnabled=${ATTENDANCE_GEOFENCE_ENABLED:-false}
       - DemoData__Enabled=${DEMO_DATA_ENABLED:-}
       - GoongMaps__CacheMinutes=${GOONG_CACHE_MINUTES:-10}
       - GoongMaps__EnableFallback=${GOONG_ENABLE_FALLBACK:-true}
       - GrpcServices__IdentityUrl=http://identity-service:5101
       - GrpcServices__PaymentUrl=http://payment-service:5107
       - GrpcServices__NotificationUrl=http://notification-service:5109
+      - GrpcServices__WorkforceUrl=http://workforce-service:5110
     depends_on:
       - sqlserver
       - redis
@@ -256,6 +255,39 @@ services:
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__PaymentUrl=http://payment-service:5107
       - GrpcServices__NotificationUrl=http://notification-service:5109
+    depends_on:
+      - sqlserver
+      - redis
+      - parking-service
+    networks:
+      - smartparking-net
+
+  # Shifts, duty positions, schedule, attendance, face enrollment and payroll of lot staff
+  workforce-service:
+    build:
+      context: .
+      dockerfile: src/Services/Workforce/SmartParking.Workforce.API/Dockerfile
+    ports:
+      - "5010:5010"   # REST
+    expose:
+      - "5110"        # gRPC: internal network only
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      - Kestrel__Endpoints__Http__Url=http://+:5010
+      - Kestrel__Endpoints__gRpc__Url=http://+:5110
+      - ConnectionStrings__WorkforceDb=Server=sqlserver;Database=SmartParking_Workforce;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - JwtSettings__Secret=${JWT_SECRET}
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__IdentityUrl=http://identity-service:5101
+      - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
+      - VisionService__ApiKey=${VISION_API_KEY:-}
+      - FaceTemplate__EncryptionKey=${FACE_TEMPLATE_KEY:-}
+      - Attendance__GeofenceEnabled=${ATTENDANCE_GEOFENCE_ENABLED:-false}
+      - DemoData__Enabled=${DEMO_DATA_ENABLED:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - sqlserver
       - redis

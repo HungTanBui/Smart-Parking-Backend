@@ -118,6 +118,9 @@ if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Notification.Test
 dotnet test tests/SmartParking.Booking.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Booking
 if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Booking.Tests! & exit /b %ERRORLEVEL% )
 
+dotnet test tests/SmartParking.Workforce.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Workforce
+if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Workforce.Tests! & exit /b %ERRORLEVEL% )
+
 echo.
 echo [4/4] Ket thuc phien phan tich va gui ket qua len SonarQube...
 %SCANNER_EXE% end /d:sonar.token="%SONAR_TOKEN%"

@@ -47,6 +47,19 @@ internal static class ParkingLotGrpcHelpers
     }
 }
 
+/// <summary>A lot as other services read it over gRPC (GetParkingLotById).</summary>
+/// <param name="ParkingLotId">The lot id.</param>
+/// <param name="Name">The lot name.</param>
+/// <param name="Address">The lot address.</param>
+/// <param name="TotalSlots">Number of slots.</param>
+/// <param name="AvailableSlots">Slots currently available.</param>
+/// <param name="IsActive">Whether the lot is active.</param>
+/// <param name="ManagerUserId">The owning manager; null when none.</param>
+/// <param name="Code">The lot code (Workforce picks the starting positions by it).</param>
+/// <param name="Latitude">Lot latitude.</param>
+/// <param name="Longitude">Lot longitude.</param>
+/// <param name="EntranceLatitude">Entrance latitude (attendance location check); null when not set.</param>
+/// <param name="EntranceLongitude">Entrance longitude; null when not set.</param>
 public sealed record ParkingLotSummaryGrpcDto(
     Guid ParkingLotId,
     string Name,
@@ -54,7 +67,12 @@ public sealed record ParkingLotSummaryGrpcDto(
     int TotalSlots,
     int AvailableSlots,
     bool IsActive,
-    Guid? ManagerUserId);
+    Guid? ManagerUserId,
+    string Code,
+    decimal Latitude,
+    decimal Longitude,
+    decimal? EntranceLatitude,
+    decimal? EntranceLongitude);
 
 public sealed record GetParkingLotSummaryForGrpcQuery(string ParkingLotIdOrCode) : IRequest<ParkingLotSummaryGrpcDto?>;
 
@@ -92,7 +110,12 @@ public sealed class GetParkingLotSummaryForGrpcHandler
             totalSlots,
             availableSlots,
             lot.IsActive,
-            lot.ManagerId);
+            lot.ManagerId,
+            lot.Code,
+            lot.Latitude,
+            lot.Longitude,
+            lot.EntranceLatitude,
+            lot.EntranceLongitude);
     }
 }
 
@@ -333,6 +356,53 @@ public sealed record ActiveStaffAssignmentGrpcItem(
     string LotCode,
     DateTimeOffset AssignedFrom,
     Guid? LotManagerUserId);
+
+/// <summary>The active staff assignments of one lot, for the Workforce service.</summary>
+/// <param name="ParkingLotId">The parking lot id.</param>
+public sealed record ListLotStaffAssignmentsForGrpcQuery(Guid ParkingLotId) : IRequest<List<ActiveStaffAssignmentGrpcItem>>;
+
+/// <summary>Handles <see cref="ListLotStaffAssignmentsForGrpcQuery"/>.</summary>
+public sealed class ListLotStaffAssignmentsForGrpcHandler
+    : IRequestHandler<ListLotStaffAssignmentsForGrpcQuery, List<ActiveStaffAssignmentGrpcItem>>
+{
+    private readonly IStaffAssignmentRepository _staffAssignmentRepository;
+    private readonly IParkingLotRepository _lotRepository;
+
+    /// <summary>
+    /// Creates the handler.
+    /// </summary>
+    /// <param name="staffAssignmentRepository">Staff assignment repository.</param>
+    /// <param name="lotRepository">Parking lot repository.</param>
+    public ListLotStaffAssignmentsForGrpcHandler(
+        IStaffAssignmentRepository staffAssignmentRepository,
+        IParkingLotRepository lotRepository)
+    {
+        _staffAssignmentRepository = staffAssignmentRepository;
+        _lotRepository = lotRepository;
+    }
+
+    /// <summary>
+    /// Lists the staff currently on duty at the lot; empty when the lot does not exist.
+    /// </summary>
+    /// <param name="request">The lot to list.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>One item per active assignment.</returns>
+    public async Task<List<ActiveStaffAssignmentGrpcItem>> Handle(
+        ListLotStaffAssignmentsForGrpcQuery request,
+        CancellationToken cancellationToken)
+    {
+        var lot = await _lotRepository.GetSummaryAsync(request.ParkingLotId, cancellationToken);
+        if (lot == null)
+        {
+            return [];
+        }
+
+        var assignments = await _staffAssignmentRepository.GetActiveAssignmentsByLotIdAsync(lot.Id, cancellationToken);
+        return assignments
+            .Select(a => new ActiveStaffAssignmentGrpcItem(a.Id, a.StaffUserId, lot.Id, lot.Name, lot.Code, a.AssignedFrom, lot.ManagerId))
+            .ToList();
+    }
+}
 
 public sealed record GetActiveStaffAssignmentsForGrpcQuery(
     IReadOnlySet<Guid> StaffUserIds) : IRequest<List<ActiveStaffAssignmentGrpcItem>>;

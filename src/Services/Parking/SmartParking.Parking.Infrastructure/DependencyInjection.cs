@@ -35,16 +35,10 @@ public static class DependencyInjection
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
         services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(GrpcChannel.ForAddress(identityGrpcUrl)));
         services.AddScoped<IStaffDirectory, IdentityStaffDirectory>();
-        // Face check at clock-in/out + face enrollment (vision-service). Templates / photos are AES-GCM encrypted.
-        services.Configure<Face.VisionFaceOptions>(configuration.GetSection(Face.VisionFaceOptions.SectionName));
-        services.Configure<Face.FaceTemplateOptions>(configuration.GetSection(Face.FaceTemplateOptions.SectionName));
-        services.AddSingleton<IFaceTemplateProtector, Face.AesGcmFaceTemplateProtector>();
-        services.AddHttpClient<IVisionFaceClient, Face.VisionFaceClient>(client =>
-            client.Timeout = TimeSpan.FromSeconds(configuration.GetValue<int?>("VisionService:TimeoutSeconds") ?? 10));
-        services.TryAddScoped<IFaceVerifier, Face.VisionFaceVerifier>();
-        // Clock-in/out geofence (300 m around the lot): off unless Attendance:GeofenceEnabled=true
-        services.AddSingleton(new Application.Features.StaffAttendance.AttendanceSettings(
-            configuration.GetValue("Attendance:GeofenceEnabled", false)));
+        // Shifts and attendance live in the Workforce service (internal gRPC, :5110).
+        var workforceGrpcUrl = configuration["GrpcServices:WorkforceUrl"] ?? "http://localhost:5110";
+        services.AddSingleton(_ => new SmartParking.Shared.Grpc.Workforce.WorkforceGrpc.WorkforceGrpcClient(GrpcChannel.ForAddress(workforceGrpcUrl)));
+        services.AddScoped<IWorkforceGateway, Workforce.WorkforceGrpcGateway>();
 
         // Booking notifications go to Notification Service over gRPC (:5109); the channel connects lazily, so startup never waits on it.
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";

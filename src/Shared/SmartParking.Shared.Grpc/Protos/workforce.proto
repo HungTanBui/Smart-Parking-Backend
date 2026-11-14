@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+option csharp_namespace = "SmartParking.Shared.Grpc.Workforce";
+
+package workforce;
+
+// Workforce service (shifts, attendance, payroll), internal port only.
+service WorkforceGrpc {
+  // Called by Parking when a staff member is taken off a lot: removes their shifts at that lot that have not started
+  // and were not clocked into.
+  rpc ReleaseStaffFromLot (ReleaseStaffFromLotRequest) returns (ReleaseStaffFromLotResponse);
+}
+
+message ReleaseStaffFromLotRequest {
+  string staff_user_id = 1;
+  string parking_lot_id = 2;
+}
+
+message ReleaseStaffFromLotResponse {
+  int32 removed_shifts = 1;
+}

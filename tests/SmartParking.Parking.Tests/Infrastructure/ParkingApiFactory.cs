@@ -32,14 +32,9 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
     public RecordingLotStatusNotifier Notifier { get; } = new();
     public FakeStaffDirectory StaffDirectory { get; } = new();
     public FakeTimeProvider Clock { get; } = new();
-    public FakeFaceVerifier FaceVerifier { get; } = new();
-    public FakeVisionFaceClient VisionFace { get; } = new();
 
-    /// <summary>Fixed AES key of the face template protector in tests (base64 of 32 bytes).</summary>
-    public const string FaceTemplateTestKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
-
-    /// <summary>Attendance switches seen by the app; tests that change it must restore it.</summary>
-    public SmartParking.Parking.Application.Features.StaffAttendance.AttendanceSettings Attendance { get; set; } = new(GeofenceEnabled: true);
+    /// <summary>Workforce service stand-in (shifts and attendance live in the Workforce service).</summary>
+    public RecordingWorkforceGateway Workforce { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -53,12 +48,7 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
             services.AddDbContext<ParkingDbContext>(options =>
                 options.UseSqlServer(
                     TestConnectionString,
-                    b => b.MigrationsAssembly(typeof(ParkingDbContext).Assembly.FullName))
-                    .AddInterceptors(new Shifts.ShiftTestData.MissingPositionsInterceptor()));
-
-            // The attendance API tests cover the geofence, so it is on here (off by default); a test may switch it off
-            RemoveAll(services, typeof(SmartParking.Parking.Application.Features.StaffAttendance.AttendanceSettings));
-            services.AddTransient(_ => Attendance);
+                    b => b.MigrationsAssembly(typeof(ParkingDbContext).Assembly.FullName)));
 
             RemoveAll(services, typeof(ISessionValidator));
             services.AddSingleton<ISessionValidator>(Sessions);
@@ -75,17 +65,8 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
             RemoveAll(services, typeof(TimeProvider));
             services.AddSingleton<TimeProvider>(Clock);
 
-            RemoveAll(services, typeof(IFaceVerifier));
-            services.AddSingleton<IFaceVerifier>(FaceVerifier);
-
-            RemoveAll(services, typeof(IVisionFaceClient));
-            services.AddSingleton<IVisionFaceClient>(VisionFace);
-            RemoveAll(services, typeof(IFaceTemplateProtector));
-            services.AddSingleton<IFaceTemplateProtector>(new SmartParking.Parking.Infrastructure.Face.AesGcmFaceTemplateProtector(
-                Microsoft.Extensions.Options.Options.Create(new SmartParking.Parking.Infrastructure.Face.FaceTemplateOptions
-                {
-                    EncryptionKey = FaceTemplateTestKey
-                })));
+            RemoveAll(services, typeof(IWorkforceGateway));
+            services.AddSingleton<IWorkforceGateway>(Workforce);
         });
     }
 

@@ -145,26 +145,17 @@ using (var scope = app.Services.CreateScope())
         logger.LogError(ex, "An error occurred while seeding the parking database.");
     }
 
-    try
-    {
-        await LotPositionSeeder.SeedAsync(context, DateTimeOffset.UtcNow);
-    }
-    catch (Exception ex)
-    {
-        logger.LogError(ex, "An error occurred while seeding the lot positions.");
-    }
-
-    // Demo schedule (demo staff, morning/afternoon/night shifts, roster around the current week): Development only by default.
+    // Demo lot owners and staff on duty (Development by default). The demo schedule itself is seeded by Workforce.
     if (DemoAccounts.IsEnabled(app.Configuration[DemoAccounts.EnabledKey], app.Environment.IsDevelopment()))
     {
         try
         {
-            var added = await DemoScheduleSeeder.SeedAsync(context, DateTimeOffset.UtcNow);
-            logger.LogInformation("Demo schedule seeded: {Count} new shift assignments.", added);
+            var added = await DemoLotStaffSeeder.SeedAsync(context, DateTimeOffset.UtcNow);
+            logger.LogInformation("Demo lot staff seeded: {Count} new staff assignments.", added);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "An error occurred while seeding the demo schedule.");
+            logger.LogError(ex, "An error occurred while seeding the demo lot staff.");
         }
     }
 }

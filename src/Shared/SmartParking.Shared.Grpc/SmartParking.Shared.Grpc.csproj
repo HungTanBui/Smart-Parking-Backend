@@ -25,6 +25,7 @@
     <Protobuf Include="Protos\vehicle.proto" GrpcServices="Both" />
     <Protobuf Include="Protos\payment.proto" GrpcServices="Both" />
     <Protobuf Include="Protos\notification.proto" GrpcServices="Both" />
+    <Protobuf Include="Protos\workforce.proto" GrpcServices="Both" />
   </ItemGroup>
 
 </Project>

@@ -272,6 +272,21 @@ public static class DotEnv
                     if (!string.IsNullOrWhiteSpace(val))
                         Environment.SetEnvironmentVariable("GrpcServices__BookingUrl", val);
                     break;
+                case "WORKFORCE_DB_CONNECTION_STRING":
+                    // Workforce (shifts, attendance, payroll); empty keeps the appsettings.json connection string
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("ConnectionStrings__WorkforceDb", val);
+                    break;
+                case "WORKFORCE_GRPC_URL":
+                    // Where Parking reaches Workforce gRPC (removes future shifts of staff taken off a lot)
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("GrpcServices__WorkforceUrl", val);
+                    break;
+                case "PARKING_GRPC_URL":
+                    // Where Workforce reaches Parking gRPC (lots and lot staff)
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("GrpcServices__ParkingUrl", val);
+                    break;
             }
         }
     }

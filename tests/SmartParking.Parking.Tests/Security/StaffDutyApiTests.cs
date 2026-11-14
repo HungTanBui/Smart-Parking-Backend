@@ -1,25 +1,25 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
-using SmartParking.Parking.Domain.Entities;
-using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Tests.Infrastructure;
-using SmartParking.Parking.Tests.Shifts;
 
 namespace SmartParking.Parking.Tests.Security;
 
 /// <summary>
-/// M31: taking a staff member off a lot also takes them off the lot's upcoming shifts, and a staff member who is no
-/// longer on duty at a lot cannot clock in or out of that lot's shifts.
+/// M31: taking a staff member off a lot also takes them off the lot's upcoming shifts. Shifts live in the Workforce
+/// service now, so Parking's part is to end the assignment and ask Workforce to release the person; the shift removal
+/// itself and the clock-in/out refusal are covered in SmartParking.Workforce.Tests (StaffDutyTests).
 /// </summary>
 [Collection(ParkingApiCollection.Name)]
 public class StaffDutyApiTests : ParkingApiTestBase
 {
-    private const string FaceImage = "data:image/jpeg;base64,AQ==";
-
     public StaffDutyApiTests(ParkingApiFactory factory) : base(factory) { }
 
-    private sealed record Scenario(TestUser Manager, ParkingLotData Lot, TestUser Staff, Shift Shift);
+    private sealed record Scenario(TestUser Manager, ParkingLotData Lot, TestUser Staff);
 
+    /// <summary>
+    /// Creates a manager with a lot and puts a new staff member on duty there.
+    /// </summary>
+    /// <returns>The manager, the lot and the staff member.</returns>
     private async Task<Scenario> StaffOnDutyAsync()
     {
         var manager = NewManager();
@@ -28,108 +28,67 @@ public class StaffDutyApiTests : ParkingApiTestBase
         Factory.StaffDirectory.Add(staff.UserId, $"Nhân viên {Tag()}");
         var assign = await PostAsync<object>($"{ManagerBase}/{lot.Id}/staff", new { staffUserId = staff.UserId }, manager);
         assign.Status.Should().Be(HttpStatusCode.Created, assign.Body);
-
-        var shift = Shift.Create(lot.Id, $"Ca {Tag()}", new TimeOnly(8, 0), new TimeOnly(16, 0), 0, null, DateTimeOffset.UtcNow);
-        await Factory.WithDbAsync(async db =>
-        {
-            db.Shifts.Add(shift);
-            return await db.SaveChangesAsync();
-        });
-        return new Scenario(manager, lot, staff, shift);
+        return new Scenario(manager, lot, staff);
     }
 
-    private async Task<ShiftAssignment> AddShiftAsync(Scenario s, Guid staffUserId, DateOnly workDate)
-    {
-        var assignment = ShiftAssignment.Create(
-            s.Shift, staffUserId, workDate, ShiftTestData.Position(s.Shift), null, s.Manager.UserId, DateTimeOffset.UtcNow);
-        await Factory.WithDbAsync(async db =>
-        {
-            db.ShiftAssignments.Add(assignment);
-            return await db.SaveChangesAsync();
-        });
-        return assignment;
-    }
-
+    /// <summary>
+    /// Takes the scenario's staff member off the lot.
+    /// </summary>
+    /// <param name="s">The scenario.</param>
+    /// <returns>The API result.</returns>
     private Task<ApiResult<object>> UnassignAsync(Scenario s) =>
         DeleteAsync<object>($"{ManagerBase}/{s.Lot.Id}/staff/{s.Staff.UserId}", s.Manager);
 
-    private static DateOnly TodayInVietnam() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+    /// <summary>
+    /// Tells whether the staff member still has an active assignment at the lot.
+    /// </summary>
+    /// <param name="s">The scenario.</param>
+    /// <returns>True when still on duty.</returns>
+    private Task<bool> StillOnDutyAsync(Scenario s) =>
+        Factory.WithDbAsync(db => db.StaffAssignments.AnyAsync(a =>
+            a.StaffUserId == s.Staff.UserId && a.ParkingLotId == s.Lot.Id && a.IsActive));
 
     [Fact]
-    public async Task Unassign_RemovesTheStaffsUpcomingShiftsAtThatLot_AndKeepsTheRest()
+    public async Task Unassign_AsksWorkforceToReleaseTheStaffFromThatLot()
     {
         var s = await StaffOnDutyAsync();
-        var past = await AddShiftAsync(s, s.Staff.UserId, TodayInVietnam().AddDays(-3));
-        var upcoming = await AddShiftAsync(s, s.Staff.UserId, TodayInVietnam().AddDays(3));
-        var later = await AddShiftAsync(s, s.Staff.UserId, TodayInVietnam().AddDays(10));
-        var colleague = Guid.NewGuid();
-        var colleaguesShift = await AddShiftAsync(s, colleague, TodayInVietnam().AddDays(3));
 
         var result = await UnassignAsync(s);
 
         result.Status.Should().Be(HttpStatusCode.NoContent, result.Body);
-        var left = await Factory.WithDbAsync(db => db.ShiftAssignments.Where(a => a.ShiftId == s.Shift.Id).Select(a => a.Id).ToListAsync());
-        left.Should().BeEquivalentTo([past.Id, colleaguesShift.Id]);
-        left.Should().NotContain([upcoming.Id, later.Id]);
+        (await StillOnDutyAsync(s)).Should().BeFalse();
+        Factory.Workforce.Releases.Should().ContainSingle(r => r.StaffUserId == s.Staff.UserId)
+            .Which.LotId.Should().Be(s.Lot.Id);
     }
 
     [Fact]
-    public async Task ClockIn_AfterBeingTakenOffTheLot_Is403()
+    public async Task Unassign_WhenWorkforceIsDown_StillTakesTheStaffOffTheLot()
     {
         var s = await StaffOnDutyAsync();
-        var assignment = await AddShiftAsync(s, s.Staff.UserId, new DateOnly(2026, 11, 4));
-        (await UnassignAsync(s)).Status.Should().Be(HttpStatusCode.NoContent);
-
-        Factory.Clock.Set(assignment.StartsAt);
+        Factory.Workforce.Unavailable = true;
         try
         {
-            var result = await PostAsync<object>(
-                $"/api/v1/staff/shifts/{assignment.Id}/clock-in",
-                new { latitude = 10.772200m, longitude = 106.698800m, faceImages = new[] { FaceImage } },
-                s.Staff);
+            var result = await UnassignAsync(s);
 
-            result.Status.Should().Be(HttpStatusCode.Forbidden, result.Body);
-            result.ErrorCode.Should().Be("STAFF_NOT_ON_DUTY");
-            (await Factory.WithDbAsync(db => db.Attendances.AnyAsync(a => a.ShiftAssignmentId == assignment.Id))).Should().BeFalse();
+            result.Status.Should().Be(HttpStatusCode.NoContent, result.Body);
+            (await StillOnDutyAsync(s)).Should().BeFalse();
+            Factory.Workforce.Releases.Should().NotContain(r => r.StaffUserId == s.Staff.UserId);
         }
         finally
         {
-            Factory.Clock.Reset();
-            Factory.FaceVerifier.Reset();
+            Factory.Workforce.Unavailable = false;
         }
     }
 
     [Fact]
-    public async Task ClockOut_AfterBeingTakenOffTheLot_Is403()
+    public async Task Unassign_SomeoneNotOnTheLot_Is404_AndWorkforceIsNotCalled()
     {
         var s = await StaffOnDutyAsync();
-        var assignment = await AddShiftAsync(s, s.Staff.UserId, new DateOnly(2026, 11, 4));
-        await Factory.WithDbAsync(async db =>
-        {
-            var attendance = Attendance.Create(assignment.Id, assignment.ParkingLotId, assignment.StaffUserId, assignment.StartsAt);
-            attendance.ClockIn(assignment.StartsAt, 10.772200m, 106.698800m, 0, false, FaceCheck.Matched, 0.9);
-            db.Attendances.Add(attendance);
-            return await db.SaveChangesAsync();
-        });
-        (await UnassignAsync(s)).Status.Should().Be(HttpStatusCode.NoContent);
+        var stranger = Guid.NewGuid();
 
-        Factory.Clock.Set(assignment.EndsAt);
-        try
-        {
-            var result = await PostAsync<object>(
-                $"/api/v1/staff/shifts/{assignment.Id}/clock-out",
-                new { latitude = 10.772200m, longitude = 106.698800m, faceImages = new[] { FaceImage } },
-                s.Staff);
+        var result = await DeleteAsync<object>($"{ManagerBase}/{s.Lot.Id}/staff/{stranger}", s.Manager);
 
-            result.Status.Should().Be(HttpStatusCode.Forbidden, result.Body);
-            result.ErrorCode.Should().Be("STAFF_NOT_ON_DUTY");
-            (await Factory.WithDbAsync(db => db.Attendances.Where(a => a.ShiftAssignmentId == assignment.Id)
-                .Select(a => a.ClockOutAt).SingleAsync())).Should().BeNull();
-        }
-        finally
-        {
-            Factory.Clock.Reset();
-            Factory.FaceVerifier.Reset();
-        }
+        result.Status.Should().Be(HttpStatusCode.NotFound, result.Body);
+        Factory.Workforce.Releases.Should().NotContain(r => r.StaffUserId == stranger);
     }
 }

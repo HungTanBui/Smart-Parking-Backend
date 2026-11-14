@@ -1,0 +1,97 @@
+using Grpc.Core;
+using Microsoft.Extensions.Logging;
+using SmartParking.Workforce.Application.Common.Exceptions;
+using SmartParking.Workforce.Application.Features.Shifts;
+using SmartParking.Workforce.Application.Interfaces;
+using SmartParking.Shared.Grpc.Identity;
+
+namespace SmartParking.Workforce.Infrastructure.Identity;
+
+/// <summary>
+/// <see cref="IStaffDirectory"/> backed by the Identity gRPC service (<c>GetUserById</c>). A lot has only a few
+/// staff (one lot per staff member), so one call per id, in parallel, is enough.
+/// </summary>
+public class IdentityStaffDirectory : IStaffDirectory
+{
+    private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(3);
+
+    private readonly IdentityGrpc.IdentityGrpcClient _client;
+    private readonly ILogger<IdentityStaffDirectory> _logger;
+
+    /// <summary>Creates the directory over the shared Identity gRPC client.</summary>
+    public IdentityStaffDirectory(IdentityGrpc.IdentityGrpcClient client, ILogger<IdentityStaffDirectory> logger)
+    {
+        _client = client;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Fetches every id in parallel. NotFound / InvalidArgument only drop that id; any other failure (Identity
+    /// down, timeout) marks the result unavailable so the page can say the names could not be loaded.
+    /// </summary>
+    public async Task<StaffDirectoryResult> GetByIdsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken)
+    {
+        var lookups = await Task.WhenAll(userIds.Distinct().Select(id => LookupAsync(id, cancellationToken)));
+
+        var found = lookups.Where(l => l.Info != null).ToDictionary(l => l.Info!.UserId, l => l.Info!);
+        return new StaffDirectoryResult(found, Available: lookups.All(l => l.Reachable));
+    }
+
+    private async Task<(StaffBasicInfo? Info, bool Reachable)> LookupAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _client.GetUserByIdAsync(
+                new GetUserByIdRequest { UserId = userId.ToString() },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+
+            return (ToInfo(userId, response), true);
+        }
+        catch (RpcException ex) when (ex.StatusCode is StatusCode.NotFound or StatusCode.InvalidArgument)
+        {
+            return (null, true);
+        }
+        catch (RpcException ex)
+        {
+            _logger.LogWarning(ex, "Identity gRPC GetUserById failed for {UserId} ({StatusCode})", userId, ex.StatusCode);
+            return (null, false);
+        }
+    }
+
+    /// <summary>One profile, or null for an unknown id; Identity down is an error here (see the interface).</summary>
+    public async Task<StaffBasicInfo?> FindAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var (info, reachable) = await LookupAsync(userId, cancellationToken);
+        return reachable ? info : throw new ServiceUnavailableException(ShiftMessages.IdentityUnavailable);
+    }
+
+    /// <summary>Active Staff from Identity's <c>ListActiveStaff</c>, sorted by name.</summary>
+    public async Task<IReadOnlyList<StaffBasicInfo>> ListActiveStaffAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _client.ListActiveStaffAsync(
+                new ListActiveStaffRequest(),
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+
+            return response.Staff
+                .Where(s => Guid.TryParse(s.UserId, out _))
+                .Select(s => new StaffBasicInfo(
+                    Guid.Parse(s.UserId), s.FullName, BlankToNull(s.PhoneNumber), IsActive: true, Role: "Staff"))
+                .OrderBy(s => s.FullName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+        catch (RpcException ex)
+        {
+            _logger.LogWarning(ex, "Identity gRPC ListActiveStaff failed ({StatusCode})", ex.StatusCode);
+            throw new ServiceUnavailableException(ShiftMessages.IdentityUnavailable);
+        }
+    }
+
+    private static StaffBasicInfo ToInfo(Guid userId, GetUserByIdResponse response) =>
+        new(userId, response.FullName, BlankToNull(response.PhoneNumber), response.IsActive, response.Role);
+
+    private static string? BlankToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}
