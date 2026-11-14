@@ -11,6 +11,9 @@ public class DemoAccountSeederTests : IDisposable
 {
     private readonly DbContextOptions<IdentityDbContext> _options;
 
+    /// <summary>
+    /// Creates an empty throwaway LocalDB database for one test.
+    /// </summary>
     public DemoAccountSeederTests()
     {
         var connection = $"Server=(localdb)\\MSSQLLocalDB;Database=Test_DemoSeed_{Guid.NewGuid():N};Trusted_Connection=True";
@@ -19,6 +22,9 @@ public class DemoAccountSeederTests : IDisposable
         context.Database.EnsureCreated();
     }
 
+    /// <summary>
+    /// Drops the throwaway database.
+    /// </summary>
     public void Dispose()
     {
         using var context = new IdentityDbContext(_options);
@@ -29,10 +35,25 @@ public class DemoAccountSeederTests : IDisposable
     /// <summary>Hashes as "h:" + password so the test can see which password each account got.</summary>
     private sealed class FakeHasher : IPasswordHasher
     {
+        /// <summary>
+        /// Returns a readable fake hash of the password.
+        /// </summary>
+        /// <param name="password">The plain password.</param>
+        /// <returns>"h:" followed by the password.</returns>
         public string Hash(string password) => "h:" + password;
+        /// <summary>
+        /// Checks a password against a fake hash.
+        /// </summary>
+        /// <param name="password">The plain password.</param>
+        /// <param name="hash">The fake hash.</param>
+        /// <returns>True when the hash belongs to the password.</returns>
         public bool Verify(string password, string hash) => hash == "h:" + password;
     }
 
+    /// <summary>
+    /// Without a shared password only the three lot B accounts are created, each with its own password.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
     [Fact]
     public async Task WithoutSharedPassword_SeedsOnlyTheLotBAccountsWithTheirOwnPasswords()
     {
@@ -48,6 +69,10 @@ public class DemoAccountSeederTests : IDisposable
         users.Should().NotContainKey(DemoAccounts.Manager.Email);
     }
 
+    /// <summary>
+    /// With a shared password all ten accounts are created once, and a second run adds none.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
     [Fact]
     public async Task WithSharedPassword_SeedsEveryAccountOnce()
     {
