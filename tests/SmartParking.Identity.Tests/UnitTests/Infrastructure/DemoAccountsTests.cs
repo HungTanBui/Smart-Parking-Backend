@@ -18,6 +18,12 @@ public class DemoAccountsTests
         DemoAccounts.IsEnabled(configured).Should().Be(expected);
     }
 
+    /// <summary>
+    /// Demo data is on by default in Development, off elsewhere, and an explicit setting always wins.
+    /// </summary>
+    /// <param name="configured">The demo flag setting.</param>
+    /// <param name="isDevelopment">Whether the host runs in Development.</param>
+    /// <param name="expected">The expected result.</param>
     [Theory]
     [InlineData(null, true, true)]
     [InlineData(null, false, false)]
@@ -43,6 +49,9 @@ public class DemoAccountsTests
         DemoAccounts.ResolvePassword(" Configured#1 ").Should().Be("Configured#1");
     }
 
+    /// <summary>
+    /// The lot B accounts are the team logins with their fixed local passwords.
+    /// </summary>
     [Fact]
     public void LotBAccounts_HaveTheTeamLoginsWithFixedPasswords()
     {
@@ -52,6 +61,9 @@ public class DemoAccountsTests
         DemoAccounts.OutdoorStaff.Should().OnlyContain(s => s.Password == "staff123");
     }
 
+    /// <summary>
+    /// The lot C accounts have no password of their own and use the shared one.
+    /// </summary>
     [Fact]
     public void LotCAccounts_StillUseTheSharedPassword()
     {

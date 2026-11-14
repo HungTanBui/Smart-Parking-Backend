@@ -12,9 +12,12 @@ namespace SmartParking.Identity.Persistence.Seed;
 /// </summary>
 public static class DemoAccountSeeder
 {
-    /// <summary>Adds the demo accounts that do not exist yet.</summary>
+    /// <summary>
+    /// Adds the demo accounts that do not exist yet (matched by fixed id or email). An account with its own password
+    /// (the lot B logins) always gets it; the others get the shared demo password, and are skipped when there is none.
+    /// </summary>
     /// <param name="context">The Identity database context.</param>
-    /// <param name="password">Plain password for every demo account.</param>
+    /// <param name="sharedPassword">Plain shared demo password, or null when DEMO_DATA_PASSWORD is not set.</param>
     /// <param name="passwordHasher">Password hashing abstraction.</param>
     /// <returns>The number of accounts created.</returns>
     public static async Task<int> SeedAsync(IdentityDbContext context, string? sharedPassword, IPasswordHasher passwordHasher)
