@@ -291,6 +291,76 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.ToTable("FaceEnrollments", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.LeaveRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<decimal>("Days")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("ToDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParkingLotId", "Status");
+
+                    b.HasIndex("StaffUserId", "FromDate");
+
+                    b.ToTable("LeaveRequests", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.LotPayrollSetting", b =>
+                {
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Region")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WeeklyRestDay")
+                        .HasColumnType("int");
+
+                    b.HasKey("ParkingLotId");
+
+                    b.ToTable("LotPayrollSettings", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.LotPosition", b =>
                 {
                     b.Property<Guid>("Id")
@@ -320,6 +390,497 @@ namespace SmartParking.Workforce.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("LotPositions", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.OvertimeRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ShiftAssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("WorkDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShiftAssignmentId");
+
+                    b.HasIndex("ParkingLotId", "Status");
+
+                    b.HasIndex("StaffUserId", "WorkDate");
+
+                    b.ToTable("OvertimeRequests", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayGrade", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Category")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("MonthlySalary")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("PositionAllowance")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("PayGrades", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayrollPeriod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CalculatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("FinalizedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("FinalizedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MissingProfiles")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("PaidOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RuleSetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("StandardDays")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Year", "Month")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PayrollPeriods_Managers_Month")
+                        .HasFilter("[ParkingLotId] IS NULL");
+
+                    b.HasIndex("ParkingLotId", "Year", "Month")
+                        .IsUnique()
+                        .HasFilter("[ParkingLotId] IS NOT NULL");
+
+                    b.ToTable("PayrollPeriods", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayrollRuleSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<decimal>("DependentDeduction")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("EmployeeHealthRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("EmployeeSocialRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("EmployeeUnemploymentRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("EmployerHealthRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("EmployerSocialRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("EmployerUnemploymentRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("FlatTaxRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("FlatTaxThreshold")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("InsuranceCapMultiplier")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("MealTaxExemptCap")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MinimumHourlyRegion1")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MinimumHourlyRegion2")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MinimumHourlyRegion3")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MinimumHourlyRegion4")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MinimumWageRegion1")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MinimumWageRegion2")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MinimumWageRegion3")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MinimumWageRegion4")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("NightOvertimeExtraRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("NightPremiumRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal>("OvertimeHolidayRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("OvertimeNormalRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("OvertimeRestDayRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("PersonalDeduction")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("ProbationRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("ReferenceWage")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxBracketLimit1")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxBracketLimit2")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxBracketLimit3")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxBracketLimit4")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxRate1")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxRate2")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxRate3")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxRate4")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxRate5")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("UnemploymentCapMultiplier")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("UnionFeeRate")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EffectiveFrom")
+                        .IsUnique();
+
+                    b.ToTable("PayrollRuleSets", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Payslip", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AdjustmentNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal>("Advance")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("AssessableIncome")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Bonus")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ContractType")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Deduction")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("EmployeeInsurance")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("EmployerCost")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("GradeTitle")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal>("Gross")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Net")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("PaidDays")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<Guid>("PayrollPeriodId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("PremiumMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StaffName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Tax")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TaxableIncome")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StaffUserId");
+
+                    b.HasIndex("PayrollPeriodId", "StaffUserId")
+                        .IsUnique();
+
+                    b.ToTable("Payslips", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayslipLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<int>("Group")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("PayslipId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal?>("Rate")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PayslipId");
+
+                    b.ToTable("PayslipLines", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PublicHoliday", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Date")
+                        .IsUnique();
+
+                    b.ToTable("PublicHolidays", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.SalaryProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ContractType")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Dependents")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("EmploymentStartDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("HourlyRate")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("LongTermContract")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("MealAllowance")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid>("PayGradeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("ResponsibilityAllowance")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PayGradeId");
+
+                    b.HasIndex("StaffUserId")
+                        .IsUnique();
+
+                    b.ToTable("SalaryProfiles", (string)null);
                 });
 
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Shift", b =>
@@ -422,6 +983,62 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.ToTable("ShiftAssignments", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.ShiftSwapRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("AnsweredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ColleagueAssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ColleagueId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequesterAssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ColleagueId");
+
+                    b.HasIndex("RequesterId");
+
+                    b.HasIndex("ParkingLotId", "Status");
+
+                    b.ToTable("ShiftSwapRequests", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Attendance", b =>
                 {
                     b.HasOne("SmartParking.Workforce.Domain.Entities.ShiftAssignment", "ShiftAssignment")
@@ -455,6 +1072,35 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.Navigation("ShiftAssignment");
                 });
 
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Payslip", b =>
+                {
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.PayrollPeriod", null)
+                        .WithMany("Payslips")
+                        .HasForeignKey("PayrollPeriodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayslipLine", b =>
+                {
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.Payslip", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("PayslipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.SalaryProfile", b =>
+                {
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.PayGrade", "PayGrade")
+                        .WithMany()
+                        .HasForeignKey("PayGradeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PayGrade");
+                });
+
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.ShiftAssignment", b =>
                 {
                     b.HasOne("SmartParking.Workforce.Domain.Entities.LotPosition", null)
@@ -470,6 +1116,16 @@ namespace SmartParking.Workforce.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayrollPeriod", b =>
+                {
+                    b.Navigation("Payslips");
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Payslip", b =>
+                {
+                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }

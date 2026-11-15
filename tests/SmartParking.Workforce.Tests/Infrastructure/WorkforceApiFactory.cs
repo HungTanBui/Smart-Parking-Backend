@@ -99,7 +99,7 @@ public class WorkforceApiFactory : WebApplicationFactory<Program>, IAsyncLifetim
     }
 
     /// <summary>
-    /// Recreates the test database once per test run.
+    /// Recreates the test database once per test run, with the payroll defaults.
     /// </summary>
     /// <returns>A task that completes when the database is ready.</returns>
     public async Task InitializeAsync()
@@ -116,6 +116,8 @@ public class WorkforceApiFactory : WebApplicationFactory<Program>, IAsyncLifetim
 
         await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync();
+        // The app seeded these at startup, before the database was recreated
+        await SmartParking.Workforce.Persistence.Seed.PayrollSeeder.SeedDefaultsAsync(db, DateTimeOffset.UtcNow);
     }
 
     /// <summary>

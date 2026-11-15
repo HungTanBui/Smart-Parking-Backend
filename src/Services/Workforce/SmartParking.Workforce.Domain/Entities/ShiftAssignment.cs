@@ -96,4 +96,28 @@ public class ShiftAssignment
             CreatedAt = createdAt.ToUniversalTime()
         };
     }
+
+    /// <summary>
+    /// Hands the shift to another staff member (approved shift swap). Only a shift that has not started can move.
+    /// </summary>
+    /// <param name="staffUserId">The new staff member.</param>
+    /// <param name="by">The manager approving it.</param>
+    /// <param name="now">The current time.</param>
+    /// <exception cref="ArgumentException">No staff member given.</exception>
+    /// <exception cref="InvalidOperationException">The shift has already started.</exception>
+    public void Reassign(Guid staffUserId, Guid by, DateTimeOffset now)
+    {
+        if (staffUserId == Guid.Empty)
+        {
+            throw new ArgumentException("Staff user ID is required.", nameof(staffUserId));
+        }
+
+        if (now >= StartsAt)
+        {
+            throw new InvalidOperationException("A shift that has started cannot be handed over.");
+        }
+
+        StaffUserId = staffUserId;
+        AssignedBy = by;
+    }
 }

@@ -24,6 +24,7 @@ public static class DependencyInjection
             cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
         });
         services.AddValidatorsFromAssembly(assembly);
+        services.AddScoped<Features.Payroll.PayrollRunner>();
         return services;
     }
 }

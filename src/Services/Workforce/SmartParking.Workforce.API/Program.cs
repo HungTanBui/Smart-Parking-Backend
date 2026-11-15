@@ -24,7 +24,12 @@ DotEnv.Load();
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers()
-    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.AddUtcIsoDateTimeConverters();
+        // Enums are read by name ("FullTime") or number
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    })
     .ConfigureApiBehaviorOptions(options =>
     {
         // Model binding errors (bad JSON, wrong types) use the same error format as validation errors
@@ -119,6 +124,17 @@ using (var scope = app.Services.CreateScope())
         logger.LogError(ex, "An error occurred while migrating the Workforce database.");
     }
 
+    // Payroll cannot work without statutory rules, a pay scale and the holidays: seeded into empty tables everywhere.
+    try
+    {
+        var added = await PayrollSeeder.SeedDefaultsAsync(context, DateTimeOffset.UtcNow);
+        logger.LogInformation("Payroll defaults seeded: {Count} rows.", added);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "An error occurred while seeding the payroll defaults.");
+    }
+
     // Demo schedule for the demo lots (Development by default; DEMO_DATA_ENABLED=false turns it off).
     if (DemoAccounts.IsEnabled(app.Configuration[DemoAccounts.EnabledKey], app.Environment.IsDevelopment()))
     {
@@ -127,6 +143,8 @@ using (var scope = app.Services.CreateScope())
             var parking = services.GetRequiredService<ParkingLotGrpc.ParkingLotGrpcClient>();
             var added = await DemoScheduleSeeder.SeedAsync(context, code => ResolveLotIdAsync(parking, code), DateTimeOffset.UtcNow);
             logger.LogInformation("Demo schedule seeded: {Count} new shift assignments.", added);
+            var profiles = await PayrollSeeder.SeedDemoProfilesAsync(context, DateTimeOffset.UtcNow);
+            logger.LogInformation("Demo salary profiles seeded: {Count}.", profiles);
         }
         catch (Exception ex)
         {

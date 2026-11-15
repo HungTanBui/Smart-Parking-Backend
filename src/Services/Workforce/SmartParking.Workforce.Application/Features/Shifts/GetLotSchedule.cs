@@ -105,7 +105,8 @@ public sealed class GetLotScheduleHandler : IRequestHandler<GetLotScheduleQuery,
                 now))
             .ToList();
 
-        return new ScheduleDto(ShiftFormat.Date(from), ShiftFormat.Date(to), staff, assignmentDtos);
+        var warnings = SmartParking.Workforce.Domain.Services.ScheduleRules.Check(assignments, from, to).Select(ScheduleWarningDto.From).ToList();
+        return new ScheduleDto(ShiftFormat.Date(from), ShiftFormat.Date(to), staff, assignmentDtos, warnings);
     }
 
     /// <summary>

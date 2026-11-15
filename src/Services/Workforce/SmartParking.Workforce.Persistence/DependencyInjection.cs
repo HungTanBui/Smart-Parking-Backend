@@ -35,6 +35,8 @@ public static class DependencyInjection
         services.AddScoped<IAttendanceChangeLogRepository, AttendanceChangeLogRepository>();
         services.AddScoped<IAttendancePeriodLockRepository, AttendancePeriodLockRepository>();
         services.AddScoped<IFaceEnrollmentRepository, FaceEnrollmentRepository>();
+        services.AddScoped<IPayrollRepository, PayrollRepository>();
+        services.AddScoped<IStaffRequestRepository, StaffRequestRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         return services;
     }

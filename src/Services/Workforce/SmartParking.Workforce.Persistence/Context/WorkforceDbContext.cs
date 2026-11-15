@@ -41,6 +41,36 @@ public class WorkforceDbContext : DbContext
     /// <summary>Face enrollments of staff.</summary>
     public DbSet<FaceEnrollment> FaceEnrollments => Set<FaceEnrollment>();
 
+    /// <summary>Statutory payroll rules, one row per change of law.</summary>
+    public DbSet<PayrollRuleSet> PayrollRuleSets => Set<PayrollRuleSet>();
+
+    /// <summary>The company pay scale.</summary>
+    public DbSet<PayGrade> PayGrades => Set<PayGrade>();
+
+    /// <summary>How each person is paid.</summary>
+    public DbSet<SalaryProfile> SalaryProfiles => Set<SalaryProfile>();
+
+    /// <summary>Minimum-wage region and weekly rest day of each lot.</summary>
+    public DbSet<LotPayrollSetting> LotPayrollSettings => Set<LotPayrollSetting>();
+
+    /// <summary>Paid public holidays.</summary>
+    public DbSet<PublicHoliday> PublicHolidays => Set<PublicHoliday>();
+
+    /// <summary>Monthly payroll periods.</summary>
+    public DbSet<PayrollPeriod> PayrollPeriods => Set<PayrollPeriod>();
+
+    /// <summary>Payslips of the periods.</summary>
+    public DbSet<Payslip> Payslips => Set<Payslip>();
+
+    /// <summary>Overtime requests.</summary>
+    public DbSet<OvertimeRequest> OvertimeRequests => Set<OvertimeRequest>();
+
+    /// <summary>Leave requests.</summary>
+    public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+
+    /// <summary>Shift swap requests.</summary>
+    public DbSet<ShiftSwapRequest> ShiftSwapRequests => Set<ShiftSwapRequest>();
+
     /// <summary>
     /// Stores every DateTime as UTC and marks values read back as UTC so the API always returns "...Z".
     /// </summary>
