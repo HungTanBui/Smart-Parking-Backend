@@ -8,7 +8,21 @@ public record VneidUserInfo(
     string FullName,
     string? PhoneNumber,
     string? Email,
-    string? Birthdate
+    string? Birthdate,
+    IReadOnlyList<VneidVehicle>? Vehicles = null
+);
+
+/// <summary>
+/// A vehicle registered to the citizen, as carried in the VNeID "vehicles" claim.
+/// VehicleType matches the Vehicle service enum names ("Car", "Motorbike"); EngineType its EngineTypes values.
+/// </summary>
+public record VneidVehicle(
+    string LicensePlate,
+    string VehicleType,
+    string EngineType,
+    string Brand,
+    string Model,
+    string Color
 );
 
 public interface IVneidClient

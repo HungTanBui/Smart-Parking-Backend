@@ -57,6 +57,10 @@ public class VneidMockProvider : IVneidMockProvider
         new("079305678901", "Vneid@123", "Đỗ Thị Thu Trang", "Nữ", "0378990011", "2005-10-10")
     ];
 
+    /// <summary>Registered vehicles per citizen ID number (fixed seed, see VneidMockVehicles).</summary>
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<VneidVehicle>> VehiclesByIdNumber =
+        VneidMockVehicles.Generate(Citizens.Select(c => c.IdNumber).ToList());
+
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan OtpLifetime = TimeSpan.FromMinutes(3);
     public static readonly TimeSpan ResendCooldown = TimeSpan.FromMinutes(3);
@@ -294,6 +298,9 @@ public class VneidMockProvider : IVneidMockProvider
             ["birthdate"] = issued.Citizen.Birthdate,
             ["gender"] = issued.Citizen.Gender,
             ["identity_level"] = 2,
+            // JSON array claim; the real VNeID shares vehicle data only with partners that are granted it
+            ["vehicles"] = System.Text.Json.JsonSerializer.SerializeToElement(
+                VehiclesByIdNumber[issued.Citizen.IdNumber], System.Text.Json.JsonSerializerOptions.Web),
             ["nonce"] = issued.Nonce
         };
 
