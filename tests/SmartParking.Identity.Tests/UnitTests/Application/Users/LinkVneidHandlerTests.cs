@@ -1,4 +1,5 @@
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Features.Users.Commands.LinkVneid;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Constants;
@@ -11,13 +12,14 @@ public class LinkVneidHandlerTests
 {
     private readonly Mock<IVneidClient> _clientMock = new();
     private readonly Mock<IUserRepository> _userRepoMock = new();
+    private readonly Mock<IVehicleSyncGateway> _vehicleSyncMock = new();
     private readonly LinkVneidHandler _handler;
     private readonly User _user = User.Create("me@gmail.com", "hash", "Me", null, Roles.UserId);
     private LinkVneidCommand Command => new(_user.UserId, "code", "verifier", "http://app/cb", "nonce");
 
     public LinkVneidHandlerTests()
     {
-        _handler = new LinkVneidHandler(_clientMock.Object, _userRepoMock.Object);
+        _handler = new LinkVneidHandler(_clientMock.Object, _userRepoMock.Object, _vehicleSyncMock.Object);
         _userRepoMock.Setup(r => r.GetByIdAsync(_user.UserId, It.IsAny<CancellationToken>())).ReturnsAsync(_user);
     }
 
@@ -39,6 +41,21 @@ public class LinkVneidHandlerTests
         _user.IsVneidVerified.Should().BeTrue();
         _user.PhoneNumber.Should().Be("0911");
         _userRepoMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenLinkingCitizenWithVehicles_ShouldSyncThemToTheAccount()
+    {
+        // Arrange
+        IReadOnlyList<VneidVehicle> cars = [new("51K-123.45", "Car", "ev", "VinFast", "VF 8", "Trắng")];
+        _clientMock.Setup(c => c.ExchangeCodeAsync("code", "verifier", "http://app/cb", "nonce", It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(new VneidUserInfo("sub-free", "Me", "0911", null, null, cars));
+
+        // Act
+        await _handler.Handle(Command, CancellationToken.None);
+
+        // Assert
+        _vehicleSyncMock.Verify(v => v.SyncVneidVehiclesAsync(_user.UserId, cars, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

@@ -1,4 +1,6 @@
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
+using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Features.Auth.Commands.Login;
 using SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin;
 using SmartParking.Identity.Application.Interfaces.Auth;
@@ -23,6 +25,7 @@ public class VneidLoginHandlerTests
     private readonly Mock<IAuthTokenIssuer> _tokenIssuerMock = new();
     private readonly Mock<IEmailService> _emailMock = new();
     private readonly Mock<IUserSessionService> _sessionMock = new();
+    private readonly Mock<IVehicleSyncGateway> _vehicleSyncMock = new();
     private readonly ManualTime _time = new();
     private readonly VneidLoginHandler _handler;
     private readonly LoginResult _issued = new("acc", "ref", "Bearer", 3600, new UserDto(Guid.NewGuid(), "x@gmail.com", "X", Roles.User));
@@ -30,11 +33,13 @@ public class VneidLoginHandlerTests
 
     private static readonly VneidLoginCommand CodeCommand = new("code-1", "verifier", "http://app/cb", "nonce-1");
     private static readonly VneidUserInfo Citizen = new("sub-1", "Trần Thị Bình", "0987654321", null, "2000-08-21");
+    private static readonly IReadOnlyList<VneidVehicle> Cars = [new("51K-123.45", "Car", "ev", "VinFast", "VF 8", "Trắng")];
+    private static readonly VneidUserInfo CitizenWithCars = Citizen with { Vehicles = Cars };
 
     public VneidLoginHandlerTests()
     {
         _handler = new VneidLoginHandler(_clientMock.Object, _storeMock.Object, _userRepoMock.Object,
-            _tokenIssuerMock.Object, _emailMock.Object, _sessionMock.Object, _time);
+            _tokenIssuerMock.Object, _emailMock.Object, _sessionMock.Object, _time, _vehicleSyncMock.Object);
         _tokenIssuerMock.Setup(t => t.IssueAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                         .ReturnsAsync(_issued);
         _storeMock.Setup(s => s.TryStartCooldownAsync("t-1", VneidLoginHandler.EmailCodeResendCooldown, It.IsAny<CancellationToken>()))
@@ -81,6 +86,69 @@ public class VneidLoginHandlerTests
         result.Login.Should().Be(_issued);
         result.RequiresEmail.Should().BeFalse();
         _storeMock.Verify(s => s.CreateAsync(It.IsAny<VneidUserInfo>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenLinkedCitizenHasVehicles_ShouldSyncThemToThatUserAndIssueToken()
+    {
+        // Arrange
+        var user = User.CreateFromVneid("a@gmail.com", "An", "0912", "sub-1", Roles.UserId, emailVerified: true);
+        VneidReturns(CitizenWithCars);
+        _userRepoMock.Setup(r => r.GetByVneidSubjectAsync("sub-1", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+
+        // Act
+        var result = await _handler.Handle(CodeCommand, CancellationToken.None);
+
+        // Assert
+        result.Login.Should().Be(_issued);
+        _vehicleSyncMock.Verify(v => v.SyncVneidVehiclesAsync(user.UserId, Cars, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenLinkedCitizenHasNoVehicles_ShouldNotCallVehicleService()
+    {
+        // Arrange
+        var user = User.CreateFromVneid("a@gmail.com", "An", "0912", "sub-1", Roles.UserId, emailVerified: true);
+        VneidReturns(Citizen with { Vehicles = [] });
+        _userRepoMock.Setup(r => r.GetByVneidSubjectAsync("sub-1", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+
+        // Act
+        var result = await _handler.Handle(CodeCommand, CancellationToken.None);
+
+        // Assert
+        result.Login.Should().Be(_issued);
+        _vehicleSyncMock.Verify(v => v.SyncVneidVehiclesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<VneidVehicle>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenLinkedCitizenIsDeactivated_ShouldNotSyncVehicles()
+    {
+        // Arrange
+        var user = User.CreateFromVneid("a@gmail.com", "An", "0912", "sub-1", Roles.UserId, emailVerified: true);
+        user.Deactivate();
+        VneidReturns(CitizenWithCars);
+        _userRepoMock.Setup(r => r.GetByVneidSubjectAsync("sub-1", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+
+        // Act
+        var act = () => _handler.Handle(CodeCommand, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<ForbiddenException>();
+        _vehicleSyncMock.Verify(v => v.SyncVneidVehiclesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<VneidVehicle>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_NewCitizenWithVehicles_ShouldSyncAfterEmailIsProven()
+    {
+        // Arrange: the vehicles travel inside the pending ticket
+        PendingIs(CodeSentTo("binh@gmail.com") with { Info = CitizenWithCars });
+
+        // Act
+        var result = await _handler.Handle(Ticket("binh@gmail.com", "123456"), CancellationToken.None);
+
+        // Assert
+        result.Login.Should().Be(_issued);
+        _vehicleSyncMock.Verify(v => v.SyncVneidVehiclesAsync(It.IsAny<Guid>(), Cars, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
