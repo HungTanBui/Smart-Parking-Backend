@@ -12,7 +12,6 @@ public static class PayrollMessages
     public const string HolidayExistsCode = "HOLIDAY_EXISTS";
     public const string HolidayNotFoundCode = "HOLIDAY_NOT_FOUND";
     public const string StaffNotOnLotCode = "STAFF_NOT_ON_LOT";
-    public const string ProfileNotFoundCode = "SALARY_PROFILE_NOT_FOUND";
     public const string PeriodExistsCode = "PAYROLL_PERIOD_EXISTS";
     public const string PeriodNotFoundCode = "PAYROLL_PERIOD_NOT_FOUND";
     public const string PeriodNotLockedCode = "PAYROLL_ATTENDANCE_NOT_LOCKED";
@@ -43,7 +42,6 @@ public static class PayrollMessages
     public const string HolidayExists = "Ngày này đã là ngày lễ.";
     public const string HolidayNotFound = "Không tìm thấy ngày lễ.";
     public const string StaffNotOnLot = "Nhân viên này không trực ở bãi của bạn.";
-    public const string ProfileNotFound = "Người này chưa có hồ sơ lương.";
     public const string PeriodExists = "Tháng này đã có bảng lương.";
     public const string PeriodNotFound = "Không tìm thấy bảng lương.";
     public const string PeriodNotLocked = "Cần chốt kỳ công của cả tháng trước khi tính lương.";

@@ -145,6 +145,20 @@ using (var scope = app.Services.CreateScope())
             logger.LogInformation("Demo schedule seeded: {Count} new shift assignments.", added);
             var profiles = await PayrollSeeder.SeedDemoProfilesAsync(context, DateTimeOffset.UtcNow);
             logger.LogInformation("Demo salary profiles seeded: {Count}.", profiles);
+            var history = await DemoRequestsSeeder.SeedAsync(context, code => ResolveLotIdAsync(parking, code), DateTimeOffset.UtcNow);
+            logger.LogInformation("Demo attendance history and requests seeded: {Count} shifts.", history);
+            var demoLots = new List<(Guid, Guid)>();
+            foreach (var (code, manager) in new[] { (DemoScheduleSeeder.UndergroundLotCode, DemoAccounts.Manager.UserId), (DemoScheduleSeeder.OutdoorLotCode, DemoAccounts.OutdoorManager.UserId) })
+            {
+                if (await ResolveLotIdAsync(parking, code) is { } lotId)
+                {
+                    demoLots.Add((lotId, manager));
+                }
+            }
+
+            var periods = await SmartParking.Workforce.API.Seed.DemoPayrollSeeder.SeedAsync(
+                services.GetRequiredService<MediatR.ISender>(), demoLots, DateTimeOffset.UtcNow);
+            logger.LogInformation("Demo payroll periods seeded: {Count}.", periods);
         }
         catch (Exception ex)
         {

@@ -699,7 +699,6 @@ namespace SmartParking.Workforce.Persistence.Migrations
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Payslip", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("AdjustmentNote")
@@ -774,7 +773,6 @@ namespace SmartParking.Workforce.Persistence.Migrations
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayslipLine", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal>("Amount")

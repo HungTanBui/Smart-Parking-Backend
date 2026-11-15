@@ -60,8 +60,8 @@ public sealed record PayrollWork(
 /// </remarks>
 public static class PayrollCalculator
 {
-    private const decimal HoursPerDay = 8m;
-    private const decimal DeductionShareCap = 0.30m;
+    private const int HoursPerDay = 8;
+    private const int DeductionCapPercent = 30;
 
     /// <summary>
     /// Computes the payslip.
@@ -227,7 +227,7 @@ public static class PayrollCalculator
         }
 
         // 7. Advance and damage deduction
-        var maxDeduction = Round(DeductionShareCap * Math.Max(0, gross - employeeInsurance - tax));
+        var maxDeduction = Round(DeductionCapPercent / 100m * Math.Max(0, gross - employeeInsurance - tax));
         if (adjustment.Advance > 0)
         {
             lines.Add(Deduction("ADVANCE", "Tạm ứng lương", null, null, Round(adjustment.Advance)));

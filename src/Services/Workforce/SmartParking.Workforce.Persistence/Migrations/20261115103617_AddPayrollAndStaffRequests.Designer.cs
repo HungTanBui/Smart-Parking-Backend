@@ -12,7 +12,7 @@ using SmartParking.Workforce.Persistence.Context;
 namespace SmartParking.Workforce.Persistence.Migrations
 {
     [DbContext(typeof(WorkforceDbContext))]
-    [Migration("20261115102315_AddPayrollAndStaffRequests")]
+    [Migration("20261115103617_AddPayrollAndStaffRequests")]
     partial class AddPayrollAndStaffRequests
     {
         /// <inheritdoc />
@@ -702,7 +702,6 @@ namespace SmartParking.Workforce.Persistence.Migrations
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Payslip", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("AdjustmentNote")
@@ -777,7 +776,6 @@ namespace SmartParking.Workforce.Persistence.Migrations
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayslipLine", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal>("Amount")

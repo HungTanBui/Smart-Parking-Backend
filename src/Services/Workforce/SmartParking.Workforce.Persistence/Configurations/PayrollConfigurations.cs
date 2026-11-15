@@ -128,6 +128,8 @@ public class PayslipConfiguration : IEntityTypeConfiguration<Payslip>
     {
         builder.ToTable("Payslips");
         builder.HasKey(x => x.Id);
+        // Ids are set by the domain; a recalculation adds new payslips to a tracked period, which EF Core must insert
+        builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Ignore(x => x.Adjustments);
         builder.Property(x => x.StaffName).HasMaxLength(200);
         builder.Property(x => x.GradeTitle).HasMaxLength(PayGrade.TitleMaxLength);
@@ -159,6 +161,7 @@ public class PayslipLineConfiguration : IEntityTypeConfiguration<PayslipLine>
     {
         builder.ToTable("PayslipLines");
         builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.Code).HasMaxLength(40).IsRequired();
         builder.Property(x => x.Label).HasMaxLength(200).IsRequired();
         builder.Property(x => x.Quantity).HasColumnType(PayrollColumns.Quantity);
