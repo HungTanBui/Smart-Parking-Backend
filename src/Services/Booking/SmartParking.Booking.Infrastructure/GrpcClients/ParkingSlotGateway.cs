@@ -204,16 +204,8 @@ public class ParkingSlotGateway : IParkingSlotGateway
                 OvernightFee: response.OvernightFeeVnd >= 0 ? response.OvernightFeeVnd : 50_000,
                 OvernightStart: ParseTime(response.OvernightStart, new TimeOnly(22, 0)),
                 OvernightEnd: ParseTime(response.OvernightEnd, new TimeOnly(6, 0)),
-                MonthlyFee: 1_600_000,
-                MaxDynamicMultiplier: (decimal)(response.MaxDynamicMultiplier > 0 ? response.MaxDynamicMultiplier : 1.5),
-                PeakStart: new TimeOnly(7, 0),
-                PeakEnd: new TimeOnly(9, 0),
-                OccupancyThresholdPercent: 85,
-                SecondPeakStart: new TimeOnly(17, 0),
-                SecondPeakEnd: new TimeOnly(19, 0),
-                PeakWeekdaysOnly: true,
-                PeakMultiplier: 1.2m,
-                OccupancyMultiplier: 1.3m);
+                // Dynamic pricing is decided by Parking at check-in (a booked slot keeps x1.0), so a booking needs none of it
+                MonthlyFee: 1_600_000);
         }
         catch (RpcException ex)
         {

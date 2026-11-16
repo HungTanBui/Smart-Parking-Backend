@@ -51,6 +51,10 @@ public class ParkingLotPricingController : ApiControllerBase
         Ok(ApiResponse<IReadOnlyList<PricingPolicyDto>>.Ok(await Sender.Send(new GetPricingHistoryQuery(lotId), cancellationToken)));
 
     /// <summary>Tạo phiên bản bảng giá mới (quản lý bãi). effectiveFrom bỏ trống = áp dụng ngay; cho phép tương lai, không cho quá khứ.</summary>
+    /// <param name="lotId">Lot whose tariff changes.</param>
+    /// <param name="request">New values; fields left out keep the current ones, peakWindows replaces the weekly schedule.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created version (200), or 400 when invalid, overlapping or unchanged.</returns>
     [HttpPut]
     [ProducesResponseType(typeof(ApiResponse<PricingPolicyDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Update(Guid lotId, [FromBody] DTOs.UpdatePricingRequest request, CancellationToken cancellationToken)
@@ -78,7 +82,8 @@ public class ParkingLotPricingController : ApiControllerBase
             request.SecondPeakEnd,
             request.PeakWeekdaysOnly,
             request.PeakMultiplier,
-            request.OccupancyMultiplier), cancellationToken);
+            request.OccupancyMultiplier,
+            request.PeakWindows?.Select(w => new PeakWindowInput(w.Start, w.End, w.Days, w.Multiplier)).ToList()), cancellationToken);
         return Ok(ApiResponse<PricingPolicyDto>.Ok(result, PricingMessages.PricingUpdated));
     }
 }
