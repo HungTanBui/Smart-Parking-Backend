@@ -203,9 +203,15 @@ services:
       - GrpcServices__BookingUrl=http://booking-service:5108
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__IdentityUrl=http://identity-service:5101
+      # Payment publishes payment events that Booking consumes; both must share one broker or the events are lost.
+      - MessageBroker__Provider=${MESSAGE_BROKER_PROVIDER:-RabbitMQ}
+      - MessageBroker__Host=rabbitmq
+      - MessageBroker__Username=${RABBITMQ_USER:-smartparking}
+      - MessageBroker__Password=${RABBITMQ_PASSWORD:-smartparking_dev}
     depends_on:
       - sqlserver
       - redis
+      - rabbitmq
     networks:
       - smartparking-net
 
@@ -256,10 +262,16 @@ services:
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__PaymentUrl=http://payment-service:5107
       - GrpcServices__NotificationUrl=http://notification-service:5109
+      # Payment publishes payment events that Booking consumes; both must share one broker or the events are lost.
+      - MessageBroker__Provider=${MESSAGE_BROKER_PROVIDER:-RabbitMQ}
+      - MessageBroker__Host=rabbitmq
+      - MessageBroker__Username=${RABBITMQ_USER:-smartparking}
+      - MessageBroker__Password=${RABBITMQ_PASSWORD:-smartparking_dev}
     depends_on:
       - sqlserver
       - redis
       - parking-service
+      - rabbitmq
     networks:
       - smartparking-net
 
@@ -287,6 +299,24 @@ services:
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
     ports:
       - "127.0.0.1:6379:6379"
+    networks:
+      - smartparking-net
+
+  # ============ RABBITMQ ============
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      # The built-in guest user only accepts loopback connections, so other containers need their own user.
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-smartparking}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-smartparking_dev}
+    ports:
+      - "127.0.0.1:5672:5672"     # AMQP, loopback only
+      - "127.0.0.1:15672:15672"   # management UI, loopback only
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - smartparking-net
 
