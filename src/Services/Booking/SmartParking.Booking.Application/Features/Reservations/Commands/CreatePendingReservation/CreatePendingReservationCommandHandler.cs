@@ -65,6 +65,9 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             request = request with { EndTime = request.StartTime.AddMonths(1) };
         }
 
+        var now = DateTime.UtcNow;
+        var startsSoon = request.StartTime <= now.AddMinutes(15);
+
         // 2. Resolve bookable slot
         BookableSlotInfo slot;
         if (request.SlotId.HasValue)
@@ -75,7 +78,16 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
                 throw new NotFoundException(ErrorCodes.MSG_SLOT_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
             }
 
-            if (!slotInfo.IsBookable || !slotInfo.IsActive)
+            // Always block inactive, wrong-lot, or maintenance/unavailable slots.
+            // For immediate bookings (<= 15m), also require live physical availability (IsBookable).
+            // For future bookings (> 15m), allow booking a currently Occupied/Reserved slot as long as its reservation windows do not overlap.
+            var isUnavailablePermanently =
+                slotInfo.SlotId == Guid.Empty ||
+                !slotInfo.IsActive ||
+                string.Equals(slotInfo.CurrentStatus, "Maintenance", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(slotInfo.CurrentStatus, "Unavailable", StringComparison.OrdinalIgnoreCase);
+
+            if (isUnavailablePermanently || (startsSoon && !slotInfo.IsBookable))
             {
                 throw new BusinessRuleException(
                     string.IsNullOrWhiteSpace(slotInfo.Reason) ? ErrorCodes.MSG_SLOT_NOT_AVAILABLE : slotInfo.Reason,
@@ -88,9 +100,6 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         {
             slot = await PickFreeSlotAsync(request, cancellationToken);
         }
-
-        var now = DateTime.UtcNow;
-        var startsSoon = request.StartTime <= now.AddMinutes(15);
 
         // If the booking starts soon, verify slot is currently available
         if (startsSoon && !string.Equals(slot.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase))

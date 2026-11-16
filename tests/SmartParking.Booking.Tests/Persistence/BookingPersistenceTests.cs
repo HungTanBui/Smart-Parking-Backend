@@ -87,6 +87,19 @@ public class BookingPersistenceTests : IAsyncLifetime
             var busySlots = await repo.GetBusySlotIdsAsync(lotId, start.AddMinutes(10), end.AddMinutes(-10));
             busySlots.Should().Contain(slotId);
 
+            // 6b. GetActiveIntervalsByLotAsync
+            var intervals = await repo.GetActiveIntervalsByLotAsync(lotId, start.AddHours(-1), end.AddHours(1));
+            intervals.Should().ContainSingle(i => i.SlotCode == "A-01" && i.StartTime == start && i.EndTime == end);
+
+            var filteredSlotIntervals = await repo.GetActiveIntervalsByLotAsync(lotId, start.AddHours(-1), end.AddHours(1), "a-01");
+            filteredSlotIntervals.Should().HaveCount(1);
+
+            var nonMatchingSlotIntervals = await repo.GetActiveIntervalsByLotAsync(lotId, start.AddHours(-1), end.AddHours(1), "Z-99");
+            nonMatchingSlotIntervals.Should().BeEmpty();
+
+            var nonOverlappingWindow = await repo.GetActiveIntervalsByLotAsync(lotId, end.AddHours(1), end.AddHours(2));
+            nonOverlappingWindow.Should().BeEmpty();
+
             // 7. HasActiveReservationForPlateAsync
             (await repo.HasActiveReservationForPlateAsync("51F-12345", DateTime.UtcNow)).Should().BeTrue();
             (await repo.HasActiveReservationForPlateAsync("51F12345", DateTime.UtcNow)).Should().BeTrue();

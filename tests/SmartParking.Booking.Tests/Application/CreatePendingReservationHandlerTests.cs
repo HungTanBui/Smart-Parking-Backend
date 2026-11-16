@@ -204,4 +204,44 @@ public class CreatePendingReservationHandlerTests
             g => g.HoldSlotAsync(slotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), userId, "51A-12345", It.IsAny<CancellationToken>()),
             Times.Once);
     }
+
+    [Fact]
+    public async Task Handle_WhenFutureBookingOnCurrentlyOccupiedSlotWithoutOverlap_ShouldSucceedWithoutPhysicalHold()
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var slotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+
+        _reservationRepoMock
+            .Setup(r => r.HasActivePendingReservationAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        _slotGatewayMock
+            .Setup(g => g.GetBookableSlotAsync(slotId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookableSlotInfo(
+                slotId, "A-01", floorId, 1, zoneId, "Zone A", "car4", "Occupied", lotId, "Bãi A", true, false, "Ô đỗ hiện không ở trạng thái sẵn sàng."));
+
+        _reservationRepoMock
+            .Setup(r => r.HasOverlappingReservationAsync(slotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        _slotGatewayMock
+            .Setup(g => g.GetLotPricingAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PricingTerms.Default);
+
+        var cmd = new CreatePendingReservationCommand(
+            userId, lotId, slotId, "51A-12345", "car4",
+            DateTime.UtcNow.AddHours(3), DateTime.UtcNow.AddHours(5));
+
+        var result = await _handler.Handle(cmd, CancellationToken.None);
+
+        result.Should().NotBeNull();
+        result.Status.Should().Be("Pending");
+        result.SlotCode.Should().Be("A-01");
+        _slotGatewayMock.Verify(
+            g => g.HoldSlotAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
 }

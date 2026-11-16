@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,7 @@ using SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReserv
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationById;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotAvailability;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotSchedules;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Shared.Contracts.Responses;
 
@@ -94,17 +96,18 @@ public class ReservationsController : ApiControllerBase
 
     /// <summary>
     /// Lists slots of a lot that can be reserved for the given time window [startTime, endTime) (UTC).
+    /// Returns a slim, unwrapped JSON array containing only valuable slot availability metadata.
     /// </summary>
-    /// <param name="lotId">Parking lot ID.</param>
-    /// <param name="startTime">Start time (UTC).</param>
-    /// <param name="endTime">End time (UTC).</param>
-    /// <param name="floor">Optional floor filter.</param>
+    /// <param name="lotId">Parking lot identifier.</param>
+    /// <param name="startTime">Requested window start time (UTC).</param>
+    /// <param name="endTime">Requested window end time (UTC).</param>
+    /// <param name="floor">Optional zero-based floor filter.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Bookable slots.</returns>
+    /// <returns>Unwrapped array of <see cref="BookableSlotDto"/> or a simple validation message on 400 Bad Request.</returns>
     [HttpGet("availability")]
-    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<BookableSlotDto>>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(IReadOnlyList<BookableSlotDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetAvailability(
         [FromQuery] Guid lotId,
         [FromQuery] DateTime startTime,
@@ -112,10 +115,85 @@ public class ReservationsController : ApiControllerBase
         [FromQuery] int? floor,
         CancellationToken cancellationToken)
     {
-        var result = await _sender.Send(
-            new GetSlotAvailabilityQuery(lotId, startTime.ToUniversalTime(), endTime.ToUniversalTime(), floor), cancellationToken);
+        if (lotId == Guid.Empty)
+        {
+            return BadRequest(new { message = "ID bãi đỗ xe không được để trống." });
+        }
 
-        return Ok(ApiResponse<IReadOnlyList<BookableSlotDto>>.Ok(result));
+        var startUtc = startTime.ToUniversalTime();
+        var endUtc = endTime.ToUniversalTime();
+        if (endUtc <= startUtc)
+        {
+            return BadRequest(new { message = "Thời gian kết thúc phải lớn hơn thời gian bắt đầu." });
+        }
+
+        try
+        {
+            var result = await _sender.Send(
+                new GetSlotAvailabilityQuery(lotId, startUtc, endUtc, floor), cancellationToken);
+
+            // Return direct unwrapped JSON array without envelope overhead
+            return Ok(result);
+        }
+        catch (ValidationException ex)
+        {
+            var message = ex.Errors.FirstOrDefault()?.ErrorMessage ?? ErrorCodes.MSG_VALIDATION_FAILED;
+            return BadRequest(new { message });
+        }
+    }
+
+    /// <summary>
+    /// Lists active booked time intervals for parking slots within [from, to) (UTC).
+    /// Accessible publicly so drivers browsing the map can inspect when slots are reserved.
+    /// Returns a slim, unwrapped JSON array containing only slotCode, startTime, and endTime.
+    /// </summary>
+    /// <param name="lotId">Parking lot identifier.</param>
+    /// <param name="from">Query window start time (UTC).</param>
+    /// <param name="to">Query window end time (UTC).</param>
+    /// <param name="slotCode">Optional slot code filter.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Unwrapped array of <see cref="SlotBookedIntervalDto"/> or a simple validation message on 400 Bad Request.</returns>
+    [HttpGet("schedules")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(IReadOnlyList<SlotBookedIntervalDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> GetSlotSchedules(
+        [FromQuery] Guid lotId,
+        [FromQuery] DateTime from,
+        [FromQuery] DateTime to,
+        [FromQuery] string? slotCode,
+        CancellationToken cancellationToken)
+    {
+        if (lotId == Guid.Empty)
+        {
+            return BadRequest(new { message = "ID bãi đỗ xe không được để trống." });
+        }
+
+        var fromUtc = from.ToUniversalTime();
+        var toUtc = to.ToUniversalTime();
+        if (toUtc <= fromUtc)
+        {
+            return BadRequest(new { message = "Thời gian kết thúc phải lớn hơn thời gian bắt đầu." });
+        }
+
+        if ((toUtc - fromUtc).TotalDays > 31)
+        {
+            return BadRequest(new { message = "Khoảng thời gian tra cứu lịch đặt chỗ tối đa là 31 ngày." });
+        }
+
+        try
+        {
+            var result = await _sender.Send(
+                new GetSlotSchedulesQuery(lotId, fromUtc, toUtc, slotCode), cancellationToken);
+
+            // Return direct unwrapped JSON array without envelope overhead
+            return Ok(result);
+        }
+        catch (ValidationException ex)
+        {
+            var message = ex.Errors.FirstOrDefault()?.ErrorMessage ?? ErrorCodes.MSG_VALIDATION_FAILED;
+            return BadRequest(new { message });
+        }
     }
 
     /// <summary>

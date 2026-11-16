@@ -98,15 +98,28 @@ public sealed record ReservationQuoteDto(
     long HourlyRate);
 
 /// <summary>
-/// Lightweight slot DTO returned by availability queries.
+/// Minimal slot DTO containing only valuable availability metadata returned to clients.
 /// </summary>
+/// <param name="Id">Unique slot identifier.</param>
+/// <param name="SlotCode">Human-readable slot code (e.g., G-A01, A01).</param>
+/// <param name="FloorNumber">Zero-based floor index (0 = Ground/Outdoor/B1, 1+ = other levels).</param>
+/// <param name="ZoneName">Parking zone name.</param>
+/// <param name="SlotType">Compatible slot type (e.g., Standard, EV).</param>
 public sealed record BookableSlotDto(
     Guid Id,
     string SlotCode,
-    Guid FloorId,
     int FloorNumber,
-    Guid ZoneId,
     string ZoneName,
-    string SlotType,
-    string Status,
-    bool IsActive);
+    string SlotType);
+
+/// <summary>
+/// Minimal privacy-safe DTO representing an already booked time interval for a parking slot.
+/// Excludes user PII, license plates, and redundant internal metadata.
+/// </summary>
+/// <param name="SlotCode">Human-readable slot code (e.g., G-A01, A01).</param>
+/// <param name="StartTime">Booked window start time (UTC).</param>
+/// <param name="EndTime">Booked window end time (UTC).</param>
+public sealed record SlotBookedIntervalDto(
+    string SlotCode,
+    DateTime StartTime,
+    DateTime EndTime);
