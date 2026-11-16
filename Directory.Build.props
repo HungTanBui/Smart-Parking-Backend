@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Run the IDE code-style rules set in .editorconfig during dotnet build, so unused code fails the build and CI. -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+</Project>
