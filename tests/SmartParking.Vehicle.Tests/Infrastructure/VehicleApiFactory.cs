@@ -45,6 +45,8 @@ public class VehicleApiFactory : WebApplicationFactory<VehiclesController>, IAsy
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        // Own signing key: do not depend on a .env file or on another test having loaded one first.
+        builder.UseSetting("JwtSettings:Secret", "vehicle-tests-signing-key-not-a-real-secret-0123456789");
 
         builder.ConfigureTestServices(services =>
         {
