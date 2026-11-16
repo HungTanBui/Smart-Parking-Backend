@@ -1,0 +1,40 @@
+# GitLab CI/CD – smart-parking-backend
+# Stack  : .NET 10 microservices (SmartParkingSystem.slnx)
+# Stages : build
+# Trigger: push lên main/develop + Merge Request
+#
+# Luật code thừa trong .editorconfig chỉ là warning khi build ở máy (không chặn chạy/debug).
+# Trên CI, WarningsAsErrors biến đúng các warning đó thành lỗi => MR còn code thừa sẽ đỏ, không merge được.
+#
+# TODO: chạy dotnet test trên CI. Các project test đang dùng SQL Server LocalDB (chỉ có trên Windows),
+#       cần thêm service SQL Server và đọc connection string từ biến môi trường trước khi bật job test.
+
+default:
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  cache:
+    key:
+      files:
+        - Directory.Packages.props
+    paths:
+      - .nuget/
+
+variables:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+  DOTNET_NOLOGO: "true"
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget"
+
+stages:
+  - build
+
+# ── Build (Release, luật code thừa = error) ──────────────────────
+build:
+  stage: build
+  script:
+    - echo "==> Restore"
+    - dotnet restore SmartParkingSystem.slnx
+    - echo "==> Build Release (unused code fails the build)"
+    - dotnet build SmartParkingSystem.slnx -c Release --no-restore -p:WarningsAsErrors="IDE0051%3BIDE0052%3BIDE0060%3BCS0168%3BCS0219%3BCS8321"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH =~ /^develop$/'
