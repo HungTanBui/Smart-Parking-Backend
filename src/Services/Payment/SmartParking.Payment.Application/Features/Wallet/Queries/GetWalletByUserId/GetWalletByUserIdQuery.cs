@@ -1,7 +1,5 @@
 using MediatR;
-using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.DTOs;
-using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Interfaces;
 
 namespace SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletByUserId;
@@ -18,16 +16,13 @@ public class GetWalletByUserIdHandler : IRequestHandler<GetWalletByUserIdQuery, 
 {
     private readonly IWalletRepository _walletRepository;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IPinHasher _pinHasher;
 
     public GetWalletByUserIdHandler(
         IWalletRepository walletRepository,
-        IUnitOfWork unitOfWork,
-        IPinHasher pinHasher)
+        IUnitOfWork unitOfWork)
     {
         _walletRepository = walletRepository;
         _unitOfWork = unitOfWork;
-        _pinHasher = pinHasher;
     }
 
     public async Task<WalletDto> Handle(GetWalletByUserIdQuery request, CancellationToken cancellationToken)

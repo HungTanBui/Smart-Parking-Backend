@@ -1,13 +1,8 @@
-using FluentAssertions;
-using Moq;
-using SmartParking.Parking.Application.Common.Models;
-using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLots;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.Application.Queries;
 

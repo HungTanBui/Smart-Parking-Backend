@@ -146,13 +146,6 @@ public class ParkingSlot
         SlotType = slotType;
     }
 
-    public void MarkAsOccupied(string plateNumber)
-    {
-        Status = SlotStatus.Occupied;
-        CurrentPlateNumber = plateNumber.Trim();
-        LastStatusChangedAt = DateTime.UtcNow;
-    }
-
     public void MarkAsReserved(Guid userId, string? plateNumber, DateTime reservedUntil)
     {
         Status = SlotStatus.Reserved;
@@ -229,14 +222,4 @@ public class ParkingSlot
 
     /// <summary><see cref="EffectiveStatus(SlotStatus, FloorStatus)"/> using the loaded floor (raw status when it is not loaded).</summary>
     public SlotStatus GetEffectiveStatus() => EffectiveStatus(Status, Floor?.Status ?? FloorStatus.Open);
-
-    public void MarkAsMaintenance()
-    {
-        Status = SlotStatus.Maintenance;
-        PendingStatus = null;
-        CurrentPlateNumber = null;
-        ReservedByUserId = null;
-        ReservedUntil = null;
-        LastStatusChangedAt = DateTime.UtcNow;
-    }
 }

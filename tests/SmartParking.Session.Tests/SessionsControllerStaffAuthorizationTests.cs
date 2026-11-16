@@ -11,7 +11,6 @@ using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.Features.Sessions.Commands.EnsureAccess;
-using Xunit;
 
 namespace SmartParking.Session.Tests;
 

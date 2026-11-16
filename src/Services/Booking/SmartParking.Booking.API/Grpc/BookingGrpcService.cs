@@ -1,6 +1,5 @@
 using Grpc.Core;
 using MediatR;
-using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
 using SmartParking.Shared.Grpc.Booking;

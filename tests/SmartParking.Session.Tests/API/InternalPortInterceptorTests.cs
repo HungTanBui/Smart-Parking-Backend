@@ -3,7 +3,6 @@ using Grpc.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using SmartParking.Session.API.Grpc;
-using Xunit;
 
 namespace SmartParking.Session.Tests.API;
 

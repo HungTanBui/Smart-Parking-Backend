@@ -1,10 +1,8 @@
-using Moq;
 using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
 using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
 using SmartParking.Identity.Domain.Interfaces;
-using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.Application.Features.Users;
 

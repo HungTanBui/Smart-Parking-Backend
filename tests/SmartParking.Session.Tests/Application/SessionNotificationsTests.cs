@@ -1,6 +1,5 @@
 using FluentAssertions;
 using SmartParking.Session.Application.Common.Interfaces;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Application;
 

@@ -8,7 +8,6 @@ using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 using SmartParking.Booking.Domain.ValueObjects;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.Application;
 

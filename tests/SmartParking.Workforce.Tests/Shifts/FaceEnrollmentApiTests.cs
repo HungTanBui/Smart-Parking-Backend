@@ -37,7 +37,7 @@ public class FaceEnrollmentApiTests : WorkforceApiTestBase, IDisposable
         var lot = await CreateOkAsync(manager);
         var staff = NewUser("Staff");
         Factory.StaffDirectory.Add(staff.UserId, $"Nhân viên {Tag()}");
-        await PutStaffOnLotAsync(staff.UserId, lot.Id, manager.UserId);
+        await PutStaffOnLotAsync(staff.UserId, lot.Id);
         return (manager, lot.Id, staff);
     }
 

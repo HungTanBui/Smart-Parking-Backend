@@ -1,4 +1,3 @@
-using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Identity.Application.Common.Exceptions;

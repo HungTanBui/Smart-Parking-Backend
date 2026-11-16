@@ -198,11 +198,9 @@ public abstract class WorkforceApiTestBase
     /// Creates a lot in the fake Parking service. With a manager the lot belongs to that manager; with anyone else it has none.
     /// </summary>
     /// <param name="user">The manager (or another user for a lot without a manager).</param>
-    /// <param name="name">Ignored; kept for the old call sites.</param>
-    /// <param name="address">Ignored; kept for the old call sites.</param>
     /// <param name="code">The lot code; unique when null.</param>
     /// <returns>The lot.</returns>
-    protected Task<ParkingLotData> CreateOkAsync(TestUser user, string? name = null, string? address = null, string? code = null)
+    protected Task<ParkingLotData> CreateOkAsync(TestUser user, string? code = null)
     {
         var lot = Factory.Lots.AddLot(user.Role == "Manager" ? user.UserId : null, code);
         return Task.FromResult(new ParkingLotData(lot.Id, lot.Code, lot.Name, lot.Latitude, lot.Longitude,
@@ -214,9 +212,8 @@ public abstract class WorkforceApiTestBase
     /// </summary>
     /// <param name="staffId">The staff member.</param>
     /// <param name="lotId">The lot.</param>
-    /// <param name="managerId">Ignored; kept for the old call sites.</param>
     /// <returns>A completed task.</returns>
-    protected Task PutStaffOnLotAsync(Guid staffId, Guid lotId, Guid managerId)
+    protected Task PutStaffOnLotAsync(Guid staffId, Guid lotId)
     {
         Factory.Lots.PutStaff(staffId, lotId);
         return Task.CompletedTask;

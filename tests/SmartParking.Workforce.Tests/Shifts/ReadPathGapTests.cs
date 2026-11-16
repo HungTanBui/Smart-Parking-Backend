@@ -26,7 +26,7 @@ public class ReadPathGapTests : WorkforceApiTestBase
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);
         var staff = NewUser("Staff");
-        await PutStaffOnLotAsync(staff.UserId, lot.Id, manager.UserId);
+        await PutStaffOnLotAsync(staff.UserId, lot.Id);
         var shift = Shift.Create(lot.Id, $"Ca {Tag()}", new TimeOnly(8, 0), new TimeOnly(16, 0), 0, null, DateTimeOffset.UtcNow);
         var assignment = ShiftAssignment.Create(shift, staff.UserId, new DateOnly(2026, 11, 4), ShiftTestData.Position(shift),
             null, manager.UserId, DateTimeOffset.UtcNow);

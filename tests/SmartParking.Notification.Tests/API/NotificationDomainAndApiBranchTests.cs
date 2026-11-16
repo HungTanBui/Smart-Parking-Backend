@@ -1,4 +1,3 @@
-using FluentAssertions;
 using FluentValidation;
 using FluentValidation.Results;
 using Grpc.Core;
@@ -7,7 +6,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using SmartParking.Notification.API.Grpc;
 using SmartParking.Notification.API.Hubs;
 using SmartParking.Notification.API.Middlewares;
@@ -18,7 +16,6 @@ using SmartParking.Notification.Application.Features.Notifications.Commands.Send
 using SmartParking.Notification.Domain.Entities;
 using SmartParking.Notification.Domain.Enums;
 using SmartParking.Shared.Grpc.Notification;
-using Xunit;
 
 namespace SmartParking.Notification.Tests.API;
 

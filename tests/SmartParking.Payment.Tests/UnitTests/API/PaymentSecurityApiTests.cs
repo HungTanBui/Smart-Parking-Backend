@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Security.Claims;
 using FluentAssertions;
-using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -133,7 +132,7 @@ public class PaymentSecurityApiTests
 
     private static WalletController CreateWalletController(Mock<ISender> sender, Guid userId, string role)
     {
-        var controller = new WalletController(sender.Object, NullLogger<WalletController>.Instance);
+        var controller = new WalletController(sender.Object);
         controller.ControllerContext = new ControllerContext { HttpContext = HttpContextFor(userId, role) };
         return controller;
     }

@@ -1,12 +1,10 @@
 using System.Security.Claims;
-using FluentAssertions;
 using Grpc.Core;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using SmartParking.Shared.Grpc.Vehicle;
 using SmartParking.Vehicle.API.Controllers.Base;
 using SmartParking.Vehicle.API.Extensions;
@@ -20,7 +18,6 @@ using SmartParking.Vehicle.Domain.Constants;
 using SmartParking.Vehicle.Domain.Entities;
 using SmartParking.Vehicle.Domain.Enums;
 using SmartParking.Vehicle.Domain.Interfaces;
-using Xunit;
 
 namespace SmartParking.Vehicle.Tests;
 
@@ -56,27 +53,6 @@ public class VehicleGrpcAndApplicationTests
         vehicle.AutoPayment.Should().BeTrue();
         vehicle.VehicleBrand.Should().BeNull();
 
-        // 2. UpdateInformation
-        vehicle.UpdateInformation("NewName", "Blue", "hybrid");
-        vehicle.CustomName.Should().Be("NewName");
-        vehicle.VehicleColor.Should().Be("Blue");
-        vehicle.EngineType.Should().Be(EngineTypes.Hybrid);
-
-        vehicle.UpdateInformation("   ", "   ", "");
-        vehicle.CustomName.Should().BeNull();
-        vehicle.VehicleColor.Should().BeNull();
-
-        // 3. SetAutoPayment & SetVehicleType & SetBrandAndModel
-        vehicle.SetAutoPayment(false);
-        vehicle.AutoPayment.Should().BeFalse();
-
-        vehicle.SetVehicleType(VehicleType.Car);
-        vehicle.VehicleType.Should().Be(VehicleType.Car);
-
-        vehicle.SetBrandAndModel("Mazda", "CX5");
-        vehicle.VehicleBrand.Should().Be("Mazda");
-        vehicle.VehicleModel.Should().Be("CX5");
-
         // 4. SetImage & RemoveImage
         vehicle.SetImage("vehicles/123/img.jpg");
         vehicle.HasImage.Should().BeTrue();
@@ -103,10 +79,6 @@ public class VehicleGrpcAndApplicationTests
         cert.UserId.Should().Be(userId);
         cert.LicensePlate.Should().Be("51H-123.45");
         cert.VehicleId.Should().BeNull();
-
-        var vehId = Guid.NewGuid();
-        cert.LinkToVehicle(vehId);
-        cert.VehicleId.Should().Be(vehId);
     }
 
     [Fact]

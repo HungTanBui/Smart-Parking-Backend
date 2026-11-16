@@ -1,4 +1,3 @@
-using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Vehicle.Application.Interfaces;

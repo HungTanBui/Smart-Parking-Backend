@@ -139,13 +139,12 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
             }
 
             var oldStatus = slot.Status;
-            var finalStatus = request.NewStatus;
 
             // Safety Switch Auto-Release (OR-LOT-05):
             // When a vehicle exits and the slot is released to Available, check if PendingStatus is armed.
             if (request.NewStatus == SlotStatus.Available && slot.PendingStatus.HasValue)
             {
-                finalStatus = slot.PendingStatus.Value;
+                var finalStatus = slot.PendingStatus.Value;
                 slot.UpdateStatus(finalStatus, null, null, null);
 
                 var safetySwitchHistory = SlotStatusHistory.Create(

@@ -5,7 +5,6 @@ using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Session.Persistence.Context;
 using SmartParking.Session.Persistence.Repositories;
 using SmartParking.Session.Persistence.Repositories.BaseRepository;
-using Xunit;
 
 namespace SmartParking.Session.Tests;
 

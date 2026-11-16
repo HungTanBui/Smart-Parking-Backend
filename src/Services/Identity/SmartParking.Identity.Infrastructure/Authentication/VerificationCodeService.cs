@@ -86,7 +86,7 @@ public class VerificationCodeService : IVerificationCodeService
     /// <returns>True if the code was valid and consumed; otherwise, false.</returns>
     public async Task<bool> ValidateAndConsumeCodeAsync(string email, string code, CancellationToken cancellationToken = default)
     {
-        return await ValidateInternalAsync(email, code, consumeOnSuccess: true, cancellationToken);
+        return await ValidateInternalAsync(email, code, consumeOnSuccess: true);
     }
 
     /// <summary>
@@ -99,7 +99,7 @@ public class VerificationCodeService : IVerificationCodeService
     /// <returns>True if the code is valid; otherwise, false.</returns>
     public async Task<bool> ValidateCodeAsync(string email, string code, CancellationToken cancellationToken = default)
     {
-        return await ValidateInternalAsync(email, code, consumeOnSuccess: false, cancellationToken);
+        return await ValidateInternalAsync(email, code, consumeOnSuccess: false);
     }
 
     /// <summary>
@@ -108,9 +108,8 @@ public class VerificationCodeService : IVerificationCodeService
     /// <param name="email">Target email or key.</param>
     /// <param name="code">Code to compare against.</param>
     /// <param name="consumeOnSuccess">Whether to delete the code on successful verification.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if valid; otherwise, false.</returns>
-    private async Task<bool> ValidateInternalAsync(string email, string code, bool consumeOnSuccess, CancellationToken cancellationToken)
+    private async Task<bool> ValidateInternalAsync(string email, string code, bool consumeOnSuccess)
     {
         var normalizedEmail = email.Trim().ToLowerInvariant();
         var key = $"{CodePrefix}{normalizedEmail}";

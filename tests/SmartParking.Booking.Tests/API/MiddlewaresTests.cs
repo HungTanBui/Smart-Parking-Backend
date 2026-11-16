@@ -13,7 +13,6 @@ using SmartParking.Booking.API.Middlewares;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Models.Exceptions;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.API;
 
@@ -132,7 +131,7 @@ public class MiddlewaresTests
 
         // 3. KeyNotFoundException
         var keyNotFoundEx = new KeyNotFoundException("Missing key");
-        var (status3, msg3) = handler.HandleException(keyNotFoundEx);
+        var (status3, _) = handler.HandleException(keyNotFoundEx);
         status3.Should().Be(StatusCodes.Status404NotFound);
 
         // 4. UniqueConstraintViolationException
@@ -155,17 +154,17 @@ public class MiddlewaresTests
 
         // 7. UnauthorizedException
         var unauthEx = new UnauthorizedException("Forbidden access");
-        var (status7, msg7) = handler.HandleException(unauthEx);
+        var (status7, _) = handler.HandleException(unauthEx);
         status7.Should().Be(StatusCodes.Status401Unauthorized);
 
         // 8. ServiceUnavailableException
         var unavailEx = new ServiceUnavailableException("Service down");
-        var (status8, msg8) = handler.HandleException(unavailEx);
+        var (status8, _) = handler.HandleException(unavailEx);
         status8.Should().Be(StatusCodes.Status500InternalServerError); // ServiceUnavailableException is ErrorKind.ServerError
 
         // 9. ConcurrencyException
         var concEx = new ConcurrencyException("Concurrent update");
-        var (status9, msg9) = handler.HandleException(concEx);
+        var (status9, _) = handler.HandleException(concEx);
         status9.Should().Be(StatusCodes.Status400BadRequest);
 
         // 10. DbUpdateException
@@ -219,12 +218,10 @@ public class MiddlewaresTests
 
     private class TestServerCallContext : ServerCallContext
     {
-        private readonly HttpContext _httpContext;
         private readonly IDictionary<object, object> _userState = new Dictionary<object, object>();
 
         private TestServerCallContext(HttpContext httpContext)
         {
-            _httpContext = httpContext;
             _userState["__HttpContext"] = httpContext;
         }
 

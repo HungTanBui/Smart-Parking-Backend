@@ -5,7 +5,6 @@ using SmartParking.Payment.Application.Features.InvoiceAudits.Commands.RecordInv
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 

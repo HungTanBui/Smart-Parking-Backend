@@ -82,7 +82,7 @@ public class WithdrawWalletCommandHandler : IRequestHandler<WithdrawWalletComman
             ? $"Rút tiền về tài khoản ngân hàng {request.BankName} ({request.BankAccountNumber} - {request.BankAccountHolder})"
             : request.Note.Trim();
 
-        wallet.Withdraw(request.Amount, description);
+        wallet.Withdraw(request.Amount);
         await _walletRepository.UpdateAsync(wallet, cancellationToken);
 
         var txnRef = "WITHDRAW_" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "_" + Random.Shared.Next(1000, 9999);

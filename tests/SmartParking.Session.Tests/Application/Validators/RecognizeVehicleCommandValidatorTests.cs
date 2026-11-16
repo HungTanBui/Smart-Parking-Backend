@@ -1,6 +1,5 @@
 using FluentValidation.TestHelper;
 using SmartParking.Session.Application.Features.Sessions.Commands.RecognizeVehicle;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Application.Validators;
 

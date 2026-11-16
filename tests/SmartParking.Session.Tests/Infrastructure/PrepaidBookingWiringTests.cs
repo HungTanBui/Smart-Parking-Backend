@@ -12,7 +12,6 @@ using SmartParking.Session.Application.Features.Sessions.Commands.RecognizeVehic
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Infrastructure;
 using SmartParking.Session.Infrastructure.GrpcClients;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Infrastructure;
 

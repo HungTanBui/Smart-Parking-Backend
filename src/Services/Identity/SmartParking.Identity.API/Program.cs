@@ -1,5 +1,4 @@
 using SmartParking.Shared.Contracts.Seed;
-﻿using SmartParking.Shared.Contracts.Responses;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Identity.API.Extensions;

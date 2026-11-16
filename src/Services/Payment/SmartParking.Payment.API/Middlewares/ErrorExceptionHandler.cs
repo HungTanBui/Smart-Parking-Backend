@@ -37,8 +37,8 @@ namespace SmartParking.Payment.API.Middlewares
                 : ExceptionHandling.TryGetValue(exception.GetType(), out var handler)
                     ? handler(exception)
                     : IsDatabaseWriteException(exception)
-                        ? HandleDbUpdateException(exception)
-                        : HandleGenericException(exception);
+                        ? HandleDbUpdateException()
+                        : HandleGenericException();
 
             return (GetStatusCode(exception), errorMessage);
         }
@@ -107,7 +107,11 @@ namespace SmartParking.Payment.API.Middlewares
             };
         }
 
-        private ErrorMessage HandleDbUpdateException(Exception exception)
+        /// <summary>
+        /// Builds the error for a failed database write.
+        /// </summary>
+        /// <returns>The error message.</returns>
+        private ErrorMessage HandleDbUpdateException()
         {
             return new ErrorMessage
             {
@@ -117,7 +121,11 @@ namespace SmartParking.Payment.API.Middlewares
             };
         }
 
-        private ErrorMessage HandleGenericException(Exception exception)
+        /// <summary>
+        /// Builds the error for an unexpected exception.
+        /// </summary>
+        /// <returns>The error message.</returns>
+        private ErrorMessage HandleGenericException()
         {
             return new ErrorMessage
             {

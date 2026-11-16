@@ -4,7 +4,6 @@ using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Infrastructure.Persistence.Repositories;
 using SmartParking.Parking.Persistence.Repositories.BaseRepository;
-using Xunit;
 
 namespace SmartParking.Parking.Tests;
 

@@ -9,7 +9,6 @@ using SmartParking.Payment.Application.Features.VatInvoices.Commands.CreateVatIn
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -97,7 +96,7 @@ public class CreateVatInvoiceHandlerTests
             "Thanh toan do xe",
             PaymentMethod.Vnpay,
             PaymentType.SessionFee);
-        payment.MarkAsSuccess("VNPAY123", "NCB", "123", "ATM", "00", DateTime.UtcNow);
+        payment.MarkAsCompleted("VNPAY123", "NCB", "123", "ATM", "00", DateTime.UtcNow);
 
         var existingInvoice = VatInvoice.Create(
             "0000005",
@@ -147,7 +146,7 @@ public class CreateVatInvoiceHandlerTests
             "Thanh toan phi gui xe",
             PaymentMethod.PayOs,
             PaymentType.MonthlySubscription);
-        payment.MarkAsSuccess("PAYOS999", "0000", "999", "VietQR", "00", DateTime.UtcNow);
+        payment.MarkAsCompleted("PAYOS999", "0000", "999", "VietQR", "00", DateTime.UtcNow);
 
         var command = new CreateVatInvoiceCommand(
             payment.Id,

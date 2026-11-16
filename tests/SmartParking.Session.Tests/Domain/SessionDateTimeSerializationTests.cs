@@ -6,7 +6,6 @@ using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Session.Persistence.Context;
 using SmartParking.Shared.Infrastructure.Json;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Domain;
 

@@ -4,7 +4,6 @@ using Moq;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Models;
-using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Application.Features.Wallet.Commands.ChangeWalletPin;
 using SmartParking.Payment.Application.Features.Wallet.Commands.ForgotWalletPin;
 using SmartParking.Payment.Application.Features.Wallet.Commands.PayBookingWithWallet;
@@ -54,7 +53,7 @@ public class WalletHandlerTests
         _walletRepoMock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(wallet);
 
-        var handler = new GetWalletByUserIdHandler(_walletRepoMock.Object, _unitOfWorkMock.Object, _pinHasherMock.Object);
+        var handler = new GetWalletByUserIdHandler(_walletRepoMock.Object, _unitOfWorkMock.Object);
 
         // Act
         var result = await handler.Handle(new GetWalletByUserIdQuery(userId), CancellationToken.None);
@@ -75,7 +74,7 @@ public class WalletHandlerTests
         _walletRepoMock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Wallet?)null);
 
-        var handler = new GetWalletByUserIdHandler(_walletRepoMock.Object, _unitOfWorkMock.Object, _pinHasherMock.Object);
+        var handler = new GetWalletByUserIdHandler(_walletRepoMock.Object, _unitOfWorkMock.Object);
 
         // Act
         var result = await handler.Handle(new GetWalletByUserIdQuery(userId), CancellationToken.None);
@@ -193,7 +192,7 @@ public class WalletHandlerTests
         // Arrange
         var userId = Guid.NewGuid();
         var wallet = Wallet.Create(userId);
-        wallet.Lock("Admin locked");
+        wallet.Lock();
 
         _walletRepoMock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(wallet);
@@ -887,7 +886,7 @@ public class WalletHandlerTests
         senderWallet.SetPin("$2a$11$senderPin");
 
         var receiverWallet = Wallet.Create(receiverUserId);
-        receiverWallet.Lock("Locked by admin");
+        receiverWallet.Lock();
 
         _walletRepoMock.Setup(r => r.GetByUserIdAsync(senderUserId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(senderWallet);
@@ -1053,7 +1052,7 @@ public class WalletHandlerTests
         // Arrange
         var userId = Guid.NewGuid();
         var wallet = Wallet.Create(userId);
-        wallet.Lock("Bị khóa do nhập sai PIN 5 lần");
+        wallet.Lock();
 
         _walletRepoMock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(wallet);
@@ -1219,7 +1218,7 @@ public class WalletHandlerTests
         // Arrange
         var userId = Guid.NewGuid();
         var wallet = Wallet.Create(userId);
-        wallet.Lock("Tạm khóa");
+        wallet.Lock();
 
         _walletRepoMock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(wallet);

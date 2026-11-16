@@ -7,7 +7,6 @@ using SmartParking.Parking.Infrastructure.Identity;
 using SmartParking.Parking.Infrastructure.Notifications;
 using SmartParking.Shared.Grpc.Identity;
 using SmartParking.Shared.Grpc.Notification;
-using SmartParking.Shared.Grpc.Payment;
 
 namespace SmartParking.Parking.Infrastructure;
 

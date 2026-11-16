@@ -1,11 +1,8 @@
-using FluentAssertions;
-using Moq;
 using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.Features.Slots.Queries.GetAllSlots;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.Application.Queries;
 
@@ -176,7 +173,7 @@ public class GetAllSlotsHandlerTests
     {
         var lot = ParkingLot.Create("LOT-PLATE", "Bãi xe", "Địa chỉ", 10);
         var slot = ParkingSlot.Create(lot.Id, Guid.NewGuid(), Guid.NewGuid(), "P-01", 1, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Available);
-        slot.MarkAsOccupied("51K-777.66");
+        slot.UpdateStatus(SlotStatus.Occupied, "51K-777.66");
         _slotRepositoryMock.Setup(r => r.GetAllSlotsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([slot]);
         var manager = Guid.NewGuid();
         _lotRepositoryMock.Setup(r => r.IsManagedByAsync(lot.Id, manager, It.IsAny<CancellationToken>())).ReturnsAsync(true);

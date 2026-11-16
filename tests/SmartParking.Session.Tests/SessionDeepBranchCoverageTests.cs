@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
@@ -16,7 +15,6 @@ using SmartParking.Session.API.Controllers;
 using SmartParking.Session.API.Controllers.Base;
 using SmartParking.Session.API.Grpc;
 using SmartParking.Session.API.Middlewares;
-using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
@@ -33,7 +31,6 @@ using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Session;
 using SmartParking.Shared.Grpc.Vehicle;
-using Xunit;
 
 namespace SmartParking.Session.Tests;
 

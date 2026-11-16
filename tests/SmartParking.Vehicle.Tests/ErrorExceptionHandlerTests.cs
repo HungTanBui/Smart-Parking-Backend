@@ -1,4 +1,3 @@
-using FluentAssertions;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Http;
@@ -7,7 +6,6 @@ using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Vehicle.API.Middlewares;
 using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Application.Common.Exceptions;
-using Xunit;
 
 namespace SmartParking.Vehicle.Tests;
 

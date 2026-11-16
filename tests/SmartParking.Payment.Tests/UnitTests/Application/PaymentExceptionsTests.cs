@@ -54,13 +54,5 @@ public class PaymentExceptionsTests
         ex.Kind.Should().Be(ErrorKind.Forbidden);
         ex.ErrorCode.Should().Be(ErrorCodes.Forbidden);
     }
-
-    [Fact]
-    public void PaymentGatewayException_ShouldSetProperties()
-    {
-        var ex = new PaymentGatewayException("Gateway timeout", ErrorCodes.VnpayGatewayError);
-        ex.Kind.Should().Be(ErrorKind.BadRequest);
-        ex.ErrorCode.Should().Be(ErrorCodes.VnpayGatewayError);
-    }
 }
 

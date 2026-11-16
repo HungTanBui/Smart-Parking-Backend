@@ -1,5 +1,3 @@
-using FluentAssertions;
-using Moq;
 using SmartParking.Vehicle.Application.Common.Access;
 using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Application.Common.Exceptions;
@@ -13,9 +11,7 @@ using SmartParking.Vehicle.Application.Features.Vehicles.Commands.UploadVehicleI
 using SmartParking.Vehicle.Application.Interfaces;
 using SmartParking.Vehicle.Domain.Enums;
 using SmartParking.Vehicle.Domain.Interfaces;
-using SmartParking.Vehicle.Domain.ValueObjects;
 using VehicleEntity = SmartParking.Vehicle.Domain.Entities.Vehicle;
-using Xunit;
 
 namespace SmartParking.Vehicle.Tests;
 
@@ -258,12 +254,6 @@ public class HandlerEdgeCasesTests
 
         VehicleTypeParser.TryParseSupported("1", out var parsedType).Should().BeTrue();
         parsedType.Should().Be(VehicleType.Car);
-
-        var validPlate = LicensePlate.FromNormalized("51K88299");
-        validPlate.ToString().Should().Be("51K88299");
-
-        var invalidFromNormalized = () => LicensePlate.FromNormalized("BAD-PLATE");
-        invalidFromNormalized.Should().Throw<ArgumentException>();
     }
 
     [Fact]

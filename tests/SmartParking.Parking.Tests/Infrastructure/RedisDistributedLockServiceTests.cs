@@ -1,9 +1,6 @@
-using FluentAssertions;
 using Microsoft.Extensions.Logging;
-using Moq;
 using SmartParking.Parking.Infrastructure.Services;
 using StackExchange.Redis;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.Infrastructure;
 

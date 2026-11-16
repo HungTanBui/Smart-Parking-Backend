@@ -2,7 +2,6 @@ using Grpc.Core;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
-using Moq;
 using SmartParking.Parking.API.Grpc;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Constants;
@@ -12,9 +11,7 @@ using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
-using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.API;
 

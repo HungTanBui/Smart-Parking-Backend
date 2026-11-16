@@ -1,13 +1,11 @@
 using Grpc.Core;
 using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using SmartParking.Parking.API.Grpc;
 using SmartParking.Parking.Application.Features.Grpc;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Shared.Grpc.ParkingLot;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.API;
 

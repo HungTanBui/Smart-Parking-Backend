@@ -59,7 +59,7 @@ public class WalletTests
     {
         // Arrange
         var wallet = Wallet.Create(Guid.NewGuid());
-        wallet.Lock("Bị khóa do vi phạm");
+        wallet.Lock();
 
         // Act
         var act = () => wallet.Deposit(50000m);
@@ -165,7 +165,7 @@ public class WalletTests
         var wallet = Wallet.Create(Guid.NewGuid());
 
         // Act
-        wallet.Lock("Admin lock");
+        wallet.Lock();
 
         // Assert
         wallet.Status.Should().Be(WalletStatus.Locked);
@@ -176,7 +176,7 @@ public class WalletTests
     {
         // Arrange
         var wallet = Wallet.Create(Guid.NewGuid());
-        wallet.Lock("Admin lock");
+        wallet.Lock();
 
         // Act
         wallet.Unlock();
@@ -312,33 +312,6 @@ public class WalletTests
 
         // Assert
         act.Should().Throw<ArgumentException>();
-    }
-
-    [Fact]
-    public void ToggleLock_WhenActive_ShouldLockWallet()
-    {
-        // Arrange
-        var wallet = Wallet.Create(Guid.NewGuid());
-
-        // Act
-        wallet.ToggleLock("Tạm khóa theo yêu cầu");
-
-        // Assert
-        wallet.Status.Should().Be(WalletStatus.Locked);
-    }
-
-    [Fact]
-    public void ToggleLock_WhenLocked_ShouldUnlockWallet()
-    {
-        // Arrange
-        var wallet = Wallet.Create(Guid.NewGuid());
-        wallet.Lock("Tạm khóa");
-
-        // Act
-        wallet.ToggleLock();
-
-        // Assert
-        wallet.Status.Should().Be(WalletStatus.Active);
     }
 
     [Fact]

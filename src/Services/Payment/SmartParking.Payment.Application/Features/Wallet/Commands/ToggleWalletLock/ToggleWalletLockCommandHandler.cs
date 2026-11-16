@@ -62,7 +62,7 @@ public class ToggleWalletLockCommandHandler : IRequestHandler<ToggleWalletLockCo
 
         if (wantsLock)
         {
-            wallet.Lock(request.Reason ?? "Người dùng chủ động tạm khóa ví.");
+            wallet.Lock();
         }
         else if (wallet.Status != WalletStatus.Active)
         {

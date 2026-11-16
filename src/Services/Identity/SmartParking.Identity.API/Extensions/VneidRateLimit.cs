@@ -1,6 +1,5 @@
 using System.Threading.RateLimiting;
 using SmartParking.Identity.Application.Common.Constants;
-using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Identity.API.Extensions;
 

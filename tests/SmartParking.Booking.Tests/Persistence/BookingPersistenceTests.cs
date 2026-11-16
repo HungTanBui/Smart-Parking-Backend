@@ -4,7 +4,6 @@ using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Persistence.Context;
 using SmartParking.Booking.Persistence.Repositories;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.Persistence;
 

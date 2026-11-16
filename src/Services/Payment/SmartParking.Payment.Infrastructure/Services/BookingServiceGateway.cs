@@ -1,4 +1,3 @@
-using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Shared.Grpc.Booking;

@@ -9,7 +9,6 @@ using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingF
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Interfaces;
 using SmartParking.Shared.Grpc.Booking;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.API;
 

@@ -2,7 +2,6 @@ using System.Net;
 using SmartParking.Workforce.Application.Interfaces;
 using SmartParking.Workforce.Domain.Entities;
 using SmartParking.Workforce.Domain.Enums;
-using SmartParking.Workforce.Domain.Services;
 using SmartParking.Workforce.Tests.Infrastructure;
 
 namespace SmartParking.Workforce.Tests.Shifts;
@@ -433,7 +432,7 @@ public sealed class StaffAttendanceApiTests : WorkforceApiTestBase
     private async Task<AttendanceScenario> ArrangeAssignmentAsync(DateOnly? workDate = null)
     {
         var manager = NewManager();
-        var lot = await CreateOkAsync(manager, $"Bãi ca trực {Tag()}");
+        var lot = await CreateOkAsync(manager);
         var staff = NewUser("Staff");
         Factory.StaffDirectory.Add(staff.UserId, $"Nhân viên {Tag()}");
         var shift = Shift.Create(
@@ -460,7 +459,7 @@ public sealed class StaffAttendanceApiTests : WorkforceApiTestBase
             return 0;
         });
         // Clocking needs the staff member on duty at the shift's lot (M31)
-        await PutStaffOnLotAsync(staff.UserId, lot.Id, manager.UserId);
+        await PutStaffOnLotAsync(staff.UserId, lot.Id);
         return new AttendanceScenario(staff, lot, assignment);
     }
 

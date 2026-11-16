@@ -141,7 +141,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             ? baseDesc
             : $"{baseDesc} - {request.Note.Trim()}";
 
-        wallet.Deduct(totalAmount, description);
+        wallet.Deduct(totalAmount);
         await _walletRepository.UpdateAsync(wallet, cancellationToken);
 
         // 7. Ghi nhận giao dịch ví (WalletTransaction)
@@ -198,7 +198,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
 
             var balanceBeforeRefund = wallet.Balance;
             var refundDesc = $"Hoàn tiền tự động do xác nhận đặt chỗ thất bại{codeInfo}";
-            wallet.Refund(totalAmount, refundDesc);
+            wallet.Refund(totalAmount);
             await _walletRepository.UpdateAsync(wallet, cancellationToken);
 
             var refundTx = WalletTransaction.CreateRefund(

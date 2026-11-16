@@ -9,7 +9,6 @@ using SmartParking.Booking.Infrastructure.Notifications;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Payment;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.Infrastructure;
 

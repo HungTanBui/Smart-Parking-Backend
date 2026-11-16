@@ -1,5 +1,4 @@
-﻿using System.IO;
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using FluentAssertions;
 using FluentValidation;
 using FluentValidation.Results;
@@ -11,9 +10,7 @@ using SmartParking.Session.API.Extensions;
 using SmartParking.Session.API.Middlewares;
 using SmartParking.Session.Application.Common.Behaviors;
 using SmartParking.Session.Application.Common.Exceptions;
-using SmartParking.Session.Application.Common.Models.Exceptions;
 using SmartParking.Session.Domain.Interfaces;
-using Xunit;
 
 namespace SmartParking.Session.Tests;
 

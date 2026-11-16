@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Net;
 using System.Text;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Domain.Entities;
@@ -13,7 +11,6 @@ namespace SmartParking.Payment.Infrastructure.Services;
 /// </summary>
 public class ReceiptHtmlRenderer : IReceiptHtmlRenderer
 {
-    private static readonly CultureInfo ViCulture = CultureInfo.GetCultureInfo("vi-VN");
     private readonly INumberToWordsConverter _wordsConverter;
 
     public ReceiptHtmlRenderer(INumberToWordsConverter wordsConverter)

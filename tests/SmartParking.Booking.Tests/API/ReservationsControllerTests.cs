@@ -21,7 +21,6 @@ using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotAvai
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Shared.Contracts.Responses;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.API;
 

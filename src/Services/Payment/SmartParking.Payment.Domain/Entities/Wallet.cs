@@ -131,8 +131,7 @@ public class Wallet
     /// Nạp tiền vào ví.
     /// </summary>
     /// <param name="amount">Số tiền nạp (VND), phải lớn hơn 0.</param>
-    /// <param name="description">Nội dung ghi chú nạp tiền.</param>
-    public void Deposit(decimal amount, string description = "")
+    public void Deposit(decimal amount)
     {
         if (Status != WalletStatus.Active)
         {
@@ -152,8 +151,7 @@ public class Wallet
     /// Rút tiền từ ví về tài khoản ngân hàng.
     /// </summary>
     /// <param name="amount">Số tiền muốn rút (VND), phải lớn hơn 0 và không vượt quá số dư.</param>
-    /// <param name="description">Nội dung ghi chú rút tiền.</param>
-    public void Withdraw(decimal amount, string description = "")
+    public void Withdraw(decimal amount)
     {
         if (Status != WalletStatus.Active)
         {
@@ -178,8 +176,7 @@ public class Wallet
     /// Trừ tiền trực tiếp từ ví để thanh toán dịch vụ (ví dụ: đặt trước chỗ đỗ xe hoặc phí gửi xe).
     /// </summary>
     /// <param name="amount">Số tiền thanh toán (VND), phải lớn hơn 0 và không vượt quá số dư.</param>
-    /// <param name="description">Nội dung thanh toán dịch vụ.</param>
-    public void Deduct(decimal amount, string description = "")
+    public void Deduct(decimal amount)
     {
         if (Status != WalletStatus.Active)
         {
@@ -204,8 +201,7 @@ public class Wallet
     /// Hoàn trả tiền vào ví do đơn hàng hoặc đặt chỗ bị hủy.
     /// </summary>
     /// <param name="amount">Số tiền hoàn trả (VND), phải lớn hơn 0.</param>
-    /// <param name="description">Nội dung ghi chú hoàn tiền.</param>
-    public void Refund(decimal amount, string description = "")
+    public void Refund(decimal amount)
     {
         if (amount <= 0)
         {
@@ -219,8 +215,7 @@ public class Wallet
     /// <summary>
     /// Khóa ví (ngăn chặn mọi giao dịch nạp, rút, thanh toán).
     /// </summary>
-    /// <param name="reason">Lý do khóa ví tùy chọn.</param>
-    public void Lock(string? reason = null)
+    public void Lock()
     {
         Status = WalletStatus.Locked;
         UpdatedAt = DateTime.UtcNow;
@@ -297,7 +292,7 @@ public class Wallet
 
         if (FailedPinAttempts >= maxAttempts)
         {
-            Lock($"Ví bị tạm khóa do nhập sai mã PIN {FailedPinAttempts} lần liên tiếp.");
+            Lock();
         }
     }
 
@@ -340,22 +335,6 @@ public class Wallet
         PinFreePaymentLimit = pinFreePaymentLimit;
         DailySpendingLimit = dailySpendingLimit;
         UpdatedAt = DateTime.UtcNow;
-    }
-
-    /// <summary>
-    /// Chuyển đổi trạng thái ví (đang hoạt động -> tạm khóa hoặc tạm khóa -> mở khóa).
-    /// </summary>
-    /// <param name="reason">Lý do thay đổi trạng thái (tùy chọn).</param>
-    public void ToggleLock(string? reason = null)
-    {
-        if (Status == WalletStatus.Active)
-        {
-            Lock(reason ?? "Người dùng chủ động tạm khóa ví.");
-        }
-        else
-        {
-            Unlock();
-        }
     }
 }
 

@@ -6,7 +6,6 @@ using SmartParking.Booking.Application.Features.Reservations.Commands.CancelRese
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Interfaces;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.Application;
 

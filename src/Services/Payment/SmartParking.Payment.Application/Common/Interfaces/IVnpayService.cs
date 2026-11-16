@@ -1,5 +1,3 @@
-using SmartParking.Payment.Application.Common.Models;
-
 namespace SmartParking.Payment.Application.Common.Interfaces;
 
 /// <summary>

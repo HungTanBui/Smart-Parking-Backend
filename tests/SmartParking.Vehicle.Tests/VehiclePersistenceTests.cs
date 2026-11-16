@@ -6,7 +6,6 @@ using SmartParking.Vehicle.Infrastructure.Persistence.Context;
 using SmartParking.Vehicle.Infrastructure.Persistence.Repositories;
 using SmartParking.Vehicle.Persistence.Repositories;
 using SmartParking.Vehicle.Persistence.Repositories.BaseRepository;
-using Xunit;
 
 namespace SmartParking.Vehicle.Tests;
 
@@ -171,7 +170,7 @@ public class VehiclePersistenceTests : IDisposable
         Assert.Equal(2, await genericRepo.QueryIncludingDeleted().CountAsync());
 
         // Update
-        v1.SetAutoPayment(true);
+        v1.SetImage("vehicles/1/front.jpg");
         genericRepo.Update(v1);
         await context.SaveChangesAsync();
 

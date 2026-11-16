@@ -4,8 +4,6 @@ using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
 
-using SmartParking.Identity.Persistence;
-
 namespace SmartParking.Identity.Persistence.Seed;
 
 /// <summary>

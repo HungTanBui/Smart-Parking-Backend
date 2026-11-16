@@ -1,4 +1,5 @@
 using System.Net;
+using SmartParking.Shared.Contracts.Auth;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Vehicle.Tests.Infrastructure;
 
@@ -116,6 +117,6 @@ public class SessionValidationTests : VehicleApiTestBase
         Assert.Equal(sessionId, read);
         Assert.False(RedisSessionValidator.TryReadSessionId("not json", out _));
         Assert.False(RedisSessionValidator.TryReadSessionId("{\"sessionId\":\"abc\"}", out _));
-        Assert.Equal($"session:user:{sessionId}", SessionKeys.ForUser(sessionId));
+        Assert.Equal($"session:user:{sessionId}", SessionCacheContract.ForUser(sessionId));
     }
 }

@@ -4,7 +4,6 @@ using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentHistory;
 using SmartParking.Payment.Domain.Entities;
-using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;

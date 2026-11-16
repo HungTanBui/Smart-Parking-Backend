@@ -13,13 +13,11 @@ using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByUser;
-using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionForGrpc;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Session.Tests.API;
 using SmartParking.Shared.Grpc.Session;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Application;
 

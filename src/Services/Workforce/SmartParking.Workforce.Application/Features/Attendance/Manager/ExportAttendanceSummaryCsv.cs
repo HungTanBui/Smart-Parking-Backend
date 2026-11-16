@@ -5,8 +5,6 @@ using FluentValidation;
 using MediatR;
 using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Workforce.Application.Common.Models.Exceptions;
-using SmartParking.Workforce.Application.Features.Shifts;
-using SmartParking.Workforce.Domain.Interfaces;
 
 namespace SmartParking.Workforce.Application.Features.Shifts;
 

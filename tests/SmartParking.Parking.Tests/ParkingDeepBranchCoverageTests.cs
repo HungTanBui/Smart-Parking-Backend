@@ -2,8 +2,6 @@ using System.Net;
 using System.Security.Claims;
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
-using System.Text.Json;
-using FluentAssertions;
 using Grpc.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -11,7 +9,6 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.API.Middlewares;
@@ -23,11 +20,9 @@ using SmartParking.Parking.Infrastructure.ExternalServices.GoogleMaps;
 using SmartParking.Parking.Infrastructure.ExternalServices.GoongMaps;
 using Microsoft.Extensions.Configuration;
 using SmartParking.Parking.API.Grpc;
-using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.Common.Text;
 using SmartParking.Parking.Application.Features.ParkingStructure.Common;
-using Xunit;
 
 namespace SmartParking.Parking.Tests;
 
@@ -53,26 +48,23 @@ public class ParkingDeepBranchCoverageTests
         slot.Status.Should().Be(SlotStatus.Occupied);
 
         // 3. Safety Switch Armed: Occupied slot target is Maintenance with applySafetySwitch = true
-        slot.ApplyAdminStatus(SlotStatus.Maintenance, true, out var prev2, out var armed2);
+        slot.ApplyAdminStatus(SlotStatus.Maintenance, true, out _, out var armed2);
         slot.Status.Should().Be(SlotStatus.Occupied); // remains Occupied until vehicle departs
         slot.PendingStatus.Should().Be(SlotStatus.Maintenance);
         armed2.Should().BeTrue();
 
         // 4. Override Safety Switch: Occupied slot target is Maintenance with applySafetySwitch = false
-        slot.ApplyAdminStatus(SlotStatus.Maintenance, false, out var prev3, out var armed3);
+        slot.ApplyAdminStatus(SlotStatus.Maintenance, false, out _, out var armed3);
         slot.Status.Should().Be(SlotStatus.Maintenance);
         slot.PendingStatus.Should().BeNull();
         armed3.Should().BeFalse();
 
-        // 5. UpdateAttributes, SetPendingStatus, Delete, MarkAsMaintenance
+        // 5. UpdateAttributes, SetPendingStatus, Delete
         slot.SetPendingStatus(SlotStatus.Reserved);
         slot.PendingStatus.Should().Be(SlotStatus.Reserved);
 
         slot.Delete(Guid.NewGuid());
         slot.IsActive.Should().BeFalse();
-
-        slot.MarkAsMaintenance();
-        slot.Status.Should().Be(SlotStatus.Maintenance);
 
         // UpdateLayout with nulls vs non-nulls
         slot.UpdateLayout(SlotType.VIP, true, null, null, null, null, null, null, null, null, null);

@@ -9,7 +9,6 @@ using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.Session;
-using Xunit;
 
 namespace SmartParking.Session.Tests.API;
 

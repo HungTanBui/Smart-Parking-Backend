@@ -36,11 +36,12 @@ namespace SmartParking.Payment.API.Controllers;
 [Authorize]
 public class WalletController : ApiControllerBase
 {
-    private readonly ILogger<WalletController> _logger;
-
-    public WalletController(ISender sender, ILogger<WalletController> logger) : base(sender)
+    /// <summary>
+    /// Creates the wallet controller.
+    /// </summary>
+    /// <param name="sender">MediatR sender for the wallet commands and queries.</param>
+    public WalletController(ISender sender) : base(sender)
     {
-        _logger = logger;
     }
 
     /// <summary>

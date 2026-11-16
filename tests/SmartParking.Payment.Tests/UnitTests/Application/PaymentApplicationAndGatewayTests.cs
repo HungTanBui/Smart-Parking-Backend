@@ -15,14 +15,12 @@ using SmartParking.Payment.Application.Features.Wallet.Commands.SetWalletPin;
 using SmartParking.Payment.Application.Features.Wallet.Commands.UpdateWalletSettings;
 using SmartParking.Payment.Application.Features.Wallet.Commands.WithdrawWallet;
 using SmartParking.Payment.Domain.Entities;
-using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Infrastructure.BackgroundServices;
 using SmartParking.Payment.Infrastructure.Configuration;
 using SmartParking.Payment.Infrastructure.Services;
 using SmartParking.Shared.Contracts.Events.Payment;
 using SmartParking.Shared.Grpc.Booking;
 using SmartParking.Shared.Grpc.Identity;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 

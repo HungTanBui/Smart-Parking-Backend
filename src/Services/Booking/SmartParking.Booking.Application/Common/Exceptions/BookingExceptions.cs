@@ -145,8 +145,7 @@ public class ConcurrencyException : ConflictException
     /// Initializes a new instance of <see cref="ConcurrencyException"/>.
     /// </summary>
     /// <param name="message">Error message.</param>
-    /// <param name="innerException">Underlying database exception.</param>
-    public ConcurrencyException(string message = "Dữ liệu vừa được cập nhật bởi thao tác khác. Vui lòng thử lại.", Exception? innerException = null)
+    public ConcurrencyException(string message = "Dữ liệu vừa được cập nhật bởi thao tác khác. Vui lòng thử lại.")
         : base(message, "SLOT_ALREADY_RESERVED")
     {
     }

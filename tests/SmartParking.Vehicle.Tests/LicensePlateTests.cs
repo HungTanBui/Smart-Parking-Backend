@@ -60,11 +60,4 @@ public class LicensePlateTests
         Assert.False(LicensePlate.TryCreate(input, out var plate));
         Assert.Null(plate);
     }
-
-    [Fact]
-    public void FromNormalized_RebuildsDisplay()
-    {
-        Assert.Equal("51H-123.45", LicensePlate.FromNormalized("51H12345").Display);
-        Assert.Equal("30A-1234", LicensePlate.FromNormalized("30A1234").Display);
-    }
 }

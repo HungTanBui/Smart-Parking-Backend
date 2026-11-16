@@ -8,21 +8,17 @@ using Microsoft.Extensions.Options;
 using Moq;
 using SmartParking.Session.API.Controllers;
 using SmartParking.Session.API.DTOs;
-using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
 using SmartParking.Session.Application.Features.Sessions.Commands.EnsureAccess;
-using SmartParking.Session.Application.Features.Sessions.Commands.RecognizeVehicle;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByPlate;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Session.Infrastructure.Storage;
 using SmartParking.Shared.Grpc.Notification;
-using SmartParking.Shared.Grpc.ParkingLot;
-using Xunit;
 
 namespace SmartParking.Session.Tests;
 

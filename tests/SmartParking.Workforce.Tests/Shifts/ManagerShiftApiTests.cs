@@ -107,7 +107,7 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
             var lot = await CreateOkAsync(manager);
             var staffId = Guid.NewGuid();
             Factory.StaffDirectory.Add(staffId, "Nguyen Van A");
-            await PutStaffOnLotAsync(staffId, lot.Id, manager.UserId);
+            await PutStaffOnLotAsync(staffId, lot.Id);
             var shift = await CreateShiftAsync(lot.Id, manager, "Night", "22:00", "06:00", 60);
 
             var assigned = await PostAsync<List<AssignmentData>>(
@@ -189,7 +189,7 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
             var otherLot = await CreateOkAsync(otherManager);
             var staffId = Guid.NewGuid();
             Factory.StaffDirectory.Add(staffId, "Cross Lot Staff");
-            await PutStaffOnLotAsync(staffId, targetLot.Id, targetManager.UserId);
+            await PutStaffOnLotAsync(staffId, targetLot.Id);
             var targetShift = await CreateShiftAsync(targetLot.Id, targetManager, "Target", "08:00", "16:00", 30);
             var otherShift = await CreateShiftAsync(otherLot.Id, otherManager, "Other", "12:00", "20:00", 30);
             await AddAssignmentDirectlyAsync(otherShift.Data!.Id, staffId, new DateOnly(2026, 11, 10), otherManager.UserId);
@@ -219,7 +219,7 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
             var manager = NewManager();
             var lot = await CreateOkAsync(manager);
             var staffId = Guid.NewGuid();
-            await PutStaffOnLotAsync(staffId, lot.Id, manager.UserId);
+            await PutStaffOnLotAsync(staffId, lot.Id);
             var shift = await CreateShiftAsync(lot.Id, manager, "Morning", "06:00", "14:00", 30);
 
             var result = await PostAsync<List<AssignmentData>>(
@@ -246,7 +246,7 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
             var manager = NewManager();
             var lot = await CreateOkAsync(manager);
             var staffId = Guid.NewGuid();
-            await PutStaffOnLotAsync(staffId, lot.Id, manager.UserId);
+            await PutStaffOnLotAsync(staffId, lot.Id);
             var shift = await CreateShiftAsync(lot.Id, manager, "Morning", "06:00", "14:00", 30);
             await DeleteAsync<object>($"{ShiftUrl(lot.Id)}/{shift.Data!.Id}", manager);
 
@@ -276,7 +276,7 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
             var lot = await CreateOkAsync(manager);
             var otherLot = await CreateOkAsync(otherManager);
             var staffId = Guid.NewGuid();
-            await PutStaffOnLotAsync(staffId, lot.Id, manager.UserId);
+            await PutStaffOnLotAsync(staffId, lot.Id);
             var shift = await CreateShiftAsync(lot.Id, manager, "Target", "08:00", "16:00", 30);
             var blocker = await CreateShiftAsync(otherLot.Id, otherManager, "Blocker", "10:00", "12:00", 0);
             await AddAssignmentDirectlyAsync(blocker.Data!.Id, staffId, new DateOnly(2026, 11, 11), otherManager.UserId);
@@ -362,7 +362,7 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);
         var staffId = Guid.NewGuid();
-        await PutStaffOnLotAsync(staffId, lot.Id, manager.UserId);
+        await PutStaffOnLotAsync(staffId, lot.Id);
         var shift = await CreateShiftAsync(lot.Id, manager, "Day", "08:00", "16:00", 30);
         var result = await PostAsync<List<AssignmentData>>(
             ScheduleUrl(lot.Id),

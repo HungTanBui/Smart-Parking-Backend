@@ -1,6 +1,5 @@
 using FluentAssertions;
 using SmartParking.Payment.Infrastructure.Services;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.Infrastructure;
 

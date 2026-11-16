@@ -1,5 +1,3 @@
-using FluentAssertions;
-using Moq;
 using SmartParking.Vehicle.Application.Common.Access;
 using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Application.Common.Exceptions;
@@ -13,7 +11,6 @@ using SmartParking.Vehicle.Application.Interfaces;
 using SmartParking.Vehicle.Domain.Entities;
 using SmartParking.Vehicle.Domain.Enums;
 using SmartParking.Vehicle.Domain.Interfaces;
-using Xunit;
 using VehicleEntity = SmartParking.Vehicle.Domain.Entities.Vehicle;
 
 namespace SmartParking.Vehicle.Tests;

@@ -1,4 +1,3 @@
-using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Interfaces.Auth;

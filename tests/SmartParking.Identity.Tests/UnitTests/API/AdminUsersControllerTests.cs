@@ -1,11 +1,9 @@
 ﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text.Json;
-using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Moq;
 using SmartParking.Identity.API.Controllers;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateUser;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.DeleteUser;
@@ -17,7 +15,6 @@ using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetPagedUser
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserById;
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserStats;
 using SmartParking.Identity.Application.Features.Auth.Commands.Logout;
-using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
 

@@ -1,10 +1,8 @@
-using FluentAssertions;
 using FluentValidation.TestHelper;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateUser;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.UpdateUserRole;
 using SmartParking.Identity.Application.Features.Auth.Commands.Login;
-using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.Application.AdminUsers;
 

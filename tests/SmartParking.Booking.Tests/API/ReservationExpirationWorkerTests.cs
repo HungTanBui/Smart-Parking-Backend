@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using SmartParking.Booking.API.BackgroundServices;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ExpirePendingReservations;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.API;
 

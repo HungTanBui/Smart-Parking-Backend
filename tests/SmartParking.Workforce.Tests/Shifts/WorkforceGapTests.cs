@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,9 +6,7 @@ using SmartParking.Workforce.Application.Common.Exceptions;
 using SmartParking.Workforce.Application.Features.Shifts;
 using SmartParking.Workforce.Application.Interfaces;
 using SmartParking.Workforce.Domain.Entities;
-using SmartParking.Workforce.Domain.Enums;
 using SmartParking.Workforce.Domain.Services;
-using SmartParking.Workforce.Persistence.Context;
 using SmartParking.Workforce.Persistence.Repositories;
 using SmartParking.Workforce.Tests.Infrastructure;
 
@@ -41,7 +38,7 @@ public class WorkforceGapTests : WorkforceApiTestBase
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);
         var staff = NewUser("Staff");
-        await PutStaffOnLotAsync(staff.UserId, lot.Id, manager.UserId);
+        await PutStaffOnLotAsync(staff.UserId, lot.Id);
         var shift = Shift.Create(lot.Id, $"Ca {Tag()}", new TimeOnly(8, 0), new TimeOnly(16, 0), 0, null, DateTimeOffset.UtcNow);
         await Factory.WithDbAsync(async db =>
         {
@@ -200,7 +197,7 @@ public class WorkforceGapTests : WorkforceApiTestBase
         var notJson = Guid.NewGuid();
         foreach (var staff in new[] { noPhotos, badCipher, notJson })
         {
-            await PutStaffOnLotAsync(staff, lot.Id, manager.UserId);
+            await PutStaffOnLotAsync(staff, lot.Id);
         }
 
         await Factory.WithDbAsync(async db =>

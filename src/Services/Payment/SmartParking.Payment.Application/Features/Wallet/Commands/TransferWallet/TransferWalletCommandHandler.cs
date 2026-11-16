@@ -192,8 +192,8 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
         var senderDescription = $"Chuyển tiền đến {receiverDisplayName}{noteSuffix}";
         var receiverDescription = $"Nhận tiền từ {senderDisplayName}{noteSuffix}";
 
-        senderWallet.Deduct(request.Amount, senderDescription);
-        receiverWallet.Deposit(request.Amount, receiverDescription);
+        senderWallet.Deduct(request.Amount);
+        receiverWallet.Deposit(request.Amount);
 
         var txnRef = "TRANSFER_" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "_" + Random.Shared.Next(1000, 9999);
 

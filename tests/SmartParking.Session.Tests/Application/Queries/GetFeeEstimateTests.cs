@@ -12,7 +12,6 @@ using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Shared.Grpc.ParkingLot;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Application.Queries;
 

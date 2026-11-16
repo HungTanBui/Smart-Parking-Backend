@@ -2,7 +2,6 @@ using System.Text.Json;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.Shared;
 

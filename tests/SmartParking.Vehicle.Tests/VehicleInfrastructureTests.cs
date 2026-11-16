@@ -1,10 +1,8 @@
 using System.Net;
 using System.Text;
-using FluentAssertions;
 using Grpc.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using Moq.Protected;
 using SmartParking.Shared.Grpc.Booking;
 using SmartParking.Shared.Grpc.Identity;
@@ -12,13 +10,11 @@ using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.Session;
 using SmartParking.Vehicle.Application.Common.Exceptions;
 using SmartParking.Vehicle.Application.Common.Images;
-using SmartParking.Vehicle.Domain.Entities;
 using SmartParking.Vehicle.Domain.Interfaces;
 using SmartParking.Vehicle.Infrastructure.Notifications;
 using SmartParking.Vehicle.Infrastructure.Services;
 using SmartParking.Vehicle.Infrastructure.Storage;
 using SmartParking.Vehicle.Infrastructure.Usage;
-using Xunit;
 
 namespace SmartParking.Vehicle.Tests;
 
@@ -209,13 +205,8 @@ public class VehicleInfrastructureTests
     }
 
     [Fact]
-    public async Task VehicleNotificationSender_And_NoOpChecker_Branches()
+    public async Task VehicleNotificationSender_Branches()
     {
-        // NoOpVehicleUsageChecker always returns false
-        var noOp = new NoOpVehicleUsageChecker();
-        (await noOp.IsInUseAsync(Guid.NewGuid())).Should().BeFalse();
-
-        // VehicleNotificationSender
         var mockClient = new Mock<NotificationGrpc.NotificationGrpcClient>();
         var sender = new VehicleNotificationSender(mockClient.Object, NullLogger<VehicleNotificationSender>.Instance);
         var ct = CancellationToken.None;

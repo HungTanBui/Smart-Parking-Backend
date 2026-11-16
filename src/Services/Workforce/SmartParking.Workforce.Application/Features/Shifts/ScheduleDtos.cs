@@ -1,5 +1,3 @@
-using SmartParking.Workforce.Application.Features.Shifts;
-
 namespace SmartParking.Workforce.Application.Features.Shifts;
 
 /// <summary>

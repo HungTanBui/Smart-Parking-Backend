@@ -591,7 +591,7 @@ public class PaymentSecurityRegressionTests
             wallet.RecordFailedPinAttempt();
         }
 
-        wallet.Lock("Người dùng chủ động tạm khóa ví.");
+        wallet.Lock();
         _walletRepoMock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(wallet);
         return (userId, wallet);
     }

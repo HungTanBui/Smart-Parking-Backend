@@ -9,7 +9,6 @@ using Moq;
 using SmartParking.Session.API.Controllers;
 using SmartParking.Session.API.DTOs;
 using SmartParking.Session.Application.Common.Constants;
-using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
@@ -23,7 +22,6 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Shared.Contracts.Errors;
-using Xunit;
 
 namespace SmartParking.Session.Tests.API;
 

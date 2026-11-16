@@ -117,7 +117,7 @@ public class PaymentCompletionService : IPaymentCompletionService
         }
 
         var balanceBefore = wallet.Balance;
-        wallet.Deposit(transaction.Amount, details.TopupDescription);
+        wallet.Deposit(transaction.Amount);
         await _walletRepository.UpdateAsync(wallet, cancellationToken);
 
         var walletTx = WalletTransaction.CreateTopup(

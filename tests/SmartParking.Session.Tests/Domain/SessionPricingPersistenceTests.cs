@@ -2,7 +2,6 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Persistence.Context;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Domain;
 

@@ -1,6 +1,5 @@
 using FluentAssertions;
 using SmartParking.Session.Domain.ValueObjects;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Domain;
 

@@ -1,7 +1,6 @@
 using SmartParking.Workforce.Application.Common.Exceptions;
 using SmartParking.Workforce.Application.Features.Shifts;
 using SmartParking.Workforce.Domain.Entities;
-using SmartParking.Workforce.Domain.Enums;
 using SmartParking.Workforce.Domain.Interfaces;
 using SmartParking.Workforce.Tests.Infrastructure;
 

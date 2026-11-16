@@ -2,10 +2,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.RateLimiting;
 using SmartParking.Shared.Contracts.Responses;
 using SmartParking.Shared.Infrastructure.Configuration;
-using Yarp.ReverseProxy.Configuration;
 
 // Load local environment variables from .env if present
 DotEnv.Load();

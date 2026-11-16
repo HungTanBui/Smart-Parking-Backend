@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Domain.Entities;
@@ -12,7 +11,6 @@ namespace SmartParking.Payment.Infrastructure.Services;
 /// </summary>
 public class VatInvoiceHtmlRenderer : IVatInvoiceHtmlRenderer
 {
-    private static readonly CultureInfo ViCulture = CultureInfo.GetCultureInfo("vi-VN");
 
     public string RenderVatInvoiceHtml(VatInvoice invoice, PaymentTransaction transaction)
     {

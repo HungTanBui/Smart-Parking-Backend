@@ -1,9 +1,7 @@
 ﻿using System.Security.Claims;
-using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Moq;
 using SmartParking.Parking.API.Controllers;
 using SmartParking.Parking.API.DTOs;
 using SmartParking.Parking.Application.Common.Models;
@@ -13,7 +11,6 @@ using SmartParking.Parking.Application.Features.ParkingLots.Commands.ChangeParki
 using SmartParking.Parking.Application.Features.ParkingLots.Commands.UpdateParkingLot;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLotById;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLots;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.API;
 

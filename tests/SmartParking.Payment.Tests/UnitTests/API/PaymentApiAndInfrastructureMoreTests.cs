@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using FluentAssertions;
 using Grpc.Core;
 using MediatR;
@@ -19,7 +18,6 @@ using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Infrastructure.Services;
 using SmartParking.Shared.Contracts.Responses;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.API;
 
@@ -173,7 +171,7 @@ public class PaymentApiAndInfrastructureMoreTests
     public async Task WalletController_Unauthorized_Branches_ShouldThrow()
     {
         var senderMock = new Mock<ISender>();
-        var controller = new WalletController(senderMock.Object, NullLogger<WalletController>.Instance);
+        var controller = new WalletController(senderMock.Object);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
 
         await Assert.ThrowsAsync<UnauthorizedException>(() => controller.GetWallet(CancellationToken.None));

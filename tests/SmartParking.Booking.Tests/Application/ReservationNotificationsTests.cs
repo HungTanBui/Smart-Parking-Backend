@@ -1,7 +1,6 @@
 using FluentAssertions;
 using SmartParking.Booking.Application.Features.Reservations;
 using SmartParking.Booking.Domain.Entities;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.Application;
 

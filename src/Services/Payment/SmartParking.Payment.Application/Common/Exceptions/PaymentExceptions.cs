@@ -66,14 +66,3 @@ public class ForbiddenException(string message = PaymentMessages.ForbiddenAccess
     public string ErrorCode { get; } = errorCode;
     public string? ErrorField => null;
 }
-
-/// <summary>
-/// Thrown when an external payment gateway (VNPAY, PayOS) returns an unrecoverable communication error.
-/// </summary>
-public class PaymentGatewayException(string message, string errorCode = ErrorCodes.VnpayGatewayError, Exception? innerException = null)
-    : Exception(message, innerException), IAppError
-{
-    public ErrorKind Kind => ErrorKind.BadRequest;
-    public string ErrorCode { get; } = errorCode;
-    public string? ErrorField => null;
-}

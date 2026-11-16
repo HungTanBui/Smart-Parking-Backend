@@ -13,7 +13,6 @@ using SmartParking.Vehicle.Application.Features.Vehicles.Commands.UploadVehicleI
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetMyVehicles;
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetVehicleById;
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetVehicleImage;
-using SmartParking.Vehicle.Application.DTOs;
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.ResendVehicleShare;
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.RevokeVehicleShare;
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.ShareVehicle;

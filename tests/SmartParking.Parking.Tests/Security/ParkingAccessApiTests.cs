@@ -3,7 +3,6 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Tests.Infrastructure;
-using SmartParking.Parking.Tests.ParkingLots;
 using SmartParking.Parking.Tests.ParkingStructure;
 
 namespace SmartParking.Parking.Tests.Security;

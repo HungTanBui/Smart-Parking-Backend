@@ -97,7 +97,7 @@ public class TopupWalletCommandHandler : IRequestHandler<TopupWalletCommand, Top
         if (request.PaymentMethod.Equals("Direct", StringComparison.OrdinalIgnoreCase))
         {
             var balanceBefore = wallet.Balance;
-            wallet.Deposit(request.Amount, description);
+            wallet.Deposit(request.Amount);
             await _walletRepository.UpdateAsync(wallet, cancellationToken);
 
             var txnRef = "TOPUP_" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "_" + Random.Shared.Next(1000, 9999);

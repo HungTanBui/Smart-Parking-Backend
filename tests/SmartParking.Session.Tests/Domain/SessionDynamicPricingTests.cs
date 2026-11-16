@@ -4,7 +4,6 @@ using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Session.Persistence.Context;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Domain;
 

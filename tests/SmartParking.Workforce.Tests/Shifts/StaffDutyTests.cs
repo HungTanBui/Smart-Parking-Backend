@@ -36,7 +36,7 @@ public class StaffDutyTests : WorkforceApiTestBase
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);
         var staff = NewUser("Staff");
-        await PutStaffOnLotAsync(staff.UserId, lot.Id, manager.UserId);
+        await PutStaffOnLotAsync(staff.UserId, lot.Id);
 
         var shift = Shift.Create(lot.Id, $"Ca {Tag()}", new TimeOnly(8, 0), new TimeOnly(16, 0), 0, null, DateTimeOffset.UtcNow);
         await Factory.WithDbAsync(async db =>

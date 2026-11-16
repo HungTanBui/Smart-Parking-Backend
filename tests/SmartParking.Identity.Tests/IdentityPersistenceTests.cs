@@ -4,7 +4,6 @@ using SmartParking.Identity.Domain.Entities;
 using SmartParking.Identity.Persistence;
 using SmartParking.Identity.Persistence.Repositories;
 using SmartParking.Identity.Persistence.Repositories.BaseRepository;
-using Xunit;
 
 namespace SmartParking.Identity.Tests;
 

@@ -1,4 +1,3 @@
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Shared.Contracts.Responses;
@@ -86,8 +85,8 @@ public sealed class AdminPayrollController : ApiControllerBase
     }
 
     /// <summary>Gets a lot's minimum-wage region and weekly rest day.</summary>
-    /// <param name="lotId">The lot.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="lotId">The lot.</param>
     /// <returns>The settings.</returns>
     [HttpGet("lot-settings/{lotId:guid}")]
     public async Task<IActionResult> GetLotSetting(Guid lotId, CancellationToken ct) =>
@@ -250,11 +249,10 @@ public sealed class ManagerPayrollController : ApiControllerBase
         Ok(ApiResponse<LotPayrollSettingDto>.Ok(await Sender.Send(new GetLotPayrollSettingQuery(lotId), ct)));
 
     /// <summary>Lists the active pay grades.</summary>
-    /// <param name="lotId">The lot.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The grades.</returns>
     [HttpGet("grades")]
-    public async Task<IActionResult> GetGrades(Guid lotId, CancellationToken ct) =>
+    public async Task<IActionResult> GetGrades(CancellationToken ct) =>
         Ok(ApiResponse<IReadOnlyList<PayGradeDto>>.Ok(await Sender.Send(new GetPayGradesQuery(false), ct)));
 
     /// <summary>Lists the lot's staff with their salary profiles.</summary>

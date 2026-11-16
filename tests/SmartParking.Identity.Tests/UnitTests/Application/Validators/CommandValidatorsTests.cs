@@ -1,4 +1,3 @@
-using FluentAssertions;
 using FluentValidation.TestHelper;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Auth.Commands.ForgotPassword;
@@ -10,7 +9,6 @@ using SmartParking.Identity.Application.Features.Auth.Commands.VerifyEmail;
 using SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode;
 using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
-using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.Application.Validators;
 

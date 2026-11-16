@@ -1,5 +1,4 @@
 using System.Text.Json;
-using FluentAssertions;
 using MassTransit;
 using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -70,7 +69,7 @@ public class ProcessPaymentWebhookConsumerTests
             paymentMethod: PaymentMethod.PayOs,
             paymentType: PaymentType.SessionFee,
             orderReferenceId: "SES-100");
-        transaction.MarkAsSuccess("LINK_123", "VCB", "REF123", "VietQR", "00", DateTime.UtcNow);
+        transaction.MarkAsCompleted("LINK_123", "VCB", "REF123", "VietQR", "00", DateTime.UtcNow);
 
         _paymentRepoMock
             .Setup(x => x.GetByReferenceAsync(orderCode.ToString(), It.IsAny<CancellationToken>()))
@@ -116,7 +115,7 @@ public class ProcessPaymentWebhookConsumerTests
             paymentMethod: PaymentMethod.Vnpay,
             paymentType: PaymentType.SessionFee,
             orderReferenceId: "SES-200");
-        transaction.MarkAsSuccess("VNPAY_TXN_1", "NCB", "TRAN_1", "ATM", "00", DateTime.UtcNow);
+        transaction.MarkAsCompleted("VNPAY_TXN_1", "NCB", "TRAN_1", "ATM", "00", DateTime.UtcNow);
 
         _paymentRepoMock
             .Setup(x => x.GetByReferenceAsync(txnRef, It.IsAny<CancellationToken>()))

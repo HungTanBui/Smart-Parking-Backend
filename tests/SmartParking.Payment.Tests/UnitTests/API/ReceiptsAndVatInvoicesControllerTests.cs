@@ -16,11 +16,9 @@ using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Application.Features.Receipts.Queries.GetReceiptByPaymentId;
 using SmartParking.Payment.Application.Features.Receipts.Queries.GetReceiptHtmlByPaymentId;
 using SmartParking.Payment.Application.Features.VatInvoices.Commands.CreateVatInvoice;
-using SmartParking.Payment.Application.Features.VatInvoices.Queries.GetVatInvoiceByPaymentId;
 using SmartParking.Payment.Application.Features.VatInvoices.Queries.GetVatInvoiceHtmlByPaymentId;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Shared.Contracts.Responses;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.API;
 

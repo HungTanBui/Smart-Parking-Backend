@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 

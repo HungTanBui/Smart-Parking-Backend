@@ -3,7 +3,6 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using FluentValidation;
 using FluentValidation.Results;
-using Grpc.Core;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -28,7 +27,6 @@ using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.DTOs;
 using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Payment.Application.Common.Validation;
-using SmartParking.Payment.Application.Features.Payments.Commands.CreatePayosPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.CreateDebtPaymentUrl;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayReturn;
@@ -37,26 +35,19 @@ using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentHistory;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPayosPaymentByOrderCode;
-using SmartParking.Payment.Application.Features.Wallet.Commands.ChangeWalletPin;
 using SmartParking.Payment.Application.Features.Wallet.Commands.ForgotWalletPin;
-using SmartParking.Payment.Application.Features.Wallet.Commands.PayBookingWithWallet;
 using SmartParking.Payment.Application.Features.Wallet.Commands.ResetWalletPin;
-using SmartParking.Payment.Application.Features.Wallet.Commands.SetWalletPin;
 using SmartParking.Payment.Application.Features.Wallet.Commands.ToggleWalletLock;
 using SmartParking.Payment.Application.Features.Wallet.Commands.TopupWallet;
 using SmartParking.Payment.Application.Features.Wallet.Commands.TransferWallet;
-using SmartParking.Payment.Application.Features.Wallet.Commands.UpdateWalletSettings;
 using SmartParking.Payment.Application.Features.Wallet.Commands.WithdrawWallet;
-using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletByUserId;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletQr;
-using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletTransactions;
 using SmartParking.Payment.Application.Features.Wallet.Queries.LookupWalletRecipient;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
 using SmartParking.Payment.Infrastructure.Configuration;
 using SmartParking.Payment.Infrastructure.Services;
-using Xunit;
 
 namespace SmartParking.Payment.Tests;
 
@@ -168,7 +159,7 @@ public class PaymentDeepBranchCoverageTests
     {
         var mockSender = new Mock<ISender>();
         var logger = NullLogger<WalletController>.Instance;
-        var controller = new WalletController(mockSender.Object, logger);
+        var controller = new WalletController(mockSender.Object);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
 
         var ct = CancellationToken.None;
@@ -195,7 +186,7 @@ public class PaymentDeepBranchCoverageTests
     {
         var mockSender = new Mock<ISender>();
         var logger = NullLogger<WalletController>.Instance;
-        var controller = new WalletController(mockSender.Object, logger);
+        var controller = new WalletController(mockSender.Object);
         var userId = Guid.NewGuid();
 
         var httpContext = new DefaultHttpContext();
@@ -571,12 +562,7 @@ public class PaymentDeepBranchCoverageTests
         Assert.Throws<InvalidOperationException>(() => wallet.SetPin("pin"));
         Assert.Throws<InvalidOperationException>(() => wallet.ChangePin("pin"));
 
-        // ToggleLock
-        wallet.ToggleLock();
-        Assert.Equal(WalletStatus.Active, wallet.Status);
-
-        wallet.ToggleLock("Manual lock");
-        Assert.Equal(WalletStatus.Locked, wallet.Status);
+        // Unlock
         wallet.Unlock();
         Assert.Equal(WalletStatus.Active, wallet.Status);
 
@@ -625,23 +611,15 @@ public class PaymentDeepBranchCoverageTests
         Assert.Equal("Payment for Smart Parking", txn.OrderInfo);
         Assert.Equal(PaymentStatus.Pending, txn.Status);
 
-        txn.SetProcessing();
-        Assert.Equal(PaymentStatus.Processing, txn.Status);
-        txn.SetProcessing(); // no-op
-
         txn.MarkAsCompleted("VNP123", "NCB", "BT123", "ATM", null, null);
         Assert.Equal(PaymentStatus.Success, txn.Status);
         Assert.Equal("00", txn.VnpayResponseCode);
 
-        txn.MarkAsSuccess("VNP123", "NCB", "BT123", "ATM", "00", DateTime.UtcNow);
         txn.MarkAsFailed("Failed", "99");
         Assert.Equal(PaymentStatus.Failed, txn.Status);
 
         txn.MarkAsCancelled("User cancelled");
         Assert.Equal(PaymentStatus.Canceled, txn.Status);
-
-        txn.RecordRetryAttempt("Network down");
-        Assert.Equal(1, txn.RetryCount);
 
         txn.MarkAsCanceledDueToNetwork(3, "Timeout");
         Assert.Equal(3, txn.RetryCount);
@@ -1046,14 +1024,6 @@ public class PaymentDeepBranchCoverageTests
         Assert.Equal(PaymentMessages.ForbiddenAccess, forb1.Message);
         Assert.Equal(ErrorKind.Forbidden, forb1.Kind);
         Assert.Null(forb1.ErrorField);
-
-        var gw1 = new PaymentGatewayException("Gateway down");
-        Assert.Equal(ErrorCodes.VnpayGatewayError, gw1.ErrorCode);
-        Assert.Equal(ErrorKind.BadRequest, gw1.Kind);
-        Assert.Null(gw1.ErrorField);
-
-        var gw2 = new PaymentGatewayException("Gateway err", "CUSTOM_GW", new InvalidOperationException("io"));
-        Assert.NotNull(gw2.InnerException);
     }
 
     [Fact]
@@ -1061,7 +1031,7 @@ public class PaymentDeepBranchCoverageTests
     {
         var mockSender = new Mock<ISender>();
         var paymentsController = new PaymentsController(mockSender.Object, NullLogger<PaymentsController>.Instance);
-        var walletController = new WalletController(mockSender.Object, NullLogger<WalletController>.Instance);
+        var walletController = new WalletController(mockSender.Object);
         var ct = CancellationToken.None;
 
         // PaymentsController: RemoteIpAddress null -> 127.0.0.1

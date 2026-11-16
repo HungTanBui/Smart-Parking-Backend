@@ -1,4 +1,3 @@
-using BCrypt.Net;
 using SmartParking.Payment.Application.Common.Interfaces;
 
 namespace SmartParking.Payment.Infrastructure.Services;

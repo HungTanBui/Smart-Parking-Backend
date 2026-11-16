@@ -3,7 +3,6 @@ using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
 using SmartParking.Identity.Domain.Interfaces;
 using SmartParking.Identity.Domain.Models;
-using SmartParking.Identity.Persistence;
 
 namespace SmartParking.Identity.Persistence.Repositories;
 

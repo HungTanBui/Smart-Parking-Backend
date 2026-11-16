@@ -9,7 +9,6 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Application.Queries;
 

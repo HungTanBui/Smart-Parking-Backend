@@ -1,9 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using FluentAssertions;
 using SmartParking.Identity.Persistence;
 using SmartParking.Shared.Infrastructure.Json;
-using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.Infrastructure;
 

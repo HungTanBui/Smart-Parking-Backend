@@ -1,6 +1,4 @@
-using FluentAssertions;
 using SmartParking.Vehicle.Domain.Constants;
-using Xunit;
 
 namespace SmartParking.Vehicle.Tests;
 

@@ -1,7 +1,5 @@
-using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.Logging;
-using Moq;
 using SmartParking.Identity.Application.Common.Behaviors;
 using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Common.Interfaces.Persistence;

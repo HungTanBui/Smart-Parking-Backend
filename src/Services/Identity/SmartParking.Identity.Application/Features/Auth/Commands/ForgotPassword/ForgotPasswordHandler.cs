@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using MediatR;
 using Microsoft.Extensions.Logging;
-using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Application.Interfaces.Mail;
 using SmartParking.Identity.Domain.Interfaces;

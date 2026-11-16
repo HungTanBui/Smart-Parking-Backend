@@ -4,16 +4,13 @@ using Moq;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
-using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Application.Features.InvoiceAudits.Queries.GetInvoiceAuditLogs;
 using SmartParking.Payment.Application.Features.Receipts.Queries.GetReceiptByPaymentId;
-using SmartParking.Payment.Application.Features.Receipts.Queries.GetReceiptHtmlByPaymentId;
 using SmartParking.Payment.Application.Features.VatInvoices.Queries.GetVatInvoiceByPaymentId;
 using SmartParking.Payment.Application.Features.VatInvoices.Queries.GetVatInvoiceHtmlByPaymentId;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -23,7 +20,6 @@ public class GetReceiptAndInvoiceQueryHandlerTests
     private readonly Mock<IReceiptRepository> _receiptRepoMock = new();
     private readonly Mock<IVatInvoiceRepository> _vatInvoiceRepoMock = new();
     private readonly Mock<IInvoiceAuditLogRepository> _auditRepoMock = new();
-    private readonly Mock<IReceiptHtmlRenderer> _receiptHtmlRendererMock = new();
     private readonly Mock<IVatInvoiceHtmlRenderer> _invoiceHtmlRendererMock = new();
     private readonly Mock<IUnitOfWork> _uowMock = new();
 
@@ -72,7 +68,7 @@ public class GetReceiptAndInvoiceQueryHandlerTests
             _receiptRepoMock.Object);
 
         var payment = PaymentTransaction.Create("REF_2", 20000m, "Parking", PaymentMethod.Vnpay, PaymentType.SessionFee);
-        payment.MarkAsSuccess("VNPAY111", "NCB", "111", "ATM", "00", DateTime.UtcNow);
+        payment.MarkAsCompleted("VNPAY111", "NCB", "111", "ATM", "00", DateTime.UtcNow);
 
         var receipt = PaymentReceipt.Create(
             "REC2026111000001",
@@ -123,7 +119,7 @@ public class GetReceiptAndInvoiceQueryHandlerTests
             NullLogger<GetVatInvoiceHtmlByPaymentIdHandler>.Instance);
 
         var payment = PaymentTransaction.Create("REF_3", 100000m, "Parking", PaymentMethod.PayOs, PaymentType.MonthlySubscription);
-        payment.MarkAsSuccess("PAYOS222", "0000", "222", "VietQR", "00", DateTime.UtcNow);
+        payment.MarkAsCompleted("PAYOS222", "0000", "222", "VietQR", "00", DateTime.UtcNow);
 
         var invoice = VatInvoice.Create(
             "0000003",

@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using SmartParking.Vehicle.Application.Common.Exceptions;
 using SmartParking.Vehicle.Application.Common.Settings;
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.SyncVneidVehicles;

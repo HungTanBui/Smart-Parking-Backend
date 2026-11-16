@@ -1,7 +1,5 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
-using SmartParking.Payment.Application.Common.Constants;
-using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Domain.Interfaces;
 

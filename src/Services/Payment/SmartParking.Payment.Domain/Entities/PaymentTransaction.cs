@@ -159,18 +159,6 @@ public class PaymentTransaction
     }
 
     /// <summary>
-    /// Transitions status to Processing.
-    /// </summary>
-    public void SetProcessing()
-    {
-        if (Status == PaymentStatus.Pending)
-        {
-            Status = PaymentStatus.Processing;
-            UpdatedAt = DateTime.UtcNow;
-        }
-    }
-
-    /// <summary>
     /// Marks the payment transaction as completed/success with gateway transaction details.
     /// </summary>
     public void MarkAsCompleted(
@@ -189,20 +177,6 @@ public class PaymentTransaction
         VnpayResponseCode = responseCode ?? "00";
         PayDate = payDate ?? DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
-    }
-
-    /// <summary>
-    /// Marks the payment transaction as success (standard naming per Microsoft MassTransit patterns).
-    /// </summary>
-    public void MarkAsSuccess(
-        string? gatewayTransactionNo,
-        string? bankCode,
-        string? bankTranNo,
-        string? cardType,
-        string? responseCode,
-        DateTime? payDate)
-    {
-        MarkAsCompleted(gatewayTransactionNo, bankCode, bankTranNo, cardType, responseCode, payDate);
     }
 
     /// <summary>
@@ -226,20 +200,6 @@ public class PaymentTransaction
     {
         Status = PaymentStatus.Canceled;
         FailureReason = reason;
-        UpdatedAt = DateTime.UtcNow;
-    }
-
-    /// <summary>
-    /// Records a retry attempt for resilient webhook processing.
-    /// </summary>
-    public void RecordRetryAttempt(string? reason = null)
-    {
-        RetryCount++;
-        LastRetryAtUtc = DateTime.UtcNow;
-        if (!string.IsNullOrWhiteSpace(reason))
-        {
-            FailureReason = reason;
-        }
         UpdatedAt = DateTime.UtcNow;
     }
 

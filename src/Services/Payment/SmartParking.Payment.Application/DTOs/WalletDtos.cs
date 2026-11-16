@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using SmartParking.Payment.Domain.Entities;
-using SmartParking.Payment.Domain.Enums;
 
 namespace SmartParking.Payment.Application.DTOs;
 

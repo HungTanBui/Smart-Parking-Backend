@@ -6,7 +6,6 @@ using SmartParking.Payment.API.Grpc;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
 using SmartParking.Payment.Domain.Entities;
-using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
 using SmartParking.Shared.Grpc.Payment;
 

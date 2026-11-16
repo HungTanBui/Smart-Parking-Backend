@@ -1,8 +1,6 @@
-using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using SmartParking.Parking.API.Grpc;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Exceptions;
@@ -17,7 +15,6 @@ using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Parking.Tests.API;
 using SmartParking.Shared.Grpc.ParkingLot;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.Application;
 

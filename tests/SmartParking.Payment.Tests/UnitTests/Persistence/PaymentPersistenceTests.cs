@@ -4,7 +4,6 @@ using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Persistence.Context;
 using SmartParking.Payment.Persistence.Repositories;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.Persistence;
 
@@ -32,7 +31,6 @@ public class PaymentPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task PaymentRepository_And_UnitOfWork_ShouldExecuteCrudAndQueries()
     {
-        var paymentId = Guid.NewGuid();
         var userId = Guid.NewGuid();
         var orderRef = "ORDER_12345";
         var txnRef = "TXN_998877";
@@ -71,7 +69,7 @@ public class PaymentPersistenceTests : IAsyncLifetime
             (await repo.GetByOrderReferenceIdAsync("NON_EXIST")).Should().BeNull();
 
             // Test update
-            byId!.MarkAsSuccess("VNP_123", "NCB", "123", "ATM", "00", DateTime.UtcNow);
+            byId!.MarkAsCompleted("VNP_123", "NCB", "123", "ATM", "00", DateTime.UtcNow);
             repo.Update(byId);
             await db.SaveChangesAsync();
 
@@ -141,7 +139,7 @@ public class PaymentPersistenceTests : IAsyncLifetime
             dailySpent.Should().Be(0m);
 
             // UpdateAsync
-            byId.Deposit(50000m, "REF_TOPUP_1");
+            byId.Deposit(50000m);
             await repo.UpdateAsync(byId);
             await db.SaveChangesAsync();
         }

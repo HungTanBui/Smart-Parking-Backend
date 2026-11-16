@@ -2,7 +2,6 @@ using SmartParking.Workforce.Domain.Services;
 using System.Net;
 using SmartParking.Workforce.Application.Features.Shifts;
 using SmartParking.Workforce.Domain.Entities;
-using SmartParking.Workforce.Persistence.Seed;
 using SmartParking.Workforce.Tests.Infrastructure;
 
 namespace SmartParking.Workforce.Tests.Shifts;

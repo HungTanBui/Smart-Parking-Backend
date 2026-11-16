@@ -1,4 +1,3 @@
-using SmartParking.Shared.Contracts.Responses;
 using System.Text.Json.Serialization;
 using SmartParking.Vehicle.Application.DTOs;
 

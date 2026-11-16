@@ -1,9 +1,7 @@
-using FluentAssertions;
 using Grpc.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using SmartParking.Identity.API.Grpc;
-using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
 

@@ -3,15 +3,12 @@ using Moq;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetActiveReservationByUser;
-using SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReservations;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationById;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
-using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 using SmartParking.Booking.Domain.ValueObjects;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.Application;
 

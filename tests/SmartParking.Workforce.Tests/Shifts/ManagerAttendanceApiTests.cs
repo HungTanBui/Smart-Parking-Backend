@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Workforce.Application.Common.Exceptions;
 using SmartParking.Workforce.Application.Common.Models;
 using SmartParking.Workforce.Application.Features.Shifts;
-using SmartParking.Workforce.Application.Interfaces;
 using SmartParking.Workforce.Domain.Entities;
 using SmartParking.Workforce.Domain.Enums;
 using SmartParking.Workforce.Domain.Interfaces;

@@ -1,8 +1,6 @@
-using FluentAssertions;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.Pricing;
 

@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using SmartParking.Identity.Application.Common.Interfaces.Persistence;
 using SmartParking.Identity.Domain.Interfaces;

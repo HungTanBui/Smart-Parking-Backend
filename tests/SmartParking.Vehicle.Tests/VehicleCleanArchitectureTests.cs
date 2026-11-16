@@ -1,10 +1,8 @@
 ﻿using MediatR;
 using Microsoft.AspNetCore.Http;
-using Moq;
 using SmartParking.Vehicle.API.Controllers.Base;
 using SmartParking.Vehicle.API.Middlewares;
 using SmartParking.Vehicle.Application.Common.Exceptions;
-using System.IO;
 
 namespace SmartParking.Vehicle.Tests;
 

@@ -1,5 +1,4 @@
 using FluentValidation;
-using SmartParking.Payment.Application.Common.Constants;
 
 namespace SmartParking.Payment.Application.Features.Wallet.Commands.UpdateWalletSettings;
 

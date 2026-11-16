@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Shared.Contracts.Errors;
-using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Parking.API.Authorization;
 

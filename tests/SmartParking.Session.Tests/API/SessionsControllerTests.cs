@@ -19,7 +19,6 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHisto
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.ValueObjects;
-using Xunit;
 
 using System.Security.Claims;
 using SmartParking.Shared.Contracts.Errors;

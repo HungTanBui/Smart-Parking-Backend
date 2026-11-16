@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using MediatR;
-using Moq;
 using SmartParking.Parking.API.Controllers;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application.Common.Security;
@@ -12,7 +11,6 @@ using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Tests.Infrastructure;
 using SmartParking.Parking.Tests.Shared;
-using Xunit;
 using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Parking.Tests.API;

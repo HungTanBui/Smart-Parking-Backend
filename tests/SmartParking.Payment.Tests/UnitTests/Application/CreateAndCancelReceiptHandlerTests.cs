@@ -8,7 +8,6 @@ using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -20,7 +19,6 @@ public class CreateAndCancelReceiptHandlerTests
     private readonly Mock<IUnitOfWork> _uowMock = new();
 
     private readonly CreateReceiptHandler _createHandler;
-    private readonly CreateReceiptCommandValidator _createValidator = new();
 
     private readonly CancelReceiptHandler _cancelHandler;
     private readonly CancelReceiptCommandValidator _cancelValidator = new();
@@ -74,7 +72,7 @@ public class CreateAndCancelReceiptHandlerTests
     public async Task CreateReceipt_WhenReceiptAlreadyExists_ShouldReturnExistingReceiptIdempotently()
     {
         var payment = PaymentTransaction.Create("REF_DONE", 20000m, "Parking", PaymentMethod.Vnpay, PaymentType.SessionFee);
-        payment.MarkAsSuccess("VNPAY1", "NCB", "1", "ATM", "00", DateTime.UtcNow);
+        payment.MarkAsCompleted("VNPAY1", "NCB", "1", "ATM", "00", DateTime.UtcNow);
 
         var existingReceipt = PaymentReceipt.Create(
             "REC2026111000009",
@@ -104,7 +102,7 @@ public class CreateAndCancelReceiptHandlerTests
     public async Task CreateReceipt_WhenValidCompletedPayment_ShouldCreateAndAudit()
     {
         var payment = PaymentTransaction.Create("REF_NEW", 50000m, "Parking", PaymentMethod.PayOs, PaymentType.MonthlySubscription);
-        payment.MarkAsSuccess("PAYOS1", "0000", "1", "VietQR", "00", DateTime.UtcNow);
+        payment.MarkAsCompleted("PAYOS1", "0000", "1", "VietQR", "00", DateTime.UtcNow);
 
         _paymentRepoMock.Setup(x => x.GetByIdAsync(payment.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(payment);

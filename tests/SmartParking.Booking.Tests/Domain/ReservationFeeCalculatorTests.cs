@@ -1,6 +1,5 @@
 using FluentAssertions;
 using SmartParking.Booking.Domain.ValueObjects;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.Domain;
 
@@ -106,7 +105,7 @@ public class ReservationFeeCalculatorTests
         var start = new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc);
         var end = start.AddHours(2);
 
-        var (minutes, amount, duration) = ReservationFeeCalculator.Calculate(start, end, zeroPricing);
+        var (minutes, amount, _) = ReservationFeeCalculator.Calculate(start, end, zeroPricing);
 
         minutes.Should().Be(120);
         amount.Should().BeGreaterThan(0);

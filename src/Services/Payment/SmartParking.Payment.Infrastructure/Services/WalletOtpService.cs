@@ -128,7 +128,7 @@ public class WalletOtpService : IWalletOtpService
         }
 
         // Nhập sai -> tăng số lần thử
-        await IncrementFailedAttemptAsync(userId, cancellationToken);
+        await IncrementFailedAttemptAsync(userId);
         return false;
     }
 
@@ -166,7 +166,7 @@ public class WalletOtpService : IWalletOtpService
         return MaxAttempts;
     }
 
-    private async Task IncrementFailedAttemptAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task IncrementFailedAttemptAsync(Guid userId)
     {
         var attemptKey = $"{AttemptPrefix}{userId:N}";
         var expiry = TimeSpan.FromMinutes(10);

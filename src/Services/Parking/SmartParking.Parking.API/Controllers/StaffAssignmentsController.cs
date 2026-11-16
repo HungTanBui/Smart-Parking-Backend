@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Features.Staff;
-using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Parking.API.Controllers;
 

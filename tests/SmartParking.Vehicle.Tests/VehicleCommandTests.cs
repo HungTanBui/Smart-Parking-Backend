@@ -1,4 +1,3 @@
-using Moq;
 using SmartParking.Vehicle.Application.Common.Access;
 using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Application.Common.Exceptions;
@@ -9,7 +8,6 @@ using SmartParking.Vehicle.Application.Features.Vehicles.Commands.EditVehicle;
 using SmartParking.Vehicle.Application.Features.Vehicles.Commands.RemoveVehicle;
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetMyVehicles;
 using SmartParking.Vehicle.Domain.Constants;
-using SmartParking.Vehicle.Domain.Enums;
 using SmartParking.Vehicle.Domain.Interfaces;
 
 namespace SmartParking.Vehicle.Tests;

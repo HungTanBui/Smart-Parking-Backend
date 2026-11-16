@@ -3,7 +3,6 @@ using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Common.Helpers;
 using SmartParking.Identity.Domain.Interfaces;
-using SmartParking.Identity.Application.Common.Constants;
 
 namespace SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 

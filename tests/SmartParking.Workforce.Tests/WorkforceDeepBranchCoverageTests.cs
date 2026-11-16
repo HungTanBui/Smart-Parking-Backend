@@ -1,18 +1,5 @@
-using FluentAssertions;
-using Grpc.Core;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Moq;
-using SmartParking.Workforce.API.Controllers.Base;
-using SmartParking.Workforce.API.Grpc;
-using SmartParking.Workforce.API.Middlewares;
 using SmartParking.Workforce.Application.Common.Exceptions;
-using SmartParking.Workforce.Application.Common.Security;
 using SmartParking.Workforce.Application.Features.FaceEnrollment;
 using SmartParking.Workforce.Application.Features.Shifts;
 using SmartParking.Workforce.Application.Features.StaffAttendance;
@@ -20,12 +7,6 @@ using SmartParking.Workforce.Application.Interfaces;
 using SmartParking.Workforce.Domain.Entities;
 using SmartParking.Workforce.Domain.Enums;
 using SmartParking.Workforce.Domain.Services;
-using System.IdentityModel.Tokens.Jwt;
-using System.Net;
-using System.Security.Claims;
-using System.Text.Json;
-using System.Text;
-using Xunit;
 
 namespace SmartParking.Workforce.Tests;
 

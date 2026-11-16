@@ -1,26 +1,19 @@
 using System.Security.Claims;
-using System.Text.Json;
-using FluentAssertions;
 using FluentValidation;
 using FluentValidation.Results;
-using Grpc.Core;
 using MediatR;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using SmartParking.Identity.API.Controllers;
 using SmartParking.Identity.API.Controllers.Base;
 using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Middlewares;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Common.Exceptions;
-using SmartParking.Identity.Application.Common.Interfaces;
-using SmartParking.Identity.Application.Common.Models.Exceptions;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateUser;
 using SmartParking.Identity.Application.Features.Users.Commands.LinkVneid;
 using SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
@@ -32,10 +25,8 @@ using SmartParking.Identity.Application.Interfaces.Mail;
 using RoleEntity = SmartParking.Identity.Domain.Entities.Role;
 using SmartParking.Identity.Domain.Interfaces;
 using SmartParking.Identity.Infrastructure.Authentication;
-using SmartParking.Shared.Contracts.Auth;
 using SmartParking.Shared.Infrastructure.Authentication;
 using StackExchange.Redis;
-using Xunit;
 
 namespace SmartParking.Identity.Tests;
 
@@ -86,13 +77,7 @@ public class IdentityDeepBranchCoverageTests
         adminUser.AvatarUrl.Should().BeNull();
         adminUser.PhoneNumber.Should().BeNull();
 
-        // 5. UpdateEmail, ChangePassword, AssignRole, RemovePassword, MarkEmailAsVerified
-        adminUser.UpdateEmail(" NEWADMIN@GMAIL.COM ");
-        adminUser.Email.Should().Be("newadmin@gmail.com");
-
-        adminUser.UpdateEmail("   "); // no change
-        adminUser.Email.Should().Be("newadmin@gmail.com");
-
+        // 5. ChangePassword, AssignRole, RemovePassword, MarkEmailAsVerified
         adminUser.ChangePassword("NewHashedPass");
         adminUser.Password.Should().Be("NewHashedPass");
 
@@ -462,7 +447,7 @@ public class IdentityDeepBranchCoverageTests
         err.ErrorCode.Should().Be(SmartParking.Identity.Application.Common.Constants.ErrorCodes.Conflict);
 
         var dbConcEx = new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException("Concurrency conflict");
-        var (concCode, concErr) = handler.HandleException(dbConcEx);
+        var (concCode, _) = handler.HandleException(dbConcEx);
         concCode.Should().Be(StatusCodes.Status400BadRequest);
     }
 

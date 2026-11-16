@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.RateLimiting;
 using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Payment.API.RateLimiting;

@@ -1,6 +1,5 @@
 using FluentAssertions;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
-using Xunit;
 
 namespace SmartParking.Booking.Tests.Application;
 

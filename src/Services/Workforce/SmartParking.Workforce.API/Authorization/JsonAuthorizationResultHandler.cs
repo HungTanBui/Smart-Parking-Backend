@@ -2,7 +2,6 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
-using SmartParking.Workforce.Application.Common.Constants;
 using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Shared.Contracts.Responses;
 

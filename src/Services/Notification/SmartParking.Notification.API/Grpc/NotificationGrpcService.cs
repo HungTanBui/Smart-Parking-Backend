@@ -1,7 +1,6 @@
 using FluentValidation;
 using Grpc.Core;
 using MediatR;
-using Microsoft.AspNetCore.Http;
 using SmartParking.Notification.Application.Features.Notifications.Commands.SendNotification;
 using SmartParking.Shared.Grpc.Notification;
 

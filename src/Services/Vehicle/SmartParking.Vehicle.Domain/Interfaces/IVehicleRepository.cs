@@ -1,5 +1,3 @@
-using SmartParking.Vehicle.Domain.Entities;
-
 namespace SmartParking.Vehicle.Domain.Interfaces;
 
 /// <summary>

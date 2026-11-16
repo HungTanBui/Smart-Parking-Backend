@@ -2,7 +2,6 @@ using FluentAssertions;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Infrastructure.Services;
-using Xunit;
 
 namespace SmartParking.Payment.Tests.UnitTests.Infrastructure;
 

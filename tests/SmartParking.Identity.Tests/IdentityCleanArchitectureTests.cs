@@ -3,12 +3,10 @@ using Grpc.Core.Interceptors;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using Moq;
 using SmartParking.Identity.API.Controllers.Base;
 using SmartParking.Identity.API.Middlewares;
 using SmartParking.Identity.Application.Common.Models.Exceptions;
 using SmartParking.Shared.Grpc.Interceptors;
-using System.IO;
 
 namespace SmartParking.Identity.Tests;
 

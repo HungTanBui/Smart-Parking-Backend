@@ -89,20 +89,6 @@ public class PaymentTransactionTests
     }
 
     [Fact]
-    public void SetProcessing_WhenPending_ShouldUpdateStatus()
-    {
-        // Arrange
-        var transaction = PaymentTransaction.Create("TXN_123", 25000m, "Test");
-
-        // Act
-        transaction.SetProcessing();
-
-        // Assert
-        transaction.Status.Should().Be(PaymentStatus.Processing);
-        transaction.UpdatedAt.Should().NotBeNull();
-    }
-
-    [Fact]
     public void MarkAsCompleted_ShouldSetCompletedDetails()
     {
         // Arrange
@@ -124,33 +110,6 @@ public class PaymentTransactionTests
         transaction.BankCode.Should().Be("NCB");
         transaction.BankTranNo.Should().Be("VNP123456");
         transaction.CardType.Should().Be("ATM");
-        transaction.VnpayResponseCode.Should().Be("00");
-        transaction.PayDate.Should().Be(payDate);
-        transaction.UpdatedAt.Should().NotBeNull();
-    }
-
-    [Fact]
-    public void MarkAsSuccess_ShouldSetSuccessDetails()
-    {
-        // Arrange
-        var transaction = PaymentTransaction.Create("TXN_123", 25000m, "Test");
-        var payDate = DateTime.UtcNow;
-
-        // Act
-        transaction.MarkAsSuccess(
-            gatewayTransactionNo: "PAYOS_999",
-            bankCode: "VCB",
-            bankTranNo: "REF_999",
-            cardType: "VietQR",
-            responseCode: "00",
-            payDate: payDate);
-
-        // Assert
-        transaction.Status.Should().Be(PaymentStatus.Success);
-        transaction.VnpayTransactionNo.Should().Be("PAYOS_999");
-        transaction.BankCode.Should().Be("VCB");
-        transaction.BankTranNo.Should().Be("REF_999");
-        transaction.CardType.Should().Be("VietQR");
         transaction.VnpayResponseCode.Should().Be("00");
         transaction.PayDate.Should().Be(payDate);
         transaction.UpdatedAt.Should().NotBeNull();
@@ -188,26 +147,6 @@ public class PaymentTransactionTests
         transaction.ExpiredAtUtc.Should().NotBeNull();
         transaction.ExpiredAtUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(2));
         transaction.UpdatedAt.Should().NotBeNull();
-    }
-
-    [Fact]
-    public void RecordRetryAttempt_ShouldIncrementRetryCountAndSetTimestamp()
-    {
-        // Arrange
-        var transaction = PaymentTransaction.Create("TXN_123", 25000m, "Test");
-
-        // Act
-        transaction.RecordRetryAttempt("DB deadlock");
-
-        // Assert
-        transaction.RetryCount.Should().Be(1);
-        transaction.LastRetryAtUtc.Should().NotBeNull();
-        transaction.FailureReason.Should().Be("DB deadlock");
-        transaction.UpdatedAt.Should().NotBeNull();
-
-        transaction.RecordRetryAttempt("Socket timeout");
-        transaction.RetryCount.Should().Be(2);
-        transaction.FailureReason.Should().Be("Socket timeout");
     }
 
     [Fact]

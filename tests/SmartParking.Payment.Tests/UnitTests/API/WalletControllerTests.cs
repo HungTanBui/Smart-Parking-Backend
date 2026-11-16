@@ -3,7 +3,6 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Payment.API.Controllers;
 using SmartParking.Payment.Application.DTOs;
@@ -34,7 +33,7 @@ public class WalletControllerTests
     public WalletControllerTests()
     {
         _senderMock = new Mock<ISender>();
-        _controller = new WalletController(_senderMock.Object, NullLogger<WalletController>.Instance);
+        _controller = new WalletController(_senderMock.Object);
 
         var httpContext = new DefaultHttpContext();
         httpContext.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("127.0.0.1");
