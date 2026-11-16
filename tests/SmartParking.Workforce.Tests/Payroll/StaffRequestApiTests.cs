@@ -320,6 +320,37 @@ public class StaffRequestApiTests : PayrollApiTestBase
         (await GetAsync<List<CandidateView>>($"{Staff}/shift-swaps/candidates", NewUser("Staff"))).Data.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task SwapCandidates_ListNamedColleaguesAlphabetically_ThenUnnamedOnes()
+    {
+        var (_, lot, me) = await LotWithStaffAsync();
+        var binh = NewUser("Staff");
+        var chau = NewUser("Staff");
+        var unnamed = NewUser("Staff");
+        Factory.StaffDirectory.Add(binh.UserId, "Trần Bình");
+        Factory.StaffDirectory.Add(chau.UserId, "An Châu");
+        foreach (var colleague in new[] { binh, chau, unnamed })
+        {
+            Factory.Lots.PutStaff(colleague.UserId, lot.Id);
+        }
+
+        var result = await GetAsync<List<CandidateNameView>>($"{Staff}/shift-swaps/candidates", me);
+
+        result.Status.Should().Be(HttpStatusCode.OK, result.Body);
+        result.Data!.Select(c => c.FullName).Should().Equal("An Châu", "Trần Bình", null);
+    }
+
+    [Fact]
+    public async Task OvertimeReview_OfAnUnknownRequest_IsNotFound()
+    {
+        var (manager, lot, _) = await LotWithStaffAsync();
+
+        var unknown = await PostAsync<object>(Review(lot.Id, "overtime", Guid.NewGuid()), new { approve = true }, manager);
+
+        unknown.Status.Should().Be(HttpStatusCode.NotFound);
+        unknown.ErrorCode.Should().Be(PayrollMessages.OvertimeNotFoundCode);
+    }
+
     // ---- Schedule warnings ----
 
     [Fact]
@@ -374,6 +405,8 @@ public class StaffRequestApiTests : PayrollApiTestBase
     internal sealed record SwapView(Guid Id, string? ColleagueName, SwapShiftView? RequesterShift, string Status);
 
     internal sealed record CandidateView(Guid StaffUserId, List<SwapShiftView> Shifts);
+
+    internal sealed record CandidateNameView(Guid StaffUserId, string? FullName);
 
     internal sealed record WarningView(Guid StaffUserId, string Code, string Message);
 

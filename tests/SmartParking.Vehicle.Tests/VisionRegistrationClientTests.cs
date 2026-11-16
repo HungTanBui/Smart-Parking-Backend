@@ -77,6 +77,9 @@ public class VisionRegistrationClientTests
     [InlineData(HttpStatusCode.InternalServerError, "{}")]
     [InlineData(HttpStatusCode.OK, "broken")]
     [InlineData(HttpStatusCode.OK, "{}")]
+    [InlineData(HttpStatusCode.OK, """{"success":true,"data":{"plate":"71F-000.76"}}""")]
+    [InlineData(HttpStatusCode.OK, """{"success":true,"data":{"fields":{"plate":{"needsReview":false},"brand":{"needsReview":false},"modelCode":{"needsReview":false}}}}""")]
+    [InlineData(HttpStatusCode.BadRequest, """{"success":false,"errorCode":"SOMETHING_ELSE"}""")]
     public async Task BadResponsesAreUnavailable(HttpStatusCode status, string body)
     {
         var client = Create(new StubHandler(_ => Task.FromResult(Response(status, body))));

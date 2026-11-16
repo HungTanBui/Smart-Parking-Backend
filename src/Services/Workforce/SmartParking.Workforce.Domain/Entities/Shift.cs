@@ -189,13 +189,9 @@ public class Shift
             return;
         }
 
-        if (breakStartTime is not { } breakStart)
-        {
-            throw new ArgumentException("A shift with a break needs the break start time.", nameof(breakStartTime));
-        }
-
+        // Create and Update fill in DefaultBreakStart, so a shift with a break always has a start here.
         // The whole break must sit strictly inside the shift: after the start, ending no later than the end.
-        var offset = CalculateOffset(startTime, breakStart);
+        var offset = CalculateOffset(startTime, breakStartTime!.Value);
         if (offset <= TimeSpan.Zero || offset + TimeSpan.FromMinutes(breakMinutes) > duration)
         {
             throw new ArgumentException("The break must fall inside the shift.", nameof(breakStartTime));

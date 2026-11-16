@@ -4,31 +4,24 @@ using System.Text.Json;
 namespace SmartParking.Workforce.API.Middlewares
 {
     /// <summary>
-    /// Exception handling middleware following Project.CleanArchitecture template.
-    /// Serializes standard error envelopes using System.Text.Json.
+    /// Turns any unhandled exception into the team's JSON error envelope (status code from <see cref="ErrorExceptionHandler"/>)
+    /// and logs it. Registered as a transient <see cref="IMiddleware"/>, so the logger comes from DI.
     /// </summary>
-    /// <seealso cref="Microsoft.AspNetCore.Http.IMiddleware" />
-    public class ExceptionHandlingMiddleware : IMiddleware
+    /// <param name="logger">Logger for unhandled exceptions.</param>
+    public class ExceptionHandlingMiddleware(ILogger<ExceptionHandlingMiddleware> logger) : IMiddleware
     {
-        private readonly RequestDelegate? _next;
-        private readonly ILogger<ExceptionHandlingMiddleware>? _logger;
-
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         };
 
-        public ExceptionHandlingMiddleware()
-        {
-        }
-
-        public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
-        {
-            _next = next;
-            _logger = logger;
-        }
-
+        /// <summary>
+        /// Runs the rest of the pipeline and writes an error response when it throws.
+        /// </summary>
+        /// <param name="context">The HTTP context.</param>
+        /// <param name="next">The next middleware.</param>
+        /// <returns>A task that completes when the response is written.</returns>
         public async Task InvokeAsync(HttpContext context, RequestDelegate next)
         {
             try
@@ -37,42 +30,24 @@ namespace SmartParking.Workforce.API.Middlewares
             }
             catch (Exception ex)
             {
-                await HandleException(context, ex, _logger);
+                await HandleException(context, ex);
             }
         }
 
-        public async Task InvokeAsync(HttpContext context)
+        /// <summary>
+        /// Logs the exception and writes the JSON error envelope with the mapped status code.
+        /// </summary>
+        /// <param name="context">The HTTP context.</param>
+        /// <param name="ex">The exception.</param>
+        /// <returns>A task that completes when the response is written.</returns>
+        private Task HandleException(HttpContext context, Exception ex)
         {
-            if (_next == null)
-            {
-                return;
-            }
+            logger.LogError(ex, "An unhandled exception occurred: {Message}", ex.Message);
 
-            try
-            {
-                await _next(context);
-            }
-            catch (Exception ex)
-            {
-                await HandleException(context, ex, _logger);
-            }
-        }
-
-        private static Task HandleException(HttpContext context, Exception ex, ILogger? logger = null)
-        {
-            if (logger != null && logger.IsEnabled(LogLevel.Error))
-            {
-                logger.LogError(ex, "An unhandled exception occurred: {Message}", ex.Message);
-            }
-
-            var exceptionHandle = new ErrorExceptionHandler();
-            var (status, errorMessage) = exceptionHandle.HandleException(ex);
-
-            string result = JsonSerializer.Serialize(errorMessage, JsonOptions);
+            var (status, errorMessage) = new ErrorExceptionHandler().HandleException(ex);
             context.Response.ContentType = "application/json";
             context.Response.StatusCode = status;
-
-            return context.Response.WriteAsync(result, context.RequestAborted);
+            return context.Response.WriteAsync(JsonSerializer.Serialize(errorMessage, JsonOptions), context.RequestAborted);
         }
     }
 }
