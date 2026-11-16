@@ -579,7 +579,8 @@ public class IdentityDeepBranchCoverageTests
 
         var handler = new SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin.VneidLoginHandler(
             mockClient.Object, mockPending.Object, mockUserRepo.Object, mockTokenIssuer.Object,
-            mockEmailService.Object, mockSessionService.Object, TimeProvider.System);
+            mockEmailService.Object, mockSessionService.Object, TimeProvider.System,
+            new Mock<SmartParking.Identity.Application.Common.Interfaces.IVehicleSyncGateway>().Object);
 
         // 1. Ticket not found in pending store
         mockPending.Setup(p => p.GetAsync("expired-ticket", It.IsAny<CancellationToken>())).ReturnsAsync((VneidPendingLogin?)null);
@@ -939,7 +940,8 @@ public class IdentityDeepBranchCoverageTests
 
         var handler = new SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin.VneidLoginHandler(
             mockClient.Object, mockPending.Object, mockUserRepo.Object, mockTokenIssuer.Object,
-            mockEmailService.Object, mockSessionService.Object, TimeProvider.System);
+            mockEmailService.Object, mockSessionService.Object, TimeProvider.System,
+            new Mock<SmartParking.Identity.Application.Common.Interfaces.IVehicleSyncGateway>().Object);
 
         var userInfo = new VneidUserInfo("sub-verified", "Verified Citizen", "0901112233", null, "1990-01-01");
         var pending = new VneidPendingLogin(

@@ -1,6 +1,7 @@
 using Grpc.Core;
 using MediatR;
 using SmartParking.Shared.Grpc.Vehicle;
+using SmartParking.Vehicle.Application.Features.Vehicles.Commands.SyncVneidVehicles;
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetVehicleForGrpc;
 
 namespace SmartParking.Vehicle.API.Grpc;
@@ -64,6 +65,28 @@ public class VehicleGrpcService : VehicleGrpc.VehicleGrpcBase
             IsOwner = result.IsOwner,
             Message = result.Message
         };
+    }
+
+    public override async Task<SyncVneidVehiclesResponse> SyncVneidVehicles(
+        SyncVneidVehiclesRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.UserId, out var userId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "user_id must be a GUID."));
+        }
+
+        var results = await _sender.Send(new SyncVneidVehiclesCommand(userId, request.Vehicles
+            .Select(v => new VneidVehicleInput(v.LicensePlate, v.VehicleType, v.EngineType, v.Brand, v.Model, v.Color))
+            .ToList()), context.CancellationToken);
+
+        var response = new SyncVneidVehiclesResponse();
+        response.Results.AddRange(results.Select(r => new VneidVehicleSyncItem
+        {
+            LicensePlate = r.LicensePlate,
+            Outcome = r.Outcome.ToString()
+        }));
+        return response;
     }
 
     private static GetVehicleByIdResponse MapToProto(VehicleGrpcDto vehicle) => new()

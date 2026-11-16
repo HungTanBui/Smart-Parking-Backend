@@ -49,6 +49,7 @@ services:
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       # Staff edit and staff listing ask Parking who works where; without this the container dials its own localhost.
       - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__VehicleUrl=http://vehicle-service:5103
       - JwtSettings__Secret=${JWT_SECRET}
       - GoogleSettings__ClientId=${GOOGLE_CLIENT_ID}
       - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL}

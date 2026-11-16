@@ -107,6 +107,12 @@ public static class DependencyInjection
         });
         services.AddScoped<SmartParking.Identity.Application.Common.Interfaces.IStaffAssignmentGrpcGateway, SmartParking.Identity.Infrastructure.GrpcClients.StaffAssignmentGrpcGateway>();
 
+        // Vehicle Service gRPC Client (:5103): VNeID login adds the citizen's own vehicles
+        var vehicleGrpcUrl = configuration["GrpcServices:VehicleUrl"] ?? "http://localhost:5103";
+        services.AddSingleton(_ => new Lazy<SmartParking.Shared.Grpc.Vehicle.VehicleGrpc.VehicleGrpcClient>(() =>
+            new SmartParking.Shared.Grpc.Vehicle.VehicleGrpc.VehicleGrpcClient(Grpc.Net.Client.GrpcChannel.ForAddress(vehicleGrpcUrl))));
+        services.AddScoped<SmartParking.Identity.Application.Common.Interfaces.IVehicleSyncGateway, SmartParking.Identity.Infrastructure.GrpcClients.VehicleSyncGrpcGateway>();
+
         return services;
     }
 

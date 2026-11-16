@@ -108,6 +108,21 @@ public class VneidMockFlowTests
     }
 
     [Fact]
+    public async Task Login_ShouldCarryTheCitizensRegisteredVehicles()
+    {
+        // Every citizen, so both the empty and the non-empty claim go through the real token round trip
+        for (var i = 0; i < VneidMockProvider.Citizens.Count; i++)
+        {
+            var citizen = VneidMockProvider.Citizens[i];
+            var code = CodeFrom(_provider.ScanQr(Start(), i));
+
+            var info = await _client.ExchangeCodeAsync(code, _verifier, RedirectUri, "nonce-1");
+
+            info.Vehicles.Should().BeEquivalentTo(VneidMockProvider.VehiclesByIdNumber[citizen.IdNumber], o => o.WithStrictOrdering());
+        }
+    }
+
+    [Fact]
     public async Task QrScan_ShouldYieldTheScannedCitizen()
     {
         // Act
