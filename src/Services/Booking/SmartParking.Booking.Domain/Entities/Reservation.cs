@@ -203,9 +203,9 @@ public class Reservation
     /// </summary>
     public void MarkAsCancelled()
     {
-        if (Status != ReservationStatus.Pending)
+        if (Status is not (ReservationStatus.Pending or ReservationStatus.Confirmed))
         {
-            throw new InvalidOperationException($"Chỉ có thể hủy lượt đặt chỗ ở trạng thái Pending (hiện tại: {Status}).");
+            throw new InvalidOperationException($"Chỉ có thể hủy lượt đặt chỗ ở trạng thái Pending hoặc Confirmed (hiện tại: {Status}).");
         }
         Status = ReservationStatus.Cancelled;
         CancelledAt = DateTime.UtcNow;

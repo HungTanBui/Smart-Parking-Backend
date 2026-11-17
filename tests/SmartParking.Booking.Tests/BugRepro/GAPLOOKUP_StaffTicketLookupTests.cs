@@ -21,8 +21,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "GAP-LOOKUP")]
 public class GAPLOOKUP_StaffTicketLookupTests
 {
     private static readonly Regex LookupName = new(

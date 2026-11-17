@@ -103,6 +103,31 @@ public class UnauthorizedException : Exception, IAppError
 }
 
 /// <summary>
+/// Thrown when the caller is signed in but may not act on this lot or reservation (403).
+/// </summary>
+public class ForbiddenException : Exception, IAppError
+{
+    /// <summary>
+    /// Initializes a new instance of <see cref="ForbiddenException"/>.
+    /// </summary>
+    /// <param name="message">Error message.</param>
+    /// <param name="errorCode">Error code.</param>
+    public ForbiddenException(string message, string errorCode = CommonErrorCodes.Forbidden) : base(message)
+    {
+        ErrorCode = errorCode;
+    }
+
+    /// <summary>Error kind mapping to HTTP status.</summary>
+    public ErrorKind Kind => ErrorKind.Forbidden;
+
+    /// <summary>Machine-readable error code.</summary>
+    public string ErrorCode { get; }
+
+    /// <summary>Field associated with error if any.</summary>
+    public string? ErrorField => null;
+}
+
+/// <summary>
 /// Thrown when an external dependent service (e.g., Payment or Parking gRPC) cannot be reached.
 /// </summary>
 public class ServiceUnavailableException : Exception, IAppError

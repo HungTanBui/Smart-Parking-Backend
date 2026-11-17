@@ -407,6 +407,11 @@ namespace SmartParking.Payment.Persistence.Migrations
 
                     b.HasIndex("UserId");
 
+                    b.HasIndex("OrderReferenceId", "PaymentType")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PaymentTransactions_Cash_Order_Type")
+                        .HasFilter("[PaymentMethod] = 'Cash' AND [Status] IN ('Completed', 'Success') AND [OrderReferenceId] IS NOT NULL");
+
                     b.ToTable("PaymentTransactions", (string)null);
                 });
 

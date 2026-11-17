@@ -14,6 +14,7 @@ using SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPay
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWebhook;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayReturn;
+using SmartParking.Payment.Application.Features.Payments.Commands.RecordCashPayment;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetDebtPaymentBySession;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
@@ -201,6 +202,36 @@ public class PaymentsController : ApiControllerBase
 
         var result = await Sender.Send(command, cancellationToken);
         return Ok(ApiResponse<CreateDebtPaymentUrlResponseDto>.Ok(result, PaymentMessages.DebtPaymentUrlCreatedSuccess));
+    }
+
+    /// <summary>
+    /// Records cash taken at a lot for a booking deposit or a session fee; allowed once per order.
+    /// </summary>
+    /// <param name="request">Cash payment details.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The recorded payment.</returns>
+    [HttpPost("cash")]
+    [Authorize(Roles = "Staff,Manager,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<RecordCashPaymentResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> RecordCashPayment(
+        [FromBody] RecordCashPaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new RecordCashPaymentCommand(
+            OrderReferenceId: request.OrderReferenceId,
+            PaymentType: request.PaymentType,
+            Amount: request.Amount,
+            LotId: request.LotId,
+            StaffUserId: GetUserId() ?? Guid.Empty,
+            IsAdmin: IsAdmin(),
+            IsManager: IsManager(),
+            IsStaff: IsStaff(),
+            Note: request.Note);
+
+        var result = await Sender.Send(command, cancellationToken);
+        return Ok(ApiResponse<RecordCashPaymentResponseDto>.Ok(result, PaymentMessages.CashPaymentRecordedSuccess));
     }
 
     /// <summary>

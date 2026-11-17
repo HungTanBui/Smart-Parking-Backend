@@ -22,6 +22,7 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
     private readonly IVehicleGrpcGateway _vehicleGateway;
     private readonly INotificationSender _notifications;
     private readonly ILogger<ConfirmCheckInCommandHandler> _logger;
+    private readonly IPrepaidBookingLookup? _prepaidBookings;
 
     /// <summary>
     /// Creates the handler.
@@ -33,6 +34,7 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
     /// <param name="vehicleGateway">Vehicle gRPC gateway.</param>
     /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     /// <param name="logger">Audit and compensation log.</param>
+    /// <param name="prepaidBookings">Optional Booking lookup used to link the session to its booking.</param>
     public ConfirmCheckInCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
@@ -40,8 +42,10 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
         IParkingLotGrpcGateway parkingLotGateway,
         IVehicleGrpcGateway vehicleGateway,
         INotificationSender notifications,
-        ILogger<ConfirmCheckInCommandHandler> logger)
+        ILogger<ConfirmCheckInCommandHandler> logger,
+        IPrepaidBookingLookup? prepaidBookings = null)
     {
+        _prepaidBookings = prepaidBookings;
         _logger = logger;
         _notifications = notifications;
         _sessionRepository = sessionRepository;
@@ -146,6 +150,9 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                 entryPlatePath = entryFullPath;
             }
 
+            // 3b. Link the booking of this plate and lot; a booking already used by another session degrades to walk-in.
+            var reservationId = await ResolveReservationIdAsync(formattedPlate, occupyResult.ParkingLotId, sessionId, cancellationToken);
+
             // 4. Create & persist ParkingSession in SmartParking_Session DB
             session = ParkingSession.CreateCheckIn(
                 id: sessionId,
@@ -163,7 +170,8 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                 registeredVehicleId: registeredVehicle?.VehicleId,
                 ownerUserId: registeredVehicle?.OwnerUserId,
                 checkInStaffId: request.StaffUserId,
-                checkInStaffName: request.StaffName);
+                checkInStaffName: request.StaffName,
+                reservationId: reservationId);
 
             await _sessionRepository.AddAsync(session, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -181,6 +189,38 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
         }
 
         return ParkingSessionDto.From(session);
+    }
+
+    /// <summary>
+    /// Finds the active booking of the plate and returns its id unless another session already holds it.
+    /// </summary>
+    /// <param name="plate">Formatted entry plate.</param>
+    /// <param name="parkingLotId">Lot of the check-in.</param>
+    /// <param name="sessionId">Session being opened, for the log.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The booking id to store, or null for a walk-in session.</returns>
+    private async Task<Guid?> ResolveReservationIdAsync(string plate, Guid parkingLotId, Guid sessionId, CancellationToken cancellationToken)
+    {
+        if (_prepaidBookings == null)
+        {
+            return null;
+        }
+
+        var booking = await _prepaidBookings.FindAsync(plate, parkingLotId, DateTime.UtcNow, cancellationToken);
+        if (booking == null)
+        {
+            return null;
+        }
+
+        if (await _sessionRepository.ExistsByReservationIdAsync(booking.ReservationId, cancellationToken))
+        {
+            _logger.LogWarning(
+                "Booking already used by another session; checking in as walk-in. ReservationId={ReservationId} SessionId={SessionId}",
+                booking.ReservationId, sessionId);
+            return null;
+        }
+
+        return booking.ReservationId;
     }
 
     /// <summary>

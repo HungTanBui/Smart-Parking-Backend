@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Features.Reservations.Queries.LookupReservations;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -221,6 +222,30 @@ public class ReservationsController : ApiControllerBase
     {
         var result = await _sender.Send(new ConfirmReservationPaymentCommand(id, GetUserId()), cancellationToken);
         return Ok(ApiResponse<ReservationDto>.Ok(result));
+    }
+
+    /// <summary>
+    /// Staff ticket lookup at a lot by reservation code or plate (GAP-LOOKUP). Code wins when both are given.
+    /// </summary>
+    /// <param name="lotId">Lot the caller works at.</param>
+    /// <param name="code">Reservation code from the driver's ticket.</param>
+    /// <param name="plate">Vehicle plate, separators optional.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Matching Pending/Confirmed reservations that have not ended; 403 when the caller is not on duty at the lot.</returns>
+    [HttpGet("lookup")]
+    [Authorize(Roles = "Staff,Manager,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ReservationDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> LookupReservations(
+        [FromQuery] Guid lotId,
+        [FromQuery] string? code,
+        [FromQuery] string? plate,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(new LookupReservationsQuery(lotId, code, plate, GetLotCaller()), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<ReservationDto>>.Ok(result));
     }
 
     /// <summary>The signed-in caller with the roles the per-lot checks need.</summary>

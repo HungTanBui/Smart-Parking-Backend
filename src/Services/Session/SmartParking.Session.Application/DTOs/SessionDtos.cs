@@ -57,7 +57,9 @@ public sealed record ParkingSessionDto(
     string TotalDuration,
     long TotalFeeVnd,
     DateTime? EntryTimeUtc = null,
-    DateTime? ExitTimeUtc = null)
+    DateTime? ExitTimeUtc = null,
+    // Staff screens show the booking behind a prepaid stay; omitted for walk-ins.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
@@ -120,7 +122,8 @@ public sealed record ParkingSessionDto(
             TotalDuration: durationStr,
             TotalFeeVnd: session.TotalFeeVnd,
             EntryTimeUtc: session.EntryTimeUtc,
-            ExitTimeUtc: session.ExitTimeUtc);
+            ExitTimeUtc: session.ExitTimeUtc,
+            ReservationId: session.ReservationId);
     }
 
     public long TotalFee => TotalFeeVnd;

@@ -40,6 +40,11 @@ public interface IReservationRepository
     /// <param name="nowUtc">Thời điểm hiện tại (UTC).</param>
     /// <param name="cancellationToken">Token hủy tác vụ.</param>
     /// <returns>Thực thể <see cref="Reservation"/> hoặc null.</returns>
+    /// <summary>
+    /// Pending or Confirmed reservations of a plate at a lot that have not ended yet, soonest first (staff lookup).
+    /// </summary>
+    Task<IReadOnlyList<Reservation>> GetLiveForPlateAtLotAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default);
+
     Task<Reservation?> GetActiveConfirmedForPlateAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default);
 
     /// <summary>

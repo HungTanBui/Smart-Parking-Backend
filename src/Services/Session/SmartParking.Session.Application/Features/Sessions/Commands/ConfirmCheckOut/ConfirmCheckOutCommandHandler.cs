@@ -145,12 +145,20 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         var notes = overrideReason != null ? $"Lý do chỉnh phí: {overrideReason}" : null;
 
         // A manager's override is final; otherwise a booking paid in full at reservation time is deducted.
-        // shortcut: matched by plate + lot + entry time; store ReservationId on the session at check-in (needs a migration).
+        // Sessions linked at check-in carry ReservationId; older ones are still matched by plate + lot + entry time.
         PrepaidBookingInfo? prepaid = null;
         if (!overrideFeeVnd.HasValue && computedFeeVnd > 0 && _prepaidBookings != null)
         {
             prepaid = await _prepaidBookings.FindAsync(
                 session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+            if (prepaid != null && session.ReservationId is { } linkedId && linkedId != prepaid.ReservationId)
+            {
+                _logger.LogWarning(
+                    "Booking found by plate differs from the one linked at check-in; not deducting. SessionId={SessionId} Linked={Linked} Found={Found}",
+                    session.Id, linkedId, prepaid.ReservationId);
+                prepaid = null;
+            }
+
             if (prepaid is { PrepaidAmountVnd: > 0 })
             {
                 overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid);
@@ -179,9 +187,16 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 session.Id, prepaid.ReservationId, computedFeeVnd, prepaid.PrepaidAmountVnd, session.TotalFeeVnd);
 
             // One prepayment covers one stay: Booking stops offering it after this call (failure is only logged by the client).
-            await _prepaidBookings!.CompleteReservationAsync(prepaid.ReservationId, session.Id, cancellationToken);
+            await _prepaidBookings!.CompleteReservationAsync(session.ReservationId ?? prepaid.ReservationId, session.Id, cancellationToken);
         }
-        else if (overrideFeeVnd.HasValue)
+        else if (session.ReservationId is { } linkedReservationId && _prepaidBookings != null)
+        {
+            // The booked car came and left inside the free grace period (fee 0, nothing deducted); the booking
+            // was still used, so it must not stay Confirmed and cover another stay or hold the slot (F2).
+            await _prepaidBookings.CompleteReservationAsync(linkedReservationId, session.Id, cancellationToken);
+        }
+
+        if (prepaid is not { PrepaidAmountVnd: > 0 } && overrideFeeVnd.HasValue)
         {
             _logger.LogWarning(
                 "Check-out fee overridden. UserId={UserId} Role={Role} SessionId={SessionId} ComputedFeeVnd={ComputedFee} FinalFeeVnd={FinalFee} Reason={Reason}",

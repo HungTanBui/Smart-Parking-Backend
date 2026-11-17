@@ -19,8 +19,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "GAP-CANCEL-REFUND")]
 public class GAPCANCELREFUND_CancelConfirmedTests
 {
     private const long Total = 80_000;
@@ -55,7 +53,8 @@ public class GAPCANCELREFUND_CancelConfirmedTests
         reservation.Status.Should().Be(ReservationStatus.Cancelled);
         var refunds = probe.RefundCalls();
         refunds.Should().HaveCount(1, "GAP-CANCEL-REFUND: expected one 100% wallet refund request");
-        (refunds[0].Amount() ?? Total).Should().Be(Total, "refund is 100% of the amount paid");
+        // The request carries a percentage; Payment applies it to each completed deposit of the booking.
+        refunds[0].Arguments.OfType<int>().First().Should().Be(100, "refund is 100% of the amount paid");
     }
 
     [Fact]

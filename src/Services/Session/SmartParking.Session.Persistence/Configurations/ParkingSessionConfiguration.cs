@@ -119,6 +119,12 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
             .HasFilter("[Status] = 'Active'")
             .IsUnique();
 
+        // One booking can open at most one session; walk-in sessions have no ReservationId.
+        builder.HasIndex(x => x.ReservationId)
+            .HasDatabaseName("IX_ParkingSessions_ReservationId")
+            .HasFilter("[ReservationId] IS NOT NULL")
+            .IsUnique();
+
         builder.HasIndex(x => new { x.ParkingLotId, x.Status })
             .HasDatabaseName("IX_ParkingSessions_ParkingLotId_Status");
 

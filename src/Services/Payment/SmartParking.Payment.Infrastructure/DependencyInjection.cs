@@ -159,6 +159,7 @@ public static class DependencyInjection
         });
 
         services.AddScoped<IBookingServiceGateway, BookingServiceGateway>();
+        services.AddScoped<IParkingLotGateway, ParkingLotGateway>();
         services.AddScoped<IUserContactGateway, UserContactGateway>();
         services.AddScoped<IPaymentEventPublisher, MassTransitPaymentEventPublisher>();
         services.AddScoped<IReservationRefundService, ReservationRefundService>();

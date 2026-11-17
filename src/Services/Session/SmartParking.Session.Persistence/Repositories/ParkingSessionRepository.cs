@@ -221,6 +221,15 @@ public class ParkingSessionRepository : IParkingSessionRepository
     }
 
     /// <summary>
+    /// Tells whether a session is already linked to a booking.
+    /// </summary>
+    /// <param name="reservationId">Booking id.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>True when a session holds this booking id.</returns>
+    public Task<bool> ExistsByReservationIdAsync(Guid reservationId, CancellationToken cancellationToken = default) =>
+        _context.ParkingSessions.AnyAsync(x => x.ReservationId == reservationId, cancellationToken);
+
+    /// <summary>
     /// Marks an existing parking session entity as updated in the database context.
     /// </summary>
     /// <param name="session">The parking session entity to update.</param>

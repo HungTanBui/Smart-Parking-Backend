@@ -9,8 +9,6 @@ using SmartParking.Payment.Persistence.Context;
 
 namespace SmartParking.Payment.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "GAP-CASH")]
 public class GAPCASH_CashLedgerTests
 {
     [Fact]

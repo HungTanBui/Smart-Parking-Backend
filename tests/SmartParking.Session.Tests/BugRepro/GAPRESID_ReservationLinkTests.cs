@@ -9,8 +9,6 @@ using SmartParking.Session.Persistence.Context;
 
 namespace SmartParking.Session.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "GAP-RESID")]
 public class GAPRESID_ReservationLinkTests
 {
     [Fact]

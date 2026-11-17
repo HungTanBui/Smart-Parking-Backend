@@ -53,6 +53,21 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<Reservation>> GetLiveForPlateAtLotAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default)
+    {
+        var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
+        return await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.ParkingLotId == lotId &&
+                        r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+                        (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed) &&
+                        r.EndTime >= nowUtc)
+            .OrderBy(r => r.StartTime)
+            .Take(10)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
     public async Task<Reservation?> GetActiveConfirmedForPlateAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
         // Camera plates come formatted ("51H-611.01") while customers type "51H61101": compare without separators.

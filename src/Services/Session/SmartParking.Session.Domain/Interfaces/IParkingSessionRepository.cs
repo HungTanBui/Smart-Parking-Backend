@@ -73,6 +73,14 @@ public interface IParkingSessionRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Tells whether a session is already linked to a booking.
+    /// </summary>
+    /// <param name="reservationId">Booking id.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>True when a session holds this booking id.</returns>
+    Task<bool> ExistsByReservationIdAsync(Guid reservationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Adds a new parking session entity to the repository.
     /// </summary>
     /// <param name="session">The parking session entity to insert.</param>

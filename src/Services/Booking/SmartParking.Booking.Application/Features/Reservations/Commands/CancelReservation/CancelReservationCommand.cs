@@ -73,10 +73,19 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
             throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
         }
 
-        if (reservation.Status != ReservationStatus.Pending)
+        if (reservation.Status is not (ReservationStatus.Pending or ReservationStatus.Confirmed))
         {
             throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_CANNOT_BE_CANCELLED, ErrorCodes.CODE_RESERVATION_CANNOT_BE_CANCELLED);
         }
+
+        var now = DateTime.UtcNow;
+        if (reservation.Status == ReservationStatus.Confirmed && now >= reservation.StartTime)
+        {
+            // Once the window has started the slot may already be in use; a cancel cannot give anything back.
+            throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_ALREADY_STARTED, ErrorCodes.CODE_RESERVATION_ALREADY_STARTED);
+        }
+
+        var refundPercent = RefundPercent(reservation, request.Caller, now);
 
         reservation.MarkAsCancelled();
         _reservationRepository.Update(reservation);
@@ -86,11 +95,27 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
 
         // The driver may have paid on the gateway while the booking was being cancelled (BUG-02); Payment refunds
         // whatever completed deposit exists and does nothing when none does.
-        await _events.RequestRefundAsync(reservation.Id, 100, $"lượt đặt {reservation.ReservationCode} đã bị huỷ", cancellationToken);
+        await _events.RequestRefundAsync(reservation.Id, refundPercent, $"lượt đặt {reservation.ReservationCode} đã bị huỷ", cancellationToken);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         await _notifications.SendAsync(ReservationNotifications.Cancelled(reservation), cancellationToken);
 
         return ReservationDto.FromEntity(reservation);
+    }
+
+    /// <summary>
+    /// Owner rule (15/11): a driver cancelling a paid booking more than 1 hour before it starts gets 100% back,
+    /// later gets 0%. Money paid for a still-Pending booking, or a cancel by the lot (staff, manager, admin),
+    /// is always returned in full because the driver did not receive the booking.
+    /// </summary>
+    private static int RefundPercent(Domain.Entities.Reservation reservation, LotCaller caller, DateTime nowUtc)
+    {
+        var cancelledByDriver = reservation.UserId == caller.UserId;
+        if (reservation.Status != ReservationStatus.Confirmed || !cancelledByDriver)
+        {
+            return 100;
+        }
+
+        return reservation.StartTime - nowUtc > TimeSpan.FromHours(1) ? 100 : 0;
     }
 }

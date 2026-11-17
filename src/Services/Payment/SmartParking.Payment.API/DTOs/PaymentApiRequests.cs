@@ -124,3 +124,34 @@ public class CreateDebtPaymentRequest
     /// </summary>
     public string? CancelUrl { get; set; }
 }
+
+/// <summary>
+/// Request payload for staff to record a cash payment taken at a lot.
+/// </summary>
+public class RecordCashPaymentRequest
+{
+    /// <summary>
+    /// Booking id (BookingDeposit) or parking session id (SessionFee).
+    /// </summary>
+    public string OrderReferenceId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// BookingDeposit or SessionFee.
+    /// </summary>
+    public PaymentType PaymentType { get; set; } = PaymentType.SessionFee;
+
+    /// <summary>
+    /// Cash received in VND.
+    /// </summary>
+    public decimal Amount { get; set; }
+
+    /// <summary>
+    /// Parking lot where the cash was taken.
+    /// </summary>
+    public Guid LotId { get; set; }
+
+    /// <summary>
+    /// Optional note (max 200 characters).
+    /// </summary>
+    public string? Note { get; set; }
+}

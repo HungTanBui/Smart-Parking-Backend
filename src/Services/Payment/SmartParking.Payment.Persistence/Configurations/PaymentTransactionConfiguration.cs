@@ -31,6 +31,13 @@ public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentT
 
         builder.HasIndex(x => x.OrderReferenceId);
 
+        // Cash only: historic Vnpay/Wallet duplicates may exist, so the guard must not cover them. Completed and
+        // Success are one enum value (2) and EF may write either name.
+        builder.HasIndex(x => new { x.OrderReferenceId, x.PaymentType })
+            .IsUnique()
+            .HasFilter("[PaymentMethod] = 'Cash' AND [Status] IN ('Completed', 'Success') AND [OrderReferenceId] IS NOT NULL")
+            .HasDatabaseName("UX_PaymentTransactions_Cash_Order_Type");
+
         builder.HasIndex(x => x.UserId);
 
         builder.Property(x => x.Amount)
