@@ -31,6 +31,7 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationSender _notifications;
     private readonly LotAccess _lotAccess;
+    private readonly IBookingEventPublisher _events;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CancelReservationCommandHandler"/>.
@@ -45,13 +46,15 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         IParkingSlotGateway parkingSlotGateway,
         IUnitOfWork unitOfWork,
         INotificationSender notifications,
-        LotAccess lotAccess)
+        LotAccess lotAccess,
+        IBookingEventPublisher events)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
         _unitOfWork = unitOfWork;
         _notifications = notifications;
         _lotAccess = lotAccess;
+        _events = events;
     }
 
     /// <summary>
@@ -80,6 +83,10 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
 
         // Release slot in Parking service
         await _parkingSlotGateway.ReleaseSlotHoldAsync(reservation.SlotId, reservation.Id, cancellationToken);
+
+        // The driver may have paid on the gateway while the booking was being cancelled (BUG-02); Payment refunds
+        // whatever completed deposit exists and does nothing when none does.
+        await _events.RequestRefundAsync(reservation.Id, 100, $"lượt đặt {reservation.ReservationCode} đã bị huỷ", cancellationToken);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         await _notifications.SendAsync(ReservationNotifications.Cancelled(reservation), cancellationToken);

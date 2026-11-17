@@ -29,6 +29,6 @@ public interface IBookingServiceGateway
     /// <summary>
     /// Xác nhận thanh toán thành công và kích hoạt đặt chỗ chính thức.
     /// </summary>
-    Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, CancellationToken cancellationToken = default);
+    Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, long amount, CancellationToken cancellationToken = default);
 }
 

@@ -1,6 +1,9 @@
 using MediatR;
+using SmartParking.Payment.Application.Common.Constants;
+using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Models;
+using SmartParking.Payment.Application.Common.Services;
 using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
@@ -16,6 +19,8 @@ public class CreateVnpayPaymentUrlHandler : IRequestHandler<CreateVnpayPaymentUr
     private readonly IPaymentRepository _paymentRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IVnpayService _vnpayService;
+    private readonly IWalletRepository _walletRepository;
+    private readonly IBookingServiceGateway _bookingGateway;
 
     /// <summary>
     /// Initializes a new instance of the CreateVnpayPaymentUrlHandler.
@@ -23,14 +28,20 @@ public class CreateVnpayPaymentUrlHandler : IRequestHandler<CreateVnpayPaymentUr
     /// <param name="paymentRepository">The payment repository.</param>
     /// <param name="unitOfWork">The unit of work.</param>
     /// <param name="vnpayService">The VNPAY gateway service.</param>
+    /// <param name="walletRepository">Wallets, to check what a top-up may reference.</param>
+    /// <param name="bookingGateway">Booking service, to check a deposit is still payable.</param>
     public CreateVnpayPaymentUrlHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
-        IVnpayService vnpayService)
+        IVnpayService vnpayService,
+        IWalletRepository walletRepository,
+        IBookingServiceGateway bookingGateway)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _vnpayService = vnpayService;
+        _walletRepository = walletRepository;
+        _bookingGateway = bookingGateway;
     }
 
     /// <summary>
@@ -43,6 +54,9 @@ public class CreateVnpayPaymentUrlHandler : IRequestHandler<CreateVnpayPaymentUr
         CreateVnpayPaymentUrlCommand request,
         CancellationToken cancellationToken)
     {
+        await PaymentLinkGuard.EnsurePayableAsync(_walletRepository, _bookingGateway, _paymentRepository,
+            request.PaymentType, request.OrderReferenceId, request.UserId, request.Amount, cancellationToken);
+
         var now = DateTime.UtcNow;
         var txnRef = $"{now:yyMMddHHmmss}_{Random.Shared.Next(1000, 9999)}";
         var clientIp = string.IsNullOrWhiteSpace(request.IpAddress) ? "127.0.0.1" : request.IpAddress;
@@ -77,4 +91,3 @@ public class CreateVnpayPaymentUrlHandler : IRequestHandler<CreateVnpayPaymentUr
             OrderInfo: request.OrderInfo);
     }
 }
-

@@ -45,6 +45,14 @@ public interface IPaymentRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets completed transactions of one type for an order reference, oldest payment first.
+    /// </summary>
+    Task<IReadOnlyList<PaymentTransaction>> GetCompletedByOrderReferenceIdAsync(
+        string orderReferenceId,
+        PaymentType paymentType,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets all transactions in Pending status that were created prior to cutoffUtc.
     /// </summary>
     /// <param name="cutoffUtc">Cutoff timestamp.</param>

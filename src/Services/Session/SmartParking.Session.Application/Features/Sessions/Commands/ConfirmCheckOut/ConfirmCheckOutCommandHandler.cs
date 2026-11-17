@@ -177,6 +177,9 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             _logger.LogInformation(
                 "Check-out deducted a prepaid booking. SessionId={SessionId} ReservationId={ReservationId} ComputedFeeVnd={ComputedFee} PrepaidVnd={Prepaid} FinalFeeVnd={FinalFee}",
                 session.Id, prepaid.ReservationId, computedFeeVnd, prepaid.PrepaidAmountVnd, session.TotalFeeVnd);
+
+            // One prepayment covers one stay: Booking stops offering it after this call (failure is only logged by the client).
+            await _prepaidBookings!.CompleteReservationAsync(prepaid.ReservationId, session.Id, cancellationToken);
         }
         else if (overrideFeeVnd.HasValue)
         {

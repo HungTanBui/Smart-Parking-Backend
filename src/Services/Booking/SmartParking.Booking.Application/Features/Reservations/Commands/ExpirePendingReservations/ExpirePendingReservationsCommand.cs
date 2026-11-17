@@ -27,6 +27,7 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationSender _sender;
     private readonly ILogger<ExpirePendingReservationsHandler> _logger;
+    private readonly IBookingEventPublisher? _events;
 
     public ExpirePendingReservationsHandler(
         IReservationRepository reservationRepository,
@@ -34,7 +35,8 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
         IPaymentStatusClient payments,
         IUnitOfWork unitOfWork,
         INotificationSender sender,
-        ILogger<ExpirePendingReservationsHandler> logger)
+        ILogger<ExpirePendingReservationsHandler> logger,
+        IBookingEventPublisher? events = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -42,6 +44,7 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
         _unitOfWork = unitOfWork;
         _sender = sender;
         _logger = logger;
+        _events = events;
     }
 
     public async Task<int> Handle(ExpirePendingReservationsCommand request, CancellationToken cancellationToken)
@@ -110,6 +113,13 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
             reservation.MarkAsExpired();
             _reservationRepository.Update(reservation);
             notifications.Add(ReservationNotifications.Expired(reservation));
+
+            // Money that arrived while the booking was still Pending is only refundable once it is Expired;
+            // Payment does nothing when no deposit completed. Published before SaveChanges for the outbox.
+            if (_events != null)
+            {
+                await _events.RequestRefundAsync(reservation.Id, 100, $"lượt giữ chỗ {reservation.ReservationCode} đã hết hạn", cancellationToken);
+            }
 
             // Release slot hold in Parking service
             await _parkingSlotGateway.ReleaseSlotHoldAsync(reservation.SlotId, reservation.Id, cancellationToken);

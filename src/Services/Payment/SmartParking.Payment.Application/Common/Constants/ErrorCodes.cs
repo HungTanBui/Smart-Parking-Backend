@@ -52,6 +52,9 @@ public static class ErrorCodes
     public const string CODE_BOOKING_EXPIRED = "BOOKING_EXPIRED";
     public const string CODE_BOOKING_ALREADY_CONFIRMED = "BOOKING_ALREADY_CONFIRMED";
     public const string CODE_BOOKING_CONFIRM_FAILED = "BOOKING_CONFIRM_FAILED";
+    public const string CODE_BOOKING_ALREADY_PAID = "BOOKING_ALREADY_PAID";
+    public const string CODE_BOOKING_NOT_PAYABLE = "BOOKING_NOT_PAYABLE";
+    public const string CODE_TOPUP_REFERENCE_INVALID = "TOPUP_REFERENCE_INVALID";
     public const string CODE_WALLET_PIN_NOT_SET = "WALLET_PIN_NOT_SET";
     public const string CODE_WALLET_PIN_ALREADY_SET = "WALLET_PIN_ALREADY_SET";
     public const string CODE_INVALID_WALLET_PIN = "INVALID_WALLET_PIN";

@@ -374,7 +374,7 @@ public class WalletHandlerTests
             .ReturnsAsync(wallet);
         _bookingGatewayMock.Setup(b => b.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(bookingInfo);
-        _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
         var handler = new PayBookingWithWalletCommandHandler(
@@ -396,7 +396,7 @@ public class WalletHandlerTests
         result.RemainingBalance.Should().Be(50000m);
         wallet.Balance.Should().Be(50000m);
 
-        _bookingGatewayMock.Verify(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+        _bookingGatewayMock.Verify(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Once);
         _paymentRepoMock.Verify(p => p.AddAsync(It.Is<PaymentTransaction>(t => t.PaymentMethod == PaymentMethod.Wallet && t.Status == PaymentStatus.Completed), It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -590,7 +590,7 @@ public class WalletHandlerTests
             .ReturnsAsync(wallet);
         _bookingGatewayMock.Setup(b => b.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(bookingInfo);
-        _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
         var handler = new PayBookingWithWalletCommandHandler(
@@ -1317,7 +1317,7 @@ public class WalletHandlerTests
             .ReturnsAsync(wallet);
         _bookingGatewayMock.Setup(b => b.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(bookingInfo);
-        _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _pinHasherMock.Setup(p => p.VerifyPin("123456", "$2a$11$samplePinHash"))
             .Returns(true);
@@ -1419,7 +1419,7 @@ public class WalletHandlerTests
             .ReturnsAsync(0m);
         _bookingGatewayMock.Setup(b => b.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(bookingInfo);
-        _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
         var handler = new PayBookingWithWalletCommandHandler(

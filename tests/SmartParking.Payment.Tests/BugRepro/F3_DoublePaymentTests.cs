@@ -14,8 +14,6 @@ using SmartParking.Payment.Domain.Interfaces;
 
 namespace SmartParking.Payment.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "F3")]
 public class F3_DoublePaymentTests
 {
     private static PaymentTransaction CompletedDeposit(Guid bookingId, Guid userId, PaymentMethod method)
@@ -32,6 +30,8 @@ public class F3_DoublePaymentTests
         var repo = new Mock<IPaymentRepository>();
         repo.Setup(r => r.GetByOrderReferenceIdAsync(existing.OrderReferenceId!, It.IsAny<CancellationToken>())).ReturnsAsync(existing);
         repo.Setup(r => r.GetLatestByOrderReferenceIdAndTypeAsync(existing.OrderReferenceId!, It.IsAny<PaymentType>(), It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        repo.Setup(r => r.GetCompletedByOrderReferenceIdAsync(existing.OrderReferenceId!, It.IsAny<PaymentType>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentTransaction> { existing });
         return repo;
     }
 
@@ -49,7 +49,7 @@ public class F3_DoublePaymentTests
         gateway.Setup(g => g.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>())).ReturnsAsync(
             new BookingDetails(bookingId, "BK-1", userId, Guid.NewGuid(), Guid.NewGuid(), "A-01", "51F-12345",
                 "Pending", 90000m, false, DateTime.UtcNow.AddMinutes(10)));
-        gateway.Setup(g => g.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        gateway.Setup(g => g.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var paymentRepo = RepoReturning(CompletedDeposit(bookingId, userId, PaymentMethod.Vnpay));
         var handler = new PayBookingWithWalletCommandHandler(walletRepo.Object, paymentRepo.Object, gateway.Object,
             new Mock<IUnitOfWork>().Object, NullLogger<PayBookingWithWalletCommandHandler>.Instance);

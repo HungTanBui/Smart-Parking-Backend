@@ -9,6 +9,8 @@ service BookingGrpc {
   rpc ConfirmBooking (ConfirmBookingRequest) returns (ConfirmBookingResponse);
   rpc CheckActiveBookingForCheckIn (CheckActiveBookingRequest) returns (CheckActiveBookingResponse);
   rpc HasActiveBookingByPlate (HasActiveBookingByPlateRequest) returns (HasActiveBookingByPlateResponse);
+  // Session calls this after the first check-out that used the prepayment, so the booking covers one stay only.
+  rpc CompleteReservation (CompleteReservationRequest) returns (CompleteReservationResponse);
 }
 
 message HasActiveBookingByPlateRequest {
@@ -43,6 +45,19 @@ message GetBookingResponse {
 message ConfirmBookingRequest {
   string reservation_id = 1;
   string payment_transaction_id = 2;
+  // Booking checks the paid amount and type itself instead of trusting the caller.
+  int64 amount = 3;
+  string payment_type = 4;
+}
+
+message CompleteReservationRequest {
+  string reservation_id = 1;
+  string session_id = 2;
+}
+
+message CompleteReservationResponse {
+  bool success = 1;
+  string message = 2;
 }
 
 message ConfirmBookingResponse {

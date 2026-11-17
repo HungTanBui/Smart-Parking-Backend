@@ -20,6 +20,15 @@ public interface IPrepaidBookingLookup
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>The booking, or null when there is none or Booking cannot be reached (the gate must not block).</returns>
     Task<PrepaidBookingInfo?> FindAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tells Booking the prepayment was used by a stay, so the booking cannot be deducted again at a later check-out.
+    /// </summary>
+    /// <param name="reservationId">Booking that was deducted.</param>
+    /// <param name="sessionId">Session that consumed it.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A task that completes when the call ends; never throws when Booking is unreachable (the vehicle already left).</returns>
+    Task CompleteReservationAsync(Guid reservationId, Guid sessionId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Applies a prepaid booking to the fee computed at the gate.</summary>

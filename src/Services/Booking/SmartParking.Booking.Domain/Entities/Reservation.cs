@@ -230,6 +230,11 @@ public class Reservation
     /// </summary>
     public void MarkAsCompleted()
     {
+        // Completing anything but a paid, live booking would let a prepaid amount be consumed again (F2).
+        if (Status != ReservationStatus.Confirmed)
+        {
+            throw new InvalidOperationException($"Chỉ có thể hoàn tất lượt đặt chỗ ở trạng thái Confirmed (hiện tại: {Status}).");
+        }
         Status = ReservationStatus.Completed;
         UpdatedAt = DateTime.UtcNow;
     }

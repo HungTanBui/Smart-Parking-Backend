@@ -27,7 +27,8 @@ public class ConfirmReservationPaymentHandlerTests
             _paymentsMock.Object,
             _uowMock.Object,
             NullLogger<ConfirmReservationPaymentCommandHandler>.Instance,
-            _notifMock.Object);
+            _notifMock.Object,
+            Mock.Of<IBookingEventPublisher>());
     }
 
     [Fact]

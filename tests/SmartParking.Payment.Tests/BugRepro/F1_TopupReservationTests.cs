@@ -15,8 +15,6 @@ using SmartParking.Shared.Contracts.Events.Payment;
 
 namespace SmartParking.Payment.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "F1")]
 public class F1_TopupReservationTests
 {
     [Fact]

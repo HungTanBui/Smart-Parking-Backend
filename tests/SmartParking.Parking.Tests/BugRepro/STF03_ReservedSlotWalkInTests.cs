@@ -21,8 +21,6 @@ using Xunit;
 
 namespace SmartParking.Parking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "STF-03")]
 public class STF03_ReservedSlotWalkInTests
 {
     private const string BookedPlate = "51H-123.45";

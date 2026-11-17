@@ -65,11 +65,12 @@ public class PaymentGrpcServiceTests
         var transaction = PaymentTransaction.Create(
             "TXN_BOOKING_FOUND",
             35000m,
-            "Session fee",
+            "Booking deposit",
+            paymentType: PaymentType.BookingDeposit,
             orderReferenceId: "SESSION_456");
         transaction.MarkAsCompleted("VNP999", "NCB", "B123", "ATM", "00", DateTime.UtcNow);
 
-        _paymentRepoMock.Setup(x => x.GetByOrderReferenceIdAsync("SESSION_456", It.IsAny<CancellationToken>()))
+        _paymentRepoMock.Setup(x => x.GetLatestByOrderReferenceIdAndTypeAsync("SESSION_456", PaymentType.BookingDeposit, It.IsAny<CancellationToken>()))
             .ReturnsAsync(transaction);
 
         var handler = new GetPaymentByBookingIdHandler(_paymentRepoMock.Object);

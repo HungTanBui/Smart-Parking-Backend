@@ -195,6 +195,31 @@ public class AdditionalQueriesAndCommandsTests
     }
 
     [Fact]
+    public async Task ExpirePendingReservationsHandler_WhenPaidLateAndSlotRebooked_ShouldExpireAndRequestOneRefund()
+    {
+        // Arrange
+        var slotId = Guid.NewGuid();
+        var r = MakeReservation(slotId, "A-01", ReservationStatus.Pending, DateTime.UtcNow.AddMinutes(-5));
+        _repoMock.Setup(x => x.GetExpiredPendingReservationsAsync(It.IsAny<DateTime>(), 50, It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(new List<Reservation> { r });
+        _paymentClientMock.Setup(p => p.GetLatestForReservationAsync(r.Id, It.IsAny<CancellationToken>()))
+                          .ReturnsAsync(new PaymentStatusInfo("Completed", r.TotalAmount, DateTime.UtcNow));
+        _repoMock.Setup(x => x.HasOverlappingReservationAsync(slotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(true);
+        var events = new Mock<IBookingEventPublisher>();
+        var handler = new ExpirePendingReservationsHandler(
+            _repoMock.Object, _slotGatewayMock.Object, _paymentClientMock.Object,
+            _uowMock.Object, _notificationSenderMock.Object, _expireLoggerMock.Object, events.Object);
+
+        // Act
+        await handler.Handle(new ExpirePendingReservationsCommand(), CancellationToken.None);
+
+        // Assert
+        r.Status.Should().Be(ReservationStatus.Expired);
+        events.Verify(e => e.RequestRefundAsync(r.Id, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ExpirePendingReservationsHandler_WhenPaidLateAndNotOverlapping_ShouldConfirm()
     {
         var slotId = Guid.NewGuid();

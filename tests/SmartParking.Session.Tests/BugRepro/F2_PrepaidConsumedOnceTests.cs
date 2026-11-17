@@ -13,8 +13,6 @@ using SmartParking.Session.Domain.ValueObjects;
 
 namespace SmartParking.Session.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "F2")]
 public class F2_PrepaidConsumedOnceTests
 {
     private const string Plate = "51H-611.01";
@@ -61,7 +59,7 @@ public class F2_PrepaidConsumedOnceTests
         // Assert
         result.TotalFeeVnd.Should().Be(0, "the first check-out is covered by the prepaid booking");
         var recorded = SessionReservationId(first) == _booking.ReservationId
-            || BugReproFactory.AnyCallCarries(autoMocks, _booking.ReservationId);
+            || BugReproFactory.AnyCallCarries(autoMocks.Append(_lookup), _booking.ReservationId);
         recorded.Should().BeTrue("F2: nothing marks the booking as used, so every later check-out deducts it again");
     }
 
@@ -75,7 +73,7 @@ public class F2_PrepaidConsumedOnceTests
         // Models Booking after it was told to complete: the lookup stops returning a booking that was already consumed.
         _lookup.Setup(l => l.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() =>
-                SessionReservationId(first) == _booking.ReservationId || BugReproFactory.AnyCallCarries(autoMocks, _booking.ReservationId)
+                SessionReservationId(first) == _booking.ReservationId || BugReproFactory.AnyCallCarries(autoMocks.Append(_lookup), _booking.ReservationId)
                     ? null
                     : _booking);
 

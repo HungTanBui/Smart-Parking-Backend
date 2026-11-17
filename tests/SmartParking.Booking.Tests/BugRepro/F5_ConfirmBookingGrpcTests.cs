@@ -12,8 +12,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "F5")]
 public class F5_ConfirmBookingGrpcTests
 {
     [Fact]

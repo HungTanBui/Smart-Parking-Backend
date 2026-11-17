@@ -77,6 +77,14 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             throw new BadRequestException(PaymentMessages.BookingExpired, ErrorCodes.CODE_BOOKING_EXPIRED);
         }
 
+        // A gateway payment may already have completed while Booking still shows Pending (F3).
+        var alreadyPaid = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            request.BookingId.ToString(), PaymentType.BookingDeposit, cancellationToken);
+        if (alreadyPaid is { Count: > 0 })
+        {
+            throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
+        }
+
         // 3. Kiểm tra hạn mức chi tiêu trong ngày
         var totalAmount = booking.TotalAmount;
         var todaySpent = await _walletRepository.GetDailySpentAmountAsync(wallet.Id, DateTime.UtcNow.Date, cancellationToken);
@@ -183,7 +191,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         bool confirmed;
         try
         {
-            confirmed = await _bookingServiceGateway.ConfirmBookingAsync(request.BookingId, paymentTx.Id, cancellationToken);
+            confirmed = await _bookingServiceGateway.ConfirmBookingAsync(request.BookingId, paymentTx.Id, (long)totalAmount, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -207,7 +215,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
                 amount: totalAmount,
                 balanceBefore: balanceBeforeRefund,
                 description: refundDesc,
-                referenceId: request.BookingId.ToString());
+                referenceId: paymentTx.TransactionReference);
             await _walletRepository.AddTransactionAsync(refundTx, cancellationToken);
 
             paymentTx.MarkAsFailed("Không thể xác nhận lượt đặt chỗ với dịch vụ Booking. Đã hoàn tiền về ví.");

@@ -17,8 +17,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "F4")]
 public class F4_ExpiredPaidRefundTests
 {
     [Fact]

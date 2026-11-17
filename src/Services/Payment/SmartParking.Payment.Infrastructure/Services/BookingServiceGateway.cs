@@ -56,7 +56,7 @@ public class BookingServiceGateway : IBookingServiceGateway
     }
 
     /// <inheritdoc/>
-    public async Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, CancellationToken cancellationToken = default)
+    public async Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, long amount, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -64,7 +64,9 @@ public class BookingServiceGateway : IBookingServiceGateway
                 new ConfirmBookingRequest
                 {
                     ReservationId = bookingId.ToString(),
-                    PaymentTransactionId = paymentTransactionId.ToString()
+                    PaymentTransactionId = paymentTransactionId.ToString(),
+                    Amount = amount,
+                    PaymentType = "BookingDeposit"
                 },
                 cancellationToken: cancellationToken);
 

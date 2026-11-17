@@ -71,6 +71,10 @@ public static class PaymentMessages
     public const string GatewayAmountTooSmall = "Số tiền thanh toán tối thiểu là 5.000 VND.";
     public const string ReturnUrlNotAllowed = "Địa chỉ quay lại sau thanh toán không hợp lệ.";
     public const string BankInfoRequired = "Vui lòng nhập đầy đủ thông tin ngân hàng thụ hưởng.";
+    public const string BookingAlreadyPaid = "Lượt đặt chỗ này đã được thanh toán.";
+    public const string BookingNotPayable = "Lượt đặt chỗ không còn ở trạng thái chờ thanh toán.";
+    public const string BookingAmountMismatch = "Số tiền thanh toán không khớp với giá lượt đặt chỗ.";
+    public const string TopupReferenceInvalid = "Nạp ví chỉ được tham chiếu tới ví của chính bạn.";
     public const string BookingNotFound = "Không tìm thấy thông tin lượt đặt chỗ.";
     public const string BookingAlreadyConfirmed = "Lượt đặt chỗ này đã được thanh toán hoặc xác nhận trước đó.";
     public const string BookingExpired = "Lượt đặt chỗ đã quá hạn tạm giữ 15 phút và không thể thanh toán.";

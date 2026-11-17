@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Interfaces;
 // Bug: F1 (money)
 // Expected: a PaymentSucceededEvent whose PaymentType is WalletTopup must never confirm a reservation, even when
 //           its OrderReferenceId happens to be a reservation id.
@@ -19,8 +20,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "F1")]
 public class F1_WalletTopupConfirmTests
 {
     [Fact]
@@ -29,7 +28,7 @@ public class F1_WalletTopupConfirmTests
         // Arrange
         var reservationId = Guid.NewGuid();
         var sender = new Mock<ISender>();
-        var consumer = new PaymentSucceededReservationConsumer(sender.Object, NullLogger<PaymentSucceededReservationConsumer>.Instance);
+        var consumer = new PaymentSucceededReservationConsumer(sender.Object, NullLogger<PaymentSucceededReservationConsumer>.Instance, Mock.Of<IBookingEventPublisher>());
 
         var ctx = new Mock<ConsumeContext<PaymentSucceededEvent>>();
         ctx.SetupGet(c => c.Message).Returns(new PaymentSucceededEvent(

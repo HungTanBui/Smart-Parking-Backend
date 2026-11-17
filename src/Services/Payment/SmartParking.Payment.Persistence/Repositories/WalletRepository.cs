@@ -119,5 +119,15 @@ public class WalletRepository : IWalletRepository
                            t.TransactionType == WalletTransactionType.Topup &&
                            t.ReferenceId == referenceId, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<bool> HasRefundForReferenceAsync(Guid walletId, string referenceId, CancellationToken cancellationToken = default)
+    {
+        return await _context.WalletTransactions
+            .AsNoTracking()
+            .AnyAsync(t => t.WalletId == walletId &&
+                           t.TransactionType == WalletTransactionType.Refund &&
+                           t.ReferenceId == referenceId, cancellationToken);
+    }
 }
 

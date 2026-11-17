@@ -1,0 +1,49 @@
+using SmartParking.Booking.Application.Interfaces;
+using MediatR;
+using SmartParking.Booking.Application.Common.Constants;
+using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Domain.Enums;
+using SmartParking.Booking.Domain.Interfaces;
+
+namespace SmartParking.Booking.Application.Features.Reservations.Commands.CompleteReservation;
+
+/// <summary>
+/// Marks a prepaid reservation as used after the first check-out that consumed it (F2).
+/// </summary>
+/// <param name="ReservationId">Reservation consumed at check-out.</param>
+public record CompleteReservationCommand(Guid ReservationId) : IRequest<bool>;
+
+/// <summary>
+/// Handles <see cref="CompleteReservationCommand"/>. Idempotent: completing an already completed reservation is a no-op.
+/// </summary>
+public class CompleteReservationCommandHandler(
+    IReservationRepository reservationRepository,
+    IParkingSlotGateway parkingSlotGateway,
+    IUnitOfWork unitOfWork) : IRequestHandler<CompleteReservationCommand, bool>
+{
+    /// <inheritdoc />
+    public async Task<bool> Handle(CompleteReservationCommand request, CancellationToken cancellationToken)
+    {
+        var reservation = await reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken)
+            ?? throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
+
+        if (reservation.Status == ReservationStatus.Completed)
+        {
+            // Session retries after a timeout; the first call already did the work.
+            return true;
+        }
+
+        if (reservation.Status != ReservationStatus.Confirmed)
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_NOT_PENDING, ErrorCodes.CODE_RESERVATION_NOT_PENDING);
+        }
+
+        reservation.MarkAsCompleted();
+        reservationRepository.Update(reservation);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // The car has left; without this Parking keeps the slot Reserved until the booking's end time.
+        await parkingSlotGateway.ReleaseSlotHoldAsync(reservation.SlotId, reservation.Id, cancellationToken);
+        return true;
+    }
+}

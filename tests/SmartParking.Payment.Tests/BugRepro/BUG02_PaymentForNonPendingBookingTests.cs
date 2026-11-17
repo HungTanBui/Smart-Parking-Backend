@@ -14,8 +14,6 @@ using SmartParking.Payment.Domain.Interfaces;
 
 namespace SmartParking.Payment.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "BUG-02")]
 public class BUG02_PaymentForNonPendingBookingTests
 {
     private static Mock<IBookingServiceGateway> GatewayWithStatus(Guid bookingId, Guid userId, string status)

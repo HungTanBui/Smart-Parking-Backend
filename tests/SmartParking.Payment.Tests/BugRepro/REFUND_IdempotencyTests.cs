@@ -8,8 +8,6 @@ using SmartParking.Payment.Persistence.Context;
 
 namespace SmartParking.Payment.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "REFUND-IDEM")]
 public class REFUND_IdempotencyTests
 {
     [Fact]

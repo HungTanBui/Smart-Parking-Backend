@@ -26,7 +26,9 @@ public class CreatePayosPaymentUrlHandlerTests
         _handler = new CreatePayosPaymentUrlHandler(
             _paymentRepoMock.Object,
             _unitOfWorkMock.Object,
-            _payosServiceMock.Object);
+            _payosServiceMock.Object,
+            new Mock<IWalletRepository>().Object,
+            new Mock<IBookingServiceGateway>().Object);
     }
 
     [Fact]

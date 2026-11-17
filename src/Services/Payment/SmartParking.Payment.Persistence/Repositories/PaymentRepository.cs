@@ -78,6 +78,20 @@ public class PaymentRepository : IPaymentRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PaymentTransaction>> GetCompletedByOrderReferenceIdAsync(
+        string orderReferenceId,
+        PaymentType paymentType,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .Where(x => x.OrderReferenceId == orderReferenceId
+                && x.PaymentType == paymentType
+                && x.Status == PaymentStatus.Completed)
+            .OrderBy(x => x.PayDate ?? x.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Gets all transactions in Pending status that were created prior to cutoffUtc.
     /// </summary>

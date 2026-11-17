@@ -23,8 +23,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "BUG-02")]
 public class BUG02_CancelPaidRefundTests
 {
     [Fact]

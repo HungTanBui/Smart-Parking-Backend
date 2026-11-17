@@ -102,7 +102,8 @@ public class ConfirmReservationHandlerTests
         var senderMock = new Mock<MediatR.ISender>();
         var succeededConsumer = new SmartParking.Booking.Infrastructure.Consumers.PaymentSucceededReservationConsumer(
             senderMock.Object,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<SmartParking.Booking.Infrastructure.Consumers.PaymentSucceededReservationConsumer>.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SmartParking.Booking.Infrastructure.Consumers.PaymentSucceededReservationConsumer>.Instance,
+            Mock.Of<IBookingEventPublisher>());
         var expiredConsumer = new SmartParking.Booking.Infrastructure.Consumers.PaymentExpiredReservationConsumer(
             senderMock.Object,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SmartParking.Booking.Infrastructure.Consumers.PaymentExpiredReservationConsumer>.Instance);
@@ -110,7 +111,7 @@ public class ConfirmReservationHandlerTests
         var reservationId = Guid.NewGuid();
         var succeededCtx = new Mock<MassTransit.ConsumeContext<SmartParking.Shared.Contracts.Events.Payment.PaymentSucceededEvent>>();
         succeededCtx.SetupGet(c => c.Message).Returns(new SmartParking.Shared.Contracts.Events.Payment.PaymentSucceededEvent(
-            Guid.NewGuid(), "TXN-1", reservationId.ToString(), Guid.NewGuid(), 50_000m, "PayOs", "Booking", DateTime.UtcNow));
+            Guid.NewGuid(), "TXN-1", reservationId.ToString(), Guid.NewGuid(), 50_000m, "PayOs", "BookingDeposit", DateTime.UtcNow));
         succeededCtx.SetupGet(c => c.CancellationToken).Returns(CancellationToken.None);
 
         await succeededConsumer.Consume(succeededCtx.Object);
