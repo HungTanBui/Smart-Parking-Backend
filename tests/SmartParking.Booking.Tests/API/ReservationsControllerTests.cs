@@ -18,6 +18,7 @@ using SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReserv
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationById;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotAvailability;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotSchedules;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Shared.Contracts.Responses;
@@ -115,14 +116,14 @@ public class ReservationsControllerTests
     }
 
     [Fact]
-    public async Task GetAvailability_ShouldReturn200Ok()
+    public async Task GetAvailability_ShouldReturn200Ok_UnwrappedList()
     {
         var lotId = Guid.NewGuid();
         var start = DateTime.UtcNow.AddHours(1);
         var end = DateTime.UtcNow.AddHours(3);
         var slots = new List<BookableSlotDto>
         {
-            new(Guid.NewGuid(), "A-01", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", true)
+            new(Guid.NewGuid(), "A-01", 1, "Zone A", "Car")
         };
 
         _senderMock.Setup(s => s.Send(It.IsAny<GetSlotAvailabilityQuery>(), It.IsAny<CancellationToken>()))
@@ -132,9 +133,74 @@ public class ReservationsControllerTests
 
         var okResult = result as OkObjectResult;
         okResult.Should().NotBeNull();
-        var apiResponse = okResult!.Value as ApiResponse<IReadOnlyList<BookableSlotDto>>;
-        apiResponse.Should().NotBeNull();
-        apiResponse!.Data.Should().HaveCount(1);
+        var payload = okResult!.Value as IReadOnlyList<BookableSlotDto>;
+        payload.Should().NotBeNull();
+        payload!.Should().HaveCount(1);
+        payload[0].SlotCode.Should().Be("A-01");
+    }
+
+    [Fact]
+    public async Task GetAvailability_WhenInvalidTimeRange_ShouldReturn400WithSimpleMessage()
+    {
+        var lotId = Guid.NewGuid();
+        var start = DateTime.UtcNow.AddHours(3);
+        var end = DateTime.UtcNow.AddHours(1);
+
+        var result = await _controller.GetAvailability(lotId, start, end, null, CancellationToken.None);
+
+        var badRequest = result as BadRequestObjectResult;
+        badRequest.Should().NotBeNull();
+        badRequest!.Value.Should().BeEquivalentTo(new { message = "Thời gian kết thúc phải lớn hơn thời gian bắt đầu." });
+    }
+
+    [Fact]
+    public async Task GetSlotSchedules_ShouldReturn200Ok_UnwrappedList()
+    {
+        var lotId = Guid.NewGuid();
+        var from = DateTime.UtcNow.Date.AddDays(1);
+        var to = from.AddDays(1);
+        var intervals = new List<SlotBookedIntervalDto>
+        {
+            new("A-01", from.AddHours(2), from.AddHours(5))
+        };
+
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSlotSchedulesQuery>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(intervals);
+
+        var result = await _controller.GetSlotSchedules(lotId, from, to, null, CancellationToken.None);
+
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var payload = okResult!.Value as IReadOnlyList<SlotBookedIntervalDto>;
+        payload.Should().NotBeNull();
+        payload!.Should().HaveCount(1);
+        payload[0].SlotCode.Should().Be("A-01");
+    }
+
+    [Fact]
+    public async Task GetSlotSchedules_WhenSpanExceeds31Days_ShouldReturn400WithSimpleMessage()
+    {
+        var lotId = Guid.NewGuid();
+        var from = DateTime.UtcNow;
+        var to = from.AddDays(32);
+
+        var result = await _controller.GetSlotSchedules(lotId, from, to, null, CancellationToken.None);
+
+        var badRequest = result as BadRequestObjectResult;
+        badRequest.Should().NotBeNull();
+        badRequest!.Value.Should().BeEquivalentTo(new { message = "Khoảng thời gian tra cứu lịch đặt chỗ tối đa là 31 ngày." });
+    }
+
+    [Fact]
+    public void PublicMapEndpoints_ShouldAllowAnonymous()
+    {
+        var availabilityMethod = typeof(ReservationsController).GetMethod(nameof(ReservationsController.GetAvailability));
+        var schedulesMethod = typeof(ReservationsController).GetMethod(nameof(ReservationsController.GetSlotSchedules));
+
+        availabilityMethod.Should().NotBeNull();
+        schedulesMethod.Should().NotBeNull();
+        availabilityMethod!.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute), false).Should().HaveCount(1);
+        schedulesMethod!.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute), false).Should().HaveCount(1);
     }
 
     [Fact]

@@ -130,6 +130,42 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<(string SlotCode, DateTime StartTime, DateTime EndTime)>> GetActiveIntervalsByLotAsync(
+        Guid lotId,
+        DateTime fromUtc,
+        DateTime toUtc,
+        string? slotCode = null,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+
+        var query = _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.ParkingLotId == lotId &&
+                        // Only confirmed bookings and non-expired 15-minute payment holds block the slot schedule
+                        ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
+                         r.Status == ReservationStatus.Confirmed) &&
+                        // Half-open interval overlap [StartTime, EndTime) vs [fromUtc, toUtc)
+                        r.StartTime < toUtc && r.EndTime > fromUtc);
+
+        if (!string.IsNullOrWhiteSpace(slotCode))
+        {
+            var normalizedSlotCode = slotCode.Trim().ToUpperInvariant();
+            query = query.Where(r => r.SlotCode == normalizedSlotCode);
+        }
+
+        var rows = await query
+            .OrderBy(r => r.StartTime)
+            .ThenBy(r => r.SlotCode)
+            .Select(r => new { r.SlotCode, r.StartTime, r.EndTime })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(r => (r.SlotCode, r.StartTime, r.EndTime))
+            .ToList();
+    }
+
+    /// <inheritdoc/>
     public async Task<(IReadOnlyList<Reservation> Items, int TotalCount)> GetPagedByUserAsync(
         Guid userId, ReservationStatus? status, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
     {

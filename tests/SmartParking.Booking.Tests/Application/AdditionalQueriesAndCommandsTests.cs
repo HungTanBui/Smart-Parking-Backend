@@ -8,6 +8,7 @@ using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingF
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReservations;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotAvailability;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotSchedules;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
@@ -78,12 +79,14 @@ public class AdditionalQueriesAndCommandsTests
         var end = DateTime.UtcNow.AddHours(3);
         var busySlotId = Guid.NewGuid();
         var availableSlotId = Guid.NewGuid();
+        var currentlyOccupiedFreeLaterSlotId = Guid.NewGuid();
         var maintenanceSlotId = Guid.NewGuid();
         var inactiveSlotId = Guid.NewGuid();
 
         var allSlots = new List<BookableSlotInfo>
         {
             new(availableSlotId, "A-01", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", lotId, "Central Lot", true, true, ""),
+            new(currentlyOccupiedFreeLaterSlotId, "A-05", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Occupied", lotId, "Central Lot", true, false, ""),
             new(busySlotId, "A-02", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", lotId, "Central Lot", true, true, ""),
             new(maintenanceSlotId, "A-03", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Maintenance", lotId, "Central Lot", true, false, ""),
             new(inactiveSlotId, "A-04", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", lotId, "Central Lot", false, false, "")
@@ -97,8 +100,75 @@ public class AdditionalQueriesAndCommandsTests
         var handler = new GetSlotAvailabilityQueryHandler(_slotGatewayMock.Object, _repoMock.Object);
         var result = await handler.Handle(new GetSlotAvailabilityQuery(lotId, start, end), CancellationToken.None);
 
-        result.Should().HaveCount(1);
-        result[0].Id.Should().Be(availableSlotId);
+        result.Should().HaveCount(2);
+        result.Select(s => s.Id).Should().BeEquivalentTo(new[] { availableSlotId, currentlyOccupiedFreeLaterSlotId });
+    }
+
+    [Fact]
+    public async Task GetSlotAvailabilityQueryHandler_ShouldFilterByFloorNumber_IncludingGroundFloorZero()
+    {
+        var lotId = Guid.NewGuid();
+        var start = DateTime.UtcNow.AddHours(2);
+        var end = DateTime.UtcNow.AddHours(4);
+        var groundSlotId = Guid.NewGuid();
+        var floor1SlotId = Guid.NewGuid();
+
+        var allSlots = new List<BookableSlotInfo>
+        {
+            new(groundSlotId, "G-A01", Guid.NewGuid(), 0, Guid.NewGuid(), "Zone A", "Car", "Available", lotId, "Central Lot", true, true, ""),
+            new(floor1SlotId, "1-A01", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car", "Available", lotId, "Central Lot", true, true, "")
+        };
+
+        _slotGatewayMock.Setup(g => g.GetSlotsOfLotAsync(lotId, 0, It.IsAny<CancellationToken>()))
+                        .ReturnsAsync(allSlots);
+        _repoMock.Setup(r => r.GetBusySlotIdsAsync(lotId, start, end, It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(new HashSet<Guid>());
+
+        var handler = new GetSlotAvailabilityQueryHandler(_slotGatewayMock.Object, _repoMock.Object);
+        var result = await handler.Handle(new GetSlotAvailabilityQuery(lotId, start, end, FloorNumber: 0), CancellationToken.None);
+
+        result.Should().ContainSingle(s => s.Id == groundSlotId && s.FloorNumber == 0);
+    }
+
+    [Fact]
+    public void GetSlotSchedulesQueryValidator_ShouldValidateCorrectly()
+    {
+        var validator = new GetSlotSchedulesQueryValidator();
+
+        var valid = new GetSlotSchedulesQuery(Guid.NewGuid(), DateTime.UtcNow, DateTime.UtcNow.AddDays(1), "A-01");
+        validator.TestValidate(valid).ShouldNotHaveAnyValidationErrors();
+
+        var invalidLot = new GetSlotSchedulesQuery(Guid.Empty, DateTime.UtcNow, DateTime.UtcNow.AddHours(2));
+        validator.TestValidate(invalidLot).ShouldHaveValidationErrorFor(x => x.ParkingLotId);
+
+        var invalidRange = new GetSlotSchedulesQuery(Guid.NewGuid(), DateTime.UtcNow.AddHours(2), DateTime.UtcNow);
+        validator.TestValidate(invalidRange).ShouldHaveValidationErrorFor(x => x.To);
+
+        var tooLongSpan = new GetSlotSchedulesQuery(Guid.NewGuid(), DateTime.UtcNow, DateTime.UtcNow.AddDays(32));
+        validator.TestValidate(tooLongSpan).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetSlotSchedulesQueryHandler_ShouldProjectBookedIntervals()
+    {
+        var lotId = Guid.NewGuid();
+        var from = new DateTime(2026, 11, 16, 0, 0, 0, DateTimeKind.Utc);
+        var to = from.AddDays(1);
+
+        _repoMock.Setup(r => r.GetActiveIntervalsByLotAsync(lotId, from, to, "G-A01", It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(new List<(string SlotCode, DateTime StartTime, DateTime EndTime)>
+                 {
+                     ("G-A01", from.AddHours(8), from.AddHours(10)),
+                     ("G-A01", from.AddHours(13), from.AddHours(15))
+                 });
+
+        var handler = new GetSlotSchedulesQueryHandler(_repoMock.Object);
+        var result = await handler.Handle(new GetSlotSchedulesQuery(lotId, from, to, "G-A01"), CancellationToken.None);
+
+        result.Should().HaveCount(2);
+        result[0].SlotCode.Should().Be("G-A01");
+        result[0].StartTime.Should().Be(from.AddHours(8));
+        result[1].EndTime.Should().Be(from.AddHours(15));
     }
 
     [Fact]

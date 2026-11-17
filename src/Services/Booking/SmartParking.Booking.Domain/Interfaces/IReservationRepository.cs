@@ -76,6 +76,23 @@ public interface IReservationRepository
     Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves active booked intervals (<see cref="ReservationStatus.Confirmed"/> or unexpired <see cref="ReservationStatus.Pending"/>)
+    /// in a parking lot overlapping [fromUtc, toUtc), ordered chronologically by start time.
+    /// </summary>
+    /// <param name="lotId">Parking lot identifier.</param>
+    /// <param name="fromUtc">Query window start time (UTC).</param>
+    /// <param name="toUtc">Query window end time (UTC).</param>
+    /// <param name="slotCode">Optional slot code filter.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Read-only list of slot code and booked UTC time interval tuples.</returns>
+    Task<IReadOnlyList<(string SlotCode, DateTime StartTime, DateTime EndTime)>> GetActiveIntervalsByLotAsync(
+        Guid lotId,
+        DateTime fromUtc,
+        DateTime toUtc,
+        string? slotCode = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// One page of a user's reservations, newest first.
     /// </summary>
     /// <param name="userId">ID người dùng.</param>
