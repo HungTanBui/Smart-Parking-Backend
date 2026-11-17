@@ -4,7 +4,8 @@ namespace SmartParking.Session.Application.Common.Interfaces;
 /// <param name="ReservationId">Booking id.</param>
 /// <param name="ReservationCode">Code shown to the customer.</param>
 /// <param name="PrepaidAmountVnd">Amount already paid when the booking was confirmed.</param>
-public sealed record PrepaidBookingInfo(Guid ReservationId, string ReservationCode, long PrepaidAmountVnd);
+/// <param name="SlotId">Originally booked slot, when supplied by Booking.</param>
+public sealed record PrepaidBookingInfo(Guid ReservationId, string ReservationCode, long PrepaidAmountVnd, Guid? SlotId = null);
 
 /// <summary>
 /// Finds the prepaid booking that covers a parking session, so check-out only charges what is still owed.
@@ -20,6 +21,15 @@ public interface IPrepaidBookingLookup
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>The booking, or null when there is none or Booking cannot be reached (the gate must not block).</returns>
     Task<PrepaidBookingInfo?> FindAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tells Booking the prepayment was used by a stay, so the booking cannot be deducted again at a later check-out.
+    /// </summary>
+    /// <param name="reservationId">Booking that was deducted.</param>
+    /// <param name="sessionId">Session that consumed it.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A task that completes when the call ends; never throws when Booking is unreachable (the vehicle already left).</returns>
+    Task CompleteReservationAsync(Guid reservationId, Guid sessionId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Applies a prepaid booking to the fee computed at the gate.</summary>

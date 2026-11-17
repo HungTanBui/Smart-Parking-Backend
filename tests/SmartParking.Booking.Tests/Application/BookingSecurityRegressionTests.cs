@@ -43,7 +43,7 @@ public class BookingSecurityRegressionTests
             .Handle(new GetReservationByIdQuery(_reservation.Id, caller), CancellationToken.None);
 
     private Task<SmartParking.Booking.Application.DTOs.ReservationDto> Cancel(LotCaller caller) =>
-        new CancelReservationCommandHandler(_repo.Object, _parking.Object, Mock.Of<IUnitOfWork>(), Mock.Of<INotificationSender>(), new LotAccess(_parking.Object))
+        new CancelReservationCommandHandler(_repo.Object, _parking.Object, Mock.Of<IUnitOfWork>(), Mock.Of<INotificationSender>(), new LotAccess(_parking.Object), Mock.Of<IBookingEventPublisher>())
             .Handle(new CancelReservationCommand(_reservation.Id, caller), CancellationToken.None);
 
     [Fact]
@@ -143,6 +143,7 @@ public class BookingSecurityRegressionTests
         services.AddSingleton(_parking.Object);
         services.AddSingleton(Mock.Of<IUnitOfWork>());
         services.AddSingleton(Mock.Of<INotificationSender>());
+        services.AddSingleton<SmartParking.Booking.Application.Interfaces.IVehicleOwnershipClient>(new OwnsEveryPlate());
         using var provider = services.BuildServiceProvider();
 
         var invalid = new CreatePendingReservationCommand(

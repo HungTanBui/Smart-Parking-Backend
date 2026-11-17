@@ -26,7 +26,9 @@ public class CreateVnpayPaymentUrlHandlerTests
         _handler = new CreateVnpayPaymentUrlHandler(
             _paymentRepoMock.Object,
             _unitOfWorkMock.Object,
-            _vnpayServiceMock.Object);
+            _vnpayServiceMock.Object,
+            new Mock<IWalletRepository>().Object,
+            new Mock<IBookingServiceGateway>().Object);
     }
 
     [Fact]

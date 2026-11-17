@@ -78,6 +78,42 @@ public class PaymentRepository : IPaymentRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PaymentTransaction>> GetCompletedByOrderReferenceIdAsync(
+        string orderReferenceId,
+        PaymentType paymentType,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .Where(x => x.OrderReferenceId == orderReferenceId
+                && x.PaymentType == paymentType
+                && x.Status == PaymentStatus.Completed)
+            .OrderBy(x => x.PayDate ?? x.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PaymentTransaction>> GetPendingCashRefundsByLotAsync(
+        Guid lotId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .AsNoTracking()
+            .Where(x => x.PaymentType == PaymentType.CashRefund && x.Status == PaymentStatus.Pending && x.LotId == lotId)
+            .OrderBy(x => x.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryClaimCashRefundAsync(Guid cashRefundId, CancellationToken cancellationToken = default)
+    {
+        // A conditional UPDATE is the lock: only one caller sees a row change, so cash is handed out once.
+        var rows = await _context.PaymentTransactions
+            .Where(x => x.Id == cashRefundId && x.PaymentType == PaymentType.CashRefund && x.Status == PaymentStatus.Pending)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, PaymentStatus.Completed), cancellationToken);
+        return rows == 1;
+    }
+
     /// <summary>
     /// Gets all transactions in Pending status that were created prior to cutoffUtc.
     /// </summary>
@@ -89,7 +125,8 @@ public class PaymentRepository : IPaymentRepository
         CancellationToken cancellationToken = default)
     {
         return await _context.PaymentTransactions
-            .Where(x => x.Status == PaymentStatus.Pending && x.CreatedAt <= cutoffUtc)
+            // A pending cash refund waits for staff, not for a gateway, so it never times out.
+            .Where(x => x.Status == PaymentStatus.Pending && x.PaymentType != PaymentType.CashRefund && x.CreatedAt <= cutoffUtc)
             .OrderBy(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
     }
@@ -110,7 +147,9 @@ public class PaymentRepository : IPaymentRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = _context.PaymentTransactions.AsNoTracking().Where(x => x.UserId == userId);
+        // Cash refunds are paid out at the counter; they are not payments the driver made.
+        var query = _context.PaymentTransactions.AsNoTracking()
+            .Where(x => x.UserId == userId && x.PaymentType != PaymentType.CashRefund);
 
         if (status.HasValue)
         {

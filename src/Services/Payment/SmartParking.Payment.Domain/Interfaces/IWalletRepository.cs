@@ -69,5 +69,10 @@ public interface IWalletRepository
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True when the top-up was already credited.</returns>
     Task<bool> HasTopupForReferenceAsync(Guid walletId, string referenceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether a refund for this reference (a payment's transaction reference) was already credited.
+    /// </summary>
+    Task<bool> HasRefundForReferenceAsync(Guid walletId, string referenceId, CancellationToken cancellationToken = default);
 }
 

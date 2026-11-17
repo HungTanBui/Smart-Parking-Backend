@@ -1,3 +1,6 @@
+using SmartParking.Shared.Grpc.Vehicle;
+using SmartParking.Shared.Grpc.Session;
+using SmartParking.Booking.Infrastructure.Messaging;
 using Grpc.Net.Client;
 using MassTransit;
 using Microsoft.Extensions.Configuration;
@@ -22,8 +25,12 @@ public static class DependencyInjection
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">Application configuration.</param>
+    /// <param name="configureOutbox">Optional transactional outbox registration.</param>
     /// <returns>The service collection for chaining.</returns>
-    public static IServiceCollection AddBookingInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddBookingInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        Action<IBusRegistrationConfigurator>? configureOutbox = null)
     {
         // Parking gRPC client (:5002 / :5102)
         var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5002";
@@ -35,10 +42,21 @@ public static class DependencyInjection
         services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(GrpcChannel.ForAddress(paymentGrpcUrl)));
         services.AddScoped<IPaymentStatusClient, PaymentStatusGrpcClient>();
 
+        // Vehicle gRPC client (:5103), for plate ownership checks
+        var vehicleGrpcUrl = configuration["GrpcServices:VehicleUrl"] ?? "http://localhost:5103";
+        services.AddSingleton(_ => new VehicleGrpc.VehicleGrpcClient(GrpcChannel.ForAddress(vehicleGrpcUrl)));
+        services.AddScoped<IVehicleOwnershipClient, VehicleOwnershipGrpcClient>();
+
+        var sessionGrpcUrl = configuration["GrpcServices:SessionUrl"]
+            ?? throw new InvalidOperationException("GrpcServices:SessionUrl is required.");
+        services.AddSingleton(_ => new SessionGrpc.SessionGrpcClient(GrpcChannel.ForAddress(sessionGrpcUrl)));
+        services.AddScoped<ISessionActivityClient, SessionActivityGrpcClient>();
+
         // Notification gRPC client (:5109)
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
         services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
         services.AddScoped<INotificationSender, NotificationGrpcSender>();
+        services.AddScoped<IBookingEventPublisher, MassTransitBookingEventPublisher>();
 
         var provider = configuration["MESSAGE_BROKER_PROVIDER"]
             ?? Environment.GetEnvironmentVariable("MESSAGE_BROKER_PROVIDER")
@@ -59,6 +77,8 @@ public static class DependencyInjection
 
             if (string.Equals(provider, "RabbitMQ", StringComparison.OrdinalIgnoreCase))
             {
+                // The outbox needs SQL Server, so it is only wired for the real broker; in-memory runs stay as before.
+                configureOutbox?.Invoke(x);
                 x.UsingRabbitMq((context, cfg) =>
                 {
                     cfg.Host(rabbitHost, "/", h =>
@@ -66,6 +86,8 @@ public static class DependencyInjection
                         h.Username(rabbitUser);
                         h.Password(rabbitPass);
                     });
+                    // A transient Booking/Payment outage must not drop a payment or refund message into _error.
+                    cfg.UseMessageRetry(r => r.Incremental(5, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)));
                     cfg.ConfigureEndpoints(context);
                 });
             }

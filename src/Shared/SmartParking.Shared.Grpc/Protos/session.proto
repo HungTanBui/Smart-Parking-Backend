@@ -16,6 +16,8 @@ message HasActiveSessionByPlateRequest {
 
 message HasActiveSessionByPlateResponse {
   bool has_active_session = 1;
+  // Booking the active session was checked in under; empty for a walk-in.
+  string reservation_id = 2;
 }
 
 message GetSessionByIdRequest {

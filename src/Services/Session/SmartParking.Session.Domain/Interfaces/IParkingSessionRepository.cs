@@ -4,6 +4,13 @@ namespace SmartParking.Session.Domain.Interfaces;
 
 public interface IParkingSessionRepository
 {
+    /// <summary>Checks an exact slot identifier within one lot.</summary>
+    /// <param name="parkingLotId">Lot owning the slot.</param>
+    /// <param name="slotCode">Canonical code or slot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Whether the slot has an active session.</returns>
+    Task<bool> HasActiveSessionOnSlotAsync(Guid parkingLotId, string slotCode, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Retrieves a parking session by its unique identifier.
     /// </summary>
@@ -71,6 +78,14 @@ public interface IParkingSessionRepository
         int pageNumber,
         int pageSize,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tells whether a session is already linked to a booking.
+    /// </summary>
+    /// <param name="reservationId">Booking id.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>True when a session holds this booking id.</returns>
+    Task<bool> ExistsByReservationIdAsync(Guid reservationId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Adds a new parking session entity to the repository.

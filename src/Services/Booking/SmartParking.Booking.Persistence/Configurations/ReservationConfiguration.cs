@@ -96,6 +96,13 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
         builder.HasIndex(x => new { x.UserId, x.Status })
             .HasDatabaseName("IX_Reservations_UserId_Status");
 
+        // One Pending reservation per user even when two requests race past the handler's check (B-02).
+        // Status is stored as a byte: 0 = Pending.
+        builder.HasIndex(x => x.UserId)
+            .IsUnique()
+            .HasFilter("[Status] = 0")
+            .HasDatabaseName("UX_Reservations_User_Pending");
+
         builder.HasIndex(x => new { x.SlotId, x.Status })
             .HasDatabaseName("IX_Reservations_SlotId_Status");
 

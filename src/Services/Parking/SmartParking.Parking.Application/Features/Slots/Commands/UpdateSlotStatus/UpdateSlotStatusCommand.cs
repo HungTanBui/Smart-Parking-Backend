@@ -138,6 +138,29 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
                 throw new ConflictException(string.Format(ParkingStructureMessages.FloorUnderMaintenance, slot.Floor.Name));
             }
 
+            var now = DateTime.UtcNow;
+            // Same car re-sent (sensor / retry) stays idempotent; only a different plate is a second car.
+            if (request.NewStatus == SlotStatus.Occupied && slot.Status == SlotStatus.Occupied &&
+                !string.IsNullOrWhiteSpace(slot.CurrentPlateNumber) &&
+                !string.IsNullOrWhiteSpace(request.PlateNumber) &&
+                !SamePlate(slot.CurrentPlateNumber, request.PlateNumber))
+            {
+                throw new ConflictException("Ô đỗ đã có xe đang gửi. Vui lòng chọn ô đỗ khác.", "SLOT_OCCUPIED");
+            }
+
+            var hasActiveReservation = slot.ReservedByUserId.HasValue && slot.ReservedUntil > now;
+
+            // STF-03: a vehicle other than the booked one must not take a slot held by a live booking.
+            // shortcut: a hold without a stored plate cannot be checked, so it is allowed; HoldSlot always stores the plate.
+            if (request.NewStatus == SlotStatus.Occupied &&
+                slot.Status == SlotStatus.Reserved &&
+                hasActiveReservation &&
+                !string.IsNullOrWhiteSpace(slot.CurrentPlateNumber) &&
+                !SamePlate(slot.CurrentPlateNumber, request.PlateNumber))
+            {
+                throw new ConflictException(ParkingStructureMessages.SlotReservedForAnotherPlate, ErrorCodes.CODE_SLOT_ALREADY_RESERVED);
+            }
+
             var oldStatus = slot.Status;
 
             // Safety Switch Auto-Release (OR-LOT-05):
@@ -165,12 +188,22 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
             }
             else
             {
-                slot.UpdateStatus(request.NewStatus, request.PlateNumber);
+                // STF-03: freeing a slot whose booking window is still running hands it back to the booking, not to walk-ins.
+                var keepReserved = request.NewStatus == SlotStatus.Available && hasActiveReservation;
+                var finalStatus = keepReserved ? SlotStatus.Reserved : request.NewStatus;
+                if (keepReserved)
+                {
+                    slot.UpdateStatus(SlotStatus.Reserved, null, slot.ReservedByUserId, slot.ReservedUntil);
+                }
+                else
+                {
+                    slot.UpdateStatus(request.NewStatus, request.PlateNumber);
+                }
 
                 var history = SlotStatusHistory.Create(
                     slot.Id,
                     oldStatus,
-                    request.NewStatus,
+                    finalStatus,
                     request.Reason,
                     request.Caller?.UserId.ToString() ?? "System/Sensor",
                     request.PlateNumber
@@ -198,5 +231,17 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
                 await lockHandle.DisposeAsync();
             }
         }
+    }
+
+    /// <summary>
+    /// Compares two plates ignoring case and separators ("51H-123.45" equals "51h12345").
+    /// </summary>
+    /// <param name="reserved">Plate stored on the reservation.</param>
+    /// <param name="incoming">Plate of the arriving vehicle.</param>
+    /// <returns>True when both reduce to the same letters and digits.</returns>
+    private static bool SamePlate(string reserved, string? incoming)
+    {
+        static string Key(string? v) => new((v ?? string.Empty).Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+        return Key(reserved) == Key(incoming);
     }
 }

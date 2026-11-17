@@ -1,3 +1,4 @@
+using SmartParking.Payment.Application.Common.Services;
 using Grpc.Net.Client;
 using MassTransit;
 using Microsoft.Extensions.Configuration;
@@ -26,7 +27,8 @@ public static class DependencyInjection
     /// <returns>The configured service collection.</returns>
     public static IServiceCollection AddPaymentInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        Action<IBusRegistrationConfigurator>? configureOutbox = null)
     {
         services.Configure<VnpaySettings>(options =>
         {
@@ -148,6 +150,14 @@ public static class DependencyInjection
             return new ParkingLotGrpc.ParkingLotGrpcClient(channel);
         });
 
+        // gRPC Client to Session Service (:5104)
+        var sessionGrpcUrl = configuration["GrpcServices:SessionUrl"] ?? "http://localhost:5104";
+        services.AddSingleton(_ =>
+        {
+            var channel = GrpcChannel.ForAddress(sessionGrpcUrl);
+            return new SmartParking.Shared.Grpc.Session.SessionGrpc.SessionGrpcClient(channel);
+        });
+
         // gRPC Client to Identity Service (:5101)
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
         services.AddSingleton(_ =>
@@ -157,8 +167,11 @@ public static class DependencyInjection
         });
 
         services.AddScoped<IBookingServiceGateway, BookingServiceGateway>();
+        services.AddScoped<IParkingLotGateway, ParkingLotGateway>();
+        services.AddScoped<ISessionGateway, SessionGateway>();
         services.AddScoped<IUserContactGateway, UserContactGateway>();
         services.AddScoped<IPaymentEventPublisher, MassTransitPaymentEventPublisher>();
+        services.AddScoped<IReservationRefundService, ReservationRefundService>();
 
         // ============ MASSTRANSIT CONFIGURATION (MICROSOFT PATTERN) ============
         var brokerSettings = configuration
@@ -186,9 +199,12 @@ public static class DependencyInjection
 
             x.AddConsumer<ProcessPaymentWebhookConsumer>();
             x.AddConsumer<ProcessPaymentWebhookFaultConsumer>();
+            x.AddConsumer<ReservationRefundRequestedConsumer>();
 
             if (string.Equals(brokerSettings.Provider, "RabbitMQ", StringComparison.OrdinalIgnoreCase))
             {
+                // The outbox needs SQL Server, so it is only wired for the real broker; in-memory runs stay as before.
+                configureOutbox?.Invoke(x);
                 x.UsingRabbitMq((context, cfg) =>
                 {
                     cfg.Host(brokerSettings.Host, brokerSettings.Port, brokerSettings.VirtualHost, h =>

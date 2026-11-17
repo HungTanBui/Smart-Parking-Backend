@@ -77,7 +77,14 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
         }
 
         var hasActive = await _sender.Send(new HasActiveSessionByPlateQuery(request.PlateNumber), context.CancellationToken);
-        return new HasActiveSessionByPlateResponse { HasActiveSession = hasActive };
+        var reservationId = hasActive
+            ? await _sender.Send(new GetActiveSessionReservationByPlateQuery(request.PlateNumber), context.CancellationToken)
+            : null;
+        return new HasActiveSessionByPlateResponse
+        {
+            HasActiveSession = hasActive,
+            ReservationId = reservationId?.ToString() ?? string.Empty
+        };
     }
 
     /// <summary>

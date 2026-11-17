@@ -17,6 +17,13 @@ public class ApiErrorResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ErrorCode { get; set; }
 
+    /// <summary>Always null on errors; present so every response has the same {success,message,errorCode,data,timestamp} shape.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public object? Data { get; set; }
+
+    /// <summary>UTC time the error was produced.</summary>
+    public DateTime Timestamp { get; set; } = DateTime.UtcNow;
+
     /// <summary>Optional validation error dictionary mapped by camelCase field name.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, string[]>? Errors { get; set; }

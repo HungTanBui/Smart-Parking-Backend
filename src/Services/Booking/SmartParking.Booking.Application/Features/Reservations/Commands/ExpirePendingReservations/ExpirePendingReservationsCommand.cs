@@ -9,7 +9,8 @@ namespace SmartParking.Booking.Application.Features.Reservations.Commands.Expire
 /// <summary>
 /// Scans and expires pending reservations whose hold has elapsed, releasing slot holds in Parking.
 /// </summary>
-public sealed record ExpirePendingReservationsCommand : IRequest<int>;
+/// <param name="UserId">When set, only that user's lapsed holds are processed (inline from a new booking).</param>
+public sealed record ExpirePendingReservationsCommand(Guid? UserId = null) : IRequest<int>;
 
 /// <summary>
 /// Handles expiring pending reservations and confirming late-paid holds when the slot is still free.
@@ -27,6 +28,7 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationSender _sender;
     private readonly ILogger<ExpirePendingReservationsHandler> _logger;
+    private readonly IBookingEventPublisher? _events;
 
     public ExpirePendingReservationsHandler(
         IReservationRepository reservationRepository,
@@ -34,7 +36,8 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
         IPaymentStatusClient payments,
         IUnitOfWork unitOfWork,
         INotificationSender sender,
-        ILogger<ExpirePendingReservationsHandler> logger)
+        ILogger<ExpirePendingReservationsHandler> logger,
+        IBookingEventPublisher? events = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -42,12 +45,15 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
         _unitOfWork = unitOfWork;
         _sender = sender;
         _logger = logger;
+        _events = events;
     }
 
     public async Task<int> Handle(ExpirePendingReservationsCommand request, CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        var expiredList = await _reservationRepository.GetExpiredPendingReservationsAsync(now, limit: 50, cancellationToken);
+        var expiredList = request.UserId is { } userId
+            ? await _reservationRepository.GetLapsedPendingByUserIdAsync(userId, now, cancellationToken)
+            : await _reservationRepository.GetExpiredPendingReservationsAsync(now, limit: 50, cancellationToken);
 
         if (expiredList.Count == 0)
         {
@@ -92,6 +98,8 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
                 {
                     reservation.MarkAsConfirmed();
                     _reservationRepository.Update(reservation);
+                    // Same rule as at confirm time (B-01): a later booking is held shortly before it starts.
+                    if (reservation.StartTime <= now.AddMinutes(15))
                     await _parkingSlotGateway.HoldSlotAsync(
                         reservation.SlotId,
                         reservation.Id,
@@ -110,6 +118,13 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
             reservation.MarkAsExpired();
             _reservationRepository.Update(reservation);
             notifications.Add(ReservationNotifications.Expired(reservation));
+
+            // Money that arrived while the booking was still Pending is only refundable once it is Expired;
+            // Payment does nothing when no deposit completed. Published before SaveChanges for the outbox.
+            if (_events != null)
+            {
+                await _events.RequestRefundAsync(reservation.Id, 100, $"lượt giữ chỗ {reservation.ReservationCode} đã hết hạn", cancellationToken);
+            }
 
             // Release slot hold in Parking service
             await _parkingSlotGateway.ReleaseSlotHoldAsync(reservation.SlotId, reservation.Id, cancellationToken);

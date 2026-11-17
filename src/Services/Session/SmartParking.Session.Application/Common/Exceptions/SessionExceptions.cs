@@ -27,9 +27,16 @@ public class NotFoundException : Exception, IAppError
 /// <summary>The request conflicts with the current state (HTTP 400, errorCode CONFLICT unless a specific code is given).</summary>
 public class ConflictException(string message, string errorCode = CommonErrorCodes.Conflict) : Exception(message), IAppError
 {
-    public ErrorKind Kind => ErrorKind.BadRequest;
+    public virtual ErrorKind Kind => ErrorKind.BadRequest;
     public string ErrorCode { get; } = errorCode;
     public string? ErrorField => null;
+}
+
+/// <summary>A parking place already belongs to an active session (HTTP 409).</summary>
+public sealed class SlotOccupiedException() : ConflictException(
+    "Ô đỗ đã có xe đang gửi. Vui lòng chọn ô đỗ khác.", "SLOT_OCCUPIED")
+{
+    public override ErrorKind Kind => ErrorKind.Conflict;
 }
 
 /// <summary>The request is invalid (HTTP 400, errorCode BAD_REQUEST unless a specific code is given).</summary>

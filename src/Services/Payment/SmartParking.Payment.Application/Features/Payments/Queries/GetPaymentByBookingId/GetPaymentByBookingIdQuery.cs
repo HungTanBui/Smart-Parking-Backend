@@ -1,3 +1,4 @@
+using SmartParking.Payment.Domain.Enums;
 using MediatR;
 using SmartParking.Payment.Domain.Interfaces;
 
@@ -24,7 +25,8 @@ public sealed class GetPaymentByBookingIdHandler : IRequestHandler<GetPaymentByB
 
     public async Task<PaymentByBookingResult?> Handle(GetPaymentByBookingIdQuery request, CancellationToken cancellationToken)
     {
-        var transaction = await _paymentRepository.GetByOrderReferenceIdAsync(request.BookingId, cancellationToken);
+        // Only a booking deposit can pay for a booking; a top-up that carries the booking id must not look like one (F1).
+        var transaction = await _paymentRepository.GetLatestByOrderReferenceIdAndTypeAsync(request.BookingId, PaymentType.BookingDeposit, cancellationToken);
         if (transaction == null)
         {
             return null;

@@ -32,7 +32,7 @@ public class ProcessPaymentWebhookConsumerTests
     }
 
     [Fact]
-    public async Task Consume_PayosSuccessWebhook_ShouldPublishPaymentSucceededEvent()
+    public async Task Consume_PayosSuccessWebhook_ShouldNotRepublishPaymentSucceededEvent()
     {
         // Arrange
         var orderCode = 123456789L;
@@ -83,11 +83,11 @@ public class ProcessPaymentWebhookConsumerTests
         contextMock.Verify(x => x.Publish(It.Is<PaymentSucceededEvent>(e =>
             e.TransactionReference == orderCode.ToString() &&
             e.OrderReferenceId == "SES-100" &&
-            e.Amount == 50000m), It.IsAny<CancellationToken>()), Times.Once);
+            e.Amount == 50000m), It.IsAny<CancellationToken>()), Times.Never, "PaymentCompletionService publishes once, filtered by payment type (F1)");
     }
 
     [Fact]
-    public async Task Consume_VnpaySuccessIpn_ShouldPublishPaymentSucceededEvent()
+    public async Task Consume_VnpaySuccessIpn_ShouldNotRepublishPaymentSucceededEvent()
     {
         // Arrange
         var txnRef = "VNP_20261105_999";
@@ -129,6 +129,6 @@ public class ProcessPaymentWebhookConsumerTests
         contextMock.Verify(x => x.Publish(It.Is<PaymentSucceededEvent>(e =>
             e.TransactionReference == txnRef &&
             e.OrderReferenceId == "SES-200" &&
-            e.Amount == 50000m), It.IsAny<CancellationToken>()), Times.Once);
+            e.Amount == 50000m), It.IsAny<CancellationToken>()), Times.Never, "PaymentCompletionService publishes once, filtered by payment type (F1)");
     }
 }

@@ -1,0 +1,49 @@
+using Grpc.Core;
+using Microsoft.Extensions.Logging;
+using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Shared.Grpc.Session;
+
+namespace SmartParking.Payment.Infrastructure.Services;
+
+/// <summary>
+/// gRPC client to Session Service for the facts a cash session fee must match.
+/// </summary>
+public class SessionGateway : ISessionGateway
+{
+    private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(5);
+    private readonly SessionGrpc.SessionGrpcClient _client;
+    private readonly ILogger<SessionGateway> _logger;
+
+    /// <summary>
+    /// Initializes the gateway.
+    /// </summary>
+    /// <param name="client">Session gRPC client.</param>
+    /// <param name="logger">Logger.</param>
+    public SessionGateway(SessionGrpc.SessionGrpcClient client, ILogger<SessionGateway> logger)
+    {
+        _client = client;
+        _logger = logger;
+    }
+
+    /// <inheritdoc/>
+    public async Task<SessionFeeInfo?> GetSessionFeeInfoAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.GetSessionByIdAsync(
+                new GetSessionByIdRequest { SessionId = sessionId.ToString() },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+
+            return Guid.TryParse(response.ParkingLotId, out var lotId)
+                ? new SessionFeeInfo(lotId, (decimal)response.Fee)
+                : null;
+        }
+        catch (RpcException ex)
+        {
+            // Fail closed: cash must not be recorded against a session that cannot be verified.
+            _logger.LogWarning(ex, "Failed to fetch session {SessionId}", sessionId);
+            return null;
+        }
+    }
+}

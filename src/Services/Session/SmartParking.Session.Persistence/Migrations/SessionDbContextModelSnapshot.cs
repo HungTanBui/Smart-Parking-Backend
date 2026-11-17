@@ -158,6 +158,9 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<Guid?>("ReservationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("RoundingMinutes")
                         .HasColumnType("int");
 
@@ -203,8 +206,18 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasDatabaseName("IX_ParkingSessions_Active_NormalizedEntryPlate")
                         .HasFilter("[Status] = 'Active'");
 
+                    b.HasIndex("ReservationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ParkingSessions_ReservationId")
+                        .HasFilter("[ReservationId] IS NOT NULL");
+
                     b.HasIndex("SessionCode")
                         .IsUnique();
+
+                    b.HasIndex("ParkingLotId", "SlotCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ParkingSessions_Active_Lot_Slot")
+                        .HasFilter("[Status] = 'Active'");
 
                     b.HasIndex("ParkingLotId", "Status")
                         .HasDatabaseName("IX_ParkingSessions_ParkingLotId_Status");

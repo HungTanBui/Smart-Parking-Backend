@@ -51,13 +51,36 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
                 return null;
             }
 
-            return new PrepaidBookingInfo(reservationId, response.ReservationCode, response.TotalAmount);
+            return new PrepaidBookingInfo(reservationId, response.ReservationCode, response.TotalAmount,
+                Guid.TryParse(response.SlotId, out var slotId) ? slotId : null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Never block the exit gate on Booking: fall back to the full fee and leave a trace for reconciliation.
             _logger.LogWarning(ex, "BookingGrpc.CheckActiveBookingForCheckIn failed for Lot={LotId}; charging the full fee.", parkingLotId);
             return null;
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task CompleteReservationAsync(Guid reservationId, Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.CompleteReservationAsync(
+                new CompleteReservationRequest { ReservationId = reservationId.ToString(), SessionId = sessionId.ToString() },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+
+            if (!response.Success)
+            {
+                _logger.LogWarning("Booking refused to complete Reservation={ReservationId} for Session={SessionId}: {Message}", reservationId, sessionId, response.Message);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // The vehicle already left; leave a trace so the booking can be completed by reconciliation.
+            _logger.LogWarning(ex, "BookingGrpc.CompleteReservation failed for Reservation={ReservationId} Session={SessionId}.", reservationId, sessionId);
         }
     }
 }

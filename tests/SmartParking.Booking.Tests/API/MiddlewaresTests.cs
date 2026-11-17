@@ -137,13 +137,13 @@ public class MiddlewaresTests
         // 4. UniqueConstraintViolationException
         var uniqEx = new UniqueConstraintViolationException(new Exception("Duplicate slot hold"));
         var (status4, msg4) = handler.HandleException(uniqEx);
-        status4.Should().Be(StatusCodes.Status400BadRequest);
+        status4.Should().Be(StatusCodes.Status409Conflict, "a duplicate is a conflict with the current state (Owner 17/11)");
         msg4.ErrorCode.Should().Be(ErrorCodes.CODE_CONFLICT);
 
         // 5. ConflictException
         var conflictEx = new ConflictException("Conflict detected", "SLOT_CONFLICT");
         var (status5, msg5) = handler.HandleException(conflictEx);
-        status5.Should().Be(StatusCodes.Status400BadRequest); // ConflictException is ErrorKind.BadRequest
+        status5.Should().Be(StatusCodes.Status409Conflict); // ConflictException is ErrorKind.Conflict (Owner 17/11)
         msg5.ErrorCode.Should().Be("SLOT_CONFLICT");
 
         // 6. BusinessRuleException
@@ -164,8 +164,8 @@ public class MiddlewaresTests
 
         // 9. ConcurrencyException
         var concEx = new ConcurrencyException("Concurrent update");
-        var (status9, _) = handler.HandleException(concEx);
-        status9.Should().Be(StatusCodes.Status400BadRequest);
+        var (status9, msg9) = handler.HandleException(concEx);
+        status9.Should().Be(StatusCodes.Status409Conflict); // ConcurrencyException derives from ConflictException
 
         // 10. DbUpdateException
         var dbEx = new DbUpdateException("DB write failed");

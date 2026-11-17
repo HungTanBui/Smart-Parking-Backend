@@ -40,6 +40,11 @@ public interface IReservationRepository
     /// <param name="nowUtc">Thời điểm hiện tại (UTC).</param>
     /// <param name="cancellationToken">Token hủy tác vụ.</param>
     /// <returns>Thực thể <see cref="Reservation"/> hoặc null.</returns>
+    /// <summary>
+    /// Pending or Confirmed reservations of a plate at a lot that have not ended yet, soonest first (staff lookup).
+    /// </summary>
+    Task<IReadOnlyList<Reservation>> GetLiveForPlateAtLotAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default);
+
     Task<Reservation?> GetActiveConfirmedForPlateAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -73,6 +78,12 @@ public interface IReservationRepository
     /// <param name="endUtc">Thời gian kết thúc (UTC).</param>
     /// <param name="cancellationToken">Token hủy tác vụ.</param>
     /// <returns>Tập hợp các SlotId đang bận.</returns>
+    /// <summary>
+    /// The plate's live (unexpired Pending or Confirmed) reservation overlapping the window,
+    /// in any lot: one car cannot use two booked places at the same time.
+    /// </summary>
+    Task<Reservation?> FindOverlappingReservationForPlateAsync(string plateNumber, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
+
     Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -112,6 +123,12 @@ public interface IReservationRepository
     /// <param name="limit">Số lượng bản ghi tối đa lấy mỗi lần quét.</param>
     /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
     /// <returns>Danh sách các đặt chỗ quá hạn.</returns>
+    /// <summary>
+    /// Confirmed reservations that start by <paramref name="toUtc"/> and have not ended at <paramref name="fromUtc"/>
+    /// (for placing the Parking hold; includes ones whose start passed while the worker was down).
+    /// </summary>
+    Task<IReadOnlyList<Reservation>> GetConfirmedStartingBetweenAsync(DateTime fromUtc, DateTime toUtc, int limit = 100, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Reservation>> GetExpiredPendingReservationsAsync(DateTime nowUtc, int limit = 50, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -126,4 +143,19 @@ public interface IReservationRepository
     /// </summary>
     /// <param name="reservation">Thực thể đặt chỗ cần cập nhật.</param>
     void Update(Reservation reservation);
+
+    /// <summary>Whether the user has a Pending booking whose hold already lapsed but the expiry worker has not processed yet.</summary>
+    Task<bool> HasLapsedPendingReservationAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Any other live booking that overlaps <paramref name="self"/> on the same slot or plate. Checked after insert:
+    /// two concurrent requests then never both win (worst case both fail and the driver retries).
+    /// </summary>
+    Task<Reservation?> FindOtherLiveOverlapAsync(Reservation self, CancellationToken cancellationToken = default);
+
+    /// <summary>The user's Pending booking whose hold is still running, if any.</summary>
+    Task<Reservation?> GetLivePendingByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>The user's Pending bookings whose hold already lapsed.</summary>
+    Task<IReadOnlyList<Reservation>> GetLapsedPendingByUserIdAsync(Guid userId, DateTime nowUtc, CancellationToken cancellationToken = default);
 }

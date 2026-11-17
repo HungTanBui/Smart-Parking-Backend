@@ -15,16 +15,19 @@ public class CancelReservationHandlerTests
     private readonly Mock<IParkingSlotGateway> _gatewayMock = new();
     private readonly Mock<IUnitOfWork> _uowMock = new();
     private readonly Mock<INotificationSender> _notifMock = new();
+    private readonly Mock<IBookingEventPublisher> _eventsMock;
     private readonly CancelReservationCommandHandler _handler;
 
     public CancelReservationHandlerTests()
     {
+        _eventsMock = new Mock<IBookingEventPublisher>();
         _handler = new CancelReservationCommandHandler(
             _repoMock.Object,
             _gatewayMock.Object,
             _uowMock.Object,
             _notifMock.Object,
-            new LotAccess(_gatewayMock.Object));
+            new LotAccess(_gatewayMock.Object),
+            _eventsMock.Object);
     }
 
     [Fact]

@@ -53,6 +53,21 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<Reservation>> GetLiveForPlateAtLotAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default)
+    {
+        var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
+        return await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.ParkingLotId == lotId &&
+                        r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+                        (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed) &&
+                        r.EndTime >= nowUtc)
+            .OrderBy(r => r.StartTime)
+            .Take(10)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
     public async Task<Reservation?> GetActiveConfirmedForPlateAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
         // Camera plates come formatted ("51H-611.01") while customers type "51H61101": compare without separators.
@@ -62,7 +77,8 @@ public class ReservationRepository : IReservationRepository
             .Where(r => r.ParkingLotId == lotId &&
                         r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
                         r.Status == ReservationStatus.Confirmed &&
-                        r.StartTime <= nowUtc.AddMinutes(30) &&
+                        // Same 15-minute window as the driver's cancel cut-off, so a checked-in booking cannot be cancelled.
+                        r.StartTime <= nowUtc.AddMinutes(15) &&
                         r.EndTime >= nowUtc)
             .OrderBy(r => r.StartTime)
             .FirstOrDefaultAsync(cancellationToken);
@@ -106,6 +122,60 @@ public class ReservationRepository : IReservationRepository
 
         return await _context.Reservations
             .AnyAsync(r => r.SlotId == slotId &&
+                           ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
+                            r.Status == ReservationStatus.Confirmed) &&
+                           r.StartTime < endUtc && r.EndTime > startUtc, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<Reservation?> GetLivePendingByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return await _context.Reservations
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.UserId == userId && r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Reservation>> GetLapsedPendingByUserIdAsync(Guid userId, DateTime nowUtc, CancellationToken cancellationToken = default)
+    {
+        return await _context.Reservations
+            .Where(r => r.UserId == userId && r.Status == ReservationStatus.Pending && r.HoldExpiresAt <= nowUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasLapsedPendingReservationAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return await _context.Reservations
+            .AnyAsync(r => r.UserId == userId && r.Status == ReservationStatus.Pending && r.HoldExpiresAt <= now, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<Reservation?> FindOtherLiveOverlapAsync(Reservation self, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var key = StripPlateSeparators(self.PlateNumber.Trim().ToUpperInvariant());
+        return await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.Id != self.Id &&
+                        (r.SlotId == self.SlotId || r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key) &&
+                        ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) || r.Status == ReservationStatus.Confirmed) &&
+                        r.StartTime < self.EndTime && r.EndTime > self.StartTime)
+            .OrderBy(r => r.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<Reservation?> FindOverlappingReservationForPlateAsync(string plateNumber, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
+        return await _context.Reservations
+            .AsNoTracking()
+            .OrderBy(r => r.StartTime)
+            .FirstOrDefaultAsync(r => r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
                            ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
                             r.Status == ReservationStatus.Confirmed) &&
                            r.StartTime < endUtc && r.EndTime > startUtc, cancellationToken);
@@ -188,6 +258,17 @@ public class ReservationRepository : IReservationRepository
             .ToListAsync(cancellationToken);
 
         return (items, total);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Reservation>> GetConfirmedStartingBetweenAsync(DateTime fromUtc, DateTime toUtc, int limit = 100, CancellationToken cancellationToken = default)
+    {
+        return await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.Status == ReservationStatus.Confirmed && r.StartTime <= toUtc && r.EndTime > fromUtc)
+            .OrderBy(r => r.StartTime)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
     }
 
     /// <inheritdoc/>

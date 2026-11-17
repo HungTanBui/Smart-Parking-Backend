@@ -14,7 +14,9 @@ public record BookingDetails(
     string Status,
     decimal TotalAmount,
     bool IsHoldExpired,
-    DateTime HoldExpiresAt);
+    DateTime HoldExpiresAt,
+    DateTime? CancelledAt = null,
+    int? CancellationRefundPercent = null);
 
 /// <summary>
 /// Cổng giao tiếp liên dịch vụ với phân hệ quản lý Đặt chỗ (Booking/Parking).
@@ -29,6 +31,6 @@ public interface IBookingServiceGateway
     /// <summary>
     /// Xác nhận thanh toán thành công và kích hoạt đặt chỗ chính thức.
     /// </summary>
-    Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, CancellationToken cancellationToken = default);
+    Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, long amount, CancellationToken cancellationToken = default);
 }
 

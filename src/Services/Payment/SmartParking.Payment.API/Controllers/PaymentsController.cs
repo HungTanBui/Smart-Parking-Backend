@@ -14,10 +14,13 @@ using SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPay
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWebhook;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayReturn;
+using SmartParking.Payment.Application.Features.Payments.Commands.MarkCashRefundPaidOut;
+using SmartParking.Payment.Application.Features.Payments.Commands.RecordCashPayment;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetDebtPaymentBySession;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentHistory;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPendingCashRefunds;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPayosPaymentByOrderCode;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Shared.Contracts.Responses;
@@ -201,6 +204,78 @@ public class PaymentsController : ApiControllerBase
 
         var result = await Sender.Send(command, cancellationToken);
         return Ok(ApiResponse<CreateDebtPaymentUrlResponseDto>.Ok(result, PaymentMessages.DebtPaymentUrlCreatedSuccess));
+    }
+
+    /// <summary>
+    /// Records cash taken at a lot for a booking deposit or a session fee; allowed once per order.
+    /// </summary>
+    /// <param name="request">Cash payment details.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The recorded payment.</returns>
+    [HttpPost("cash")]
+    [Authorize(Roles = "Staff,Manager,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<RecordCashPaymentResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> RecordCashPayment(
+        [FromBody] RecordCashPaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new RecordCashPaymentCommand(
+            OrderReferenceId: request.OrderReferenceId,
+            PaymentType: request.PaymentType,
+            Amount: request.Amount,
+            LotId: request.LotId,
+            StaffUserId: GetUserId() ?? Guid.Empty,
+            IsAdmin: IsAdmin(),
+            IsManager: IsManager(),
+            IsStaff: IsStaff(),
+            Note: request.Note);
+
+        var result = await Sender.Send(command, cancellationToken);
+        return Ok(ApiResponse<RecordCashPaymentResponseDto>.Ok(result, PaymentMessages.CashPaymentRecordedSuccess));
+    }
+
+    /// <summary>
+    /// Lists the cash refunds still to be handed back at a lot.
+    /// </summary>
+    /// <param name="lotId">Parking lot to list.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Pending cash refunds, oldest first.</returns>
+    [HttpGet("cash-refunds")]
+    [Authorize(Roles = "Staff,Manager,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<CashRefundDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetPendingCashRefunds([FromQuery] Guid lotId, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(
+            new GetPendingCashRefundsQuery(lotId, GetUserId() ?? Guid.Empty, IsAdmin(), IsManager(), IsStaff()),
+            cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<CashRefundDto>>.Ok(result, PaymentMessages.CashRefundsRetrievedSuccess));
+    }
+
+    /// <summary>
+    /// Marks a cash refund as handed back at the counter; a second call returns 409 CASH_REFUND_ALREADY_PAID.
+    /// </summary>
+    /// <param name="id">Cash refund id.</param>
+    /// <param name="request">Optional note.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The completed refund.</returns>
+    [HttpPost("cash-refunds/{id:guid}/paid-out")]
+    [Authorize(Roles = "Staff,Manager,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<MarkCashRefundPaidOutResult>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> MarkCashRefundPaidOut(
+        Guid id,
+        [FromBody] MarkCashRefundPaidOutRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(
+            new MarkCashRefundPaidOutCommand(id, GetUserId() ?? Guid.Empty, IsAdmin(), IsManager(), IsStaff(), request?.Note),
+            cancellationToken);
+        return Ok(ApiResponse<MarkCashRefundPaidOutResult>.Ok(result, PaymentMessages.CashRefundPaidOutSuccess));
     }
 
     /// <summary>

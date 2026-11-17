@@ -114,6 +114,10 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         }
     }
 
+    /// <summary>Occupies a slot and reports concurrent occupancy as a conflict.</summary>
+    /// <param name="request">Slot and arriving vehicle.</param>
+    /// <param name="context">Call context.</param>
+    /// <returns>The actual slot and pricing snapshot.</returns>
     public override async Task<OccupySlotResponse> OccupySlot(
         OccupySlotRequest request,
         ServerCallContext context)
@@ -142,7 +146,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                     LotId: prep.LotId),
                 context.CancellationToken);
 
-            var effectiveLotId = prep.LotId ?? Guid.Empty;
+            var effectiveLotId = updated.ParkingLotId;
             return new OccupySlotResponse
             {
                 Success = true,
@@ -166,6 +170,12 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         }
         catch (Exception ex)
         {
+            if (ex is SmartParking.Parking.Application.Common.Exceptions.ConflictException conflict &&
+                (conflict.ErrorCode == "SLOT_OCCUPIED" || ex is SmartParking.Parking.Application.Common.Exceptions.ConcurrencyException))
+            {
+                throw new RpcException(new Status(StatusCode.AlreadyExists, ex.Message));
+            }
+
             _logger.LogWarning(ex, "OccupySlot failed for SlotCode={SlotCode}, Plate={Plate}", request.SlotCode, request.LicensePlate);
             return new OccupySlotResponse { Success = false, Message = ex.Message };
         }
@@ -427,7 +437,9 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             return new ReleaseSlotHoldResponse { Success = false, Message = "Mã ô đỗ không hợp lệ." };
         }
 
-        var result = await _sender.Send(new ReleaseSlotHoldCommand(slotId), context.CancellationToken);
+        var result = await _sender.Send(
+            new ReleaseSlotHoldCommand(slotId, string.IsNullOrWhiteSpace(request.PlateNumber) ? null : request.PlateNumber),
+            context.CancellationToken);
 
         return new ReleaseSlotHoldResponse { Success = result.Success, Message = result.Message };
     }

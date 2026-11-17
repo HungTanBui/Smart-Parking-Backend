@@ -33,4 +33,14 @@ public sealed class RecordingWorkforceGateway : IWorkforceGateway
         Releases.Enqueue((staffUserId, lotId));
         return Task.FromResult(0);
     }
+
+    /// <summary>Shift answer returned by <see cref="IsStaffOnShiftAsync"/>; defaults to on shift.</summary>
+    public bool OnShift { get; set; } = true;
+
+    /// <summary>Returns <see cref="OnShift"/>.</summary>
+    /// <param name="staffUserId">The staff member.</param>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The configured shift answer.</returns>
+    public Task<bool> IsStaffOnShiftAsync(Guid staffUserId, Guid lotId, CancellationToken cancellationToken) => Task.FromResult(OnShift);
 }

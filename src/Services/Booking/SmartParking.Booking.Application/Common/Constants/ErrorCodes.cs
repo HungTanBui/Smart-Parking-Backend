@@ -24,7 +24,10 @@ public static class ErrorCodes
     public const string CODE_ACTIVE_RESERVATION_EXISTS = "ACTIVE_RESERVATION_EXISTS";
     public const string CODE_RESERVATION_NOT_FOUND = "RESERVATION_NOT_FOUND";
     public const string CODE_RESERVATION_CANNOT_BE_CANCELLED = "RESERVATION_CANNOT_BE_CANCELLED";
+    public const string CODE_RESERVATION_ALREADY_STARTED = "RESERVATION_ALREADY_STARTED";
     public const string CODE_SLOT_TIME_CONFLICT = "SLOT_TIME_CONFLICT";
+    public const string CODE_PLATE_TIME_CONFLICT = "PLATE_TIME_CONFLICT";
+    public const string CODE_PLATE_CURRENTLY_PARKED = "PLATE_CURRENTLY_PARKED";
     public const string CODE_NO_SLOT_AVAILABLE = "NO_SLOT_AVAILABLE";
     public const string CODE_RESERVATION_NOT_PENDING = "RESERVATION_NOT_PENDING";
     public const string CODE_PAYMENT_NOT_COMPLETED = "PAYMENT_NOT_COMPLETED";
@@ -47,9 +50,15 @@ public static class ErrorCodes
     public const string MSG_SLOT_NOT_AVAILABLE = "Vị trí ô đỗ hiện không khả dụng để đặt trước.";
     public const string MSG_ACTIVE_RESERVATION_EXISTS = "Bạn đang có một lượt giữ chỗ chưa hoàn tất thanh toán. Vui lòng thanh toán hoặc hủy trước khi đặt lượt mới.";
     public const string MSG_RESERVATION_NOT_FOUND = "Không tìm thấy thông tin đặt chỗ.";
+    public const string MSG_PLATE_CURRENTLY_PARKED = "Xe đang đỗ trong bãi. Vui lòng check-out trước khi đặt chỗ mới.";
+    public const string MSG_PLATE_TIME_CONFLICT = "Xe này đã có lượt đặt chỗ trùng khung giờ. Vui lòng chọn giờ khác hoặc huỷ lượt cũ.";
     public const string MSG_SLOT_TIME_CONFLICT = "Ô đỗ đã có người đặt trong khung giờ này. Vui lòng chọn ô hoặc giờ khác.";
     public const string MSG_NO_SLOT_AVAILABLE = "Bãi đỗ không còn ô trống trong khung giờ này.";
-    public const string MSG_RESERVATION_CANNOT_BE_CANCELLED = "Chỉ có thể hủy lượt đặt chỗ khi đang ở trạng thái chờ thanh toán.";
+    public const string MSG_RESERVATION_ALREADY_STARTED = "Lượt đặt chỗ đã đến giờ sử dụng nên không thể huỷ.";
+    public const string MSG_RESERVATION_IN_CHECKIN_WINDOW = "Lượt đặt chỗ sắp đến giờ (còn dưới 15 phút) nên không thể huỷ.";
+    public const string MSG_LOOKUP_NOT_ON_DUTY = "Bạn không trực tại bãi này nên không tra cứu được vé của bãi.";
+    public const string MSG_LOOKUP_CRITERIA_REQUIRED = "Nhập mã vé hoặc biển số xe để tra cứu.";
+    public const string MSG_RESERVATION_CANNOT_BE_CANCELLED = "Chỉ có thể hủy lượt đặt chỗ đang chờ thanh toán hoặc đã thanh toán mà chưa đến giờ sử dụng.";
     public const string MSG_RESERVATION_NOT_PENDING = "Lượt đặt chỗ này không còn chờ thanh toán.";
     public const string MSG_PAYMENT_NOT_COMPLETED = "Chưa nhận được thanh toán cho lượt đặt chỗ này. Nếu bạn vừa trả tiền, vui lòng thử lại sau ít giây.";
     public const string MSG_PAYMENT_AMOUNT_MISMATCH = "Số tiền đã thanh toán không khớp với tiền đặt chỗ. Vui lòng liên hệ hỗ trợ.";

@@ -16,7 +16,9 @@ public sealed record BookingForGrpcDto(
     bool IsHoldExpired,
     DateTime HoldExpiresAt,
     DateTime StartTime,
-    DateTime EndTime);
+    DateTime EndTime,
+    DateTime? CancelledAt = null,
+    int? CancellationRefundPercent = null);
 
 public sealed record ActiveBookingForCheckInDto(
     Guid ReservationId,
@@ -69,7 +71,9 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
             entity.IsHoldExpired(now),
             entity.HoldExpiresAt,
             entity.StartTime,
-            entity.EndTime);
+            entity.EndTime,
+            entity.CancelledAt,
+            entity.CancellationRefundPercent);
     }
 }
 
