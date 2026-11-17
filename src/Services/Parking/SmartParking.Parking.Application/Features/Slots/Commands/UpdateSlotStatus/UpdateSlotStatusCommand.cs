@@ -139,6 +139,15 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
             }
 
             var now = DateTime.UtcNow;
+            // Same car re-sent (sensor / retry) stays idempotent; only a different plate is a second car.
+            if (request.NewStatus == SlotStatus.Occupied && slot.Status == SlotStatus.Occupied &&
+                !string.IsNullOrWhiteSpace(slot.CurrentPlateNumber) &&
+                !string.IsNullOrWhiteSpace(request.PlateNumber) &&
+                !SamePlate(slot.CurrentPlateNumber, request.PlateNumber))
+            {
+                throw new ConflictException("Ô đỗ đã có xe đang gửi. Vui lòng chọn ô đỗ khác.", "SLOT_OCCUPIED");
+            }
+
             var hasActiveReservation = slot.ReservedByUserId.HasValue && slot.ReservedUntil > now;
 
             // STF-03: a vehicle other than the booked one must not take a slot held by a live booking.

@@ -14,10 +14,29 @@ public class HoldUpcomingReservationsTests
     private readonly Mock<IReservationRepository> _repo = new();
     private readonly Mock<IParkingSlotGateway> _parking = new();
     private readonly Mock<INotificationSender> _notifications = new();
+    private readonly Mock<ISessionActivityClient> _sessions = new();
     private readonly Guid _lotId = Guid.NewGuid();
 
+    /// <summary>Creates a handler with isolated dependencies.</summary>
+    /// <returns>The handler.</returns>
     private HoldUpcomingReservationsHandler Handler() => new(_repo.Object, _parking.Object, Mock.Of<IUnitOfWork>(),
-        _notifications.Object, NullLogger<HoldUpcomingReservationsHandler>.Instance);
+        _notifications.Object, NullLogger<HoldUpcomingReservationsHandler>.Instance, _sessions.Object);
+
+    /// <summary>The worker releases a parked car's old hold instead of recreating it.</summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task Handle_WhenAlreadyParked_ReleasesOldHoldWithoutReholdingOrMoving()
+    {
+        var reservation = Upcoming();
+        _sessions.Setup(x => x.IsParkedUnderReservationAsync(reservation.PlateNumber, reservation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _parking.Setup(x => x.ReleaseSlotHoldForPlateAsync(reservation.SlotId, reservation.Id, reservation.PlateNumber, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var held = await Handler().Handle(new HoldUpcomingReservationsCommand(), CancellationToken.None);
+
+        held.Should().Be(0);
+        _parking.Verify(x => x.ReleaseSlotHoldForPlateAsync(reservation.SlotId, reservation.Id, reservation.PlateNumber, It.IsAny<CancellationToken>()), Times.Once);
+        _parking.VerifyNoOtherCalls();
+    }
 
     private Reservation Upcoming()
     {

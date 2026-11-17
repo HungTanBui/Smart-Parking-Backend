@@ -79,10 +79,10 @@ public interface IReservationRepository
     /// <param name="cancellationToken">Token hủy tác vụ.</param>
     /// <returns>Tập hợp các SlotId đang bận.</returns>
     /// <summary>
-    /// Whether the plate already has a live (unexpired Pending or Confirmed) reservation overlapping the window,
+    /// The plate's live (unexpired Pending or Confirmed) reservation overlapping the window,
     /// in any lot: one car cannot use two booked places at the same time.
     /// </summary>
-    Task<bool> HasOverlappingReservationForPlateAsync(string plateNumber, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
+    Task<Reservation?> FindOverlappingReservationForPlateAsync(string plateNumber, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
 
     Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
 
@@ -126,4 +126,19 @@ public interface IReservationRepository
     /// </summary>
     /// <param name="reservation">Thực thể đặt chỗ cần cập nhật.</param>
     void Update(Reservation reservation);
+
+    /// <summary>Whether the user has a Pending booking whose hold already lapsed but the expiry worker has not processed yet.</summary>
+    Task<bool> HasLapsedPendingReservationAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Any other live booking that overlaps <paramref name="self"/> on the same slot or plate. Checked after insert:
+    /// two concurrent requests then never both win (worst case both fail and the driver retries).
+    /// </summary>
+    Task<Reservation?> FindOtherLiveOverlapAsync(Reservation self, CancellationToken cancellationToken = default);
+
+    /// <summary>The user's Pending booking whose hold is still running, if any.</summary>
+    Task<Reservation?> GetLivePendingByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>The user's Pending bookings whose hold already lapsed.</summary>
+    Task<IReadOnlyList<Reservation>> GetLapsedPendingByUserIdAsync(Guid userId, DateTime nowUtc, CancellationToken cancellationToken = default);
 }

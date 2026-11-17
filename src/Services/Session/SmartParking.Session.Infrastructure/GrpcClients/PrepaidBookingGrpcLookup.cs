@@ -51,7 +51,8 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
                 return null;
             }
 
-            return new PrepaidBookingInfo(reservationId, response.ReservationCode, response.TotalAmount);
+            return new PrepaidBookingInfo(reservationId, response.ReservationCode, response.TotalAmount,
+                Guid.TryParse(response.SlotId, out var slotId) ? slotId : null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

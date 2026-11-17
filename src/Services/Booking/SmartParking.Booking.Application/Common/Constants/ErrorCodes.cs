@@ -27,6 +27,7 @@ public static class ErrorCodes
     public const string CODE_RESERVATION_ALREADY_STARTED = "RESERVATION_ALREADY_STARTED";
     public const string CODE_SLOT_TIME_CONFLICT = "SLOT_TIME_CONFLICT";
     public const string CODE_PLATE_TIME_CONFLICT = "PLATE_TIME_CONFLICT";
+    public const string CODE_PLATE_CURRENTLY_PARKED = "PLATE_CURRENTLY_PARKED";
     public const string CODE_NO_SLOT_AVAILABLE = "NO_SLOT_AVAILABLE";
     public const string CODE_RESERVATION_NOT_PENDING = "RESERVATION_NOT_PENDING";
     public const string CODE_PAYMENT_NOT_COMPLETED = "PAYMENT_NOT_COMPLETED";
@@ -49,6 +50,7 @@ public static class ErrorCodes
     public const string MSG_SLOT_NOT_AVAILABLE = "Vị trí ô đỗ hiện không khả dụng để đặt trước.";
     public const string MSG_ACTIVE_RESERVATION_EXISTS = "Bạn đang có một lượt giữ chỗ chưa hoàn tất thanh toán. Vui lòng thanh toán hoặc hủy trước khi đặt lượt mới.";
     public const string MSG_RESERVATION_NOT_FOUND = "Không tìm thấy thông tin đặt chỗ.";
+    public const string MSG_PLATE_CURRENTLY_PARKED = "Xe đang đỗ trong bãi. Vui lòng check-out trước khi đặt chỗ mới.";
     public const string MSG_PLATE_TIME_CONFLICT = "Xe này đã có lượt đặt chỗ trùng khung giờ. Vui lòng chọn giờ khác hoặc huỷ lượt cũ.";
     public const string MSG_SLOT_TIME_CONFLICT = "Ô đỗ đã có người đặt trong khung giờ này. Vui lòng chọn ô hoặc giờ khác.";
     public const string MSG_NO_SLOT_AVAILABLE = "Bãi đỗ không còn ô trống trong khung giờ này.";

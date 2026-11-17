@@ -4,7 +4,8 @@ namespace SmartParking.Session.Application.Common.Interfaces;
 /// <param name="ReservationId">Booking id.</param>
 /// <param name="ReservationCode">Code shown to the customer.</param>
 /// <param name="PrepaidAmountVnd">Amount already paid when the booking was confirmed.</param>
-public sealed record PrepaidBookingInfo(Guid ReservationId, string ReservationCode, long PrepaidAmountVnd);
+/// <param name="SlotId">Originally booked slot, when supplied by Booking.</param>
+public sealed record PrepaidBookingInfo(Guid ReservationId, string ReservationCode, long PrepaidAmountVnd, Guid? SlotId = null);
 
 /// <summary>
 /// Finds the prepaid booking that covers a parking session, so check-out only charges what is still owed.

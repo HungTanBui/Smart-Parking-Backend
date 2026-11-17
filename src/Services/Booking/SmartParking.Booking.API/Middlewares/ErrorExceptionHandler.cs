@@ -73,6 +73,7 @@ public class ErrorExceptionHandler
             Success = false,
             Message = exception.Message,
             ErrorCode = appError.ErrorCode,
+            Data = (exception as ConflictException)?.Details,
             Errors = string.IsNullOrEmpty(appError.ErrorField) ? null : new Dictionary<string, string[]>
             {
                 [ToCamelCase(appError.ErrorField)] = [exception.Message]

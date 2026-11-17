@@ -154,7 +154,14 @@ public class ParkingSlotGateway : IParkingSlotGateway
     }
 
     /// <inheritdoc/>
-    public async Task<bool> ReleaseSlotHoldAsync(Guid slotId, Guid reservationId, CancellationToken cancellationToken = default)
+    public Task<bool> ReleaseSlotHoldAsync(Guid slotId, Guid reservationId, CancellationToken cancellationToken = default)
+        => ReleaseAsync(slotId, reservationId, string.Empty, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<bool> ReleaseSlotHoldForPlateAsync(Guid slotId, Guid reservationId, string plateNumber, CancellationToken cancellationToken = default)
+        => ReleaseAsync(slotId, reservationId, plateNumber, cancellationToken);
+
+    private async Task<bool> ReleaseAsync(Guid slotId, Guid reservationId, string plateNumber, CancellationToken cancellationToken)
     {
         try
         {
@@ -162,7 +169,8 @@ public class ParkingSlotGateway : IParkingSlotGateway
                 new ReleaseSlotHoldRequest
                 {
                     SlotId = slotId.ToString(),
-                    ReservationId = reservationId.ToString()
+                    ReservationId = reservationId.ToString(),
+                    PlateNumber = plateNumber
                 },
                 deadline: DateTime.UtcNow.Add(CallTimeout),
                 cancellationToken: cancellationToken);

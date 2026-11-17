@@ -10,6 +10,24 @@ namespace SmartParking.Parking.Tests.Application.Commands;
 
 public class UpdateSlotStatusHandlerTests
 {
+    /// <summary>A second check-in cannot overwrite the car already occupying a slot.</summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task Handle_WhenAlreadyOccupied_RejectsWithoutOverwritingPlate()
+    {
+        var lotId = Guid.NewGuid();
+        var slot = ParkingSlot.Create(lotId, Guid.NewGuid(), Guid.NewGuid(), "A-01", 1, 0, 0, 0, 0);
+        slot.UpdateStatus(SlotStatus.Occupied, "51A-12345");
+        _slotRepositoryMock.Setup(x => x.GetByCodeInLotAsync(lotId, "A-01", It.IsAny<CancellationToken>())).ReturnsAsync(slot);
+
+        var act = () => _handler.Handle(new UpdateSlotStatusCommand("A-01", SlotStatus.Occupied, "51B-98765", LotId: lotId), CancellationToken.None);
+
+        var error = (await act.Should().ThrowAsync<ConflictException>()).Which;
+        error.ErrorCode.Should().Be("SLOT_OCCUPIED");
+        slot.CurrentPlateNumber.Should().Be("51A-12345");
+        _unitOfWorkMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private readonly Mock<IParkingSlotRepository> _slotRepositoryMock;
     private readonly Mock<IUnitOfWork> _unitOfWorkMock;
     private readonly Mock<IParkingLotRepository> _lotRepositoryMock = new();

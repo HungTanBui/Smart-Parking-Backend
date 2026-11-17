@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Features.Reservations.Commands.ExpirePendingReservations;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Common.Constants;
@@ -22,6 +23,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationSender _notifications;
     private readonly ILogger<CreatePendingReservationCommandHandler> _logger;
+    private readonly ISessionActivityClient _sessionActivity;
+    private readonly ISender? _sender;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CreatePendingReservationCommandHandler"/>.
@@ -31,18 +34,23 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     /// <param name="unitOfWork">Unit of work for persistence.</param>
     /// <param name="notifications">Notification sender.</param>
     /// <param name="logger">Logger.</param>
+    /// <param name="sessionActivity">Active parking session lookup.</param>
     public CreatePendingReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
         IUnitOfWork unitOfWork,
         INotificationSender notifications,
-        ILogger<CreatePendingReservationCommandHandler> logger)
+        ILogger<CreatePendingReservationCommandHandler> logger,
+        ISessionActivityClient sessionActivity,
+        ISender? sender = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
         _unitOfWork = unitOfWork;
         _notifications = notifications;
         _logger = logger;
+        _sessionActivity = sessionActivity;
+        _sender = sender;
     }
 
     /// <summary>
@@ -53,11 +61,29 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     /// <returns>Created reservation DTO.</returns>
     public async Task<ReservationDto> Handle(CreatePendingReservationCommand request, CancellationToken cancellationToken)
     {
+        // A lapsed hold still counts as Pending (and fills the one-Pending-per-user index) until the worker runs;
+        // run the same expiry now so the driver is not blocked by a booking that is already over (DRV-03).
+        if (_sender != null && await _reservationRepository.HasLapsedPendingReservationAsync(request.UserId, cancellationToken))
+        {
+            try
+            {
+                // CancellationToken.None: a client disconnect must not leave a released hold on a still-Pending row.
+                await _sender.Send(new ExpirePendingReservationsCommand(request.UserId), CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The worker may be expiring the same row right now; this request's context is no longer clean.
+                _logger.LogWarning(ex, "Inline expiry of lapsed pending booking failed for user {UserId}", request.UserId);
+                throw new ConflictException(ErrorCodes.MSG_ACTIVE_RESERVATION_EXISTS, ErrorCodes.CODE_ACTIVE_RESERVATION_EXISTS);
+            }
+        }
+
         // 1. Verify user does not already have an active pending reservation
         var hasActivePending = await _reservationRepository.HasActivePendingReservationAsync(request.UserId, cancellationToken);
         if (hasActivePending)
         {
-            throw new ConflictException(ErrorCodes.MSG_ACTIVE_RESERVATION_EXISTS, ErrorCodes.CODE_ACTIVE_RESERVATION_EXISTS);
+            throw new ConflictException(ErrorCodes.MSG_ACTIVE_RESERVATION_EXISTS, ErrorCodes.CODE_ACTIVE_RESERVATION_EXISTS,
+                await DescribeActivePendingAsync(request.UserId, cancellationToken));
         }
 
         if (request.IsMonthly)
@@ -65,10 +91,19 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             request = request with { EndTime = request.StartTime.AddMonths(1) };
         }
 
-        // One car cannot hold two booked places at once; check-in would match only the earliest one.
-        if (await _reservationRepository.HasOverlappingReservationForPlateAsync(request.PlateNumber, request.StartTime, request.EndTime, cancellationToken))
+        // Match the physical hold window; a later booking does not take a second place now.
+        if (request.StartTime <= DateTime.UtcNow.AddMinutes(15) &&
+            await _sessionActivity.HasActiveSessionAsync(request.PlateNumber, cancellationToken))
         {
-            throw new ConflictException(ErrorCodes.MSG_PLATE_TIME_CONFLICT, ErrorCodes.CODE_PLATE_TIME_CONFLICT);
+            throw new ConflictException(ErrorCodes.MSG_PLATE_CURRENTLY_PARKED, ErrorCodes.CODE_PLATE_CURRENTLY_PARKED);
+        }
+
+        // One car cannot hold two booked places at once; check-in would match only the earliest one.
+        var blocking = await _reservationRepository.FindOverlappingReservationForPlateAsync(request.PlateNumber, request.StartTime, request.EndTime, cancellationToken);
+        if (blocking != null)
+        {
+            throw new ConflictException(ErrorCodes.MSG_PLATE_TIME_CONFLICT, ErrorCodes.CODE_PLATE_TIME_CONFLICT,
+                ConflictingReservationDto.From(blocking, DateTime.UtcNow));
         }
 
         // 2. Resolve bookable slot
@@ -148,6 +183,22 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             throw new ConflictException(ErrorCodes.MSG_ACTIVE_RESERVATION_EXISTS, ErrorCodes.CODE_ACTIVE_RESERVATION_EXISTS);
         }
 
+        // Concurrent requests can both pass the overlap checks above. Re-check after our row is committed: whoever sees
+        // another live overlap gives way, so two bookings never both survive (DRV-01).
+        var earlier = await _reservationRepository.FindOtherLiveOverlapAsync(reservation, cancellationToken);
+        if (earlier != null)
+        {
+            reservation.MarkAsFailed("Concurrent booking for the same slot or plate won.");
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            if (earlier.SlotId == reservation.SlotId)
+            {
+                throw new ConflictException(ErrorCodes.MSG_SLOT_TIME_CONFLICT, ErrorCodes.CODE_SLOT_TIME_CONFLICT);
+            }
+
+            throw new ConflictException(ErrorCodes.MSG_PLATE_TIME_CONFLICT, ErrorCodes.CODE_PLATE_TIME_CONFLICT,
+                ConflictingReservationDto.From(earlier, DateTime.UtcNow));
+        }
+
         // 7. Hold the slot while payment is pending only when the booking starts within the hold window.
         // A later booking is protected by Booking's own overlap check; a physical hold now would block the slot
         // for everyone until this booking ends (B-01). HoldUpcomingReservations places the hold shortly before start.
@@ -208,4 +259,11 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     private static bool IsOutOfService(string? status) =>
         string.Equals(status, "Maintenance", StringComparison.OrdinalIgnoreCase)
         || string.Equals(status, "Unavailable", StringComparison.OrdinalIgnoreCase);
+
+    // The pending booking that blocks a new one, so the client can offer "pay it" or "cancel it".
+    private async Task<ConflictingReservationDto?> DescribeActivePendingAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var pending = await _reservationRepository.GetLivePendingByUserIdAsync(userId, cancellationToken);
+        return pending == null ? null : ConflictingReservationDto.From(pending, DateTime.UtcNow);
+    }
 }

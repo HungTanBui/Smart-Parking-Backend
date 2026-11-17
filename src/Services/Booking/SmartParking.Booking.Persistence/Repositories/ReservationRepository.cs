@@ -128,12 +128,54 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
-    public async Task<bool> HasOverlappingReservationForPlateAsync(string plateNumber, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
+    public async Task<Reservation?> GetLivePendingByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return await _context.Reservations
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.UserId == userId && r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Reservation>> GetLapsedPendingByUserIdAsync(Guid userId, DateTime nowUtc, CancellationToken cancellationToken = default)
+    {
+        return await _context.Reservations
+            .Where(r => r.UserId == userId && r.Status == ReservationStatus.Pending && r.HoldExpiresAt <= nowUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasLapsedPendingReservationAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return await _context.Reservations
+            .AnyAsync(r => r.UserId == userId && r.Status == ReservationStatus.Pending && r.HoldExpiresAt <= now, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<Reservation?> FindOtherLiveOverlapAsync(Reservation self, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var key = StripPlateSeparators(self.PlateNumber.Trim().ToUpperInvariant());
+        return await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.Id != self.Id &&
+                        (r.SlotId == self.SlotId || r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key) &&
+                        ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) || r.Status == ReservationStatus.Confirmed) &&
+                        r.StartTime < self.EndTime && r.EndTime > self.StartTime)
+            .OrderBy(r => r.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<Reservation?> FindOverlappingReservationForPlateAsync(string plateNumber, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
         var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
         return await _context.Reservations
-            .AnyAsync(r => r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+            .AsNoTracking()
+            .OrderBy(r => r.StartTime)
+            .FirstOrDefaultAsync(r => r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
                            ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
                             r.Status == ReservationStatus.Confirmed) &&
                            r.StartTime < endUtc && r.EndTime > startUtc, cancellationToken);

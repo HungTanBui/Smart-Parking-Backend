@@ -42,6 +42,21 @@ public class ConflictException : Exception, IAppError
         ErrorCode = errorCode;
     }
 
+    /// <summary>
+    /// Initializes a conflict that tells the client what it conflicts with (returned as the response's <c>data</c>).
+    /// </summary>
+    /// <param name="message">Error message.</param>
+    /// <param name="errorCode">Error code.</param>
+    /// <param name="data">Details of the existing item, e.g. the booking the user must cancel first.</param>
+    public ConflictException(string message, string errorCode, object? data) : base(message)
+    {
+        ErrorCode = errorCode;
+        Details = data;
+    }
+
+    /// <summary>What the request conflicts with, or null.</summary>
+    public object? Details { get; }
+
     /// <summary>Error kind mapping to HTTP status.</summary>
     public ErrorKind Kind => ErrorKind.Conflict;
 

@@ -95,6 +95,13 @@ public sealed record LotManagerCheckResult(
 
 public interface IParkingLotGrpcGateway
 {
+    /// <summary>Releases the old booking hold after check-in uses another slot.</summary>
+    /// <param name="slotId">Originally reserved slot.</param>
+    /// <param name="reservationId">Booking holding the slot.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Whether Parking accepted the release.</returns>
+    Task<bool> ReleaseSlotHoldAsync(Guid slotId, Guid reservationId, string? plateNumber = null, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Checks available parking slots and fetches active pricing terms from the Parking service via gRPC.
     /// </summary>

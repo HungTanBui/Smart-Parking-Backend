@@ -10,6 +10,16 @@ public class ParkingSessionRepository : IParkingSessionRepository
 {
     private readonly SessionDbContext _context;
 
+    /// <inheritdoc />
+    public Task<bool> HasActiveSessionOnSlotAsync(Guid parkingLotId, string slotCode, CancellationToken cancellationToken = default)
+    {
+        var code = slotCode.Trim().ToUpperInvariant();
+        var isId = Guid.TryParse(code, out var slotId);
+        return _context.ParkingSessions.AsNoTracking().AnyAsync(x =>
+            x.ParkingLotId == parkingLotId && x.Status == ParkingSessionStatus.Active &&
+            (isId ? x.SlotId == slotId : x.SlotCode == code), cancellationToken);
+    }
+
     public ParkingSessionRepository(SessionDbContext context)
     {
         _context = context;

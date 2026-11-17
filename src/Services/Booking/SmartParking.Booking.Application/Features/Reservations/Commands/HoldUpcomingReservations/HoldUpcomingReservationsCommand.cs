@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Common.Exceptions;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Interfaces;
@@ -23,7 +24,8 @@ public class HoldUpcomingReservationsHandler(
     IParkingSlotGateway parkingSlotGateway,
     IUnitOfWork unitOfWork,
     INotificationSender notifications,
-    ILogger<HoldUpcomingReservationsHandler> logger) : IRequestHandler<HoldUpcomingReservationsCommand, int>
+    ILogger<HoldUpcomingReservationsHandler> logger,
+    ISessionActivityClient sessionActivity) : IRequestHandler<HoldUpcomingReservationsCommand, int>
 {
     /// <summary>How long before start a paid booking takes its slot.</summary>
     public const int LeadMinutes = 15;
@@ -40,6 +42,26 @@ public class HoldUpcomingReservationsHandler(
             var reservation = await reservationRepository.GetByIdAsync(candidate.Id, cancellationToken);
             if (reservation is not { Status: ReservationStatus.Confirmed })
             {
+                continue;
+            }
+
+            // Check-in may have used another slot; never recreate its old hold on the next worker tick.
+            // Only a session checked in under this booking frees its hold; an earlier, unrelated visit must not.
+            bool parkedUnderBooking;
+            try
+            {
+                parkedUnderBooking = await sessionActivity.IsParkedUnderReservationAsync(reservation.PlateNumber, reservation.Id, cancellationToken);
+            }
+            catch (ServiceUnavailableException ex)
+            {
+                // Holding is what protects paid bookings; a Session outage must not stop it (fail open here).
+                logger.LogWarning(ex, "Session check skipped for reservation {ReservationId}; holding as usual.", reservation.Id);
+                parkedUnderBooking = false;
+            }
+
+            if (parkedUnderBooking)
+            {
+                await parkingSlotGateway.ReleaseSlotHoldForPlateAsync(reservation.SlotId, reservation.Id, reservation.PlateNumber, cancellationToken);
                 continue;
             }
 

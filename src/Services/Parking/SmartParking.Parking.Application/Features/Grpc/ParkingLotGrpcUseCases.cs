@@ -631,7 +631,8 @@ public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, Ho
     }
 }
 
-public sealed record ReleaseSlotHoldCommand(Guid SlotId) : IRequest<ReleaseSlotHoldCommandResult>;
+/// <param name="ExpectedPlate">When set, a hold for another plate (another booking) is left untouched.</param>
+public sealed record ReleaseSlotHoldCommand(Guid SlotId, string? ExpectedPlate = null) : IRequest<ReleaseSlotHoldCommandResult>;
 
 public sealed record ReleaseSlotHoldCommandResult(
     bool Success,
@@ -654,6 +655,9 @@ public sealed class ReleaseSlotHoldCommandHandler : IRequestHandler<ReleaseSlotH
         _notifier = notifier;
     }
 
+    private static string PlateKey(string plate) =>
+        new string(plate.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+
     public async Task<ReleaseSlotHoldCommandResult> Handle(ReleaseSlotHoldCommand request, CancellationToken cancellationToken)
     {
         var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
@@ -665,6 +669,14 @@ public sealed class ReleaseSlotHoldCommandHandler : IRequestHandler<ReleaseSlotH
         if (slot.Status == SlotStatus.Available)
         {
             return new ReleaseSlotHoldCommandResult(true, "Ô đỗ đã ở trạng thái trống.", null);
+        }
+
+        if (slot.Status == SlotStatus.Reserved &&
+            request.ExpectedPlate != null &&
+            !string.IsNullOrWhiteSpace(slot.CurrentPlateNumber) &&
+            PlateKey(slot.CurrentPlateNumber) != PlateKey(request.ExpectedPlate))
+        {
+            return new ReleaseSlotHoldCommandResult(false, "Ô đỗ đang được giữ cho lượt đặt khác.", null);
         }
 
         ParkingSlotDto? dto = null;

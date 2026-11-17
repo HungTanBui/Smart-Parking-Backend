@@ -4,6 +4,13 @@ namespace SmartParking.Session.Domain.Interfaces;
 
 public interface IParkingSessionRepository
 {
+    /// <summary>Checks an exact slot identifier within one lot.</summary>
+    /// <param name="parkingLotId">Lot owning the slot.</param>
+    /// <param name="slotCode">Canonical code or slot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Whether the slot has an active session.</returns>
+    Task<bool> HasActiveSessionOnSlotAsync(Guid parkingLotId, string slotCode, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Retrieves a parking session by its unique identifier.
     /// </summary>

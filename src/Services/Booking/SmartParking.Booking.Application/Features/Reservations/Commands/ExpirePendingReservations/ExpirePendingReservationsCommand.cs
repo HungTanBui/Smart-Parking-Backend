@@ -9,7 +9,8 @@ namespace SmartParking.Booking.Application.Features.Reservations.Commands.Expire
 /// <summary>
 /// Scans and expires pending reservations whose hold has elapsed, releasing slot holds in Parking.
 /// </summary>
-public sealed record ExpirePendingReservationsCommand : IRequest<int>;
+/// <param name="UserId">When set, only that user's lapsed holds are processed (inline from a new booking).</param>
+public sealed record ExpirePendingReservationsCommand(Guid? UserId = null) : IRequest<int>;
 
 /// <summary>
 /// Handles expiring pending reservations and confirming late-paid holds when the slot is still free.
@@ -50,7 +51,9 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
     public async Task<int> Handle(ExpirePendingReservationsCommand request, CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        var expiredList = await _reservationRepository.GetExpiredPendingReservationsAsync(now, limit: 50, cancellationToken);
+        var expiredList = request.UserId is { } userId
+            ? await _reservationRepository.GetLapsedPendingByUserIdAsync(userId, now, cancellationToken)
+            : await _reservationRepository.GetExpiredPendingReservationsAsync(now, limit: 50, cancellationToken);
 
         if (expiredList.Count == 0)
         {

@@ -6,6 +6,8 @@ namespace SmartParking.Session.Persistence.Configurations;
 
 public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSession>
 {
+    /// <summary>Configures session persistence and active occupancy constraints.</summary>
+    /// <param name="builder">Entity mapping builder.</param>
     public void Configure(EntityTypeBuilder<ParkingSession> builder)
     {
         builder.ToTable("ParkingSessions");
@@ -130,5 +132,10 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
 
         builder.HasIndex(x => new { x.SlotCode, x.Status })
             .HasDatabaseName("IX_ParkingSessions_SlotCode_Status");
+
+        builder.HasIndex(x => new { x.ParkingLotId, x.SlotCode })
+            .HasDatabaseName("IX_ParkingSessions_Active_Lot_Slot")
+            .HasFilter("[Status] = 'Active'")
+            .IsUnique();
     }
 }

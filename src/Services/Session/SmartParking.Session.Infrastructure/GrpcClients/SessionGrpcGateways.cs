@@ -10,6 +10,15 @@ namespace SmartParking.Session.Infrastructure.GrpcClients;
 
 public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
 {
+    /// <inheritdoc />
+    public async Task<bool> ReleaseSlotHoldAsync(Guid slotId, Guid reservationId, string? plateNumber = null, CancellationToken cancellationToken = default)
+    {
+        var response = await _client.ReleaseSlotHoldAsync(
+            new ReleaseSlotHoldRequest { SlotId = slotId.ToString(), ReservationId = reservationId.ToString(), PlateNumber = plateNumber ?? string.Empty },
+            deadline: DateTime.UtcNow.AddSeconds(3), cancellationToken: cancellationToken);
+        return response.Success;
+    }
+
     private readonly ParkingLotGrpc.ParkingLotGrpcClient _client;
     private readonly ILogger<ParkingLotGrpcGateway> _logger;
 
@@ -113,6 +122,11 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
         }
         catch (Exception ex)
         {
+            if (ex is RpcException { StatusCode: StatusCode.AlreadyExists })
+            {
+                throw new SmartParking.Session.Application.Common.Exceptions.SlotOccupiedException();
+            }
+
             _logger.LogError(ex, "ParkingLotGrpc.OccupySlot failed for Slot={SlotCode}.", slotCode);
             return new OccupySlotResult(
                 Success: false,

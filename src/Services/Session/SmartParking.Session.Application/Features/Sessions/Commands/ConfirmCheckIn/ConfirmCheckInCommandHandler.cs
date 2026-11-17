@@ -84,6 +84,12 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                 $"Xe mang biển số {existingSession.EntryLicensePlate} đang có phiên gửi xe hoạt động tại ô {existingSession.SlotCode}.");
         }
 
+        if (request.ParkingLotId is { } lotId &&
+            await _sessionRepository.HasActiveSessionOnSlotAsync(lotId, request.AssignedSlot, cancellationToken))
+        {
+            throw new SlotOccupiedException();
+        }
+
         // The stored content type comes from the bytes, never from the client, so a disguised file cannot be served as HTML.
         string? fullImageContentType = null;
         if (request.FullImageBytes is { Length: > 0 })
@@ -118,8 +124,14 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
         }
 
         ParkingSession session;
+        PrepaidBookingInfo? booking = null;
         try
         {
+            if (await _sessionRepository.HasActiveSessionOnSlotAsync(occupyResult.ParkingLotId, occupyResult.SlotCode, cancellationToken))
+            {
+                throw new SlotOccupiedException();
+            }
+
             // 2. Check if vehicle belongs to a registered member in Vehicle Service via gRPC
             var registeredVehicle = await _vehicleGateway.GetVehicleByPlateAsync(formattedPlate, cancellationToken);
 
@@ -151,7 +163,7 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
             }
 
             // 3b. Link the booking of this plate and lot; a booking already used by another session degrades to walk-in.
-            var reservationId = await ResolveReservationIdAsync(formattedPlate, occupyResult.ParkingLotId, sessionId, cancellationToken);
+            booking = await ResolveBookingAsync(formattedPlate, occupyResult.ParkingLotId, sessionId, cancellationToken);
 
             // 4. Create & persist ParkingSession in SmartParking_Session DB
             session = ParkingSession.CreateCheckIn(
@@ -171,16 +183,38 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                 ownerUserId: registeredVehicle?.OwnerUserId,
                 checkInStaffId: request.StaffUserId,
                 checkInStaffName: request.StaffName,
-                reservationId: reservationId);
+                reservationId: booking?.ReservationId);
 
             await _sessionRepository.AddAsync(session, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (SlotOccupiedException)
+        {
+            // The unique-index winner owns this slot; releasing it would undo another check-in.
+            throw;
         }
         catch
         {
             // The slot is already Occupied in Parking; without a saved session nothing would ever free it.
             await ReleaseOccupiedSlotAsync(occupyResult, sessionId);
             throw;
+        }
+
+        if (booking?.SlotId is { } bookedSlotId && bookedSlotId != session.SlotId)
+        {
+            try
+            {
+                // The session is committed; request cancellation must not strand the old hold.
+                if (!await _parkingLotGateway.ReleaseSlotHoldAsync(bookedSlotId, booking.ReservationId, formattedPlate, CancellationToken.None))
+                {
+                    _logger.LogWarning("Booking hold release refused. ReservationId={ReservationId} SlotId={SlotId}", booking.ReservationId, bookedSlotId);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Booking's hold worker retries while the session is active.
+                _logger.LogWarning(ex, "Booking hold release failed. ReservationId={ReservationId} SlotId={SlotId}", booking.ReservationId, bookedSlotId);
+            }
         }
 
         if (SessionNotifications.CheckedIn(session) is { } notification)
@@ -192,14 +226,14 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
     }
 
     /// <summary>
-    /// Finds the active booking of the plate and returns its id unless another session already holds it.
+    /// Finds the active booking of the plate unless another session already holds it.
     /// </summary>
     /// <param name="plate">Formatted entry plate.</param>
     /// <param name="parkingLotId">Lot of the check-in.</param>
     /// <param name="sessionId">Session being opened, for the log.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The booking id to store, or null for a walk-in session.</returns>
-    private async Task<Guid?> ResolveReservationIdAsync(string plate, Guid parkingLotId, Guid sessionId, CancellationToken cancellationToken)
+    /// <returns>The booking to link, or null for a walk-in session.</returns>
+    private async Task<PrepaidBookingInfo?> ResolveBookingAsync(string plate, Guid parkingLotId, Guid sessionId, CancellationToken cancellationToken)
     {
         if (_prepaidBookings == null)
         {
@@ -220,7 +254,7 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
             return null;
         }
 
-        return booking.ReservationId;
+        return booking;
     }
 
     /// <summary>

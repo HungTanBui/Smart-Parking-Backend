@@ -1,4 +1,5 @@
 using SmartParking.Shared.Grpc.Vehicle;
+using SmartParking.Shared.Grpc.Session;
 using SmartParking.Booking.Infrastructure.Messaging;
 using Grpc.Net.Client;
 using MassTransit;
@@ -24,6 +25,7 @@ public static class DependencyInjection
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">Application configuration.</param>
+    /// <param name="configureOutbox">Optional transactional outbox registration.</param>
     /// <returns>The service collection for chaining.</returns>
     public static IServiceCollection AddBookingInfrastructure(
         this IServiceCollection services,
@@ -44,6 +46,11 @@ public static class DependencyInjection
         var vehicleGrpcUrl = configuration["GrpcServices:VehicleUrl"] ?? "http://localhost:5103";
         services.AddSingleton(_ => new VehicleGrpc.VehicleGrpcClient(GrpcChannel.ForAddress(vehicleGrpcUrl)));
         services.AddScoped<IVehicleOwnershipClient, VehicleOwnershipGrpcClient>();
+
+        var sessionGrpcUrl = configuration["GrpcServices:SessionUrl"]
+            ?? throw new InvalidOperationException("GrpcServices:SessionUrl is required.");
+        services.AddSingleton(_ => new SessionGrpc.SessionGrpcClient(GrpcChannel.ForAddress(sessionGrpcUrl)));
+        services.AddScoped<ISessionActivityClient, SessionActivityGrpcClient>();
 
         // Notification gRPC client (:5109)
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";

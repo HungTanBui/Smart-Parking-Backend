@@ -23,6 +23,8 @@ namespace SmartParking.Booking.Tests.BugRepro;
 
 public class B01_FutureBookingHoldTests
 {
+    /// <summary>A future reservation remains possible while the plate is currently parked.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task Create_WhenBookingStartsTomorrow_ShouldNotHoldTheSlotNow()
     {
@@ -41,9 +43,11 @@ public class B01_FutureBookingHoldTests
         gateway.Setup(g => g.GetLotPricingAsync(lotId, It.IsAny<CancellationToken>())).ReturnsAsync(PricingTerms.Default);
         gateway.Setup(g => g.HoldSlotAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SlotHoldResult(true, "ok", "A-01", Guid.Empty, Guid.Empty));
+        var sessions = new Mock<ISessionActivityClient>();
+        sessions.Setup(x => x.HasActiveSessionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var handler = new CreatePendingReservationCommandHandler(
             repo.Object, gateway.Object, new Mock<IUnitOfWork>().Object, new Mock<INotificationSender>().Object,
-            NullLogger<CreatePendingReservationCommandHandler>.Instance);
+            NullLogger<CreatePendingReservationCommandHandler>.Instance, sessions.Object);
 
         // Act
         await handler.Handle(
@@ -55,6 +59,7 @@ public class B01_FutureBookingHoldTests
             g => g.HoldSlotAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never,
             "B-01: a booking starting tomorrow still holds the slot in Parking right now, blocking every other window of that slot");
+        sessions.VerifyNoOtherCalls();
     }
 
     [Fact]
