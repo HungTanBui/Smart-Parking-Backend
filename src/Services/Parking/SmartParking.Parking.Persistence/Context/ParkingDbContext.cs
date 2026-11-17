@@ -21,6 +21,8 @@ public class ParkingDbContext : DbContext
     public DbSet<SlotStatusHistory> SlotStatusHistories => Set<SlotStatusHistory>();
     public DbSet<LotPricingPolicy> LotPricingPolicies => Set<LotPricingPolicy>();
     public DbSet<StaffAssignment> StaffAssignments => Set<StaffAssignment>();
+    public DbSet<ParkingPolicyVersion> ParkingPolicyVersions => Set<ParkingPolicyVersion>();
+    public DbSet<ParkingPolicyAcceptance> ParkingPolicyAcceptances => Set<ParkingPolicyAcceptance>();
 
     /// <summary>
     /// Configures global conventions for entity properties.

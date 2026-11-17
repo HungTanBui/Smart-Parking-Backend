@@ -9,6 +9,8 @@ using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 using SmartParking.Booking.Domain.ValueObjects;
+using SmartParking.Booking.API.Middlewares;
+using SmartParking.Booking.Application.Common.Options;
 
 namespace SmartParking.Booking.Tests.Application;
 
@@ -24,6 +26,10 @@ public class CreatePendingReservationHandlerTests
     /// <summary>Creates the handler with isolated service dependencies.</summary>
     public CreatePendingReservationHandlerTests()
     {
+        _slotGatewayMock
+            .Setup(g => g.HasAcceptedLotPolicyAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
         _handler = new CreatePendingReservationCommandHandler(
             _reservationRepoMock.Object,
             _slotGatewayMock.Object,
@@ -360,5 +366,193 @@ public class CreatePendingReservationHandlerTests
         _slotGatewayMock.Verify(
             g => g.HoldSlotAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    /// <summary>
+    /// A customer who has not accepted the lot's policy in force gets 400 POLICY_NOT_ACCEPTED,
+    /// and nothing is picked, held or saved.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task Handle_WhenPolicyNotAccepted_ShouldThrowPolicyNotAccepted_WithoutHoldingOrSaving()
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        _slotGatewayMock
+            .Setup(g => g.HasAcceptedLotPolicyAsync(userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var act = () => _handler.Handle(ValidCommand(userId, lotId), CancellationToken.None);
+
+        var thrown = await act.Should().ThrowAsync<BusinessRuleException>();
+        thrown.Which.ErrorCode.Should().Be("POLICY_NOT_ACCEPTED");
+        thrown.Which.Message.Should().Be("Vui lòng đọc và đồng ý chính sách bãi đỗ trước khi đặt chỗ.");
+        ErrorExceptionHandler.GetStatusCode(thrown.Which).Should().Be(400);
+        VerifyNothingPickedHeldOrSaved();
+    }
+
+    /// <summary>
+    /// When Parking cannot answer the policy check the reservation is refused (fail closed) with the same
+    /// error as the other Parking calls, and nothing is picked, held or saved.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task Handle_WhenParkingUnreachableForPolicyCheck_ShouldThrowServiceUnavailable_WithoutHoldingOrSaving()
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        _slotGatewayMock
+            .Setup(g => g.HasAcceptedLotPolicyAsync(userId, lotId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ServiceUnavailableException("Không thể kết nối đến dịch vụ quản lý bãi đỗ xe."));
+
+        var act = () => _handler.Handle(ValidCommand(userId, lotId), CancellationToken.None);
+
+        var thrown = await act.Should().ThrowAsync<ServiceUnavailableException>();
+        ErrorExceptionHandler.GetStatusCode(thrown.Which).Should().Be(500);
+        VerifyNothingPickedHeldOrSaved();
+    }
+
+    /// <summary>
+    /// The existing "active pending reservation" rule still runs first: the policy is not even asked.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task Handle_WhenActivePendingExists_ShouldKeepItsError_BeforeThePolicyCheck()
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        _reservationRepoMock
+            .Setup(r => r.HasActivePendingReservationAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _slotGatewayMock
+            .Setup(g => g.HasAcceptedLotPolicyAsync(userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var act = () => _handler.Handle(ValidCommand(userId, lotId), CancellationToken.None);
+
+        // Sprint5 now reports this rule as a ConflictException (team change); only the order is checked here.
+        (await act.Should().ThrowAsync<ConflictException>()).Which.ErrorCode.Should().Be("ACTIVE_RESERVATION_EXISTS");
+        _slotGatewayMock.Verify(
+            g => g.HasAcceptedLotPolicyAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// A lot Parking does not know (null) skips the policy check, so the old steps report it as before
+    /// (here: the slot is not found, 404).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task Handle_WhenLotUnknownToParking_ShouldFallThroughToTheExistingSlotError()
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        _slotGatewayMock
+            .Setup(g => g.HasAcceptedLotPolicyAsync(userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((bool?)null);
+
+        var act = () => _handler.Handle(ValidCommand(userId, lotId), CancellationToken.None);
+
+        await act.Should().ThrowAsync<NotFoundException>();
+        _slotGatewayMock.Verify(
+            g => g.GetBookableSlotAsync(It.IsAny<Guid>(), lotId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// The policy is checked for the booking customer and the requested lot.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task Handle_ShouldAskParkingAboutTheCallerAndTheRequestedLot()
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+
+        var act = () => _handler.Handle(ValidCommand(userId, lotId), CancellationToken.None);
+
+        // The default slot mock returns null, so the flow continues to the existing 404.
+        await act.Should().ThrowAsync<NotFoundException>();
+        _slotGatewayMock.Verify(g => g.HasAcceptedLotPolicyAsync(userId, lotId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// With BOOKING_REQUIRE_POLICY_CONSENT=false Parking is not asked about the policy and the reservation goes
+    /// through the old flow, even for a customer who has not accepted it.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task Handle_WhenPolicyConsentSwitchedOff_ShouldNotAskParking_AndRunTheOldFlow()
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var slotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+        var handler = new CreatePendingReservationCommandHandler(
+            _reservationRepoMock.Object,
+            _slotGatewayMock.Object,
+            _unitOfWorkMock.Object,
+            _notificationsMock.Object,
+            NullLogger<CreatePendingReservationCommandHandler>.Instance,
+            _sessionActivity.Object,
+            options: new BookingOptions { RequirePolicyConsent = false });
+        _slotGatewayMock
+            .Setup(g => g.HasAcceptedLotPolicyAsync(userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _slotGatewayMock
+            .Setup(g => g.GetBookableSlotAsync(slotId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookableSlotInfo(
+                slotId, "A-01", floorId, 1, zoneId, "Zone A", "car4", "Available", lotId, "Bãi A", true, true, string.Empty));
+        _slotGatewayMock
+            .Setup(g => g.GetLotPricingAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PricingTerms.Default);
+        _slotGatewayMock
+            .Setup(g => g.HoldSlotAsync(slotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), userId, "51A-12345", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SlotHoldResult(true, "Giữ ô đỗ thành công.", "A-01", floorId, zoneId));
+
+        var result = await handler.Handle(
+            new CreatePendingReservationCommand(userId, lotId, slotId, "51A-12345", "car4",
+                DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2)),
+            CancellationToken.None);
+
+        result.Status.Should().Be("Pending");
+        _slotGatewayMock.Verify(
+            g => g.HasAcceptedLotPolicyAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _slotGatewayMock.Verify(
+            g => g.HoldSlotAsync(slotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), userId, "51A-12345", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// The switch defaults to on.
+    /// </summary>
+    [Fact]
+    public void BookingOptions_RequirePolicyConsent_DefaultsToTrue()
+    {
+        new BookingOptions().RequirePolicyConsent.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Builds a valid hourly command for a specific slot starting in five minutes.
+    /// </summary>
+    /// <param name="userId">Booking customer.</param>
+    /// <param name="lotId">Requested lot.</param>
+    /// <returns>The command.</returns>
+    private static CreatePendingReservationCommand ValidCommand(Guid userId, Guid lotId) => new(
+        userId, lotId, Guid.NewGuid(), "51A-12345", "car4",
+        DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2));
+
+    /// <summary>
+    /// Asserts that no slot was looked up or held and no reservation was written.
+    /// </summary>
+    private void VerifyNothingPickedHeldOrSaved()
+    {
+        _slotGatewayMock.Verify(
+            g => g.GetBookableSlotAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _slotGatewayMock.Verify(
+            g => g.GetSlotsOfLotAsync(It.IsAny<Guid>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _slotGatewayMock.Verify(
+            g => g.HoldSlotAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _reservationRepoMock.Verify(r => r.AddAsync(It.IsAny<Reservation>(), It.IsAny<CancellationToken>()), Times.Never);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }

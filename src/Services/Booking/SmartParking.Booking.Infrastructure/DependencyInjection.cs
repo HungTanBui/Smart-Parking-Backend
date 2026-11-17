@@ -5,6 +5,7 @@ using Grpc.Net.Client;
 using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SmartParking.Booking.Application.Common.Options;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Infrastructure.Consumers;
 using SmartParking.Booking.Infrastructure.GrpcClients;
@@ -32,6 +33,13 @@ public static class DependencyInjection
         IConfiguration configuration,
         Action<IBusRegistrationConfigurator>? configureOutbox = null)
     {
+        // Booking switches; a missing or unreadable value keeps the safe default (policy consent required)
+        var requirePolicyConsent = configuration[$"{BookingOptions.SectionName}:{nameof(BookingOptions.RequirePolicyConsent)}"];
+        services.AddSingleton(new BookingOptions
+        {
+            RequirePolicyConsent = !bool.TryParse(requirePolicyConsent, out var required) || required
+        });
+
         // Parking gRPC client (:5002 / :5102)
         var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5002";
         services.AddSingleton(_ => new ParkingLotGrpc.ParkingLotGrpcClient(GrpcChannel.ForAddress(parkingGrpcUrl)));
