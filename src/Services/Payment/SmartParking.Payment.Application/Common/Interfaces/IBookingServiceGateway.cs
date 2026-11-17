@@ -14,7 +14,9 @@ public record BookingDetails(
     string Status,
     decimal TotalAmount,
     bool IsHoldExpired,
-    DateTime HoldExpiresAt);
+    DateTime HoldExpiresAt,
+    DateTime? CancelledAt = null,
+    int? CancellationRefundPercent = null);
 
 /// <summary>
 /// Cổng giao tiếp liên dịch vụ với phân hệ quản lý Đặt chỗ (Booking/Parking).

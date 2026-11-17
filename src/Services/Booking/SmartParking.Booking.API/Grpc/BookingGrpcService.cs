@@ -65,7 +65,10 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             IsHoldExpired = entity.IsHoldExpired,
             HoldExpiresAt = entity.HoldExpiresAt.ToString("o"),
             StartTime = entity.StartTime.ToString("o"),
-            EndTime = entity.EndTime.ToString("o")
+            EndTime = entity.EndTime.ToString("o"),
+            CancelledAt = entity.CancelledAt?.ToString("o") ?? string.Empty,
+            CancellationRefundPercent = entity.CancellationRefundPercent ?? 0,
+            HasCancellationRefundPercent = entity.CancellationRefundPercent.HasValue
         };
     }
 

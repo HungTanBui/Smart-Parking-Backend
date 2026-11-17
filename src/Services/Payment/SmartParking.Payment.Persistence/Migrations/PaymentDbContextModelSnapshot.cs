@@ -347,6 +347,9 @@ namespace SmartParking.Payment.Persistence.Migrations
                     b.Property<DateTime?>("LastRetryAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid?>("LotId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("OrderInfo")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -411,6 +414,8 @@ namespace SmartParking.Payment.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_PaymentTransactions_Cash_Order_Type")
                         .HasFilter("[PaymentMethod] = 'Cash' AND [Status] IN ('Completed', 'Success') AND [OrderReferenceId] IS NOT NULL");
+
+                    b.HasIndex("LotId", "PaymentType", "Status");
 
                     b.ToTable("PaymentTransactions", (string)null);
                 });

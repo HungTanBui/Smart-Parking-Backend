@@ -40,6 +40,9 @@ public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentT
 
         builder.HasIndex(x => x.UserId);
 
+        // Serves the per-lot list of pending cash refunds.
+        builder.HasIndex(x => new { x.LotId, x.PaymentType, x.Status });
+
         builder.Property(x => x.Amount)
             .HasPrecision(18, 2)
             .IsRequired();

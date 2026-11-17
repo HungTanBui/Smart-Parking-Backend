@@ -1,3 +1,4 @@
+using SmartParking.Booking.Domain.Enums;
 using MediatR;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
@@ -43,7 +44,11 @@ public class LookupReservationsQueryHandler(
         if (!string.IsNullOrWhiteSpace(request.Code))
         {
             var byCode = await reservationRepository.GetByCodeAsync(request.Code.Trim().ToUpperInvariant(), cancellationToken);
-            found = byCode != null && byCode.ParkingLotId == request.LotId ? [byCode] : [];
+            found = byCode != null && byCode.ParkingLotId == request.LotId
+                    && byCode.Status is ReservationStatus.Pending or ReservationStatus.Confirmed
+                    && byCode.EndTime >= now
+                ? [byCode]
+                : [];
         }
         else
         {

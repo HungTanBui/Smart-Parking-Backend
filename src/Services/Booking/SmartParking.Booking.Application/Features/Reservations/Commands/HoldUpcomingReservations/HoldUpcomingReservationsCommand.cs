@@ -1,12 +1,16 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Commands.HoldUpcomingReservations;
 
 /// <summary>
-/// Places the Parking hold for paid bookings that start within the hold window (B-01).
+/// Places the Parking hold for paid bookings that start within the hold window (B-01). If the booked slot is still
+/// taken, the booking moves to another free slot of the lot and the driver is told; with no free slot the driver is
+/// told to see staff. A paid driver never loses the place silently.
 /// </summary>
 public record HoldUpcomingReservationsCommand : IRequest<int>;
 
@@ -17,6 +21,8 @@ public record HoldUpcomingReservationsCommand : IRequest<int>;
 public class HoldUpcomingReservationsHandler(
     IReservationRepository reservationRepository,
     IParkingSlotGateway parkingSlotGateway,
+    IUnitOfWork unitOfWork,
+    INotificationSender notifications,
     ILogger<HoldUpcomingReservationsHandler> logger) : IRequestHandler<HoldUpcomingReservationsCommand, int>
 {
     /// <summary>How long before start a paid booking takes its slot.</summary>
@@ -28,22 +34,73 @@ public class HoldUpcomingReservationsHandler(
         var now = DateTime.UtcNow;
         var upcoming = await reservationRepository.GetConfirmedStartingBetweenAsync(now, now.AddMinutes(LeadMinutes), cancellationToken: cancellationToken);
         var held = 0;
-        foreach (var reservation in upcoming)
+        foreach (var candidate in upcoming)
         {
-            var result = await parkingSlotGateway.HoldSlotAsync(
-                reservation.SlotId, reservation.Id, reservation.EndTime, reservation.UserId, reservation.PlateNumber, cancellationToken);
-            if (result.Success)
+            // Re-read tracked: the booking may have been cancelled or completed since the list was taken.
+            var reservation = await reservationRepository.GetByIdAsync(candidate.Id, cancellationToken);
+            if (reservation is not { Status: ReservationStatus.Confirmed })
+            {
+                continue;
+            }
+
+            if (await HoldAsync(reservation, cancellationToken))
             {
                 held++;
+                continue;
             }
-            else
+
+            if (await MoveToFreeSlotAsync(reservation, cancellationToken))
             {
-                // The slot is still taken (a stay ran over); staff see the booking in the lookup and reassign.
-                logger.LogWarning("Could not hold slot {SlotCode} for upcoming reservation {ReservationId}: {Reason}",
-                    reservation.SlotCode, reservation.Id, result.Message);
+                held++;
+                continue;
             }
+
+            logger.LogError("No free slot for paid reservation {ReservationId} at lot {LotId}; driver told to see staff",
+                reservation.Id, reservation.ParkingLotId);
+            // The notification dedup key keeps this to one message per booking.
+            await notifications.SendAsync(ReservationNotifications.SlotUnavailable(reservation), cancellationToken);
         }
 
         return held;
+    }
+
+    private async Task<bool> HoldAsync(Reservation reservation, CancellationToken cancellationToken)
+    {
+        var result = await parkingSlotGateway.HoldSlotAsync(
+            reservation.SlotId, reservation.Id, reservation.EndTime, reservation.UserId, reservation.PlateNumber, cancellationToken);
+        return result.Success;
+    }
+
+    private async Task<bool> MoveToFreeSlotAsync(Reservation reservation, CancellationToken cancellationToken)
+    {
+        var slots = await parkingSlotGateway.GetSlotsOfLotAsync(reservation.ParkingLotId, null, cancellationToken);
+        var busy = await reservationRepository.GetBusySlotIdsAsync(reservation.ParkingLotId, reservation.StartTime, reservation.EndTime, cancellationToken);
+        var free = slots
+            .Where(s => s.SlotId != reservation.SlotId && !busy.Contains(s.SlotId) && s.IsActive
+                        && string.Equals(s.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(s.VehicleType, reservation.VehicleType, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(s => s.FloorNumber)
+            .ThenBy(s => s.SlotCode, StringComparer.Ordinal);
+
+        foreach (var slot in free)
+        {
+            var previous = reservation.SlotCode;
+            var hold = await parkingSlotGateway.HoldSlotAsync(
+                slot.SlotId, reservation.Id, reservation.EndTime, reservation.UserId, reservation.PlateNumber, cancellationToken);
+            if (!hold.Success)
+            {
+                continue;
+            }
+
+            reservation.ReassignSlot(slot.SlotId, slot.SlotCode, slot.FloorId, slot.ZoneId);
+            reservationRepository.Update(reservation);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            logger.LogWarning("Reservation {ReservationId} moved from {Old} to {New}: booked slot still taken at hold time",
+                reservation.Id, previous, slot.SlotCode);
+            await notifications.SendAsync(ReservationNotifications.SlotChanged(reservation, previous), cancellationToken);
+            return true;
+        }
+
+        return false;
     }
 }

@@ -122,7 +122,7 @@ public class PaymentCompletionService : IPaymentCompletionService
         var reason = BookingDepositRefunds.HoldsDeposit(booking.Status)
             ? $"lượt đặt {booking.Code} đã được thanh toán trước đó"
             : $"lượt đặt {booking.Code} đã {(booking.Status.Equals("Expired", StringComparison.OrdinalIgnoreCase) ? "hết hạn" : "bị huỷ")} khi tiền về";
-        await BookingDepositRefunds.RefundAsync(_walletRepository, transaction, 100, reason, _logger, cancellationToken);
+        await BookingDepositRefunds.RefundAsync(_paymentRepository, _walletRepository, transaction, 100, reason, _logger, cancellationToken);
         return true;
     }
 

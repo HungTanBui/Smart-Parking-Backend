@@ -16,7 +16,7 @@ public interface IReservationRefundService
     /// Cancelled/Expired: refunds <paramref name="percent"/> of every deposit.
     /// Pending: does nothing; the expiry job asks again once Booking decides.
     /// </summary>
-    /// <returns>Total amount credited back to wallets.</returns>
+    /// <returns>Total amount refunded: credited to wallets plus cash queued for payout at the counter.</returns>
     Task<decimal> SettleAsync(Guid reservationId, int percent, string reason, CancellationToken cancellationToken = default);
 }
 
@@ -50,6 +50,25 @@ public sealed class ReservationRefundService(
         {
             toRefund = deposits;
             refundPercent = percent;
+            // A cancel decides one percentage for money paid before it; money paid after the cancel was never
+            // for a live booking and goes back in full. Using the stored value stops a later 100% request from
+            // overriding a 0% cancel (review blocker 17/11).
+            var total0 = 0m;
+            foreach (var deposit in deposits)
+            {
+                var paidAt = deposit.PayDate ?? deposit.CreatedAt;
+                var share = booking.CancelledAt is { } cancelledAt && paidAt <= cancelledAt
+                    ? booking.CancellationRefundPercent ?? percent
+                    : 100;
+                total0 += await BookingDepositRefunds.RefundAsync(payments, wallets, deposit, share, reason, logger, cancellationToken);
+            }
+
+            if (total0 > 0)
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            return total0;
         }
         else if (BookingDepositRefunds.HoldsDeposit(booking.Status))
         {
@@ -68,7 +87,7 @@ public sealed class ReservationRefundService(
         var total = 0m;
         foreach (var deposit in toRefund)
         {
-            total += await BookingDepositRefunds.RefundAsync(wallets, deposit, refundPercent, reason, logger, cancellationToken);
+            total += await BookingDepositRefunds.RefundAsync(payments, wallets, deposit, refundPercent, reason, logger, cancellationToken);
         }
 
         if (total > 0)
@@ -83,6 +102,17 @@ public sealed class ReservationRefundService(
     {
         foreach (var deposit in deposits)
         {
+            // A cash deposit is refunded at the counter, so its marker is the queued cash refund, not a wallet row.
+            if (deposit.PaymentMethod == PaymentMethod.Cash)
+            {
+                if (await payments.GetByReferenceAsync("CASHREFUND_" + deposit.TransactionReference, cancellationToken) == null)
+                {
+                    return deposit;
+                }
+
+                continue;
+            }
+
             if (deposit.UserId is not Guid userId)
             {
                 return deposit;

@@ -86,8 +86,14 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         }
 
         var refundPercent = RefundPercent(reservation, request.Caller, now);
+        if (reservation.Status == ReservationStatus.Confirmed && reservation.UserId == request.Caller.UserId
+            && now >= reservation.StartTime.AddMinutes(-CheckInWindowMinutes))
+        {
+            // The car may already be checked in against this booking (check-in matches it 15 minutes early).
+            throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_IN_CHECKIN_WINDOW, ErrorCodes.CODE_RESERVATION_ALREADY_STARTED);
+        }
 
-        reservation.MarkAsCancelled();
+        reservation.MarkAsCancelled(refundPercent);
         _reservationRepository.Update(reservation);
 
         // Release slot in Parking service
@@ -108,6 +114,9 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     /// later gets 0%. Money paid for a still-Pending booking, or a cancel by the lot (staff, manager, admin),
     /// is always returned in full because the driver did not receive the booking.
     /// </summary>
+    /// <summary>How early check-in may match a booking; also when a driver can no longer cancel it.</summary>
+    public const int CheckInWindowMinutes = 15;
+
     private static int RefundPercent(Domain.Entities.Reservation reservation, LotCaller caller, DateTime nowUtc)
     {
         var cancelledByDriver = reservation.UserId == caller.UserId;

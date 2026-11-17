@@ -53,6 +53,11 @@ public interface IPaymentRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets the pending cash refunds of one lot, oldest first.
+    /// </summary>
+    Task<IReadOnlyList<PaymentTransaction>> GetPendingCashRefundsByLotAsync(Guid lotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets all transactions in Pending status that were created prior to cutoffUtc.
     /// </summary>
     /// <param name="cutoffUtc">Cutoff timestamp.</param>

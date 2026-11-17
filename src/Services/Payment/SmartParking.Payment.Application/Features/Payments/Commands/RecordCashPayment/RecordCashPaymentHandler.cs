@@ -18,6 +18,7 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
     private readonly IPaymentRepository _paymentRepository;
     private readonly IBookingServiceGateway _bookingGateway;
     private readonly IParkingLotGateway _parkingLotGateway;
+    private readonly ISessionGateway _sessionGateway;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<RecordCashPaymentHandler> _logger;
 
@@ -28,12 +29,14 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         IPaymentRepository paymentRepository,
         IBookingServiceGateway bookingGateway,
         IParkingLotGateway parkingLotGateway,
+        ISessionGateway sessionGateway,
         IUnitOfWork unitOfWork,
         ILogger<RecordCashPaymentHandler> logger)
     {
         _paymentRepository = paymentRepository;
         _bookingGateway = bookingGateway;
         _parkingLotGateway = parkingLotGateway;
+        _sessionGateway = sessionGateway;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
@@ -85,11 +88,16 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
 
             bookingOwner = booking.UserId == Guid.Empty ? null : booking.UserId;
         }
+        else
+        {
+            await EnsureSessionMatchesAsync(request, orderRef, cancellationToken);
+        }
 
         await EnsureNotPaidAsync(request, orderRef, cancellationToken);
 
         var now = DateTime.UtcNow;
-        var txnRef = "CASH_" + now.ToString("yyyyMMddHHmmss") + "_" + Random.Shared.Next(1000, 9999);
+        // A Guid suffix cannot collide the way a second-resolution timestamp plus 4 random digits can.
+        var txnRef = "CASH_" + Guid.NewGuid().ToString("N");
         var info = $"Thu tiền mặt tại bãi {request.LotId} bởi {request.StaffUserId}";
         if (!string.IsNullOrWhiteSpace(request.Note))
         {
@@ -103,7 +111,8 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
             paymentMethod: PaymentMethod.Cash,
             paymentType: request.PaymentType,
             orderReferenceId: orderRef,
-            userId: bookingOwner);
+            userId: bookingOwner,
+            lotId: request.LotId);
 
         payment.MarkAsCompleted(
             vnpayTransactionNo: txnRef,
@@ -140,6 +149,14 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
                 confirmed = false;
             }
 
+            if (!confirmed && await IsBookingConfirmedAsync(bookingId, cancellationToken))
+            {
+                // The confirm call timed out or failed after Booking applied it: voiding the row now would
+                // leave a confirmed booking whose cash is not in the ledger.
+                _logger.LogWarning("Booking {BookingId} is Confirmed although the confirm call failed; keeping cash payment {PaymentId}.", bookingId, payment.Id);
+                confirmed = true;
+            }
+
             if (!confirmed)
             {
                 payment.MarkAsFailed("Không thể xác nhận lượt đặt chỗ với dịch vụ Booking sau khi ghi nhận tiền mặt.");
@@ -159,19 +176,44 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
             payment.Amount, "Completed", now, request.StaffUserId);
     }
 
-    private async Task EnsureCanRecordAtLotAsync(RecordCashPaymentCommand request, CancellationToken cancellationToken)
+    private async Task<bool> IsBookingConfirmedAsync(Guid bookingId, CancellationToken cancellationToken)
     {
-        var allowed = request.IsAdmin
-            || (request.IsManager
-                && await _parkingLotGateway.GetLotManagerIdAsync(request.LotId, cancellationToken) == request.StaffUserId)
-            || (request.IsStaff
-                && await _parkingLotGateway.IsStaffOnDutyAsync(request.StaffUserId, request.LotId, cancellationToken));
-
-        if (!allowed)
+        try
         {
-            throw new ForbiddenException(PaymentMessages.CashLotForbidden, ErrorCodes.CODE_CASH_LOT_FORBIDDEN);
+            var booking = await _bookingGateway.GetBookingDetailsAsync(bookingId, cancellationToken);
+            return booking != null && booking.Status.Equals("Confirmed", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Re-reading booking {BookingId} after a failed confirm failed.", bookingId);
+            return false;
         }
     }
+
+    private async Task EnsureSessionMatchesAsync(RecordCashPaymentCommand request, string orderRef, CancellationToken cancellationToken)
+    {
+        var session = Guid.TryParse(orderRef, out var sessionId)
+            ? await _sessionGateway.GetSessionFeeInfoAsync(sessionId, cancellationToken)
+            : null;
+        if (session == null)
+        {
+            throw new NotFoundException(PaymentMessages.SessionNotFound, ErrorCodes.CODE_SESSION_NOT_FOUND);
+        }
+
+        if (session.ParkingLotId != request.LotId)
+        {
+            throw new BadRequestException(PaymentMessages.SessionLotMismatch, ErrorCodes.CODE_CASH_LOT_MISMATCH);
+        }
+
+        if (request.Amount != session.Fee)
+        {
+            throw new BadRequestException(PaymentMessages.SessionAmountMismatch, ErrorCodes.CODE_PAYMENT_AMOUNT_INVALID);
+        }
+    }
+
+    private Task EnsureCanRecordAtLotAsync(RecordCashPaymentCommand request, CancellationToken cancellationToken) =>
+        LotAccess.EnsureCanActAtLotAsync(
+            _parkingLotGateway, request.LotId, request.StaffUserId, request.IsAdmin, request.IsManager, request.IsStaff, cancellationToken);
 
     private async Task EnsureNotPaidAsync(RecordCashPaymentCommand request, string orderRef, CancellationToken cancellationToken)
     {

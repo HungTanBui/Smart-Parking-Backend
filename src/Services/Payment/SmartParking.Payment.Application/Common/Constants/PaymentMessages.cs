@@ -85,6 +85,13 @@ public static class PaymentMessages
     public const string CashNoteTooLong = "Ghi chú tối đa 200 ký tự.";
     public const string CashLotForbidden = "Bạn không phụ trách bãi xe này nên không thể ghi nhận thu tiền mặt.";
     public const string CashLotMismatch = "Lượt đặt chỗ thuộc bãi xe khác với bãi xe đã chọn.";
+    public const string SessionNotFound = "Không tìm thấy phiên gửi xe để thu tiền mặt.";
+    public const string SessionLotMismatch = "Phiên gửi xe thuộc bãi xe khác với bãi xe đã chọn.";
+    public const string SessionAmountMismatch = "Số tiền không khớp với phí của phiên gửi xe.";
+    public const string CashRefundNotFound = "Không tìm thấy khoản hoàn tiền mặt.";
+    public const string CashRefundAlreadyPaid = "Khoản hoàn tiền mặt này đã được chi trả.";
+    public const string CashRefundPaidOutSuccess = "Đã ghi nhận chi trả tiền mặt cho khách.";
+    public const string CashRefundsRetrievedSuccess = "Lấy danh sách hoàn tiền mặt thành công.";
     public const string SessionAlreadyPaid = "Phiên gửi xe này đã được thanh toán.";
     public const string BookingConfirmFailed = "Không thể xác nhận đặt chỗ với hệ thống bãi xe. Vui lòng liên hệ hỗ trợ.";
     public const string WalletPinNotSet = "Ví chưa thiết lập mã PIN. Vui lòng tạo mã PIN trước khi thực hiện giao dịch.";

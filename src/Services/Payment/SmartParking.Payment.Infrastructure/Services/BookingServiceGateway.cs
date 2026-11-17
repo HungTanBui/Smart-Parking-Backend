@@ -46,7 +46,9 @@ public class BookingServiceGateway : IBookingServiceGateway
                 Status: response.Status,
                 TotalAmount: response.TotalAmount,
                 IsHoldExpired: response.IsHoldExpired,
-                HoldExpiresAt: DateTime.TryParse(response.HoldExpiresAt, out var expires) ? expires : DateTime.MinValue);
+                HoldExpiresAt: DateTime.TryParse(response.HoldExpiresAt, out var expires) ? expires : DateTime.MinValue,
+                CancelledAt: DateTime.TryParse(response.CancelledAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var cancelled) ? cancelled : null,
+                CancellationRefundPercent: response.HasCancellationRefundPercent ? response.CancellationRefundPercent : null);
         }
         catch (Exception ex)
         {

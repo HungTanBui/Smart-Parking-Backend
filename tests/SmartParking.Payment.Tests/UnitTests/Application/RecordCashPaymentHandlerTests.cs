@@ -19,7 +19,9 @@ public class RecordCashPaymentHandlerTests
     private readonly Mock<IPaymentRepository> _payments = new();
     private readonly Mock<IBookingServiceGateway> _bookings = new();
     private readonly Mock<IParkingLotGateway> _lots = new();
+    private readonly Mock<ISessionGateway> _sessions = new();
     private readonly Mock<IUnitOfWork> _uow = new();
+    private readonly Guid _sessionId = Guid.NewGuid();
     private readonly List<PaymentTransaction> _added = [];
 
     public RecordCashPaymentHandlerTests()
@@ -31,15 +33,20 @@ public class RecordCashPaymentHandlerTests
         _lots.Setup(l => l.IsStaffOnDutyAsync(_staff, _lot, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _bookings.Setup(b => b.ConfirmBookingAsync(_bookingId, It.IsAny<Guid>(), 90000, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         SetBooking("Pending");
+        _sessions.Setup(x => x.GetSessionFeeInfoAsync(_sessionId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionFeeInfo(_lot, 30000m));
     }
 
     private RecordCashPaymentHandler Handler() =>
-        new(_payments.Object, _bookings.Object, _lots.Object, _uow.Object, NullLogger<RecordCashPaymentHandler>.Instance);
+        new(_payments.Object, _bookings.Object, _lots.Object, _sessions.Object, _uow.Object, NullLogger<RecordCashPaymentHandler>.Instance);
 
     private void SetBooking(string status, Guid? lot = null, bool expired = false) =>
         _bookings.Setup(b => b.GetBookingDetailsAsync(_bookingId, It.IsAny<CancellationToken>())).ReturnsAsync(
             new BookingDetails(_bookingId, "BK1", Guid.NewGuid(), lot ?? _lot, Guid.NewGuid(), "A1", "51A-1", status,
                 90000m, expired, DateTime.UtcNow.AddMinutes(10)));
+
+    private RecordCashPaymentCommand SessionCommand(decimal amount = 30000m) =>
+        new(_sessionId.ToString(), PaymentType.SessionFee, amount, _lot, _staff, false, false, true);
 
     private RecordCashPaymentCommand Deposit(decimal amount = 90000m, bool staff = true, bool manager = false, bool admin = false) =>
         new(_bookingId.ToString(), PaymentType.BookingDeposit, amount, _lot, _staff, admin, manager, staff, "note");
@@ -175,25 +182,97 @@ public class RecordCashPaymentHandlerTests
     [Fact]
     public async Task SessionFee_Happy_StoresCashWithoutTouchingBooking()
     {
-        var cmd = new RecordCashPaymentCommand("sess-1", PaymentType.SessionFee, 30000m, _lot, _staff, false, false, true);
+        var cmd = SessionCommand();
 
         var result = await Handler().Handle(cmd, default);
 
         result.PaymentType.Should().Be(PaymentType.SessionFee);
-        _added.Single().OrderReferenceId.Should().Be("sess-1");
+        _added.Single().OrderReferenceId.Should().Be(_sessionId.ToString());
+        _added.Single().LotId.Should().Be(_lot);
         _bookings.VerifyNoOtherCalls();
     }
 
     [Fact]
     public async Task SessionFee_AlreadyPaid_ThrowsConflict()
     {
-        _payments.Setup(p => p.GetCompletedByOrderReferenceIdAsync("sess-1", PaymentType.SessionFee, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<PaymentTransaction> { PaymentTransaction.Create("X3", 1m, "x", PaymentMethod.Wallet, PaymentType.SessionFee, "sess-1") });
-        var cmd = new RecordCashPaymentCommand("sess-1", PaymentType.SessionFee, 30000m, _lot, _staff, false, false, true);
+        _payments.Setup(p => p.GetCompletedByOrderReferenceIdAsync(_sessionId.ToString(), PaymentType.SessionFee, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentTransaction> { PaymentTransaction.Create("X3", 1m, "x", PaymentMethod.Wallet, PaymentType.SessionFee, _sessionId.ToString()) });
+        var cmd = SessionCommand();
 
         var act = () => Handler().Handle(cmd, default);
 
         (await act.Should().ThrowAsync<ConflictException>()).Which.ErrorCode.Should().Be(ErrorCodes.CODE_SESSION_ALREADY_PAID);
+    }
+
+    [Fact]
+    public async Task ConfirmFails_ButBookingIsConfirmed_KeepsCashPaymentCompleted()
+    {
+        _bookings.Setup(b => b.ConfirmBookingAsync(_bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _bookings.SetupSequence(b => b.GetBookingDetailsAsync(_bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookingDetails(_bookingId, "BK1", Guid.NewGuid(), _lot, Guid.NewGuid(), "A1", "51A-1", "Pending", 90000m, false, DateTime.UtcNow.AddMinutes(10)))
+            .ReturnsAsync(new BookingDetails(_bookingId, "BK1", Guid.NewGuid(), _lot, Guid.NewGuid(), "A1", "51A-1", "Confirmed", 90000m, false, DateTime.UtcNow.AddMinutes(10)));
+
+        var result = await Handler().Handle(Deposit(), default);
+
+        result.Status.Should().Be("Completed");
+        _added.Single().Status.Should().Be(PaymentStatus.Completed);
+        _payments.Verify(p => p.Update(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmThrows_AndReReadAlsoFails_MarksCashPaymentFailed()
+    {
+        _bookings.Setup(b => b.ConfirmBookingAsync(_bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+        _bookings.SetupSequence(b => b.GetBookingDetailsAsync(_bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookingDetails(_bookingId, "BK1", Guid.NewGuid(), _lot, Guid.NewGuid(), "A1", "51A-1", "Pending", 90000m, false, DateTime.UtcNow.AddMinutes(10)))
+            .ThrowsAsync(new TimeoutException());
+
+        var act = () => Handler().Handle(Deposit(), default);
+
+        await act.Should().ThrowAsync<BadRequestException>();
+        _added.Single().Status.Should().Be(PaymentStatus.Failed);
+    }
+
+    [Fact]
+    public async Task SessionFee_UnknownSession_Throws404_AndWritesNothing()
+    {
+        var cmd = new RecordCashPaymentCommand(Guid.NewGuid().ToString(), PaymentType.SessionFee, 30000m, _lot, _staff, false, false, true);
+
+        var act = () => Handler().Handle(cmd, default);
+
+        (await act.Should().ThrowAsync<NotFoundException>()).Which.ErrorCode.Should().Be(ErrorCodes.CODE_SESSION_NOT_FOUND);
+        _added.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SessionFee_SessionOfAnotherLot_Throws400LotMismatch()
+    {
+        _sessions.Setup(x => x.GetSessionFeeInfoAsync(_sessionId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionFeeInfo(Guid.NewGuid(), 30000m));
+
+        var act = () => Handler().Handle(SessionCommand(), default);
+
+        (await act.Should().ThrowAsync<BadRequestException>()).Which.ErrorCode.Should().Be(ErrorCodes.CODE_CASH_LOT_MISMATCH);
+        _added.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SessionFee_AmountDiffersFromFee_Throws400()
+    {
+        var act = () => Handler().Handle(SessionCommand(amount: 1000m), default);
+
+        (await act.Should().ThrowAsync<BadRequestException>()).Which.ErrorCode.Should().Be(ErrorCodes.CODE_PAYMENT_AMOUNT_INVALID);
+        _added.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CashReference_UsesGuidSuffix_AndIsUniquePerCall()
+    {
+        await Handler().Handle(SessionCommand(), default);
+        await Handler().Handle(SessionCommand(), default);
+
+        _added.Select(a => a.TransactionReference).Should().OnlyHaveUniqueItems()
+            .And.OnlyContain(r => r.StartsWith("CASH_") && r.Length == 5 + 32);
     }
 
     [Theory]

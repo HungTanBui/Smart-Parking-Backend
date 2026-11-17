@@ -31,6 +31,12 @@ public enum PaymentType
     DebtSettlement = 5,
 
     /// <summary>
+    /// Ledger entry for a cash deposit that must be handed back at the lot counter (never credited to a wallet).
+    /// Pending until staff mark it paid out, then Completed.
+    /// </summary>
+    CashRefund = 6,
+
+    /// <summary>
     /// General or miscellaneous fee payment.
     /// </summary>
     Other = 99

@@ -298,7 +298,6 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
     private readonly IParkingLotRepository _lotRepository;
     private readonly IStaffAssignmentRepository _staffAssignmentRepository;
 
-    private readonly IShiftRepository? _shifts;
     private readonly IShiftAssignmentRepository? _shiftAssignments;
     private readonly TimeProvider _time;
 
@@ -308,13 +307,11 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
     public CheckStaffLotAssignmentForGrpcHandler(
         IParkingLotRepository lotRepository,
         IStaffAssignmentRepository staffAssignmentRepository,
-        IShiftRepository? shifts = null,
         IShiftAssignmentRepository? shiftAssignments = null,
         TimeProvider? time = null)
     {
         _lotRepository = lotRepository;
         _staffAssignmentRepository = staffAssignmentRepository;
-        _shifts = shifts;
         _shiftAssignments = shiftAssignments;
         _time = time ?? TimeProvider.System;
     }
@@ -343,18 +340,20 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
     }
 
     /// <summary>
-    /// A lot that schedules shifts requires a shift covering now (with grace). A lot without any shift set up keeps
-    /// the old rule (assignment only), so lots that do not use scheduling are not locked out.
+    /// A lot that has shifts scheduled for today requires a shift covering now (with grace). A lot with nothing
+    /// scheduled today keeps the old rule (assignment only), so a lot that forgot today's roster is not locked out.
     /// </summary>
     private async Task<bool> IsWithinScheduledShiftAsync(Guid staffUserId, Guid lotId, CancellationToken cancellationToken)
     {
-        if (_shifts == null || _shiftAssignments == null)
+        if (_shiftAssignments == null)
         {
             return true;
         }
 
-        var lotShifts = await _shifts.GetByLotAsync(lotId, includeInactive: false, cancellationToken);
-        if (lotShifts.Count == 0)
+        var nowLocal = _time.GetUtcNow().ToOffset(TimeSpan.FromHours(7));
+        var today = DateOnly.FromDateTime(nowLocal.DateTime);
+        var todaysRoster = await _shiftAssignments.GetByLotAndDateRangeAsync(lotId, today.AddDays(-1), today, cancellationToken);
+        if (todaysRoster.Count == 0)
         {
             return true;
         }

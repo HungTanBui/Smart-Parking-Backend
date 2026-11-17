@@ -37,12 +37,15 @@ public class ReservationRefundServiceTests
         return tx;
     }
 
+    private DateTime? _cancelledAt;
+    private int? _cancelPercent;
+
     private ReservationRefundService Service(string bookingStatus, params PaymentTransaction[] deposits)
     {
         _payments.Setup(p => p.GetCompletedByOrderReferenceIdAsync(_bookingId.ToString(), PaymentType.BookingDeposit, It.IsAny<CancellationToken>()))
             .ReturnsAsync(deposits.ToList());
         _bookings.Setup(b => b.GetBookingDetailsAsync(_bookingId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new BookingDetails(_bookingId, "BK-1", _userId, Guid.NewGuid(), Guid.NewGuid(), "A-01", "51F-12345", bookingStatus, 90000m, false, DateTime.UtcNow));
+            new BookingDetails(_bookingId, "BK-1", _userId, Guid.NewGuid(), Guid.NewGuid(), "A-01", "51F-12345", bookingStatus, 90000m, false, DateTime.UtcNow, _cancelledAt, _cancelPercent));
         return new ReservationRefundService(_payments.Object, _wallets.Object, _bookings.Object, Mock.Of<IUnitOfWork>(),
             NullLogger<ReservationRefundService>.Instance);
     }
@@ -103,5 +106,24 @@ public class ReservationRefundServiceTests
         first.Should().Be(90000m);
         second.Should().Be(0m);
         _wallet.Balance.Should().Be(90000m);
+    }
+
+    [Fact]
+    public async Task SettleAsync_WhenCancelledAtZeroPercent_ShouldKeepEarlierDepositAndRefundLaterOneInFull()
+    {
+        // Arrange: paid by one deposit, cancelled inside the last hour (0%), then a second link was paid afterwards
+        var early = Deposit("A");
+        _cancelledAt = DateTime.UtcNow.AddSeconds(1);
+        _cancelPercent = 0;
+        System.Threading.Thread.Sleep(1100);
+        var late = Deposit("B");
+        var service = Service("Cancelled", early, late);
+
+        // Act: a later 100% request (consumer rejection) must not override the 0% decided at cancel time
+        var refunded = await service.SettleAsync(_bookingId, 100, "test");
+
+        // Assert
+        refunded.Should().Be(90000m);
+        _refunded.Should().BeEquivalentTo(new[] { "B" });
     }
 }

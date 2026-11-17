@@ -108,6 +108,12 @@ public class Reservation
     public DateTime? CancelledAt { get; private set; }
 
     /// <summary>
+    /// Share of the money paid before the cancel that goes back to the driver (0-100). Payment applies it to
+    /// deposits paid before <see cref="CancelledAt"/>; money arriving after the cancel is always refunded in full.
+    /// </summary>
+    public int? CancellationRefundPercent { get; private set; }
+
+    /// <summary>
     /// Lý do thất bại (nếu có).
     /// </summary>
     public string? FailureReason { get; private set; }
@@ -201,7 +207,7 @@ public class Reservation
     /// <summary>
     /// Hủy bỏ yêu cầu giữ chỗ trước khi check-in hoặc hết hạn.
     /// </summary>
-    public void MarkAsCancelled()
+    public void MarkAsCancelled(int? refundPercent = null)
     {
         if (Status is not (ReservationStatus.Pending or ReservationStatus.Confirmed))
         {
@@ -209,6 +215,7 @@ public class Reservation
         }
         Status = ReservationStatus.Cancelled;
         CancelledAt = DateTime.UtcNow;
+        CancellationRefundPercent = refundPercent is null ? null : Math.Clamp(refundPercent.Value, 0, 100);
         UpdatedAt = DateTime.UtcNow;
     }
 
@@ -269,5 +276,22 @@ public class Reservation
         var datePart = date.ToString("yyyyMMdd");
         var randomPart = Random.Shared.Next(100000, 999999);
         return $"RES-{datePart}-{randomPart}";
+    }
+
+    /// <summary>
+    /// Moves a paid booking to another slot of the same lot when its own slot is still taken at hold time (B-01).
+    /// </summary>
+    public void ReassignSlot(Guid slotId, string slotCode, Guid floorId, Guid zoneId)
+    {
+        if (Status != ReservationStatus.Confirmed)
+        {
+            throw new InvalidOperationException($"Chỉ có thể đổi ô cho lượt đặt chỗ đã xác nhận (hiện tại: {Status}).");
+        }
+
+        SlotId = slotId;
+        SlotCode = slotCode;
+        FloorId = floorId;
+        ZoneId = zoneId;
+        UpdatedAt = DateTime.UtcNow;
     }
 }

@@ -203,6 +203,7 @@ services:
       - GrpcServices__BookingUrl=http://booking-service:5108
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__IdentityUrl=http://identity-service:5101
+      - GrpcServices__SessionUrl=http://session-service:5104
       # Payment publishes payment events that Booking consumes; both must share one broker or the events are lost.
       - MessageBroker__Provider=${MESSAGE_BROKER_PROVIDER:-RabbitMQ}
       - MessageBroker__Host=rabbitmq

@@ -51,6 +51,7 @@ public static class ErrorCodes
     public const string MSG_SLOT_TIME_CONFLICT = "Ô đỗ đã có người đặt trong khung giờ này. Vui lòng chọn ô hoặc giờ khác.";
     public const string MSG_NO_SLOT_AVAILABLE = "Bãi đỗ không còn ô trống trong khung giờ này.";
     public const string MSG_RESERVATION_ALREADY_STARTED = "Lượt đặt chỗ đã đến giờ sử dụng nên không thể huỷ.";
+    public const string MSG_RESERVATION_IN_CHECKIN_WINDOW = "Lượt đặt chỗ sắp đến giờ (còn dưới 15 phút) nên không thể huỷ.";
     public const string MSG_LOOKUP_NOT_ON_DUTY = "Bạn không trực tại bãi này nên không tra cứu được vé của bãi.";
     public const string MSG_LOOKUP_CRITERIA_REQUIRED = "Nhập mã vé hoặc biển số xe để tra cứu.";
     public const string MSG_RESERVATION_CANNOT_BE_CANCELLED = "Chỉ có thể hủy lượt đặt chỗ đang chờ thanh toán hoặc đã thanh toán mà chưa đến giờ sử dụng.";

@@ -155,3 +155,15 @@ public class RecordCashPaymentRequest
     /// </summary>
     public string? Note { get; set; }
 }
+
+/// <summary>
+/// Request body for marking a cash refund as paid out.
+/// </summary>
+public class MarkCashRefundPaidOutRequest
+{
+    /// <summary>
+    /// Optional note (max 200 characters).
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(200)]
+    public string? Note { get; set; }
+}

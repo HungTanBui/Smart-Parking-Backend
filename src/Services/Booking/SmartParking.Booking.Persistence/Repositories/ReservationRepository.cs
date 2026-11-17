@@ -77,7 +77,8 @@ public class ReservationRepository : IReservationRepository
             .Where(r => r.ParkingLotId == lotId &&
                         r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
                         r.Status == ReservationStatus.Confirmed &&
-                        r.StartTime <= nowUtc.AddMinutes(30) &&
+                        // Same 15-minute window as the driver's cancel cut-off, so a checked-in booking cannot be cancelled.
+                        r.StartTime <= nowUtc.AddMinutes(15) &&
                         r.EndTime >= nowUtc)
             .OrderBy(r => r.StartTime)
             .FirstOrDefaultAsync(cancellationToken);
@@ -174,7 +175,7 @@ public class ReservationRepository : IReservationRepository
     {
         return await _context.Reservations
             .AsNoTracking()
-            .Where(r => r.Status == ReservationStatus.Confirmed && r.StartTime > fromUtc && r.StartTime <= toUtc)
+            .Where(r => r.Status == ReservationStatus.Confirmed && r.StartTime <= toUtc && r.EndTime > fromUtc)
             .OrderBy(r => r.StartTime)
             .Take(limit)
             .ToListAsync(cancellationToken);

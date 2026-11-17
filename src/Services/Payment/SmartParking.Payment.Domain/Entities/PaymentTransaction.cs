@@ -28,6 +28,11 @@ public class PaymentTransaction
     public Guid? UserId { get; private set; }
 
     /// <summary>
+    /// Gets the parking lot where a cash payment was taken (set for cash payments and cash refunds only).
+    /// </summary>
+    public Guid? LotId { get; private set; }
+
+    /// <summary>
     /// Gets the transaction amount in Vietnam Dong (VND).
     /// </summary>
     public decimal Amount { get; private set; }
@@ -127,6 +132,7 @@ public class PaymentTransaction
     /// <param name="paymentType">Payment type.</param>
     /// <param name="orderReferenceId">Optional linked entity reference ID.</param>
     /// <param name="userId">Optional user ID.</param>
+    /// <param name="lotId">Optional parking lot where cash was taken.</param>
     /// <returns>A new PaymentTransaction instance.</returns>
     public static PaymentTransaction Create(
         string transactionReference,
@@ -135,7 +141,8 @@ public class PaymentTransaction
         PaymentMethod paymentMethod = PaymentMethod.Vnpay,
         PaymentType paymentType = PaymentType.SessionFee,
         string? orderReferenceId = null,
-        Guid? userId = null)
+        Guid? userId = null,
+        Guid? lotId = null)
     {
         if (string.IsNullOrWhiteSpace(transactionReference))
             throw new ArgumentException("Transaction reference cannot be empty.", nameof(transactionReference));
@@ -154,8 +161,55 @@ public class PaymentTransaction
             Status = PaymentStatus.Pending,
             OrderReferenceId = orderReferenceId?.Trim(),
             UserId = userId,
+            LotId = lotId,
             CreatedAt = DateTime.UtcNow
         };
+    }
+
+    /// <summary>
+    /// Creates the Pending "cash refund due" ledger entry for a cash payment; its reference is derived from the
+    /// original one so the unique reference index allows only one per payment.
+    /// </summary>
+    /// <param name="original">The cash payment being refunded.</param>
+    /// <param name="amount">Amount to hand back in VND.</param>
+    /// <param name="reason">Why the refund is due.</param>
+    /// <returns>A Pending cash refund entry.</returns>
+    public static PaymentTransaction CreateCashRefund(PaymentTransaction original, decimal amount, string reason)
+    {
+        var info = $"Hoàn tiền mặt tại quầy: {reason}";
+        return Create(
+            CashRefundReferencePrefix + original.TransactionReference,
+            amount,
+            info.Length > 255 ? info[..255] : info,
+            PaymentMethod.Cash,
+            PaymentType.CashRefund,
+            original.OrderReferenceId,
+            original.UserId,
+            original.LotId);
+    }
+
+    /// <summary>Prefix of the reference of a cash refund entry.</summary>
+    public const string CashRefundReferencePrefix = "CASHREFUND_";
+
+    /// <summary>
+    /// Marks a pending cash refund as handed back at the counter.
+    /// </summary>
+    /// <param name="staffUserId">Staff member who paid the cash out.</param>
+    /// <param name="note">Optional note.</param>
+    /// <returns>False when it was not a pending cash refund (already paid out or wrong type).</returns>
+    public bool MarkCashRefundPaidOut(Guid staffUserId, string? note)
+    {
+        if (PaymentType != PaymentType.CashRefund || Status != PaymentStatus.Pending)
+        {
+            return false;
+        }
+
+        var info = $"{OrderInfo} | Đã chi bởi {staffUserId}" + (string.IsNullOrWhiteSpace(note) ? "" : $": {note.Trim()}");
+        OrderInfo = info.Length > 255 ? info[..255] : info;
+        Status = PaymentStatus.Completed;
+        PayDate = DateTime.UtcNow;
+        UpdatedAt = PayDate;
+        return true;
     }
 
     /// <summary>

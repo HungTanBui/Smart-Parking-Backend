@@ -101,7 +101,8 @@ public interface IReservationRepository
     /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
     /// <returns>Danh sách các đặt chỗ quá hạn.</returns>
     /// <summary>
-    /// Confirmed reservations whose window starts between the two instants (for placing the Parking hold).
+    /// Confirmed reservations that start by <paramref name="toUtc"/> and have not ended at <paramref name="fromUtc"/>
+    /// (for placing the Parking hold; includes ones whose start passed while the worker was down).
     /// </summary>
     Task<IReadOnlyList<Reservation>> GetConfirmedStartingBetweenAsync(DateTime fromUtc, DateTime toUtc, int limit = 100, CancellationToken cancellationToken = default);
 

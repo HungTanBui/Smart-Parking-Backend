@@ -25,10 +25,16 @@ public static class BookingDepositRefunds
          || bookingStatus.Equals("Expired", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Credits <paramref name="percent"/> of a completed payment back to its payer's wallet.
+    /// Credits <paramref name="percent"/> of a completed payment back to its payer's wallet. A cash deposit is never
+    /// credited to a wallet (staff could record cash they never took): a pending cash refund is queued for the lot
+    /// counter instead.
     /// </summary>
-    /// <returns>The amount credited, 0 when nothing was due or it was already refunded.</returns>
+    /// <returns>
+    /// The amount refunded or queued as cash due; 0 when nothing was due or it was already refunded. Non-zero means
+    /// the unit of work has changes to save.
+    /// </returns>
     public static async Task<decimal> RefundAsync(
+        IPaymentRepository payments,
         IWalletRepository wallets,
         PaymentTransaction payment,
         int percent,
@@ -36,13 +42,23 @@ public static class BookingDepositRefunds
         ILogger logger,
         CancellationToken cancellationToken)
     {
-        if (payment.Status != PaymentStatus.Completed || payment.UserId is not Guid userId)
+        if (payment.Status != PaymentStatus.Completed)
         {
             return 0m;
         }
 
         var amount = Math.Round(payment.Amount * Math.Clamp(percent, 0, 100) / 100m, 0, MidpointRounding.AwayFromZero);
         if (amount <= 0)
+        {
+            return 0m;
+        }
+
+        if (payment.PaymentMethod == PaymentMethod.Cash)
+        {
+            return await QueueCashRefundAsync(payments, payment, amount, reason, logger, cancellationToken);
+        }
+
+        if (payment.UserId is not Guid userId)
         {
             return 0m;
         }
@@ -69,6 +85,25 @@ public static class BookingDepositRefunds
 
         logger.LogInformation("Refunded {Amount} VND of payment {Reference} to wallet {WalletId}: {Reason}",
             amount, payment.TransactionReference, wallet.Id, reason);
+        return amount;
+    }
+
+    private static async Task<decimal> QueueCashRefundAsync(
+        IPaymentRepository payments,
+        PaymentTransaction payment,
+        decimal amount,
+        string reason,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var reference = PaymentTransaction.CashRefundReferencePrefix + payment.TransactionReference;
+        if (await payments.GetByReferenceAsync(reference, cancellationToken) != null)
+        {
+            return 0m;
+        }
+
+        await payments.AddAsync(PaymentTransaction.CreateCashRefund(payment, amount, reason), cancellationToken);
+        logger.LogInformation("Queued cash refund {Reference} of {Amount} VND at lot {LotId}: {Reason}", reference, amount, payment.LotId, reason);
         return amount;
     }
 }

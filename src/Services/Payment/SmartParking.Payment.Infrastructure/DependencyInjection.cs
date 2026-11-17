@@ -150,6 +150,14 @@ public static class DependencyInjection
             return new ParkingLotGrpc.ParkingLotGrpcClient(channel);
         });
 
+        // gRPC Client to Session Service (:5104)
+        var sessionGrpcUrl = configuration["GrpcServices:SessionUrl"] ?? "http://localhost:5104";
+        services.AddSingleton(_ =>
+        {
+            var channel = GrpcChannel.ForAddress(sessionGrpcUrl);
+            return new SmartParking.Shared.Grpc.Session.SessionGrpc.SessionGrpcClient(channel);
+        });
+
         // gRPC Client to Identity Service (:5101)
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
         services.AddSingleton(_ =>
@@ -160,6 +168,7 @@ public static class DependencyInjection
 
         services.AddScoped<IBookingServiceGateway, BookingServiceGateway>();
         services.AddScoped<IParkingLotGateway, ParkingLotGateway>();
+        services.AddScoped<ISessionGateway, SessionGateway>();
         services.AddScoped<IUserContactGateway, UserContactGateway>();
         services.AddScoped<IPaymentEventPublisher, MassTransitPaymentEventPublisher>();
         services.AddScoped<IReservationRefundService, ReservationRefundService>();

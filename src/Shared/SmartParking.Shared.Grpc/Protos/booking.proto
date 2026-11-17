@@ -40,6 +40,10 @@ message GetBookingResponse {
   string hold_expires_at = 12;
   string start_time = 13;
   string end_time = 14;
+  // Payment refunds deposits paid before cancelled_at by this percent, later ones in full.
+  string cancelled_at = 15;
+  int32 cancellation_refund_percent = 16;
+  bool has_cancellation_refund_percent = 17;
 }
 
 message ConfirmBookingRequest {

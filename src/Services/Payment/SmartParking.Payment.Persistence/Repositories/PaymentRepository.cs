@@ -92,6 +92,18 @@ public class PaymentRepository : IPaymentRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PaymentTransaction>> GetPendingCashRefundsByLotAsync(
+        Guid lotId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .AsNoTracking()
+            .Where(x => x.PaymentType == PaymentType.CashRefund && x.Status == PaymentStatus.Pending && x.LotId == lotId)
+            .OrderBy(x => x.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Gets all transactions in Pending status that were created prior to cutoffUtc.
     /// </summary>
@@ -103,7 +115,8 @@ public class PaymentRepository : IPaymentRepository
         CancellationToken cancellationToken = default)
     {
         return await _context.PaymentTransactions
-            .Where(x => x.Status == PaymentStatus.Pending && x.CreatedAt <= cutoffUtc)
+            // A pending cash refund waits for staff, not for a gateway, so it never times out.
+            .Where(x => x.Status == PaymentStatus.Pending && x.PaymentType != PaymentType.CashRefund && x.CreatedAt <= cutoffUtc)
             .OrderBy(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
     }
