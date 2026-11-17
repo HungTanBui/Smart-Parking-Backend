@@ -590,6 +590,13 @@ public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, Ho
             return new HoldSlotCommandResult(true, "Ô đỗ đã được giữ trước đó.", slot.SlotCode, slot.FloorId, slot.ZoneId, null);
         }
 
+        // The booked car is already parked here (checked in up to 15 minutes early or during its window):
+        // nothing to hold, and reporting "busy" would make Booking move the booking to another slot.
+        if (slot.Status == SlotStatus.Occupied && SamePlate(slot.CurrentPlateNumber, request.PlateNumber))
+        {
+            return new HoldSlotCommandResult(true, "Xe của lượt đặt đã vào ô.", slot.SlotCode, slot.FloorId, slot.ZoneId, null);
+        }
+
         var now = DateTime.UtcNow;
         var isHeldByOtherUser = slot.Status == SlotStatus.Reserved
             && slot.ReservedUntil.HasValue
@@ -615,6 +622,12 @@ public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, Ho
         }
 
         return new HoldSlotCommandResult(true, "Giữ ô đỗ thành công.", slot.SlotCode, slot.FloorId, slot.ZoneId, dto);
+    }
+
+    private static bool SamePlate(string? a, string? b)
+    {
+        static string Key(string? p) => new string((p ?? string.Empty).Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+        return !string.IsNullOrEmpty(Key(a)) && Key(a) == Key(b);
     }
 }
 

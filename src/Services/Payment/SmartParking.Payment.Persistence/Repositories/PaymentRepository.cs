@@ -104,6 +104,16 @@ public class PaymentRepository : IPaymentRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<bool> TryClaimCashRefundAsync(Guid cashRefundId, CancellationToken cancellationToken = default)
+    {
+        // A conditional UPDATE is the lock: only one caller sees a row change, so cash is handed out once.
+        var rows = await _context.PaymentTransactions
+            .Where(x => x.Id == cashRefundId && x.PaymentType == PaymentType.CashRefund && x.Status == PaymentStatus.Pending)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, PaymentStatus.Completed), cancellationToken);
+        return rows == 1;
+    }
+
     /// <summary>
     /// Gets all transactions in Pending status that were created prior to cutoffUtc.
     /// </summary>
@@ -137,7 +147,9 @@ public class PaymentRepository : IPaymentRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = _context.PaymentTransactions.AsNoTracking().Where(x => x.UserId == userId);
+        // Cash refunds are paid out at the counter; they are not payments the driver made.
+        var query = _context.PaymentTransactions.AsNoTracking()
+            .Where(x => x.UserId == userId && x.PaymentType != PaymentType.CashRefund);
 
         if (status.HasValue)
         {

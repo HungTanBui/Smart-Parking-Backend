@@ -58,6 +58,11 @@ public interface IPaymentRepository
     Task<IReadOnlyList<PaymentTransaction>> GetPendingCashRefundsByLotAsync(Guid lotId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Atomically moves a pending cash refund to Completed; false when someone else already paid it out.
+    /// </summary>
+    Task<bool> TryClaimCashRefundAsync(Guid cashRefundId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets all transactions in Pending status that were created prior to cutoffUtc.
     /// </summary>
     /// <param name="cutoffUtc">Cutoff timestamp.</param>

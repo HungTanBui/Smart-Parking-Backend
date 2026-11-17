@@ -163,6 +163,9 @@ public class CashRefundAtCounterTests
     {
         var refund = PaymentTransaction.CreateCashRefund(CashDeposit(), 90000m, "cancel");
         _payments.Setup(p => p.GetByIdAsync(refund.Id, It.IsAny<CancellationToken>())).ReturnsAsync(refund);
+        // The database claim succeeds once, like the conditional UPDATE in PaymentRepository.
+        _payments.SetupSequence(p => p.TryClaimCashRefundAsync(refund.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true).ReturnsAsync(false);
         return refund;
     }
 
@@ -201,6 +204,7 @@ public class CashRefundAtCounterTests
     {
         var legacy = PaymentTransaction.Create("CASHREFUND_old", 1000m, "x", PaymentMethod.Cash, PaymentType.CashRefund, _bookingId.ToString());
         _payments.Setup(p => p.GetByIdAsync(legacy.Id, It.IsAny<CancellationToken>())).ReturnsAsync(legacy);
+        _payments.Setup(p => p.TryClaimCashRefundAsync(legacy.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         var asStaff = () => PaidOutHandler().Handle(new MarkCashRefundPaidOutCommand(legacy.Id, _staff, false, false, true), default);
         await asStaff.Should().ThrowAsync<ForbiddenException>();
@@ -260,5 +264,17 @@ public class CashRefundAtCounterTests
         sent.IsManager.Should().BeTrue();
         sent.IsStaff.Should().BeFalse();
         sent.Note.Should().Be("n");
+    }
+
+    [Fact]
+    public async Task PaidOut_WhenAnotherStaffClaimedItFirst_Throws409()
+    {
+        var refund = PendingRefund();
+        _payments.Setup(p => p.TryClaimCashRefundAsync(refund.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        var act = () => PaidOutHandler().Handle(new MarkCashRefundPaidOutCommand(refund.Id, _staff, false, false, true), default);
+
+        await act.Should().ThrowAsync<ConflictException>();
+        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }

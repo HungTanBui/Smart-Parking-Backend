@@ -53,22 +53,22 @@ public sealed class ReservationRefundService(
             // A cancel decides one percentage for money paid before it; money paid after the cancel was never
             // for a live booking and goes back in full. Using the stored value stops a later 100% request from
             // overriding a 0% cancel (review blocker 17/11).
-            var total0 = 0m;
+            var cancelledTotal = 0m;
             foreach (var deposit in deposits)
             {
                 var paidAt = deposit.PayDate ?? deposit.CreatedAt;
                 var share = booking.CancelledAt is { } cancelledAt && paidAt <= cancelledAt
                     ? booking.CancellationRefundPercent ?? percent
                     : 100;
-                total0 += await BookingDepositRefunds.RefundAsync(payments, wallets, deposit, share, reason, logger, cancellationToken);
+                cancelledTotal += await BookingDepositRefunds.RefundAsync(payments, wallets, deposit, share, reason, logger, cancellationToken);
             }
 
-            if (total0 > 0)
+            if (cancelledTotal > 0)
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
             }
 
-            return total0;
+            return cancelledTotal;
         }
         else if (BookingDepositRefunds.HoldsDeposit(booking.Status))
         {
@@ -105,7 +105,7 @@ public sealed class ReservationRefundService(
             // A cash deposit is refunded at the counter, so its marker is the queued cash refund, not a wallet row.
             if (deposit.PaymentMethod == PaymentMethod.Cash)
             {
-                if (await payments.GetByReferenceAsync("CASHREFUND_" + deposit.TransactionReference, cancellationToken) == null)
+                if (await payments.GetByReferenceAsync(PaymentTransaction.CashRefundReferencePrefix + deposit.TransactionReference, cancellationToken) == null)
                 {
                     return deposit;
                 }

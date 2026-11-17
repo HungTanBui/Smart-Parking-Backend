@@ -109,14 +109,14 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         return ReservationDto.FromEntity(reservation);
     }
 
+    /// <summary>How early check-in may match a booking; also when a driver can no longer cancel it.</summary>
+    public const int CheckInWindowMinutes = 15;
+
     /// <summary>
     /// Owner rule (15/11): a driver cancelling a paid booking more than 1 hour before it starts gets 100% back,
     /// later gets 0%. Money paid for a still-Pending booking, or a cancel by the lot (staff, manager, admin),
     /// is always returned in full because the driver did not receive the booking.
     /// </summary>
-    /// <summary>How early check-in may match a booking; also when a driver can no longer cancel it.</summary>
-    public const int CheckInWindowMinutes = 15;
-
     private static int RefundPercent(Domain.Entities.Reservation reservation, LotCaller caller, DateTime nowUtc)
     {
         var cancelledByDriver = reservation.UserId == caller.UserId;

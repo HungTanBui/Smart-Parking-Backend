@@ -31,7 +31,9 @@ public class MarkCashRefundPaidOutHandler(IPaymentRepository payments, IParkingL
         await LotAccess.EnsureCanActAtLotAsync(
             parkingLots, refund.LotId, request.StaffUserId, request.IsAdmin, request.IsManager, request.IsStaff, cancellationToken);
 
-        if (!refund.MarkCashRefundPaidOut(request.StaffUserId, request.Note))
+        if (refund.Status != PaymentStatus.Pending
+            || !await payments.TryClaimCashRefundAsync(refund.Id, cancellationToken)
+            || !refund.MarkCashRefundPaidOut(request.StaffUserId, request.Note))
         {
             throw new ConflictException(PaymentMessages.CashRefundAlreadyPaid, ErrorCodes.CODE_CASH_REFUND_ALREADY_PAID);
         }
@@ -39,7 +41,6 @@ public class MarkCashRefundPaidOutHandler(IPaymentRepository payments, IParkingL
         payments.Update(refund);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // shortcut: two simultaneous payouts both pass the status check; the row has no concurrency token, upgrade if double payout is observed.
         return new MarkCashRefundPaidOutResult(refund.Id, refund.Amount, "Completed", refund.PayDate ?? DateTime.UtcNow);
     }
 }
