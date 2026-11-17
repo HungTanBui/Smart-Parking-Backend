@@ -11,6 +11,9 @@ namespace SmartParking.Parking.Application.Features.Pricing;
 /// Whether a car entering <paramref name="LotId"/> at <paramref name="AtUtc"/> would get a dynamic price, using the
 /// same rule as check-in. Throws 404 when the lot does not exist or is hidden from the caller.
 /// </summary>
+/// <param name="LotId">Lot to check.</param>
+/// <param name="AtUtc">Entry time to evaluate, in UTC.</param>
+/// <param name="CallerIsAdmin">Whether the caller may see hidden lots.</param>
 public record GetCurrentDynamicPricingQuery(Guid LotId, DateTime AtUtc, bool CallerIsAdmin = false) : IRequest<DynamicPricingStatusDto>;
 
 public class GetCurrentDynamicPricingHandler : IRequestHandler<GetCurrentDynamicPricingQuery, DynamicPricingStatusDto>
@@ -57,6 +60,10 @@ public class GetCurrentDynamicPricingHandler : IRequestHandler<GetCurrentDynamic
             PeakWeekdaysOnly: terms.PeakWeekdaysOnly,
             PeakMultiplier: terms.PeakMultiplier,
             OccupancyMultiplier: terms.OccupancyMultiplier,
-            MaxDynamicMultiplier: terms.MaxDynamicMultiplier);
+            MaxDynamicMultiplier: terms.MaxDynamicMultiplier)
+        {
+            PeakWindows = PeakWindowDto.FromSchedule(terms.EffectivePeakWindows),
+            TodayPeakWindows = PeakWindowDto.FromSchedule(DynamicPricingPolicy.WindowsForDayOf(terms, atUtc))
+        };
     }
 }

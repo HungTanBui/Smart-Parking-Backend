@@ -29,4 +29,26 @@ public class UpdatePricingRequest
     public bool? PeakWeekdaysOnly { get; init; }
     public decimal? PeakMultiplier { get; init; }
     public decimal? OccupancyMultiplier { get; init; }
+
+    /// <summary>
+    /// Weekly peak-hour schedule (max 10 windows). Sent = replaces the schedule and wins over the legacy peak fields;
+    /// empty list = no peak hours; not sent = keep the current schedule.
+    /// </summary>
+    public List<PeakWindowRequest>? PeakWindows { get; init; }
+}
+
+/// <summary>One peak window of the weekly schedule.</summary>
+public class PeakWindowRequest
+{
+    /// <summary>Vietnam time "HH:mm" the window starts.</summary>
+    public string? Start { get; init; }
+
+    /// <summary>Vietnam time "HH:mm" the window ends (exclusive); before the start = crosses midnight.</summary>
+    public string? End { get; init; }
+
+    /// <summary>Days the window starts on: 1 = Monday … 7 = Sunday.</summary>
+    public List<int>? Days { get; init; }
+
+    /// <summary>Own multiplier 1.0–1.5; empty uses the shared peak multiplier.</summary>
+    public decimal? Multiplier { get; init; }
 }

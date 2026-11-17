@@ -50,6 +50,7 @@ public class GetEffectivePricingHandler : IRequestHandler<GetEffectivePricingQue
 // ── History (Admin) ──────────────────────────────────────────────────────
 
 /// <summary>All versions, newest version first (scheduled future versions included).</summary>
+/// <param name="LotId">Lot to read.</param>
 public record GetPricingHistoryQuery(Guid LotId) : IRequest<IReadOnlyList<PricingPolicyDto>>;
 
 public class GetPricingHistoryHandler : IRequestHandler<GetPricingHistoryQuery, IReadOnlyList<PricingPolicyDto>>
@@ -63,6 +64,12 @@ public class GetPricingHistoryHandler : IRequestHandler<GetPricingHistoryQuery, 
         _pricing = pricing;
     }
 
+    /// <summary>
+    /// Lists every tariff version of the lot, newest first, marking the current and the scheduled ones.
+    /// </summary>
+    /// <param name="request">Lot to read.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>All versions with their weekly peak schedule and audit fields.</returns>
     public async Task<IReadOnlyList<PricingPolicyDto>> Handle(GetPricingHistoryQuery request, CancellationToken cancellationToken)
     {
         await StructureRules.GetVisibleLotAsync(_lots, request.LotId, callerIsAdmin: true, cancellationToken);
@@ -80,7 +87,33 @@ public class GetPricingHistoryHandler : IRequestHandler<GetPricingHistoryQuery, 
 /// Creates a new tariff version (the previous ones are kept). <paramref name="EffectiveFrom"/> empty = now;
 /// a future time schedules the change; a past time is rejected. Dynamic pricing fields not sent keep the current
 /// values; <paramref name="SecondPeakStart"/> and <paramref name="SecondPeakEnd"/> sent empty remove the second window.
+/// <paramref name="PeakWindows"/> sent replaces the whole weekly schedule (empty = no peak hours) and wins over the
+/// legacy peak fields; not sent keeps the current schedule unless legacy peak fields are sent (older clients).
 /// </summary>
+/// <param name="LotId">Lot whose tariff changes.</param>
+/// <param name="AdminId">Admin or manager saving the version.</param>
+/// <param name="EffectiveFrom">UTC time the version takes effect; null = now.</param>
+/// <param name="GraceMinutes">Free minutes after entry before any fee.</param>
+/// <param name="RoundingMinutes">Billing rounds the stay up to this many minutes.</param>
+/// <param name="FirstBlockMinutes">Length of the first billing block, in minutes.</param>
+/// <param name="FirstBlockPrice">Price of the first block, whole VND.</param>
+/// <param name="HourlyPrice">Price of each hour after the first block, whole VND.</param>
+/// <param name="ExtendedBlockMinutes">Block length for stays beyond 24 hours, in minutes.</param>
+/// <param name="ExtendedBlockPrice">Price of each extended block, whole VND.</param>
+/// <param name="OvernightFee">Flat overnight fee, whole VND.</param>
+/// <param name="OvernightStart">Local start of the overnight period, "HH:mm".</param>
+/// <param name="OvernightEnd">Local end of the overnight period, "HH:mm".</param>
+/// <param name="MonthlyFee">Monthly pass price, whole VND.</param>
+/// <param name="MaxDynamicMultiplier">Upper bound of any dynamic multiplier.</param>
+/// <param name="PeakStart">Legacy first peak start, "HH:mm" (older clients).</param>
+/// <param name="PeakEnd">Legacy first peak end, "HH:mm" (older clients).</param>
+/// <param name="OccupancyThresholdPercent">Occupancy percentage above which the lot counts as nearly full.</param>
+/// <param name="SecondPeakStart">Legacy second peak start; empty removes the window.</param>
+/// <param name="SecondPeakEnd">Legacy second peak end; empty removes the window.</param>
+/// <param name="PeakWeekdaysOnly">Whether the legacy peak windows apply Monday to Friday only.</param>
+/// <param name="PeakMultiplier">Shared peak multiplier, used by windows without their own one.</param>
+/// <param name="OccupancyMultiplier">Multiplier applied while the lot is nearly full.</param>
+/// <param name="PeakWindows">Whole weekly schedule; null keeps the current one.</param>
 public record UpdatePricingCommand(
     Guid LotId,
     Guid AdminId,
@@ -104,8 +137,16 @@ public record UpdatePricingCommand(
     string? SecondPeakEnd = null,
     bool? PeakWeekdaysOnly = null,
     decimal? PeakMultiplier = null,
-    decimal? OccupancyMultiplier = null
+    decimal? OccupancyMultiplier = null,
+    IReadOnlyList<PeakWindowInput>? PeakWindows = null
 ) : IRequest<PricingPolicyDto>;
+
+/// <summary>One peak window as sent by the client.</summary>
+/// <param name="Start">Local start "HH:mm".</param>
+/// <param name="End">Local end "HH:mm" (before the start = crosses midnight).</param>
+/// <param name="Days">ISO days the window starts on: 1 = Monday … 7 = Sunday.</param>
+/// <param name="Multiplier">Window multiplier; empty uses the shared peak multiplier.</param>
+public record PeakWindowInput(string? Start, string? End, IReadOnlyList<int>? Days, decimal? Multiplier);
 
 public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingCommand>
 {
@@ -120,6 +161,10 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
     /// <summary>Allowed clock difference between client and server for "now".</summary>
     public static readonly TimeSpan PastTolerance = TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// Builds the rules of a new tariff version: prices, times, multipliers, the weekly peak schedule (at most 10
+    /// windows, valid days, no overlap) and an effective time that is not in the past.
+    /// </summary>
     public UpdatePricingCommandValidator()
     {
         OptionalMinutes(x => x.GraceMinutes, MaxBlockMinutes);
@@ -224,9 +269,95 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
                 .OverridePropertyName("peakEnd");
         });
 
+        When(x => x.PeakWindows != null, () =>
+        {
+            RuleFor(x => x.PeakWindows!.Count)
+                .LessThanOrEqualTo(PeakWindow.MaxWindows).WithMessage(PricingMessages.PeakWindowsTooMany)
+                .OverridePropertyName("peakWindows");
+
+            // Child keys are camelCase ("peakWindows[0].start") like the JSON, so clients can map them to their fields
+            RuleForEach(x => x.PeakWindows).ChildRules(window =>
+            {
+                window.RuleFor(w => w.Start)
+                    .Cascade(CascadeMode.Stop)
+                    .NotEmpty().WithMessage(PricingMessages.FieldRequired)
+                    .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid)
+                    .OverridePropertyName("start");
+
+                window.RuleFor(w => w.End)
+                    .Cascade(CascadeMode.Stop)
+                    .NotEmpty().WithMessage(PricingMessages.FieldRequired)
+                    .Must(v => ParkingLotFieldParser.TryParseTime(v, out _)).WithMessage(PricingMessages.TimeInvalid)
+                    .OverridePropertyName("end");
+
+                window.RuleFor(w => w)
+                    .Must(w => !(ParkingLotFieldParser.TryParseTime(w.Start, out var s) &&
+                                 ParkingLotFieldParser.TryParseTime(w.End, out var e) && s == e))
+                    .WithMessage(PricingMessages.PeakSameTime)
+                    .OverridePropertyName("end");
+
+                window.RuleFor(w => w.Days)
+                    .Cascade(CascadeMode.Stop)
+                    .Must(d => d is { Count: > 0 }).WithMessage(PricingMessages.PeakWindowDaysRequired)
+                    .Must(d => d!.All(v => v is >= 1 and <= 7) && d!.Distinct().Count() == d!.Count)
+                    .WithMessage(PricingMessages.PeakWindowDaysInvalid)
+                    .OverridePropertyName("days");
+
+                // Same precision as the shared multiplier columns (decimal(3,2)), so what is shown is what is charged
+                window.RuleFor(w => w.Multiplier)
+                    .Cascade(CascadeMode.Stop)
+                    .InclusiveBetween(MinMultiplier, MaxMultiplier).WithMessage(PricingMessages.PeakWindowMultiplierInvalid)
+                    .PrecisionScale(3, 2, true).WithMessage(PricingMessages.PeakWindowMultiplierDecimals)
+                    .When(w => w.Multiplier.HasValue)
+                    .OverridePropertyName("multiplier");
+            });
+
+            // Overlapping windows are refused so each minute of the week has at most one peak multiplier
+            RuleFor(x => x.PeakWindows).Custom((windows, context) =>
+            {
+                var parsed = ParsePeakWindows(windows!);
+                if (parsed == null || PeakWindow.FindOverlap(parsed) is not { } overlap)
+                {
+                    return;
+                }
+
+                context.AddFailure("peakWindows", string.Format(
+                    PricingMessages.PeakWindowsOverlap,
+                    overlap.First + 1,
+                    overlap.Second + 1,
+                    DayNames[overlap.IsoDay - 1],
+                    overlap.From.ToString("HH:mm"),
+                    overlap.To.ToString("HH:mm")));
+            });
+        });
+
         RuleFor(x => x.EffectiveFrom)
             .Must(v => v == null || ToUtc(v.Value) >= DateTime.UtcNow - PastTolerance)
             .WithMessage(PricingMessages.EffectiveFromInPast);
+    }
+
+    private static readonly string[] DayNames = ["thứ 2", "thứ 3", "thứ 4", "thứ 5", "thứ 6", "thứ 7", "chủ nhật"];
+
+    /// <summary>
+    /// Domain windows of a request, or null while any window is still invalid (its own rules report it).
+    /// </summary>
+    /// <param name="windows">Windows as sent.</param>
+    /// <returns>The parsed windows, or null.</returns>
+    public static IReadOnlyList<PeakWindow>? ParsePeakWindows(IReadOnlyList<PeakWindowInput> windows)
+    {
+        var parsed = new List<PeakWindow>(windows.Count);
+        foreach (var w in windows)
+        {
+            if (!ParkingLotFieldParser.TryParseTime(w.Start, out var start) || !ParkingLotFieldParser.TryParseTime(w.End, out var end)
+                || start == end || w.Days is not { Count: > 0 } days || days.Any(d => d is < 1 or > 7))
+            {
+                return null;
+            }
+
+            parsed.Add(new PeakWindow(start, end, PeakWindow.FromIsoDays(days), w.Multiplier));
+        }
+
+        return parsed;
     }
 
     public static DateTime ToUtc(DateTime value) => value.Kind switch
@@ -262,6 +393,13 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
         _unitOfWork = unitOfWork;
     }
 
+    /// <summary>
+    /// Creates a new tariff version from the request, keeping current values for fields not sent. Refuses a tariff
+    /// identical to the one in force at the new effective time.
+    /// </summary>
+    /// <param name="request">Lot, author, effective time and new values.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created version.</returns>
     public async Task<PricingPolicyDto> Handle(UpdatePricingCommand request, CancellationToken cancellationToken)
     {
         var lot = await StructureRules.GetLotForUpdateAsync(_lots, request.LotId, cancellationToken);
@@ -315,6 +453,14 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
             PeakWeekdaysOnly: request.PeakWeekdaysOnly ?? fallback.PeakWeekdaysOnly,
             PeakMultiplier: request.PeakMultiplier ?? fallback.PeakMultiplier,
             OccupancyMultiplier: request.OccupancyMultiplier ?? fallback.OccupancyMultiplier);
+        terms = terms with { PeakWindows = ResolvePeakWindows(request, fallback, terms) };
+
+        // Saving the tariff already in force at that time would only add a confusing duplicate version
+        var inForceThen = await _pricing.GetEffectiveAsync(lot.Id, effectiveFrom, cancellationToken);
+        if (inForceThen != null && terms.HasSameTariffAs(inForceThen.Terms))
+        {
+            throw new SmartParking.Parking.Application.Common.Exceptions.BusinessRuleException(PricingMessages.PricingUnchanged, PricingErrorCodes.PricingUnchanged);
+        }
 
         var version = await _pricing.GetLatestVersionAsync(lot.Id, cancellationToken) + 1;
         var policy = LotPricingPolicy.Create(lot.Id, version, effectiveFrom, request.AdminId, terms);
@@ -333,5 +479,42 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
         var current = await _pricing.GetEffectiveAsync(lot.Id, now, cancellationToken);
         // The caller has just created this version; its creation time adds nothing
         return PricingPolicyDto.From(policy, now, current?.Id, includeAudit: true) with { CreatedAt = null };
+    }
+
+    /// <summary>
+    /// Weekly schedule of the new version: the one sent; otherwise the current one, unless an older client changed
+    /// the legacy peak fields of a schedule they fully describe (then those fields are the schedule again). An older
+    /// client changing them on a schedule they cannot describe is refused, so windows it never showed are not lost.
+    /// </summary>
+    /// <param name="request">The update request.</param>
+    /// <param name="fallback">Tariff currently in force.</param>
+    /// <param name="sent">New terms built from the request, legacy peak fields included.</param>
+    /// <returns>The schedule to store; null means the legacy two-window fields apply.</returns>
+    /// <exception cref="SmartParking.Parking.Application.Common.Exceptions.BusinessRuleException">
+    /// An older client changed the peak hours of a weekly schedule.
+    /// </exception>
+    private static IReadOnlyList<PeakWindow>? ResolvePeakWindows(UpdatePricingCommand request, PricingTerms fallback, PricingTerms sent)
+    {
+        if (request.PeakWindows != null)
+        {
+            // The validator already rejected anything that does not parse
+            return UpdatePricingCommandValidator.ParsePeakWindows(request.PeakWindows) ?? [];
+        }
+
+        var legacyPeakSent = request.PeakStart != null || request.PeakEnd != null || request.SecondPeakStart != null
+            || request.SecondPeakEnd != null || request.PeakWeekdaysOnly.HasValue;
+        if (!legacyPeakSent || fallback.PeakWindows is null || sent.HasSameLegacyPeakAs(fallback))
+        {
+            // Older clients always send the legacy fields back; unchanged ones must not wipe the schedule
+            return fallback.PeakWindows;
+        }
+
+        if (fallback.LegacyFieldsDescribeSchedule())
+        {
+            return null;
+        }
+
+        throw new SmartParking.Parking.Application.Common.Exceptions.BusinessRuleException(
+            PricingMessages.PeakScheduleClientOutdated, PricingErrorCodes.PeakScheduleClientOutdated);
     }
 }

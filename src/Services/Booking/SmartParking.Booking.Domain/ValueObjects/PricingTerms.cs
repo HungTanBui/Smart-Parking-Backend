@@ -3,6 +3,17 @@ namespace SmartParking.Booking.Domain.ValueObjects;
 /// <summary>
 /// Snapshot of pricing terms used for calculating reservation fees.
 /// </summary>
+/// <param name="GraceMinutes">Free minutes after entry before any fee.</param>
+/// <param name="RoundingMinutes">Billing rounds the stay up to this many minutes.</param>
+/// <param name="FirstBlockMinutes">Length of the first billing block, in minutes.</param>
+/// <param name="FirstBlockPrice">Price of the first block, whole VND.</param>
+/// <param name="HourlyPrice">Price of each hour after the first block, whole VND.</param>
+/// <param name="ExtendedBlockMinutes">Block length for stays beyond 24 hours, in minutes.</param>
+/// <param name="ExtendedBlockPrice">Price of each extended block, whole VND.</param>
+/// <param name="OvernightFee">Flat overnight fee, whole VND.</param>
+/// <param name="OvernightStart">Local start of the overnight period.</param>
+/// <param name="OvernightEnd">Local end of the overnight period.</param>
+/// <param name="MonthlyFee">Monthly pass price, whole VND.</param>
 public sealed record PricingTerms(
     int GraceMinutes,
     int RoundingMinutes,
@@ -14,16 +25,7 @@ public sealed record PricingTerms(
     long OvernightFee,
     TimeOnly OvernightStart,
     TimeOnly OvernightEnd,
-    long MonthlyFee,
-    decimal MaxDynamicMultiplier,
-    TimeOnly PeakStart,
-    TimeOnly PeakEnd,
-    int OccupancyThresholdPercent,
-    TimeOnly? SecondPeakStart,
-    TimeOnly? SecondPeakEnd,
-    bool PeakWeekdaysOnly,
-    decimal PeakMultiplier,
-    decimal OccupancyMultiplier)
+    long MonthlyFee)
 {
     /// <summary>
     /// Default tariff: 15 min grace, 15 min rounding, first 90 min 30.000đ, then 10.000đ/hour,
@@ -40,14 +42,5 @@ public sealed record PricingTerms(
         OvernightFee: 50_000,
         OvernightStart: new TimeOnly(22, 0),
         OvernightEnd: new TimeOnly(6, 0),
-        MonthlyFee: 1_600_000,
-        MaxDynamicMultiplier: 1.5m,
-        PeakStart: new TimeOnly(7, 0),
-        PeakEnd: new TimeOnly(9, 0),
-        OccupancyThresholdPercent: 85,
-        SecondPeakStart: new TimeOnly(17, 0),
-        SecondPeakEnd: new TimeOnly(19, 0),
-        PeakWeekdaysOnly: true,
-        PeakMultiplier: 1.2m,
-        OccupancyMultiplier: 1.3m);
+        MonthlyFee: 1_600_000);
 }

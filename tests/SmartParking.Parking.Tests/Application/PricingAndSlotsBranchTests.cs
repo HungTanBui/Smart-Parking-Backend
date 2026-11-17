@@ -70,6 +70,9 @@ public class PricingAndSlotsBranchTests
         list.Should().HaveCount(1);
     }
 
+    /// <summary>
+    /// Covers ToUtc for every DateTimeKind and the handler fallbacks (current values kept, no current tariff).
+    /// </summary>
     [Fact]
     public async Task UpdatePricingValidatorAndHandler_CoversToUtcAndFallbackBranches()
     {
@@ -90,7 +93,8 @@ public class PricingAndSlotsBranchTests
 
         var existingPolicy = LotPricingPolicy.Create(lot.Id, 1, DateTime.UtcNow.AddDays(-1), Guid.NewGuid(), PricingTerms.Default);
         _pricingRepoMock.SetupSequence(r => r.GetEffectiveAsync(lot.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existingPolicy)
+            .ReturnsAsync(existingPolicy) // tariff in force now (fallback)
+            .ReturnsAsync(existingPolicy) // tariff in force at EffectiveFrom (unchanged check)
             .ReturnsAsync((LotPricingPolicy?)null);
 
         var handler = new UpdatePricingHandler(_lotRepoMock.Object, _pricingRepoMock.Object, _unitOfWorkMock.Object);

@@ -94,6 +94,10 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<bool>("PeakWeekdaysOnly")
                         .HasColumnType("bit");
 
+                    b.Property<string>("PeakWindows")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("PeakWindowsJson");
+
                     b.Property<int>("RoundingMinutes")
                         .HasColumnType("int");
 

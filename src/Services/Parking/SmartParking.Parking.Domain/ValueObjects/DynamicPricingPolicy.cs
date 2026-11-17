@@ -39,10 +39,11 @@ public static class DynamicPricingPolicy
     /// <returns>The multiplier and its reason; <see cref="DynamicPricingDecision.Standard"/> when no rule raises the price.</returns>
     public static DynamicPricingDecision Evaluate(PricingTerms terms, DateTime atUtc, bool nearlyFull)
     {
-        var peak = IsPeakHour(terms, atUtc) && terms.PeakMultiplier > 1.0m;
+        var peakMultiplier = PeakMultiplierAt(terms, atUtc) ?? 1.0m;
+        var peak = peakMultiplier > 1.0m;
         var full = nearlyFull && terms.OccupancyMultiplier > 1.0m;
 
-        var multiplier = Math.Max(peak ? terms.PeakMultiplier : 1.0m, full ? terms.OccupancyMultiplier : 1.0m);
+        var multiplier = Math.Max(peakMultiplier, full ? terms.OccupancyMultiplier : 1.0m);
         multiplier = Math.Min(multiplier, terms.MaxDynamicMultiplier);
         if (multiplier <= 1.0m)
         {
@@ -75,7 +76,103 @@ public static class DynamicPricingPolicy
     /// <param name="terms">Tariff in force.</param>
     /// <param name="atUtc">Time to test, in UTC.</param>
     /// <returns>True during peak hours.</returns>
-    public static bool IsPeakHour(PricingTerms terms, DateTime atUtc)
+    public static bool IsPeakHour(PricingTerms terms, DateTime atUtc) => PeakMultiplierAt(terms, atUtc).HasValue;
+
+    /// <summary>
+    /// Peak multiplier for a vehicle entering at <paramref name="atUtc"/>: the highest multiplier of the matching
+    /// windows (a window without its own multiplier uses <see cref="PricingTerms.PeakMultiplier"/>).
+    /// </summary>
+    /// <param name="terms">Tariff in force.</param>
+    /// <param name="atUtc">Entry time in UTC.</param>
+    /// <returns>The multiplier, or null outside peak hours.</returns>
+    public static decimal? PeakMultiplierAt(PricingTerms terms, DateTime atUtc)
+    {
+        if (terms.PeakWindows is null)
+        {
+            return IsLegacyPeakHour(terms, atUtc) ? terms.PeakMultiplier : null;
+        }
+
+        decimal? best = null;
+        foreach (var window in terms.PeakWindows)
+        {
+            if (!IsInWindow(window, atUtc))
+            {
+                continue;
+            }
+
+            var multiplier = window.Multiplier ?? terms.PeakMultiplier;
+            if (best is null || multiplier > best)
+            {
+                best = multiplier;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Peak windows that matter on the Vietnam calendar day of <paramref name="atUtc"/>: those starting that day, plus
+    /// yesterday's window still running past midnight (it belongs to the day it started).
+    /// </summary>
+    /// <param name="terms">Tariff in force.</param>
+    /// <param name="atUtc">Current time in UTC.</param>
+    /// <returns>The windows, in schedule order.</returns>
+    public static IReadOnlyList<PeakWindow> WindowsForDayOf(PricingTerms terms, DateTime atUtc)
+    {
+        var today = PeakWindow.DayFlag((DateTime.SpecifyKind(atUtc, DateTimeKind.Utc) + VietnamOffset).DayOfWeek);
+        return terms.EffectivePeakWindows.Where(w => w.Days.HasFlag(today) || IsInWindow(w, atUtc)).ToList();
+    }
+
+    /// <summary>
+    /// Whether <paramref name="atUtc"/> falls in <paramref name="window"/>. A window that crosses midnight belongs to
+    /// the day it starts, so its early-morning part is checked against the previous day.
+    /// </summary>
+    /// <param name="window">Peak window.</param>
+    /// <param name="atUtc">Time to test, in UTC.</param>
+    /// <returns>True when the time is inside the window on one of its days.</returns>
+    public static bool IsInWindow(PeakWindow window, DateTime atUtc)
+    {
+        if (window.Start == window.End)
+        {
+            return false;
+        }
+
+        var local = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc) + VietnamOffset;
+        var time = TimeOnly.FromDateTime(local);
+        DayOfWeek startDay;
+        if (window.Start < window.End)
+        {
+            if (time < window.Start || time >= window.End)
+            {
+                return false;
+            }
+
+            startDay = local.DayOfWeek;
+        }
+        else if (time >= window.Start)
+        {
+            startDay = local.DayOfWeek;
+        }
+        else if (time < window.End)
+        {
+            startDay = local.AddDays(-1).DayOfWeek;
+        }
+        else
+        {
+            return false;
+        }
+
+        return window.Days.HasFlag(PeakWindow.DayFlag(startDay));
+    }
+
+    /// <summary>
+    /// Peak check of tariffs saved before the weekly schedule: two windows sharing one weekdays flag, checked on
+    /// the entry day.
+    /// </summary>
+    /// <param name="terms">Tariff without a weekly schedule.</param>
+    /// <param name="atUtc">Entry time in UTC.</param>
+    /// <returns>True during one of the two legacy windows.</returns>
+    private static bool IsLegacyPeakHour(PricingTerms terms, DateTime atUtc)
     {
         var local = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc) + VietnamOffset;
         if (terms.PeakWeekdaysOnly && local.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
