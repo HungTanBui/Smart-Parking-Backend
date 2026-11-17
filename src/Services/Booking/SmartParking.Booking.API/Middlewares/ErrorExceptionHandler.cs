@@ -56,7 +56,7 @@ public class ErrorExceptionHandler
         {
             IAppError appError => ErrorKinds.ToStatusCode(appError.Kind),
             ValidationException => StatusCodes.Status400BadRequest,
-            UniqueConstraintViolationException => StatusCodes.Status400BadRequest,
+            UniqueConstraintViolationException => StatusCodes.Status409Conflict,
             _ when IsDatabaseWriteException(exception) => StatusCodes.Status400BadRequest,
             KeyNotFoundException => StatusCodes.Status404NotFound,
             _ => StatusCodes.Status500InternalServerError

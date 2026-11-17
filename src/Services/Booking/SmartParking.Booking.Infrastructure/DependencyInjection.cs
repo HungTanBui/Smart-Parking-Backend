@@ -1,3 +1,4 @@
+using SmartParking.Shared.Grpc.Vehicle;
 using SmartParking.Booking.Infrastructure.Messaging;
 using Grpc.Net.Client;
 using MassTransit;
@@ -38,6 +39,11 @@ public static class DependencyInjection
         var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
         services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(GrpcChannel.ForAddress(paymentGrpcUrl)));
         services.AddScoped<IPaymentStatusClient, PaymentStatusGrpcClient>();
+
+        // Vehicle gRPC client (:5103), for plate ownership checks
+        var vehicleGrpcUrl = configuration["GrpcServices:VehicleUrl"] ?? "http://localhost:5103";
+        services.AddSingleton(_ => new VehicleGrpc.VehicleGrpcClient(GrpcChannel.ForAddress(vehicleGrpcUrl)));
+        services.AddScoped<IVehicleOwnershipClient, VehicleOwnershipGrpcClient>();
 
         // Notification gRPC client (:5109)
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";

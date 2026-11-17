@@ -42,13 +42,14 @@ public class ParkingSlotGateway : IParkingSlotGateway
                 deadline: DateTime.UtcNow.Add(CallTimeout),
                 cancellationToken: cancellationToken);
 
-            if (!response.Found)
+            // Parking answers Found=true with an empty SlotId for a slot of another lot (B-03).
+            if (!response.Found || !Guid.TryParse(response.SlotId, out var foundSlotId))
             {
                 return null;
             }
 
             return new BookableSlotInfo(
-                Guid.Parse(response.SlotId),
+                foundSlotId,
                 response.SlotCode,
                 Guid.TryParse(response.FloorId, out var fId) ? fId : Guid.Empty,
                 response.FloorNumber,

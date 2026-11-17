@@ -46,7 +46,7 @@ public class ErrorExceptionHandlerTests
     }
 
     [Fact]
-    public void HandleException_WithConflictException_ShouldReturn400()
+    public void HandleException_WithConflictException_ShouldReturn409()
     {
         // Arrange
         var ex = new ConflictException("Order already paid", ErrorCodes.PaymentAlreadyCompleted);
@@ -55,7 +55,7 @@ public class ErrorExceptionHandlerTests
         var (status, body) = _handler.HandleException(ex);
 
         // Assert
-        status.Should().Be(StatusCodes.Status400BadRequest);
+        status.Should().Be(StatusCodes.Status409Conflict);
         body.Success.Should().BeFalse();
         body.ErrorCode.Should().Be(ErrorCodes.PaymentAlreadyCompleted);
     }
@@ -119,7 +119,7 @@ public class ErrorExceptionHandlerTests
     {
         ErrorExceptionHandler.GetStatusCode(new NotFoundException("Not found")).Should().Be(StatusCodes.Status404NotFound);
         ErrorExceptionHandler.GetStatusCode(new BadRequestException("Bad request")).Should().Be(StatusCodes.Status400BadRequest);
-        ErrorExceptionHandler.GetStatusCode(new ConflictException("Conflict")).Should().Be(StatusCodes.Status400BadRequest);
+        ErrorExceptionHandler.GetStatusCode(new ConflictException("Conflict")).Should().Be(StatusCodes.Status409Conflict);
         ErrorExceptionHandler.GetStatusCode(new ValidationException("Validation")).Should().Be(StatusCodes.Status400BadRequest);
         ErrorExceptionHandler.GetStatusCode(new DbUpdateException("DB error")).Should().Be(StatusCodes.Status400BadRequest);
         ErrorExceptionHandler.GetStatusCode(new KeyNotFoundException("Not found")).Should().Be(StatusCodes.Status404NotFound);

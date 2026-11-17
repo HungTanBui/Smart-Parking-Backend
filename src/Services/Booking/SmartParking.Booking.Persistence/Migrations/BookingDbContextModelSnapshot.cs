@@ -287,6 +287,11 @@ namespace SmartParking.Booking.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_Reservations_ReservationCode");
 
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Reservations_User_Pending")
+                        .HasFilter("[Status] = 0");
+
                     b.HasIndex("HoldExpiresAt", "Status")
                         .HasDatabaseName("IX_Reservations_HoldExpiresAt_Status");
 

@@ -31,7 +31,7 @@ public class CreatePendingReservationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenUserAlreadyHasActivePending_ShouldThrowBusinessRuleException()
+    public async Task Handle_WhenUserAlreadyHasActivePending_ShouldThrowConflict()
     {
         var userId = Guid.NewGuid();
         _reservationRepoMock
@@ -43,11 +43,11 @@ public class CreatePendingReservationHandlerTests
             DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2));
 
         var act = () => _handler.Handle(cmd, CancellationToken.None);
-        await act.Should().ThrowAsync<BusinessRuleException>();
+        await act.Should().ThrowAsync<ConflictException>();
     }
 
     [Fact]
-    public async Task Handle_WhenSlotHasOverlappingBooking_ShouldThrowBusinessRuleException()
+    public async Task Handle_WhenSlotHasOverlappingBooking_ShouldThrowConflict()
     {
         var userId = Guid.NewGuid();
         var lotId = Guid.NewGuid();
@@ -71,7 +71,7 @@ public class CreatePendingReservationHandlerTests
             DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2));
 
         var act = () => _handler.Handle(cmd, CancellationToken.None);
-        await act.Should().ThrowAsync<BusinessRuleException>();
+        await act.Should().ThrowAsync<ConflictException>();
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public class CreatePendingReservationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenFutureBookingOnAvailableSlot_ShouldHoldSlotFor15Minutes()
+    public async Task Handle_WhenFutureBookingOnAvailableSlot_ShouldNotHoldTheSlotYet()
     {
         var userId = Guid.NewGuid();
         var lotId = Guid.NewGuid();
@@ -201,8 +201,9 @@ public class CreatePendingReservationHandlerTests
 
         result.Should().NotBeNull();
         result.Status.Should().Be("Pending");
+        // Starts in 2 hours: holding now would block the slot for everyone until it ends (B-01).
         _slotGatewayMock.Verify(
             g => g.HoldSlotAsync(slotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), userId, "51A-12345", It.IsAny<CancellationToken>()),
-            Times.Once);
+            Times.Never);
     }
 }

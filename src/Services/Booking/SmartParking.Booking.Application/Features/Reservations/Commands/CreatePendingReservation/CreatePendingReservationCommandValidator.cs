@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Interfaces;
 using FluentValidation;
 using SmartParking.Booking.Domain.Enums;
 
@@ -11,7 +12,14 @@ public class CreatePendingReservationCommandValidator : AbstractValidator<Create
     /// <summary>
     /// Initializes a new instance of <see cref="CreatePendingReservationCommandValidator"/>.
     /// </summary>
-    public CreatePendingReservationCommandValidator()
+    /// <summary>Longest hourly booking (B-05). Assumption: one day; longer stays use the monthly plan.</summary>
+    public const int MaxHourlyDurationHours = 24;
+
+    /// <summary>Furthest start date accepted (B-05). Assumption: 30 days, the horizon of the monthly plan.</summary>
+    public const int MaxAdvanceDays = 30;
+
+    /// <param name="vehicles">Vehicle ownership lookup (B-04).</param>
+    public CreatePendingReservationCommandValidator(IVehicleOwnershipClient vehicles)
     {
         RuleFor(x => x.UserId)
             .NotEmpty().WithMessage("ID người dùng không được để trống.");
@@ -24,10 +32,22 @@ public class CreatePendingReservationCommandValidator : AbstractValidator<Create
 
         RuleFor(x => x.PlateNumber)
             .NotEmpty().WithMessage("Biển số xe không được để trống.")
-            .MaximumLength(20).WithMessage("Biển số xe không được vượt quá 20 ký tự.");
+            .MaximumLength(20).WithMessage("Biển số xe không được vượt quá 20 ký tự.")
+            // Booking for another person's plate exposes and misuses their data (B-04 / F6).
+            .MustAsync((cmd, plate, ct) => vehicles.IsPlateOwnedByAsync(cmd.UserId, plate, ct))
+            .When(x => !string.IsNullOrWhiteSpace(x.PlateNumber))
+            .WithMessage("Biển số này chưa được đăng ký trong danh sách xe của bạn.");
 
         RuleFor(x => x.StartTime)
-            .Must(BeValidStartTime).WithMessage("Thời gian bắt đầu đặt chỗ không được ở quá xa trong quá khứ.");
+            .Must(BeValidStartTime).WithMessage("Thời gian bắt đầu đặt chỗ không được ở quá xa trong quá khứ.")
+            .Must(start => start <= DateTime.UtcNow.AddDays(MaxAdvanceDays))
+            .WithMessage($"Chỉ đặt trước tối đa {MaxAdvanceDays} ngày.");
+
+        RuleFor(x => x)
+            .Must(x => x.EndTime - x.StartTime <= TimeSpan.FromHours(MaxHourlyDurationHours))
+            .When(x => !x.IsMonthly && x.EndTime > x.StartTime)
+            .WithName(nameof(CreatePendingReservationCommand.EndTime))
+            .WithMessage($"Mỗi lượt đặt theo giờ tối đa {MaxHourlyDurationHours} giờ; đặt dài hơn hãy chọn gói tháng.");
 
         RuleFor(x => x.EndTime)
             .GreaterThan(x => x.StartTime).WithMessage("Thời gian kết thúc đặt chỗ phải lớn hơn thời gian bắt đầu.")

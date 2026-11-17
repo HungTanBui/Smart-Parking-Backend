@@ -15,8 +15,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "ROW-11")]
 public class ROW11_ErrorEnvelopeTests
 {
     [Fact]

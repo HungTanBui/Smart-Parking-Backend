@@ -100,6 +100,11 @@ public interface IReservationRepository
     /// <param name="limit">Số lượng bản ghi tối đa lấy mỗi lần quét.</param>
     /// <param name="cancellationToken">Token hủy tác vụ bất đồng bộ.</param>
     /// <returns>Danh sách các đặt chỗ quá hạn.</returns>
+    /// <summary>
+    /// Confirmed reservations whose window starts between the two instants (for placing the Parking hold).
+    /// </summary>
+    Task<IReadOnlyList<Reservation>> GetConfirmedStartingBetweenAsync(DateTime fromUtc, DateTime toUtc, int limit = 100, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Reservation>> GetExpiredPendingReservationsAsync(DateTime nowUtc, int limit = 50, CancellationToken cancellationToken = default);
 
     /// <summary>

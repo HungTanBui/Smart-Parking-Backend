@@ -144,6 +144,7 @@ public class BookingSecurityRegressionTests
         services.AddSingleton(_parking.Object);
         services.AddSingleton(Mock.Of<IUnitOfWork>());
         services.AddSingleton(Mock.Of<INotificationSender>());
+        services.AddSingleton<SmartParking.Booking.Application.Interfaces.IVehicleOwnershipClient>(new OwnsEveryPlate());
         using var provider = services.BuildServiceProvider();
 
         var invalid = new CreatePendingReservationCommand(

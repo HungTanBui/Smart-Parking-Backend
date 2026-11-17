@@ -298,12 +298,25 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
     private readonly IParkingLotRepository _lotRepository;
     private readonly IStaffAssignmentRepository _staffAssignmentRepository;
 
+    private readonly IShiftRepository? _shifts;
+    private readonly IShiftAssignmentRepository? _shiftAssignments;
+    private readonly TimeProvider _time;
+
+    /// <summary>Staff may start a little before and hand over a little after their scheduled shift.</summary>
+    public static readonly TimeSpan ShiftGrace = TimeSpan.FromMinutes(30);
+
     public CheckStaffLotAssignmentForGrpcHandler(
         IParkingLotRepository lotRepository,
-        IStaffAssignmentRepository staffAssignmentRepository)
+        IStaffAssignmentRepository staffAssignmentRepository,
+        IShiftRepository? shifts = null,
+        IShiftAssignmentRepository? shiftAssignments = null,
+        TimeProvider? time = null)
     {
         _lotRepository = lotRepository;
         _staffAssignmentRepository = staffAssignmentRepository;
+        _shifts = shifts;
+        _shiftAssignments = shiftAssignments;
+        _time = time ?? TimeProvider.System;
     }
 
     public async Task<CheckStaffLotAssignmentGrpcResult> Handle(
@@ -318,10 +331,37 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
 
         var assignments = await _staffAssignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken);
         var match = assignments.FirstOrDefault(a => a.ParkingLotId == lot.Id);
+        if (match != null && !await IsWithinScheduledShiftAsync(request.StaffUserId, lot.Id, cancellationToken))
+        {
+            // Being assigned to the lot is not enough: outside their shift staff must not read bookings or check cars in (row 18).
+            return new CheckStaffLotAssignmentGrpcResult(false, string.Format(ParkingLotMessages.StaffOffShift, lot.Name), lot.Name);
+        }
 
         return match != null
             ? new CheckStaffLotAssignmentGrpcResult(true, ParkingLotMessages.StaffAssignedToLot, lot.Name)
             : new CheckStaffLotAssignmentGrpcResult(false, string.Format(ParkingLotMessages.StaffNotAssignedToLot, lot.Name, lot.Code), lot.Name);
+    }
+
+    /// <summary>
+    /// A lot that schedules shifts requires a shift covering now (with grace). A lot without any shift set up keeps
+    /// the old rule (assignment only), so lots that do not use scheduling are not locked out.
+    /// </summary>
+    private async Task<bool> IsWithinScheduledShiftAsync(Guid staffUserId, Guid lotId, CancellationToken cancellationToken)
+    {
+        if (_shifts == null || _shiftAssignments == null)
+        {
+            return true;
+        }
+
+        var lotShifts = await _shifts.GetByLotAsync(lotId, includeInactive: false, cancellationToken);
+        if (lotShifts.Count == 0)
+        {
+            return true;
+        }
+
+        var now = _time.GetUtcNow();
+        var mine = await _shiftAssignments.GetByStaffAndTimeRangeAsync(staffUserId, now - ShiftGrace, now + ShiftGrace, cancellationToken);
+        return mine.Any(a => a.ParkingLotId == lotId && a.StartsAt - ShiftGrace <= now && now <= a.EndsAt + ShiftGrace);
     }
 }
 

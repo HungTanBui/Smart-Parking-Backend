@@ -240,7 +240,8 @@ public class AdditionalQueriesAndCommandsTests
 
         count.Should().Be(1);
         r.Status.Should().Be(ReservationStatus.Confirmed);
-        _slotGatewayMock.Verify(g => g.HoldSlotAsync(slotId, r.Id, r.EndTime, r.UserId, r.PlateNumber, It.IsAny<CancellationToken>()), Times.Once);
+        // Starts in 1 hour: the Parking hold is placed shortly before start by HoldUpcomingReservations (B-01).
+        _slotGatewayMock.Verify(g => g.HoldSlotAsync(slotId, r.Id, r.EndTime, r.UserId, r.PlateNumber, It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

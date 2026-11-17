@@ -15,8 +15,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "B-03")]
 public class B03_SlotOfOtherLotTests
 {
     private static AsyncUnaryCall<T> Call<T>(T response) =>

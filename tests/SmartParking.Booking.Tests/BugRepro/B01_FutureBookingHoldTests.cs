@@ -21,8 +21,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "B-01")]
 public class B01_FutureBookingHoldTests
 {
     [Fact]

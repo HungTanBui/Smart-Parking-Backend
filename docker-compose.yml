@@ -262,6 +262,7 @@ services:
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__PaymentUrl=http://payment-service:5107
       - GrpcServices__NotificationUrl=http://notification-service:5109
+      - GrpcServices__VehicleUrl=http://vehicle-service:5103
       # Payment publishes payment events that Booking consumes; both must share one broker or the events are lost.
       - MessageBroker__Provider=${MESSAGE_BROKER_PROVIDER:-RabbitMQ}
       - MessageBroker__Host=rabbitmq

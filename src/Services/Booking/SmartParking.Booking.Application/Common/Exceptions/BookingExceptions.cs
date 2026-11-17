@@ -43,7 +43,7 @@ public class ConflictException : Exception, IAppError
     }
 
     /// <summary>Error kind mapping to HTTP status.</summary>
-    public ErrorKind Kind => ErrorKind.BadRequest;
+    public ErrorKind Kind => ErrorKind.Conflict;
 
     /// <summary>Machine-readable error code.</summary>
     public string ErrorCode { get; }

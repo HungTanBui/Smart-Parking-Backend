@@ -1,12 +1,12 @@
 namespace SmartParking.Shared.Contracts.Errors;
 
 /// <summary>
-/// Kind of a failure. It alone decides the HTTP status, following the team table:
-/// errors use only 400, 401, 403, 404 and 500, and the errorCode tells cases apart.
+/// Kind of a failure. It alone decides the HTTP status: 400, 401, 403, 404, 409 and 500;
+/// the errorCode tells cases apart. 409 is used for conflicts with the current state (Owner decision 17/11).
 /// </summary>
 public enum ErrorKind
 {
-    /// <summary>Invalid request or broken business rule, including conflicts and rate limits (400).</summary>
+    /// <summary>Invalid request or broken business rule, including rate limits (400).</summary>
     BadRequest,
 
     /// <summary>Not signed in, or the token or credentials are invalid (401).</summary>
@@ -19,7 +19,10 @@ public enum ErrorKind
     NotFound,
 
     /// <summary>Server fault, including a dependency that cannot be reached (500).</summary>
-    ServerError
+    ServerError,
+
+    /// <summary>The request conflicts with the current state: already paid, slot taken, duplicate (409).</summary>
+    Conflict
 }
 
 /// <summary>
@@ -47,13 +50,14 @@ public static class ErrorKinds
     /// Gets the HTTP status code for a kind of failure.
     /// </summary>
     /// <param name="kind">The kind of failure.</param>
-    /// <returns>400, 401, 403, 404 or 500.</returns>
+    /// <returns>400, 401, 403, 404, 409 or 500.</returns>
     public static int ToStatusCode(ErrorKind kind) => kind switch
     {
         ErrorKind.BadRequest => 400,
         ErrorKind.Unauthorized => 401,
         ErrorKind.Forbidden => 403,
         ErrorKind.NotFound => 404,
+        ErrorKind.Conflict => 409,
         _ => 500
     };
 }

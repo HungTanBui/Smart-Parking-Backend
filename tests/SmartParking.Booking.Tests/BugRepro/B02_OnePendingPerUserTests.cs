@@ -16,8 +16,6 @@ using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "B-02")]
 public class B02_OnePendingPerUserTests
 {
     [Fact]

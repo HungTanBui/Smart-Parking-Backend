@@ -87,7 +87,9 @@ public class ConfirmReservationCommandHandler : IRequestHandler<ConfirmReservati
         reservation.MarkAsConfirmed();
         _reservationRepository.Update(reservation);
 
-        // Extend hold in Parking service until EndTime
+        // Hold in Parking until EndTime only when the window is about to start; a later booking is held
+        // shortly before its start by HoldUpcomingReservations, so the slot stays usable until then (B-01).
+        if (reservation.StartTime <= DateTime.UtcNow.AddMinutes(15))
         await _parkingSlotGateway.HoldSlotAsync(
             reservation.SlotId,
             reservation.Id,

@@ -95,6 +95,8 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
                 {
                     reservation.MarkAsConfirmed();
                     _reservationRepository.Update(reservation);
+                    // Same rule as at confirm time (B-01): a later booking is held shortly before it starts.
+                    if (reservation.StartTime <= now.AddMinutes(15))
                     await _parkingSlotGateway.HoldSlotAsync(
                         reservation.SlotId,
                         reservation.Id,

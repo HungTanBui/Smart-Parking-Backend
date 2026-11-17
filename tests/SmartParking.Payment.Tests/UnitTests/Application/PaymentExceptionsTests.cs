@@ -32,10 +32,10 @@ public class PaymentExceptionsTests
     }
 
     [Fact]
-    public void ConflictException_ShouldSetBadRequestKindAndErrorCode()
+    public void ConflictException_ShouldSetConflictKindAndErrorCode()
     {
         var ex = new ConflictException("Conflict occurred", ErrorCodes.PaymentAlreadyCompleted);
-        ex.Kind.Should().Be(ErrorKind.BadRequest);
+        ex.Kind.Should().Be(ErrorKind.Conflict);
         ex.ErrorCode.Should().Be(ErrorCodes.PaymentAlreadyCompleted);
     }
 

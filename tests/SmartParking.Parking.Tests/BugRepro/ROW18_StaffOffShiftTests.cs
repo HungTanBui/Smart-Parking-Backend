@@ -12,8 +12,6 @@ using Xunit;
 
 namespace SmartParking.Parking.Tests.BugRepro;
 
-[Trait("Category", "BugRepro")]
-[Trait("Bug", "ROW-18")]
 public class ROW18_StaffOffShiftTests
 {
     [Fact]

@@ -57,7 +57,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         var hasActivePending = await _reservationRepository.HasActivePendingReservationAsync(request.UserId, cancellationToken);
         if (hasActivePending)
         {
-            throw new BusinessRuleException(ErrorCodes.MSG_ACTIVE_RESERVATION_EXISTS, ErrorCodes.CODE_ACTIVE_RESERVATION_EXISTS);
+            throw new ConflictException(ErrorCodes.MSG_ACTIVE_RESERVATION_EXISTS, ErrorCodes.CODE_ACTIVE_RESERVATION_EXISTS);
         }
 
         if (request.IsMonthly)
@@ -75,7 +75,10 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
                 throw new NotFoundException(ErrorCodes.MSG_SLOT_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
             }
 
-            if (!slotInfo.IsBookable || !slotInfo.IsActive)
+            // A slot that is occupied or held right now can still be booked for a later, non-overlapping window (B-01);
+            // only a booking that starts within the hold window needs the slot to be free now.
+            var startsSoonForSlot = request.StartTime <= DateTime.UtcNow.AddMinutes(15);
+            if (!slotInfo.IsActive || (startsSoonForSlot && !slotInfo.IsBookable) || IsOutOfService(slotInfo.CurrentStatus))
             {
                 throw new BusinessRuleException(
                     string.IsNullOrWhiteSpace(slotInfo.Reason) ? ErrorCodes.MSG_SLOT_NOT_AVAILABLE : slotInfo.Reason,
@@ -101,7 +104,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         // 3. Check for overlapping reservations in Booking database
         if (await _reservationRepository.HasOverlappingReservationAsync(slot.SlotId, request.StartTime, request.EndTime, cancellationToken))
         {
-            throw new BusinessRuleException(ErrorCodes.MSG_SLOT_TIME_CONFLICT, ErrorCodes.CODE_SLOT_TIME_CONFLICT);
+            throw new ConflictException(ErrorCodes.MSG_SLOT_TIME_CONFLICT, ErrorCodes.CODE_SLOT_TIME_CONFLICT);
         }
 
         // 4. Fetch pricing and calculate total fee
@@ -129,10 +132,20 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
 
         // 6. Save Pending reservation first in Booking DB
         await _reservationRepository.AddAsync(reservation, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (UniqueConstraintViolationException)
+        {
+            // Two requests passed the "no Pending yet" check at the same time; the filtered unique index lets one win (B-02).
+            throw new ConflictException(ErrorCodes.MSG_ACTIVE_RESERVATION_EXISTS, ErrorCodes.CODE_ACTIVE_RESERVATION_EXISTS);
+        }
 
-        // 7. Hold the slot for 15 minutes while payment is pending (unless a future booking targets a currently occupied slot)
-        if (startsSoon || string.Equals(slot.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase))
+        // 7. Hold the slot while payment is pending only when the booking starts within the hold window.
+        // A later booking is protected by Booking's own overlap check; a physical hold now would block the slot
+        // for everyone until this booking ends (B-01). HoldUpcomingReservations places the hold shortly before start.
+        if (startsSoon)
         {
             var holdResult = await _parkingSlotGateway.HoldSlotAsync(
                 slot.SlotId,
@@ -185,4 +198,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
 
         return freeSlots[0];
     }
+
+    private static bool IsOutOfService(string? status) =>
+        string.Equals(status, "Maintenance", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(status, "Unavailable", StringComparison.OrdinalIgnoreCase);
 }

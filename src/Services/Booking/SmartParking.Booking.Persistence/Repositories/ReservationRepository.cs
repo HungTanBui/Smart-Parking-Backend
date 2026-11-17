@@ -170,6 +170,17 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<Reservation>> GetConfirmedStartingBetweenAsync(DateTime fromUtc, DateTime toUtc, int limit = 100, CancellationToken cancellationToken = default)
+    {
+        return await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.Status == ReservationStatus.Confirmed && r.StartTime > fromUtc && r.StartTime <= toUtc)
+            .OrderBy(r => r.StartTime)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<Reservation>> GetExpiredPendingReservationsAsync(
         DateTime nowUtc,
         int limit = 50,
