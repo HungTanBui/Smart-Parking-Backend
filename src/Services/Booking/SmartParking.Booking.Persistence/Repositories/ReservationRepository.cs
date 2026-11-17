@@ -128,6 +128,18 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasOverlappingReservationForPlateAsync(string plateNumber, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
+        return await _context.Reservations
+            .AnyAsync(r => r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+                           ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
+                            r.Status == ReservationStatus.Confirmed) &&
+                           r.StartTime < endUtc && r.EndTime > startUtc, cancellationToken);
+    }
+
+    /// <inheritdoc/>
     public async Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;

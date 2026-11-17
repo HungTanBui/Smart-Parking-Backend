@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Common.Constants;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -28,6 +29,22 @@ public class CreatePendingReservationHandlerTests
             _unitOfWorkMock.Object,
             _notificationsMock.Object,
             NullLogger<CreatePendingReservationCommandHandler>.Instance);
+    }
+
+    [Fact]
+    public async Task Handle_WhenPlateAlreadyBookedForAnOverlappingWindow_ShouldThrowConflictBeforeTouchingSlots()
+    {
+        var userId = Guid.NewGuid();
+        var start = DateTime.UtcNow.AddHours(1);
+        _reservationRepoMock
+            .Setup(r => r.HasOverlappingReservationForPlateAsync("51A-12345", start, start.AddHours(2), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var act = () => _handler.Handle(new CreatePendingReservationCommand(
+            userId, Guid.NewGuid(), Guid.NewGuid(), "51A-12345", "car4", start, start.AddHours(2)), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<ConflictException>()).Which.ErrorCode.Should().Be(ErrorCodes.CODE_PLATE_TIME_CONFLICT);
+        _slotGatewayMock.Verify(g => g.HoldSlotAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -65,6 +65,12 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             request = request with { EndTime = request.StartTime.AddMonths(1) };
         }
 
+        // One car cannot hold two booked places at once; check-in would match only the earliest one.
+        if (await _reservationRepository.HasOverlappingReservationForPlateAsync(request.PlateNumber, request.StartTime, request.EndTime, cancellationToken))
+        {
+            throw new ConflictException(ErrorCodes.MSG_PLATE_TIME_CONFLICT, ErrorCodes.CODE_PLATE_TIME_CONFLICT);
+        }
+
         // 2. Resolve bookable slot
         BookableSlotInfo slot;
         if (request.SlotId.HasValue)

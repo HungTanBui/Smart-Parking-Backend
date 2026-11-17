@@ -78,6 +78,12 @@ public interface IReservationRepository
     /// <param name="endUtc">Thời gian kết thúc (UTC).</param>
     /// <param name="cancellationToken">Token hủy tác vụ.</param>
     /// <returns>Tập hợp các SlotId đang bận.</returns>
+    /// <summary>
+    /// Whether the plate already has a live (unexpired Pending or Confirmed) reservation overlapping the window,
+    /// in any lot: one car cannot use two booked places at the same time.
+    /// </summary>
+    Task<bool> HasOverlappingReservationForPlateAsync(string plateNumber, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
+
     Task<IReadOnlySet<Guid>> GetBusySlotIdsAsync(Guid lotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
