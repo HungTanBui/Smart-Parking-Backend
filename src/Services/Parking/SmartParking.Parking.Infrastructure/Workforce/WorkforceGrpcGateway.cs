@@ -1,3 +1,4 @@
+using Grpc.Core;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Shared.Grpc.Workforce;
 
@@ -32,5 +33,29 @@ public sealed class WorkforceGrpcGateway : IWorkforceGateway
             new ReleaseStaffFromLotRequest { StaffUserId = staffUserId.ToString(), ParkingLotId = lotId.ToString() },
             cancellationToken: cancellationToken);
         return response.RemovedShifts;
+    }
+
+    /// <summary>
+    /// Whether the staff member is on shift at the lot now.
+    /// </summary>
+    /// <param name="staffUserId">The staff member.</param>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Whether the staff member may act at the lot now.</returns>
+    public async Task<bool> IsStaffOnShiftAsync(Guid staffUserId, Guid lotId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _client.IsStaffOnShiftAsync(
+                new IsStaffOnShiftRequest { StaffUserId = staffUserId.ToString(), ParkingLotId = lotId.ToString() },
+                deadline: DateTime.UtcNow.AddSeconds(3),
+                cancellationToken: cancellationToken);
+            return response.OnShift;
+        }
+        catch (RpcException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Lot assignment was already checked; a Workforce outage must not stop the gate from working.
+            return true;
+        }
     }
 }

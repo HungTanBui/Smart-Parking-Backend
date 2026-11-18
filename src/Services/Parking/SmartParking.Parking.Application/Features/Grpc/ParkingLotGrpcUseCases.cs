@@ -1,3 +1,4 @@
+using SmartParking.Parking.Application.Interfaces;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Parking.Application.Common.Constants;
@@ -321,12 +322,16 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
     private readonly IParkingLotRepository _lotRepository;
     private readonly IStaffAssignmentRepository _staffAssignmentRepository;
 
+    private readonly IWorkforceGateway? _workforce;
+
     public CheckStaffLotAssignmentForGrpcHandler(
         IParkingLotRepository lotRepository,
-        IStaffAssignmentRepository staffAssignmentRepository)
+        IStaffAssignmentRepository staffAssignmentRepository,
+        IWorkforceGateway? workforce = null)
     {
         _lotRepository = lotRepository;
         _staffAssignmentRepository = staffAssignmentRepository;
+        _workforce = workforce;
     }
 
     public async Task<CheckStaffLotAssignmentGrpcResult> Handle(
@@ -341,11 +346,20 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
 
         var assignments = await _staffAssignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken);
         var match = assignments.FirstOrDefault(a => a.ParkingLotId == lot.Id);
+        if (match != null && !await IsWithinScheduledShiftAsync(request.StaffUserId, lot.Id, cancellationToken))
+        {
+            // Being assigned to the lot is not enough: outside their shift staff must not read bookings or check cars in (row 18).
+            return new CheckStaffLotAssignmentGrpcResult(false, string.Format(ParkingLotMessages.StaffOffShift, lot.Name), lot.Name);
+        }
 
         return match != null
             ? new CheckStaffLotAssignmentGrpcResult(true, ParkingLotMessages.StaffAssignedToLot, lot.Name)
             : new CheckStaffLotAssignmentGrpcResult(false, string.Format(ParkingLotMessages.StaffNotAssignedToLot, lot.Name, lot.Code), lot.Name);
     }
+
+    // Shifts live in the Workforce service since Sprint 5; it applies the roster and grace rule.
+    private async Task<bool> IsWithinScheduledShiftAsync(Guid staffUserId, Guid lotId, CancellationToken cancellationToken) =>
+        _workforce == null || await _workforce.IsStaffOnShiftAsync(staffUserId, lotId, cancellationToken);
 }
 
 public sealed record ActiveStaffAssignmentGrpcItem(
@@ -621,6 +635,13 @@ public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, Ho
             return new HoldSlotCommandResult(true, "Ô đỗ đã được giữ trước đó.", slot.SlotCode, slot.FloorId, slot.ZoneId, null);
         }
 
+        // The booked car is already parked here (checked in up to 15 minutes early or during its window):
+        // nothing to hold, and reporting "busy" would make Booking move the booking to another slot.
+        if (slot.Status == SlotStatus.Occupied && SamePlate(slot.CurrentPlateNumber, request.PlateNumber))
+        {
+            return new HoldSlotCommandResult(true, "Xe của lượt đặt đã vào ô.", slot.SlotCode, slot.FloorId, slot.ZoneId, null);
+        }
+
         var now = DateTime.UtcNow;
         var isHeldByOtherUser = slot.Status == SlotStatus.Reserved
             && slot.ReservedUntil.HasValue
@@ -647,9 +668,16 @@ public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, Ho
 
         return new HoldSlotCommandResult(true, "Giữ ô đỗ thành công.", slot.SlotCode, slot.FloorId, slot.ZoneId, dto);
     }
+
+    private static bool SamePlate(string? a, string? b)
+    {
+        static string Key(string? p) => new string((p ?? string.Empty).Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+        return !string.IsNullOrEmpty(Key(a)) && Key(a) == Key(b);
+    }
 }
 
-public sealed record ReleaseSlotHoldCommand(Guid SlotId) : IRequest<ReleaseSlotHoldCommandResult>;
+/// <param name="ExpectedPlate">When set, a hold for another plate (another booking) is left untouched.</param>
+public sealed record ReleaseSlotHoldCommand(Guid SlotId, string? ExpectedPlate = null) : IRequest<ReleaseSlotHoldCommandResult>;
 
 public sealed record ReleaseSlotHoldCommandResult(
     bool Success,
@@ -672,6 +700,9 @@ public sealed class ReleaseSlotHoldCommandHandler : IRequestHandler<ReleaseSlotH
         _notifier = notifier;
     }
 
+    private static string PlateKey(string plate) =>
+        new string(plate.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+
     public async Task<ReleaseSlotHoldCommandResult> Handle(ReleaseSlotHoldCommand request, CancellationToken cancellationToken)
     {
         var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
@@ -683,6 +714,14 @@ public sealed class ReleaseSlotHoldCommandHandler : IRequestHandler<ReleaseSlotH
         if (slot.Status == SlotStatus.Available)
         {
             return new ReleaseSlotHoldCommandResult(true, "Ô đỗ đã ở trạng thái trống.", null);
+        }
+
+        if (slot.Status == SlotStatus.Reserved &&
+            request.ExpectedPlate != null &&
+            !string.IsNullOrWhiteSpace(slot.CurrentPlateNumber) &&
+            PlateKey(slot.CurrentPlateNumber) != PlateKey(request.ExpectedPlate))
+        {
+            return new ReleaseSlotHoldCommandResult(false, "Ô đỗ đang được giữ cho lượt đặt khác.", null);
         }
 
         ParkingSlotDto? dto = null;

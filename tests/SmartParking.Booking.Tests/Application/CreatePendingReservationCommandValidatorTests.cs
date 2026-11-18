@@ -5,10 +5,10 @@ namespace SmartParking.Booking.Tests.Application;
 
 public class CreatePendingReservationCommandValidatorTests
 {
-    private readonly CreatePendingReservationCommandValidator _validator = new();
+    private readonly CreatePendingReservationCommandValidator _validator = new(new OwnsEveryPlate());
 
     [Fact]
-    public void Validate_WhenCommandIsValid_ShouldPass()
+    public async Task Validate_WhenCommandIsValid_ShouldPass()
     {
         var command = new CreatePendingReservationCommand(
             UserId: Guid.NewGuid(),
@@ -19,12 +19,12 @@ public class CreatePendingReservationCommandValidatorTests
             StartTime: DateTime.UtcNow.AddMinutes(5),
             EndTime: DateTime.UtcNow.AddHours(2));
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
         result.IsValid.Should().BeTrue();
     }
 
     [Fact]
-    public void Validate_WhenUserIdEmpty_ShouldFail()
+    public async Task Validate_WhenUserIdEmpty_ShouldFail()
     {
         var command = new CreatePendingReservationCommand(
             UserId: Guid.Empty,
@@ -35,13 +35,13 @@ public class CreatePendingReservationCommandValidatorTests
             StartTime: DateTime.UtcNow.AddMinutes(5),
             EndTime: DateTime.UtcNow.AddHours(2));
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(e => e.PropertyName == "UserId");
     }
 
     [Fact]
-    public void Validate_WhenEndTimeBeforeStartTime_ShouldFail()
+    public async Task Validate_WhenEndTimeBeforeStartTime_ShouldFail()
     {
         var command = new CreatePendingReservationCommand(
             UserId: Guid.NewGuid(),
@@ -52,8 +52,14 @@ public class CreatePendingReservationCommandValidatorTests
             StartTime: DateTime.UtcNow.AddHours(2),
             EndTime: DateTime.UtcNow.AddHours(1));
 
-        var result = _validator.Validate(command);
+        var result = await _validator.ValidateAsync(command);
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(e => e.PropertyName == "EndTime");
     }
+}
+
+/// <summary>Vehicle lookup that owns every plate, so validator tests isolate the rule under test.</summary>
+internal sealed class OwnsEveryPlate : SmartParking.Booking.Application.Interfaces.IVehicleOwnershipClient
+{
+    public Task<bool> IsPlateOwnedByAsync(Guid userId, string plateNumber, CancellationToken cancellationToken = default) => Task.FromResult(true);
 }

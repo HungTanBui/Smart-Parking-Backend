@@ -42,8 +42,23 @@ public class ConflictException : Exception, IAppError
         ErrorCode = errorCode;
     }
 
+    /// <summary>
+    /// Initializes a conflict that tells the client what it conflicts with (returned as the response's <c>data</c>).
+    /// </summary>
+    /// <param name="message">Error message.</param>
+    /// <param name="errorCode">Error code.</param>
+    /// <param name="data">Details of the existing item, e.g. the booking the user must cancel first.</param>
+    public ConflictException(string message, string errorCode, object? data) : base(message)
+    {
+        ErrorCode = errorCode;
+        Details = data;
+    }
+
+    /// <summary>What the request conflicts with, or null.</summary>
+    public object? Details { get; }
+
     /// <summary>Error kind mapping to HTTP status.</summary>
-    public ErrorKind Kind => ErrorKind.BadRequest;
+    public ErrorKind Kind => ErrorKind.Conflict;
 
     /// <summary>Machine-readable error code.</summary>
     public string ErrorCode { get; }
@@ -94,6 +109,31 @@ public class UnauthorizedException : Exception, IAppError
 
     /// <summary>Error kind mapping to HTTP status.</summary>
     public ErrorKind Kind => ErrorKind.Unauthorized;
+
+    /// <summary>Machine-readable error code.</summary>
+    public string ErrorCode { get; }
+
+    /// <summary>Field associated with error if any.</summary>
+    public string? ErrorField => null;
+}
+
+/// <summary>
+/// Thrown when the caller is signed in but may not act on this lot or reservation (403).
+/// </summary>
+public class ForbiddenException : Exception, IAppError
+{
+    /// <summary>
+    /// Initializes a new instance of <see cref="ForbiddenException"/>.
+    /// </summary>
+    /// <param name="message">Error message.</param>
+    /// <param name="errorCode">Error code.</param>
+    public ForbiddenException(string message, string errorCode = CommonErrorCodes.Forbidden) : base(message)
+    {
+        ErrorCode = errorCode;
+    }
+
+    /// <summary>Error kind mapping to HTTP status.</summary>
+    public ErrorKind Kind => ErrorKind.Forbidden;
 
     /// <summary>Machine-readable error code.</summary>
     public string ErrorCode { get; }

@@ -45,7 +45,9 @@ public class BookingServiceGateway : IBookingServiceGateway
                 Status: response.Status,
                 TotalAmount: response.TotalAmount,
                 IsHoldExpired: response.IsHoldExpired,
-                HoldExpiresAt: DateTime.TryParse(response.HoldExpiresAt, out var expires) ? expires : DateTime.MinValue);
+                HoldExpiresAt: DateTime.TryParse(response.HoldExpiresAt, out var expires) ? expires : DateTime.MinValue,
+                CancelledAt: DateTime.TryParse(response.CancelledAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var cancelled) ? cancelled : null,
+                CancellationRefundPercent: response.HasCancellationRefundPercent ? response.CancellationRefundPercent : null);
         }
         catch (Exception ex)
         {
@@ -55,7 +57,7 @@ public class BookingServiceGateway : IBookingServiceGateway
     }
 
     /// <inheritdoc/>
-    public async Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, CancellationToken cancellationToken = default)
+    public async Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, long amount, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -63,7 +65,9 @@ public class BookingServiceGateway : IBookingServiceGateway
                 new ConfirmBookingRequest
                 {
                     ReservationId = bookingId.ToString(),
-                    PaymentTransactionId = paymentTransactionId.ToString()
+                    PaymentTransactionId = paymentTransactionId.ToString(),
+                    Amount = amount,
+                    PaymentType = "BookingDeposit"
                 },
                 cancellationToken: cancellationToken);
 

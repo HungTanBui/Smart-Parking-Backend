@@ -1,3 +1,4 @@
+using MassTransit;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +20,15 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddPaymentApplication();
 builder.Services.AddPaymentPersistence(builder.Configuration);
-builder.Services.AddPaymentInfrastructure(builder.Configuration);
+builder.Services.AddPaymentInfrastructure(builder.Configuration, bus =>
+{
+    bus.AddEntityFrameworkOutbox<PaymentDbContext>(o =>
+    {
+        o.UseSqlServer();
+        o.UseBusOutbox();
+    });
+    bus.AddConfigureEndpointsCallback((context, _, endpoint) => endpoint.UseEntityFrameworkOutbox<PaymentDbContext>(context));
+});
 
 builder.Services.AddGrpc(options =>
 {

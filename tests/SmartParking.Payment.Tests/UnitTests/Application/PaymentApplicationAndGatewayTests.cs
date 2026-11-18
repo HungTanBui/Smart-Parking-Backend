@@ -147,14 +147,14 @@ public class PaymentApplicationAndGatewayTests
             .Returns(new AsyncUnaryCall<ConfirmBookingResponse>(
                 Task.FromResult(confirmResponse), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { }));
 
-        var confirmed = await gateway.ConfirmBookingAsync(bookingId, Guid.NewGuid());
+        var confirmed = await gateway.ConfirmBookingAsync(bookingId, Guid.NewGuid(), 90000);
         confirmed.Should().BeTrue();
 
         // 5. ConfirmBookingAsync - Exception
         clientMock.Setup(c => c.ConfirmBookingAsync(It.IsAny<ConfirmBookingRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Throws(new RpcException(new Status(StatusCode.Internal, "Error")));
 
-        var failedConfirm = await gateway.ConfirmBookingAsync(bookingId, Guid.NewGuid());
+        var failedConfirm = await gateway.ConfirmBookingAsync(bookingId, Guid.NewGuid(), 90000);
         failedConfirm.Should().BeFalse();
     }
 

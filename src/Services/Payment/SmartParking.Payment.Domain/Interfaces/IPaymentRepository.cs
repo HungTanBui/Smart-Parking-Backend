@@ -45,6 +45,24 @@ public interface IPaymentRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets completed transactions of one type for an order reference, oldest payment first.
+    /// </summary>
+    Task<IReadOnlyList<PaymentTransaction>> GetCompletedByOrderReferenceIdAsync(
+        string orderReferenceId,
+        PaymentType paymentType,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the pending cash refunds of one lot, oldest first.
+    /// </summary>
+    Task<IReadOnlyList<PaymentTransaction>> GetPendingCashRefundsByLotAsync(Guid lotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically moves a pending cash refund to Completed; false when someone else already paid it out.
+    /// </summary>
+    Task<bool> TryClaimCashRefundAsync(Guid cashRefundId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets all transactions in Pending status that were created prior to cutoffUtc.
     /// </summary>
     /// <param name="cutoffUtc">Cutoff timestamp.</param>

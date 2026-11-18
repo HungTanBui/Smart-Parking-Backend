@@ -10,6 +10,16 @@ public class ParkingSessionRepository : IParkingSessionRepository
 {
     private readonly SessionDbContext _context;
 
+    /// <inheritdoc />
+    public Task<bool> HasActiveSessionOnSlotAsync(Guid parkingLotId, string slotCode, CancellationToken cancellationToken = default)
+    {
+        var code = slotCode.Trim().ToUpperInvariant();
+        var isId = Guid.TryParse(code, out var slotId);
+        return _context.ParkingSessions.AsNoTracking().AnyAsync(x =>
+            x.ParkingLotId == parkingLotId && x.Status == ParkingSessionStatus.Active &&
+            (isId ? x.SlotId == slotId : x.SlotCode == code), cancellationToken);
+    }
+
     public ParkingSessionRepository(SessionDbContext context)
     {
         _context = context;
@@ -219,6 +229,15 @@ public class ParkingSessionRepository : IParkingSessionRepository
     {
         await _context.ParkingSessions.AddAsync(session, cancellationToken);
     }
+
+    /// <summary>
+    /// Tells whether a session is already linked to a booking.
+    /// </summary>
+    /// <param name="reservationId">Booking id.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>True when a session holds this booking id.</returns>
+    public Task<bool> ExistsByReservationIdAsync(Guid reservationId, CancellationToken cancellationToken = default) =>
+        _context.ParkingSessions.AnyAsync(x => x.ReservationId == reservationId, cancellationToken);
 
     /// <summary>
     /// Marks an existing parking session entity as updated in the database context.

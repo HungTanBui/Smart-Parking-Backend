@@ -4,6 +4,7 @@ using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 
@@ -27,6 +28,7 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<ConfirmReservationPaymentCommandHandler> _logger;
     private readonly INotificationSender _notifications;
+    private readonly IBookingEventPublisher _events;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ConfirmReservationPaymentCommandHandler"/>.
@@ -43,7 +45,8 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
         IPaymentStatusClient payments,
         IUnitOfWork unitOfWork,
         ILogger<ConfirmReservationPaymentCommandHandler> logger,
-        INotificationSender notifications)
+        INotificationSender notifications,
+        IBookingEventPublisher events)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -51,6 +54,7 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
         _unitOfWork = unitOfWork;
         _logger = logger;
         _notifications = notifications;
+        _events = events;
     }
 
     /// <summary>
@@ -84,7 +88,8 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
         {
             if (paidInFull)
             {
-                _logger.LogWarning("Reservation {ReservationId} was paid after its hold expired; refund needed", reservation.Id);
+                _logger.LogWarning("Reservation {ReservationId} was paid after its hold expired; refund requested", reservation.Id);
+                await RequestRefundAsync(reservation, "lượt giữ chỗ đã hết hạn trước khi nhận được tiền", cancellationToken);
                 throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_EXPIRED_PAID, ErrorCodes.CODE_RESERVATION_EXPIRED_PAID);
             }
             throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_NOT_PENDING, ErrorCodes.CODE_RESERVATION_NOT_PENDING);
@@ -105,14 +110,17 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
         if (reservation.HoldExpiresAt <= DateTime.UtcNow &&
             await _reservationRepository.HasOverlappingReservationAsync(reservation.SlotId, reservation.StartTime, reservation.EndTime, cancellationToken))
         {
-            _logger.LogWarning("Reservation {ReservationId} was paid after hold lapsed and slot is re-booked; refund needed", reservation.Id);
+            _logger.LogWarning("Reservation {ReservationId} was paid after hold lapsed and slot is re-booked; refund requested", reservation.Id);
+            await RequestRefundAsync(reservation, "ô đã được người khác đặt khi tiền về", cancellationToken);
             throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_EXPIRED_PAID, ErrorCodes.CODE_RESERVATION_EXPIRED_PAID);
         }
 
         reservation.MarkAsConfirmed();
         _reservationRepository.Update(reservation);
 
-        // Extend hold in Parking Service until EndTime
+        // Hold in Parking until EndTime only when the window is about to start; a later booking is held
+        // shortly before its start by HoldUpcomingReservations, so the slot stays usable until then (B-01).
+        if (reservation.StartTime <= DateTime.UtcNow.AddMinutes(15))
         await _parkingSlotGateway.HoldSlotAsync(
             reservation.SlotId,
             reservation.Id,
@@ -125,5 +133,12 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
         await _notifications.SendAsync(ReservationNotifications.Confirmed(reservation), cancellationToken);
 
         return ReservationDto.FromEntity(reservation);
+    }
+
+    // The API promises "we will refund you" (F4); the request leaves through the outbox, so it must be saved.
+    private async Task RequestRefundAsync(Reservation reservation, string reason, CancellationToken cancellationToken)
+    {
+        await _events.RequestRefundAsync(reservation.Id, 100, $"{reason} ({reservation.ReservationCode})", cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 }

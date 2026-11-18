@@ -20,6 +20,7 @@ public class PaymentCompletionService : IPaymentCompletionService
     private readonly ISender _sender;
     private readonly ILogger<PaymentCompletionService> _logger;
     private readonly IPaymentEventPublisher? _eventPublisher;
+    private readonly IBookingServiceGateway? _bookingGateway;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PaymentCompletionService"/> class.
@@ -30,7 +31,8 @@ public class PaymentCompletionService : IPaymentCompletionService
         IUnitOfWork unitOfWork,
         ISender sender,
         ILogger<PaymentCompletionService> logger,
-        IPaymentEventPublisher? eventPublisher = null)
+        IPaymentEventPublisher? eventPublisher = null,
+        IBookingServiceGateway? bookingGateway = null)
     {
         _paymentRepository = paymentRepository;
         _walletRepository = walletRepository;
@@ -38,6 +40,7 @@ public class PaymentCompletionService : IPaymentCompletionService
         _sender = sender;
         _logger = logger;
         _eventPublisher = eventPublisher;
+        _bookingGateway = bookingGateway;
     }
 
     /// <inheritdoc />
@@ -66,13 +69,14 @@ public class PaymentCompletionService : IPaymentCompletionService
             payDate: details.PayDate);
 
         _paymentRepository.Update(transaction);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        _logger.LogInformation(
-            "Payment {PaymentId} ({Reference}) completed. Amount: {Amount}",
-            transaction.Id, transaction.TransactionReference, transaction.Amount);
+        var refunded = transaction.PaymentType == PaymentType.BookingDeposit
+            && await RefundIfBookingNotPayableAsync(transaction, cancellationToken);
 
-        if (_eventPublisher != null)
+        // A top-up only credits the wallet: Booking confirms reservations from this event, so a top-up
+        // carrying a reservation id must never emit it (F1). Publishing before SaveChanges lets the
+        // EF outbox store the event in the same transaction as the payment.
+        if (_eventPublisher != null && transaction.PaymentType != PaymentType.WalletTopup && !refunded)
         {
             await _eventPublisher.PublishPaymentSucceededAsync(
                 new PaymentSucceededEvent(
@@ -87,7 +91,38 @@ public class PaymentCompletionService : IPaymentCompletionService
                 cancellationToken);
         }
 
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Payment {PaymentId} ({Reference}) completed. Amount: {Amount}",
+            transaction.Id, transaction.TransactionReference, transaction.Amount);
+
         await IssueReceiptAsync(transaction, details.PayerName, cancellationToken);
+        return true;
+    }
+
+    /// <summary>
+    /// The gateway can take the money after the booking was cancelled, expired or paid another way (F4, BUG-02, F3).
+    /// The Owner's rule is that such money goes back to the wallet immediately, exactly once.
+    /// </summary>
+    private async Task<bool> RefundIfBookingNotPayableAsync(PaymentTransaction transaction, CancellationToken cancellationToken)
+    {
+        if (_bookingGateway == null || !Guid.TryParse(transaction.OrderReferenceId, out var bookingId))
+        {
+            return false;
+        }
+
+        var booking = await _bookingGateway.GetBookingDetailsAsync(bookingId, cancellationToken);
+        if (booking == null || booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+        {
+            // Pending: Booking confirms from the event. Unknown: Booking rejects the event and requests the refund.
+            return false;
+        }
+
+        var reason = BookingDepositRefunds.HoldsDeposit(booking.Status)
+            ? $"lượt đặt {booking.Code} đã được thanh toán trước đó"
+            : $"lượt đặt {booking.Code} đã {(booking.Status.Equals("Expired", StringComparison.OrdinalIgnoreCase) ? "hết hạn" : "bị huỷ")} khi tiền về";
+        await BookingDepositRefunds.RefundAsync(_paymentRepository, _walletRepository, transaction, 100, reason, _logger, cancellationToken);
         return true;
     }
 

@@ -32,7 +32,7 @@ public class NotFoundException : Exception, IAppError
 /// </summary>
 public class ConflictException(string message, string errorCode = ErrorCodes.Conflict) : Exception(message), IAppError
 {
-    public ErrorKind Kind => ErrorKind.BadRequest;
+    public ErrorKind Kind => ErrorKind.Conflict;
     public string ErrorCode { get; } = errorCode;
     public string? ErrorField => null;
 }

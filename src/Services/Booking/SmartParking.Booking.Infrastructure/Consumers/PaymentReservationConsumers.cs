@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Interfaces;
 using MassTransit;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -15,19 +16,24 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
 {
     private readonly ISender _sender;
     private readonly ILogger<PaymentSucceededReservationConsumer> _logger;
+    private readonly IBookingEventPublisher _events;
 
     public PaymentSucceededReservationConsumer(
         ISender sender,
-        ILogger<PaymentSucceededReservationConsumer> logger)
+        ILogger<PaymentSucceededReservationConsumer> logger,
+        IBookingEventPublisher events)
     {
         _sender = sender;
         _logger = logger;
+        _events = events;
     }
 
     public async Task Consume(ConsumeContext<PaymentSucceededEvent> context)
     {
         var message = context.Message;
-        if (!Guid.TryParse(message.OrderReferenceId, out var reservationId))
+        // Only a booking deposit pays for a reservation; a top-up or session fee carrying a reservation id must not (F1).
+        if (!string.Equals(message.PaymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase)
+            || !Guid.TryParse(message.OrderReferenceId, out var reservationId))
         {
             return;
         }
@@ -45,10 +51,12 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
         }
         catch (BusinessRuleException ex)
         {
-            // Idempotent when already confirmed via synchronous gRPC or already expired
+            // The money arrived for a booking that is cancelled, expired, mispriced or already paid (BUG-02, F3, F4).
+            // Payment keeps the one deposit a confirmed booking owns and refunds the rest, so asking is always safe.
             _logger.LogInformation(
-                "Skipped PaymentSucceededEvent for reservation {ReservationId}: {Reason}",
-                reservationId, ex.Message);
+                "PaymentSucceededEvent {PaymentId} not applied to reservation {ReservationId}: {Reason}; refund requested",
+                message.PaymentId, reservationId, ex.Message);
+            await _events.RequestRefundAsync(reservationId, 100, "tiền về khi lượt đặt không còn chờ thanh toán", context.CancellationToken);
         }
     }
 }

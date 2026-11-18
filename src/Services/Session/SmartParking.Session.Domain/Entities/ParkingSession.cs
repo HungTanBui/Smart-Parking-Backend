@@ -56,6 +56,9 @@ public class ParkingSession
     public long TotalFeeVnd { get; private set; }
     public string? Notes { get; private set; }
 
+    // Booking this stay was prepaid under; unique when set, so one booking opens at most one session.
+    public Guid? ReservationId { get; private set; }
+
     public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
 
     private ParkingSession() { }
@@ -77,7 +80,8 @@ public class ParkingSession
         Guid? ownerUserId = null,
         Guid? checkInStaffId = null,
         string? checkInStaffName = null,
-        DateTime? entryTimeUtc = null)
+        DateTime? entryTimeUtc = null,
+        Guid? reservationId = null)
     {
         var formattedPlate = LicensePlateNormalizer.FormatDisplay(entryLicensePlate);
         var normalizedPlate = LicensePlateNormalizer.Normalize(entryLicensePlate);
@@ -121,7 +125,8 @@ public class ParkingSession
             OvernightStart = pricing.OvernightStart,
             OvernightEnd = pricing.OvernightEnd,
             DynamicMultiplier = pricing.DynamicMultiplier,
-            TotalFeeVnd = 0
+            TotalFeeVnd = 0,
+            ReservationId = reservationId == Guid.Empty ? null : reservationId
         };
     }
 

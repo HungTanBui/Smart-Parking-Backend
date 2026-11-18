@@ -11,12 +11,51 @@ using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
+using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
 
 namespace SmartParking.Parking.Tests.API;
 
 public class ParkingLotGrpcServiceTests
 {
+    /// <summary>The occupied slot supplies its lot even when the caller omitted a lot identifier.</summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task OccupySlot_WithoutLot_ReturnsActualSlotsLot()
+    {
+        var lotId = Guid.NewGuid();
+        var slot = ParkingSlot.Create(lotId, Guid.NewGuid(), Guid.NewGuid(), "A-01", 1, 0, 0, 0, 0);
+        _senderMock.Setup(x => x.Send(It.IsAny<PrepareOccupySlotQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrepareOccupySlotResult(true, null, slot.SlotCode, PricingTerms.Default, DynamicPricingDecision.Standard));
+        _senderMock.Setup(x => x.Send(It.IsAny<UpdateSlotStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ParkingSlotDto.From(slot));
+
+        var result = await _service.OccupySlot(new OccupySlotRequest
+        {
+            SlotCode = slot.SlotCode, LicensePlate = "51A-12345", SessionId = Guid.NewGuid().ToString()
+        }, new TestServerCallContext());
+
+        result.ParkingLotId.Should().Be(lotId.ToString());
+    }
+
+    /// <summary>Concurrent occupation reaches Session as an AlreadyExists RPC failure.</summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task OccupySlot_WhenOccupied_ReportsGrpcConflict()
+    {
+        var lot = ParkingLot.Create("LOT-01", "Lot", "Address", 100);
+        _lotRepoMock.Setup(x => x.GetByIdAsync(lot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(lot);
+        _senderMock.Setup(x => x.Send(It.IsAny<UpdateSlotStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SmartParking.Parking.Application.Common.Exceptions.ConflictException("occupied", "SLOT_OCCUPIED"));
+
+        var act = () => _service.OccupySlot(new OccupySlotRequest
+        {
+            ParkingLotId = lot.Id.ToString(), SlotCode = "A-01", LicensePlate = "51A-12345", SessionId = Guid.NewGuid().ToString()
+        }, new TestServerCallContext());
+
+        (await act.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.AlreadyExists);
+    }
+
     private readonly Mock<IParkingLotRepository> _lotRepoMock = new();
     private readonly Mock<IParkingSlotRepository> _slotRepoMock = new();
     private readonly Mock<ILotPricingRepository> _pricingRepoMock = new();

@@ -1,3 +1,4 @@
+using SmartParking.Payment.Application.Common.Services;
 using MediatR;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Models;
@@ -16,6 +17,8 @@ public class CreatePayosPaymentUrlHandler : IRequestHandler<CreatePayosPaymentUr
     private readonly IPaymentRepository _paymentRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPayosService _payosService;
+    private readonly IWalletRepository _walletRepository;
+    private readonly IBookingServiceGateway _bookingGateway;
 
     /// <summary>
     /// Initializes a new instance of CreatePayosPaymentUrlHandler.
@@ -26,11 +29,15 @@ public class CreatePayosPaymentUrlHandler : IRequestHandler<CreatePayosPaymentUr
     public CreatePayosPaymentUrlHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
-        IPayosService payosService)
+        IPayosService payosService,
+        IWalletRepository walletRepository,
+        IBookingServiceGateway bookingGateway)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _payosService = payosService;
+        _walletRepository = walletRepository;
+        _bookingGateway = bookingGateway;
     }
 
     /// <summary>
@@ -43,6 +50,9 @@ public class CreatePayosPaymentUrlHandler : IRequestHandler<CreatePayosPaymentUr
         CreatePayosPaymentUrlCommand request,
         CancellationToken cancellationToken)
     {
+        await PaymentLinkGuard.EnsurePayableAsync(_walletRepository, _bookingGateway, _paymentRepository,
+            request.PaymentType, request.OrderReferenceId, request.UserId, request.Amount, cancellationToken);
+
         // PayOS strictly requires a 64-bit positive integer (orderCode <= 9007199254740991).
         // 13-digit Unix ms + 2 random digits produces a 15-digit integer safely within limits.
         var orderCode = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 100 + Random.Shared.Next(10, 99);

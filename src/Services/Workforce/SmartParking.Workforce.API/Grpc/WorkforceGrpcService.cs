@@ -39,4 +39,21 @@ public sealed class WorkforceGrpcService : WorkforceGrpc.WorkforceGrpcBase
         var removed = await _sender.Send(new ReleaseStaffFromLotCommand(staffId, lotId), context.CancellationToken);
         return new ReleaseStaffFromLotResponse { RemovedShifts = removed };
     }
+
+    /// <summary>
+    /// Whether the staff member is on shift at the lot now (lots without a roster today allow everyone assigned).
+    /// </summary>
+    /// <param name="request">Staff and lot ids.</param>
+    /// <param name="context">The gRPC call context.</param>
+    /// <returns>Whether the staff member is on shift.</returns>
+    public override async Task<IsStaffOnShiftResponse> IsStaffOnShift(IsStaffOnShiftRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.StaffUserId, out var staffId) || !Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "staff_user_id and parking_lot_id must be GUIDs."));
+        }
+
+        var onShift = await _sender.Send(new IsStaffOnShiftQuery(staffId, lotId), context.CancellationToken);
+        return new IsStaffOnShiftResponse { OnShift = onShift };
+    }
 }

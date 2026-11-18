@@ -56,6 +56,12 @@ public class WalletTransactionConfiguration : IEntityTypeConfiguration<WalletTra
 
         builder.HasIndex(x => x.ReferenceId);
 
+        // A payment may be refunded to the wallet at most once, even if two refund paths race.
+        builder.HasIndex(x => new { x.ReferenceId, x.TransactionType })
+            .IsUnique()
+            .HasFilter("[TransactionType] = 'Refund' AND [ReferenceId] IS NOT NULL")
+            .HasDatabaseName("UX_WalletTransactions_Refund_Reference");
+
         builder.Property(x => x.BankName)
             .HasMaxLength(100);
 

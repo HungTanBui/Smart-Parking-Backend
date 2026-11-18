@@ -1,3 +1,4 @@
+using MassTransit;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Booking.API.BackgroundServices;
@@ -19,7 +20,15 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddBookingApplication();
 builder.Services.AddBookingPersistence(builder.Configuration);
-builder.Services.AddBookingInfrastructure(builder.Configuration);
+builder.Services.AddBookingInfrastructure(builder.Configuration, bus =>
+{
+    bus.AddEntityFrameworkOutbox<BookingDbContext>(o =>
+    {
+        o.UseSqlServer();
+        o.UseBusOutbox();
+    });
+    bus.AddConfigureEndpointsCallback((context, _, endpoint) => endpoint.UseEntityFrameworkOutbox<BookingDbContext>(context));
+});
 
 builder.Services.AddSingleton<InternalPortInterceptor>();
 builder.Services.AddGrpc(options =>

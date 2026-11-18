@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Features.Reservations.Commands.CompleteReservation;
 using Grpc.Core;
 using MediatR;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
@@ -63,7 +64,10 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             IsHoldExpired = entity.IsHoldExpired,
             HoldExpiresAt = entity.HoldExpiresAt.ToString("o"),
             StartTime = entity.StartTime.ToString("o"),
-            EndTime = entity.EndTime.ToString("o")
+            EndTime = entity.EndTime.ToString("o"),
+            CancelledAt = entity.CancelledAt?.ToString("o") ?? string.Empty,
+            CancellationRefundPercent = entity.CancellationRefundPercent ?? 0,
+            HasCancellationRefundPercent = entity.CancellationRefundPercent.HasValue
         };
     }
 
@@ -82,10 +86,17 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new ConfirmBookingResponse { Success = false, Message = "Mã đặt chỗ không hợp lệ." };
         }
 
+        // Only a booking deposit may confirm, and the handler compares the paid amount with the price (F5).
+        if (!string.IsNullOrEmpty(request.PaymentType)
+            && !string.Equals(request.PaymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ConfirmBookingResponse { Success = false, Message = "Loại thanh toán không dùng để xác nhận đặt chỗ." };
+        }
+
         try
         {
             await _sender.Send(
-                new ConfirmReservationCommand(reservationId),
+                new ConfirmReservationCommand(reservationId, request.Amount > 0 ? request.Amount : null),
                 context.CancellationToken);
 
             return new ConfirmBookingResponse
@@ -168,5 +179,32 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             context.CancellationToken);
 
         return new HasActiveBookingByPlateResponse { HasActiveBooking = hasActive };
+    }
+
+    /// <summary>
+    /// Marks a prepaid reservation used after the first check-out that consumed it (F2). Called by Session.
+    /// </summary>
+    /// <param name="request">Reservation and session ids.</param>
+    /// <param name="context">Server call context.</param>
+    /// <returns>Outcome response.</returns>
+    public override async Task<CompleteReservationResponse> CompleteReservation(
+        CompleteReservationRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ReservationId, out var reservationId))
+        {
+            return new CompleteReservationResponse { Success = false, Message = "Mã đặt chỗ không hợp lệ." };
+        }
+
+        try
+        {
+            await _sender.Send(new CompleteReservationCommand(reservationId), context.CancellationToken);
+            return new CompleteReservationResponse { Success = true, Message = "Đã hoàn tất lượt đặt chỗ." };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to complete reservation {ReservationId} for session {SessionId}", reservationId, request.SessionId);
+            return new CompleteReservationResponse { Success = false, Message = ex.Message };
+        }
     }
 }

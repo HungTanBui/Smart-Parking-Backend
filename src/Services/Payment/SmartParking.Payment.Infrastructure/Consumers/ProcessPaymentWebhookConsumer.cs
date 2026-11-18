@@ -52,25 +52,6 @@ public class ProcessPaymentWebhookConsumer : IConsumer<ProcessPaymentWebhookMess
 
             var result = await _sender.Send(new ProcessPayosWebhookCommand(payload), context.CancellationToken);
             _logger.LogInformation("PayOS webhook command executed: {Success} - {Message}", result.Success, result.Message);
-
-            if (payload.Data != null)
-            {
-                var transaction = await _paymentRepository.GetByReferenceAsync(payload.Data.OrderCode.ToString(), context.CancellationToken);
-                if (transaction != null && (transaction.Status == PaymentStatus.Success || transaction.Status == PaymentStatus.Completed))
-                {
-                    await context.Publish(new PaymentSucceededEvent(
-                        PaymentId: transaction.Id,
-                        TransactionReference: transaction.TransactionReference,
-                        OrderReferenceId: transaction.OrderReferenceId,
-                        UserId: transaction.UserId,
-                        Amount: transaction.Amount,
-                        PaymentMethod: transaction.PaymentMethod.ToString(),
-                        PaymentType: transaction.PaymentType.ToString(),
-                        PaidAtUtc: transaction.PayDate ?? DateTime.UtcNow), context.CancellationToken);
-
-                    _logger.LogInformation("Published PaymentSucceededEvent for OrderCode {OrderCode}", payload.Data.OrderCode);
-                }
-            }
         }
         else if (string.Equals(message.Gateway, "Vnpay", StringComparison.OrdinalIgnoreCase))
         {
@@ -87,25 +68,6 @@ public class ProcessPaymentWebhookConsumer : IConsumer<ProcessPaymentWebhookMess
 
             var result = await _sender.Send(new ProcessVnpayIpnCommand(queryParams), context.CancellationToken);
             _logger.LogInformation("VNPAY IPN command executed: {RspCode} - {Message}", result.RspCode, result.Message);
-
-            if (queryParams.TryGetValue("vnp_TxnRef", out var txnRef) && !string.IsNullOrWhiteSpace(txnRef))
-            {
-                var transaction = await _paymentRepository.GetByReferenceAsync(txnRef, context.CancellationToken);
-                if (transaction != null && (transaction.Status == PaymentStatus.Success || transaction.Status == PaymentStatus.Completed))
-                {
-                    await context.Publish(new PaymentSucceededEvent(
-                        PaymentId: transaction.Id,
-                        TransactionReference: transaction.TransactionReference,
-                        OrderReferenceId: transaction.OrderReferenceId,
-                        UserId: transaction.UserId,
-                        Amount: transaction.Amount,
-                        PaymentMethod: transaction.PaymentMethod.ToString(),
-                        PaymentType: transaction.PaymentType.ToString(),
-                        PaidAtUtc: transaction.PayDate ?? DateTime.UtcNow), context.CancellationToken);
-
-                    _logger.LogInformation("Published PaymentSucceededEvent for TxnRef {TxnRef}", txnRef);
-                }
-            }
         }
     }
 }

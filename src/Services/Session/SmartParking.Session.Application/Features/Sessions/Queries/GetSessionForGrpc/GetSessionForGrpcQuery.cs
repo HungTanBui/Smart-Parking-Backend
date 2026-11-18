@@ -70,3 +70,21 @@ public sealed class HasActiveSessionByPlateHandler : IRequestHandler<HasActiveSe
     }
 }
 
+/// <summary>Booking id linked to the plate's active session (null for a walk-in or no session).</summary>
+public sealed record GetActiveSessionReservationByPlateQuery(string PlateNumber) : IRequest<Guid?>;
+
+public sealed class GetActiveSessionReservationByPlateHandler(IParkingSessionRepository sessionRepository)
+    : IRequestHandler<GetActiveSessionReservationByPlateQuery, Guid?>
+{
+    public async Task<Guid?> Handle(GetActiveSessionReservationByPlateQuery request, CancellationToken cancellationToken)
+    {
+        var normalized = LicensePlateNormalizer.Normalize(request.PlateNumber);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return null;
+        }
+
+        var session = await sessionRepository.GetActiveByNormalizedPlateAsync(normalized, null, cancellationToken);
+        return session?.ReservationId;
+    }
+}

@@ -92,6 +92,9 @@ public interface IParkingSlotGateway
     /// <returns>True if release was successful or already released.</returns>
     Task<bool> ReleaseSlotHoldAsync(Guid slotId, Guid reservationId, CancellationToken cancellationToken = default);
 
+    /// <summary>Releases the hold only if it is still held for <paramref name="plateNumber"/> (never another booking's hold).</summary>
+    Task<bool> ReleaseSlotHoldForPlateAsync(Guid slotId, Guid reservationId, string plateNumber, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Retrieves the effective pricing policy terms for a parking lot.
     /// </summary>

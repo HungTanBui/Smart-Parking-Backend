@@ -66,6 +66,24 @@ public static class ReservationNotifications
         link: null,
         sendEmail: false);
 
+    /// <summary>The booked slot was still taken at hold time, so the booking moved to another slot.</summary>
+    public static NotificationMessage SlotChanged(Reservation r, string previousSlotCode) => Build(
+        r,
+        $"slot-changed:{r.SlotCode}",
+        "Ô đỗ của bạn đã được đổi",
+        $"Ô {Bold(previousSlotCode)} chưa trống nên đặt chỗ {Bold(r.ReservationCode)} được chuyển sang ô {Bold(r.SlotCode)} cùng bãi, giữ nguyên giờ và giá.",
+        ViewLink,
+        sendEmail: true);
+
+    /// <summary>No slot of the lot is free at hold time; staff resolve it at the gate.</summary>
+    public static NotificationMessage SlotUnavailable(Reservation r) => Build(
+        r,
+        "slot-unavailable",
+        "Ô đặt trước chưa sẵn sàng",
+        $"Ô {Bold(r.SlotCode)} của đặt chỗ {Bold(r.ReservationCode)} đang có xe và bãi chưa có ô khác trống. Khi đến, vui lòng báo nhân viên tại cổng để được xếp chỗ; bạn có thể huỷ trước giờ bắt đầu hơn 1 giờ để được hoàn 100%.",
+        ViewLink,
+        sendEmail: true);
+
     private static NotificationMessage Build(Reservation r, string eventName, string title, string body, string? link, bool sendEmail) =>
         new(r.UserId, Category, title, body, link, r.Id.ToString(), $"reservation:{r.Id}:{eventName}", sendEmail);
 

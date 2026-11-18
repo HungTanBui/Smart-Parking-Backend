@@ -1,3 +1,4 @@
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Booking.Domain.Entities;
 
@@ -40,5 +41,10 @@ public class BookingDbContext : DbContext
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(BookingDbContext).Assembly);
         base.OnModelCreating(modelBuilder);
+
+        // MassTransit EF outbox/inbox: refund requests leave with the state change they describe; redeliveries are skipped.
+        modelBuilder.AddInboxStateEntity();
+        modelBuilder.AddOutboxMessageEntity();
+        modelBuilder.AddOutboxStateEntity();
     }
 }
