@@ -56,10 +56,6 @@ public sealed class PayrollRepository(WorkforceDbContext db) : IPayrollRepositor
             : await db.SalaryProfiles.Include(x => x.PayGrade).Where(x => staffUserIds.Contains(x.StaffUserId)).ToListAsync(ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<SalaryProfile>> GetProfilesByCategoryAsync(PayGradeCategory category, CancellationToken ct = default) =>
-        await db.SalaryProfiles.Include(x => x.PayGrade).Where(x => x.PayGrade.Category == category).ToListAsync(ct);
-
-    /// <inheritdoc />
     public void Add(SalaryProfile profile) => db.SalaryProfiles.Add(profile);
 
     /// <inheritdoc />
@@ -90,18 +86,14 @@ public sealed class PayrollRepository(WorkforceDbContext db) : IPayrollRepositor
         db.PayrollPeriods.Include(x => x.Payslips).ThenInclude(x => x.Lines).AsSplitQuery().FirstOrDefaultAsync(x => x.Id == id, ct);
 
     /// <inheritdoc />
-    public Task<bool> PeriodExistsAsync(Guid? parkingLotId, int year, int month, CancellationToken ct = default) =>
+    public Task<bool> PeriodExistsAsync(Guid parkingLotId, int year, int month, CancellationToken ct = default) =>
         db.PayrollPeriods.AnyAsync(x => x.ParkingLotId == parkingLotId && x.Year == year && x.Month == month, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PayrollPeriod>> GetPeriodsAsync(Guid? parkingLotId, bool managersOnly, PayrollPeriodStatus? status, CancellationToken ct = default)
+    public async Task<IReadOnlyList<PayrollPeriod>> GetPeriodsAsync(Guid? parkingLotId, PayrollPeriodStatus? status, CancellationToken ct = default)
     {
         var query = db.PayrollPeriods.AsQueryable();
-        if (managersOnly)
-        {
-            query = query.Where(x => x.ParkingLotId == null);
-        }
-        else if (parkingLotId is { } lotId)
+        if (parkingLotId is { } lotId)
         {
             query = query.Where(x => x.ParkingLotId == lotId);
         }

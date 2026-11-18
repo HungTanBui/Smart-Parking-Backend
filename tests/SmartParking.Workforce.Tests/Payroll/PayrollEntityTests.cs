@@ -64,10 +64,10 @@ public class PayrollEntityTests
     }
 
     [Fact]
-    public void Defaults_HaveTwoRuleSets_EightGrades_AndBothYearsOfHolidays()
+    public void Defaults_HaveTwoRuleSets_FiveStaffGrades_AndBothYearsOfHolidays()
     {
         PayrollDefaults.RuleSets(Now).Select(r => r.EffectiveFrom).Should().Equal(new DateOnly(2026, 1, 1), new DateOnly(2026, 7, 1));
-        PayrollDefaults.Grades().Select(g => g.Code).Should().OnlyHaveUniqueItems().And.HaveCount(8);
+        PayrollDefaults.Grades().Select(g => g.Code).Should().OnlyHaveUniqueItems().And.Equal("STAFF-1", "STAFF-2", "STAFF-3", "LEAD-1", "LEAD-2");
         var holidays = PayrollDefaults.Holidays();
         holidays.Select(h => h.Date).Should().OnlyHaveUniqueItems();
         holidays.Count(h => h.Date.Year == 2026).Should().Be(12); // 11 days + the Giỗ Tổ make-up day
@@ -323,6 +323,7 @@ public class PayrollEntityTests
         slip.AdjustmentNote.Should().BeNull();
         slip.Lines.Select(l => l.SortOrder).Should().BeInAscendingOrder();
         slip.Adjustments.Should().Be(new PayrollAdjustment(0, 0, 0, null));
-        ((Action)(() => PayrollPeriod.Create(null, 2026, 13, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>();
+        ((Action)(() => PayrollPeriod.Create(Guid.NewGuid(), 2026, 13, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("month");
+        ((Action)(() => PayrollPeriod.Create(Guid.Empty, 2026, 12, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("parkingLotId");
     }
 }

@@ -9,8 +9,7 @@ using NotFoundException = SmartParking.Workforce.Application.Common.Models.Excep
 namespace SmartParking.Workforce.Application.Features.Payroll;
 
 /// <summary>
-/// Gathers a month of work and computes the payslips of a period. A lot period pays the lot's staff from the locked
-/// attendance; the managers' period (no lot) pays every manager grade for the full month (managers do not clock in).
+/// Gathers a month of work and computes the payslips of a lot's period: the lot's staff, from the locked attendance.
 /// </summary>
 /// <param name="payroll">Payroll storage.</param>
 /// <param name="requests">Overtime and leave.</param>
@@ -40,18 +39,14 @@ public sealed class PayrollRunner(
     {
         var rules = await payroll.GetRuleSetInForceAsync(period.LastDay, ct)
             ?? throw new NotFoundException(PayrollMessages.RuleSetNotFoundCode, null, PayrollMessages.RuleSetNotFound);
-        var setting = period.ParkingLotId is { } lotId
-            ? await payroll.GetLotSettingAsync(lotId, ct) ?? LotPayrollSetting.Default(lotId)
-            : null;
-        var restDay = setting?.WeeklyRestDay ?? DayOfWeek.Sunday;
-        var region = setting?.Region ?? 1;
+        var setting = await payroll.GetLotSettingAsync(period.ParkingLotId, ct) ?? LotPayrollSetting.Default(period.ParkingLotId);
+        var restDay = setting.WeeklyRestDay;
+        var region = setting.Region;
         var holidays = (await payroll.GetHolidaysAsync(period.FirstDay, period.LastDay, ct)).Select(h => h.Date).ToHashSet();
         var standardDays = PayrollCalculator.StandardDays(period.Year, period.Month, restDay);
         var paidHolidays = holidays.Count(d => d.DayOfWeek != restDay);
 
-        var work = period.ParkingLotId is { } lot
-            ? await LotWorkAsync(lot, period, restDay, holidays, standardDays, paidHolidays, ct)
-            : await ManagerWorkAsync(standardDays, paidHolidays, ct);
+        var work = await LotWorkAsync(period.ParkingLotId, period, restDay, holidays, standardDays, paidHolidays, ct);
 
         var profiles = (await payroll.GetProfilesAsync(work.Keys.ToList(), ct)).ToDictionary(p => p.StaffUserId);
         var names = (await directory.GetByIdsAsync(work.Keys.ToList(), ct)).Found;
@@ -160,17 +155,6 @@ public sealed class PayrollRunner(
 
         return result;
     }
-
-    /// <summary>
-    /// The managers' month: every day of the month counts as worked (managers do not clock in).
-    /// </summary>
-    /// <param name="standardDays">Working days of the month.</param>
-    /// <param name="paidHolidays">Holidays on working days.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The work by manager.</returns>
-    private async Task<Dictionary<Guid, PayrollWork>> ManagerWorkAsync(int standardDays, int paidHolidays, CancellationToken ct) =>
-        (await payroll.GetProfilesByCategoryAsync(PayGradeCategory.Manager, ct))
-        .ToDictionary(p => p.StaffUserId, _ => new PayrollWork(standardDays, standardDays - paidHolidays, paidHolidays, 0, 0, 0, []));
 
     /// <summary>
     /// Working days between two dates (weekly rest day and holidays excluded).

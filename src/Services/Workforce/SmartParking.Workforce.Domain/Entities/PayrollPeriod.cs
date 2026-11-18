@@ -3,8 +3,8 @@ using SmartParking.Workforce.Domain.Enums;
 namespace SmartParking.Workforce.Domain.Entities;
 
 /// <summary>
-/// One month of pay for one lot's staff (or, with no lot, for all lot managers). Moves Draft → Approved → Finalized →
-/// Paid; once approved it is never changed, mistakes are corrected in a later month.
+/// One month of pay for one lot's staff, run by the lot's manager. Moves Draft → Approved → Finalized → Paid;
+/// once approved it is never changed, mistakes are corrected in a later month.
 /// </summary>
 public class PayrollPeriod
 {
@@ -13,8 +13,8 @@ public class PayrollPeriod
     /// <summary>Gets the identifier.</summary>
     public Guid Id { get; private set; }
 
-    /// <summary>Gets the lot; null for the managers' period.</summary>
-    public Guid? ParkingLotId { get; private set; }
+    /// <summary>Gets the lot.</summary>
+    public Guid ParkingLotId { get; private set; }
 
     /// <summary>Gets the year.</summary>
     public int Year { get; private set; }
@@ -68,15 +68,20 @@ public class PayrollPeriod
     /// <summary>
     /// Creates a draft period.
     /// </summary>
-    /// <param name="parkingLotId">The lot; null for the managers' period.</param>
+    /// <param name="parkingLotId">The lot.</param>
     /// <param name="year">The year, 2000 to 2100.</param>
     /// <param name="month">The month, 1 to 12.</param>
-    /// <param name="by">Who creates it.</param>
+    /// <param name="by">Who creates it (the lot's manager).</param>
     /// <param name="at">When.</param>
     /// <returns>The draft period, without payslips yet.</returns>
-    /// <exception cref="ArgumentException">The month is invalid.</exception>
-    public static PayrollPeriod Create(Guid? parkingLotId, int year, int month, Guid by, DateTimeOffset at)
+    /// <exception cref="ArgumentException">The lot is missing or the month is invalid.</exception>
+    public static PayrollPeriod Create(Guid parkingLotId, int year, int month, Guid by, DateTimeOffset at)
     {
+        if (parkingLotId == Guid.Empty)
+        {
+            throw new ArgumentException("A payroll period belongs to a lot.", nameof(parkingLotId));
+        }
+
         if (year is < 2000 or > 2100 || month is < 1 or > 12)
         {
             throw new ArgumentException("Invalid payroll month.", nameof(month));
@@ -131,7 +136,7 @@ public class PayrollPeriod
     /// <summary>
     /// Approves the draft.
     /// </summary>
-    /// <param name="by">The admin.</param>
+    /// <param name="by">The lot's manager.</param>
     /// <param name="at">When.</param>
     public void Approve(Guid by, DateTimeOffset at)
     {
@@ -153,7 +158,7 @@ public class PayrollPeriod
     /// <summary>
     /// Finalizes the approved period: payslips become visible to the staff.
     /// </summary>
-    /// <param name="by">The admin.</param>
+    /// <param name="by">The lot's manager.</param>
     /// <param name="at">When.</param>
     public void Finalize(Guid by, DateTimeOffset at)
     {

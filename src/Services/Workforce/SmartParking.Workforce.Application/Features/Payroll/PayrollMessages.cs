@@ -7,7 +7,6 @@ public static class PayrollMessages
     public const string RuleSetExistsCode = "PAYROLL_RULES_EXIST";
     public const string GradeNotFoundCode = "PAY_GRADE_NOT_FOUND";
     public const string GradeCodeTakenCode = "PAY_GRADE_CODE_TAKEN";
-    public const string GradeNotAllowedCode = "PAY_GRADE_NOT_ALLOWED";
     public const string BelowMinimumWageCode = "PAY_BELOW_MINIMUM_WAGE";
     public const string HolidayExistsCode = "HOLIDAY_EXISTS";
     public const string HolidayNotFoundCode = "HOLIDAY_NOT_FOUND";
@@ -37,7 +36,6 @@ public static class PayrollMessages
     public const string RuleSetExists = "Đã có bộ tham số luật bắt đầu từ ngày này.";
     public const string GradeNotFound = "Không tìm thấy bậc lương.";
     public const string GradeCodeTaken = "Mã bậc lương đã tồn tại.";
-    public const string ManagerGradeNotAllowed = "Quản lý bãi không được gán bậc lương quản lý cho nhân viên; lương quản lý do Admin lập.";
     public const string BelowMinimumWage = "Mức lương thấp hơn lương tối thiểu vùng của bãi.";
     public const string HolidayExists = "Ngày này đã là ngày lễ.";
     public const string HolidayNotFound = "Không tìm thấy ngày lễ.";

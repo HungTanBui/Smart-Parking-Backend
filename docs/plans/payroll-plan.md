@@ -285,13 +285,13 @@ Parking (chấm công) ──gRPC──► Payroll ◄──gRPC── Identity 
 1. **Manager khóa kỳ công** (đã có).
 2. **Manager tạo kỳ lương** của bãi. Payroll gọi Parking lấy công đã khóa, rồi tính ra **bảng nháp**.
 3. Manager **xem, nhập thưởng hiệu suất, tạm ứng, khấu trừ** (có kiểm tra trần 30%), rồi bấm tính lại.
-4. **Admin (vai trò kế toán/HR) duyệt.** Sau khi duyệt, khóa sửa.
-5. **Chốt (Finalize).** Phiếu lương hiện cho nhân viên và gửi thông báo. Xuất:
+4. **Manager duyệt** bảng lương của bãi mình. Sau khi duyệt, khóa sửa (muốn sửa thì mở lại về nháp).
+5. **Manager chốt (Finalize).** Phiếu lương hiện cho nhân viên và gửi thông báo. Xuất:
    - **bảng lương** (Excel/CSV);
    - **file chuyển khoản** (CSV theo mẫu ngân hàng, demo);
    - **tổng hợp BH** (D02-TS ⚠ chỉ xuất số liệu);
    - **tổng hợp thuế** theo tháng/quý.
-6. **Đánh dấu đã trả** (ghi ngày trả). Sai sót phát hiện sau chốt thì tạo **điều chỉnh** ở kỳ sau, không sửa phiếu cũ.
+6. **Manager đánh dấu đã trả** (ghi ngày trả). Sai sót phát hiện sau chốt thì tạo **điều chỉnh** ở kỳ sau, không sửa phiếu cũ.
 7. **Cuối năm:** tổng hợp thu nhập, thuế đã khấu trừ, BH theo từng người, phục vụ quyết toán và chứng từ khấu trừ.
 
 ---
@@ -300,8 +300,11 @@ Parking (chấm công) ──gRPC──► Payroll ◄──gRPC── Identity 
 | Vai trò | Được làm |
 |---|---|
 | Staff | Xem và tải **phiếu lương của mình**; xem số dư phép; gửi đơn nghỉ và đơn OT |
-| Manager | Lập và tính lương **nhân viên bãi mình**; nhập thưởng hiệu suất, tạm ứng; duyệt OT và đơn nghỉ của bãi mình. **Không** xem hay sửa lương của chính mình và của Manager khác |
-| Admin (kế toán/HR) | Duyệt và chốt kỳ lương; lập lương **cho Manager**; cấu hình bậc lương, phụ cấp, thưởng, **tham số luật**; xem toàn bộ |
+| Manager | Tự vận hành lương **nhân viên bãi mình**: lập, tính, nhập thưởng hiệu suất, tạm ứng, khấu trừ; **duyệt, mở lại, chốt, đánh dấu đã trả**; duyệt OT, đơn nghỉ, đổi ca của bãi mình. Không thấy bãi khác |
+| Admin (quản trị hệ thống) | Cấu hình bậc lương, ngày lễ, **tham số luật**, vùng lương của bãi; **chỉ xem** bảng lương và phiếu lương của mọi bãi (và xuất CSV), không duyệt hay sửa |
+
+Quyết định 2026-11-18: mỗi bãi do quản lý bãi đó tự vận hành, admin chỉ quản lý hệ thống. Vì vậy hệ thống không còn
+lập lương cho Manager (bỏ bậc lương quản lý, hồ sơ lương và kỳ lương của Manager).
 
 Mọi lần xem phiếu lương của người khác đều ghi audit. Số tài khoản và MST chỉ hiện 4 số cuối.
 

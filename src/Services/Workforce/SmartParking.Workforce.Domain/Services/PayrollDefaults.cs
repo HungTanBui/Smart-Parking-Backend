@@ -25,7 +25,7 @@ public static class PayrollDefaults
     ];
 
     /// <summary>
-    /// A sample company pay scale (labour code art. 93): staff 3 levels, shift lead 2, manager 3 (region I salaries).
+    /// A sample pay scale for lot staff (labour code art. 93): staff 3 levels, shift lead 2 (region I salaries).
     /// </summary>
     /// <returns>The grades.</returns>
     public static IReadOnlyList<PayGrade> Grades() =>
@@ -34,10 +34,7 @@ public static class PayrollDefaults
         PayGrade.Create("STAFF-2", "Nhân viên bãi bậc 2", PayGradeCategory.Staff, 2, 6_800_000m, 0),
         PayGrade.Create("STAFF-3", "Nhân viên bãi bậc 3", PayGradeCategory.Staff, 3, 7_600_000m, 0),
         PayGrade.Create("LEAD-1", "Trưởng ca bậc 1", PayGradeCategory.ShiftLead, 1, 9_000_000m, 1_000_000m),
-        PayGrade.Create("LEAD-2", "Trưởng ca bậc 2", PayGradeCategory.ShiftLead, 2, 10_000_000m, 1_000_000m),
-        PayGrade.Create("MGR-1", "Quản lý bãi bậc 1", PayGradeCategory.Manager, 1, 15_000_000m, 3_000_000m),
-        PayGrade.Create("MGR-2", "Quản lý bãi bậc 2", PayGradeCategory.Manager, 2, 18_000_000m, 3_000_000m),
-        PayGrade.Create("MGR-3", "Quản lý bãi bậc 3", PayGradeCategory.Manager, 3, 22_000_000m, 3_000_000m)
+        PayGrade.Create("LEAD-2", "Trưởng ca bậc 2", PayGradeCategory.ShiftLead, 2, 10_000_000m, 1_000_000m)
     ];
 
     /// <summary>

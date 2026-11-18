@@ -68,12 +68,6 @@ public interface IPayrollRepository
     /// <returns>The profiles found.</returns>
     Task<IReadOnlyList<SalaryProfile>> GetProfilesAsync(IReadOnlyCollection<Guid> staffUserIds, CancellationToken ct = default);
 
-    /// <summary>Gets the salary profiles on a grade of a category, with their grades.</summary>
-    /// <param name="category">The job family.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The profiles.</returns>
-    Task<IReadOnlyList<SalaryProfile>> GetProfilesByCategoryAsync(PayGradeCategory category, CancellationToken ct = default);
-
     /// <summary>Adds a salary profile.</summary>
     /// <param name="profile">The profile.</param>
     void Add(SalaryProfile profile);
@@ -121,21 +115,20 @@ public interface IPayrollRepository
     /// <returns>The period, or null.</returns>
     Task<PayrollPeriod?> GetPeriodAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>Tells whether a lot (or, with null, the managers) already has a period for a month.</summary>
-    /// <param name="parkingLotId">The lot, or null for the managers.</param>
+    /// <summary>Tells whether a lot already has a period for a month.</summary>
+    /// <param name="parkingLotId">The lot.</param>
     /// <param name="year">The year.</param>
     /// <param name="month">The month.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>True when it has.</returns>
-    Task<bool> PeriodExistsAsync(Guid? parkingLotId, int year, int month, CancellationToken ct = default);
+    Task<bool> PeriodExistsAsync(Guid parkingLotId, int year, int month, CancellationToken ct = default);
 
     /// <summary>Lists periods without payslips, newest month first.</summary>
-    /// <param name="parkingLotId">Only this lot; all when null and <paramref name="managersOnly"/> is false.</param>
-    /// <param name="managersOnly">Only the managers' periods.</param>
+    /// <param name="parkingLotId">Only this lot; every lot when null (admin overview).</param>
     /// <param name="status">Only this state, if given.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The periods.</returns>
-    Task<IReadOnlyList<PayrollPeriod>> GetPeriodsAsync(Guid? parkingLotId, bool managersOnly, PayrollPeriodStatus? status, CancellationToken ct = default);
+    Task<IReadOnlyList<PayrollPeriod>> GetPeriodsAsync(Guid? parkingLotId, PayrollPeriodStatus? status, CancellationToken ct = default);
 
     /// <summary>Adds a period (with its payslips).</summary>
     /// <param name="period">The period.</param>

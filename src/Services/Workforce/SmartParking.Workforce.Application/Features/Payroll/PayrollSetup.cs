@@ -489,41 +489,14 @@ public sealed class GetLotStaffPayHandler(IPayrollRepository payroll, IParkingLo
     }
 }
 
-/// <summary>Lists the profiles on a manager grade (paid by the admin).</summary>
-public sealed record GetManagerProfilesQuery : IRequest<IReadOnlyList<SalaryProfileDto>>;
-
-/// <summary>Handles <see cref="GetManagerProfilesQuery"/>.</summary>
-/// <param name="payroll">Payroll storage.</param>
-/// <param name="directory">Names.</param>
-public sealed class GetManagerProfilesHandler(IPayrollRepository payroll, IStaffDirectory directory)
-    : IRequestHandler<GetManagerProfilesQuery, IReadOnlyList<SalaryProfileDto>>
-{
-    /// <summary>
-    /// Lists the managers' profiles by name.
-    /// </summary>
-    /// <param name="request">The query.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The profiles.</returns>
-    public async Task<IReadOnlyList<SalaryProfileDto>> Handle(GetManagerProfilesQuery request, CancellationToken cancellationToken)
-    {
-        var profiles = await payroll.GetProfilesByCategoryAsync(PayGradeCategory.Manager, cancellationToken);
-        var names = (await directory.GetByIdsAsync(profiles.Select(p => p.StaffUserId).ToList(), cancellationToken)).Found;
-        return profiles
-            .Select(p => SalaryProfileDto.From(p, names.TryGetValue(p.StaffUserId, out var n) ? n.FullName : null))
-            .OrderBy(x => x.FullName, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-    }
-}
-
 /// <summary>
-/// Sets a person's salary profile. With a lot, a manager sets it for staff on duty at their lot (not on a manager
-/// grade); without, an admin sets anyone's (managers included).
+/// The lot's manager sets the salary profile of a staff member on duty at the lot.
 /// </summary>
-/// <param name="LotId">The manager's lot; null for the admin.</param>
-/// <param name="StaffUserId">The person.</param>
+/// <param name="LotId">The manager's lot.</param>
+/// <param name="StaffUserId">The staff member.</param>
 /// <param name="Terms">The pay terms.</param>
-/// <param name="ByUserId">Who sets it.</param>
-public sealed record SaveSalaryProfileCommand(Guid? LotId, Guid StaffUserId, SalaryTerms Terms, Guid ByUserId) : IRequest<SalaryProfileDto>;
+/// <param name="ByUserId">The manager.</param>
+public sealed record SaveSalaryProfileCommand(Guid LotId, Guid StaffUserId, SalaryTerms Terms, Guid ByUserId) : IRequest<SalaryProfileDto>;
 
 /// <summary>Validates <see cref="SaveSalaryProfileCommand"/> with the same limits as the entity.</summary>
 public sealed class SaveSalaryProfileValidator : AbstractValidator<SaveSalaryProfileCommand>
@@ -561,12 +534,12 @@ public sealed class SaveSalaryProfileHandler(
     TimeProvider time) : IRequestHandler<SaveSalaryProfileCommand, SalaryProfileDto>
 {
     /// <summary>
-    /// Checks who may set it and the minimum wage, then creates or updates the profile.
+    /// Checks the person is on the lot and paid at least the lot's minimum wage, then creates or updates the profile.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The profile.</returns>
-    /// <exception cref="BusinessRuleException">Not on the manager's lot, a manager grade, or under the minimum wage.</exception>
+    /// <exception cref="BusinessRuleException">Not on the manager's lot, or under the minimum wage.</exception>
     /// <exception cref="NotFoundException">The grade does not exist or is inactive.</exception>
     public async Task<SalaryProfileDto> Handle(SaveSalaryProfileCommand request, CancellationToken cancellationToken)
     {
@@ -576,23 +549,13 @@ public sealed class SaveSalaryProfileHandler(
             throw new NotFoundException(PayrollMessages.GradeNotFoundCode, "payGradeId", PayrollMessages.GradeNotFound);
         }
 
-        // The admin's minimum check uses region I, the strictest; a manager's uses their lot's region
-        var region = 1;
-        if (request.LotId is { } lotId)
+        var onLot = (await lots.GetActiveAssignmentsByLotIdAsync(request.LotId, cancellationToken)).Any(a => a.StaffUserId == request.StaffUserId);
+        if (!onLot)
         {
-            var onLot = (await lots.GetActiveAssignmentsByLotIdAsync(lotId, cancellationToken)).Any(a => a.StaffUserId == request.StaffUserId);
-            if (!onLot)
-            {
-                throw new BusinessRuleException(PayrollMessages.StaffNotOnLot, PayrollMessages.StaffNotOnLotCode);
-            }
-
-            if (grade.Category == PayGradeCategory.Manager)
-            {
-                throw new BusinessRuleException(PayrollMessages.ManagerGradeNotAllowed, PayrollMessages.GradeNotAllowedCode);
-            }
-
-            region = (await payroll.GetLotSettingAsync(lotId, cancellationToken))?.Region ?? 1;
+            throw new BusinessRuleException(PayrollMessages.StaffNotOnLot, PayrollMessages.StaffNotOnLotCode);
         }
+
+        var region = (await payroll.GetLotSettingAsync(request.LotId, cancellationToken))?.Region ?? 1;
 
         var rules = await payroll.GetRuleSetInForceAsync(DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), cancellationToken)
             ?? throw new NotFoundException(PayrollMessages.RuleSetNotFoundCode, null, PayrollMessages.RuleSetNotFound);

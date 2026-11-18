@@ -11,7 +11,10 @@ using SmartParking.Workforce.Domain.Enums;
 
 namespace SmartParking.Workforce.API.Controllers;
 
-/// <summary>Admin (accounting/HR): statutory rules, pay scale, holidays, lot regions, managers' pay and the approval of every period.</summary>
+/// <summary>
+/// Admin runs the system, not the lots: statutory rules, pay scale, holidays and lot regions, plus a read-only view of
+/// every lot's payroll. Each lot's manager runs the lot's payroll (<see cref="ManagerPayrollController"/>).
+/// </summary>
 [ApiController]
 [Route("api/v1/admin/payroll")]
 [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
@@ -101,40 +104,14 @@ public sealed class AdminPayrollController : ApiControllerBase
     public async Task<IActionResult> SaveLotSetting(Guid lotId, [FromBody] SaveLotPayrollSettingRequest body, CancellationToken ct) =>
         Ok(ApiResponse<LotPayrollSettingDto>.Ok(await Sender.Send(new SaveLotPayrollSettingCommand(lotId, body.Region, body.WeeklyRestDay), ct)));
 
-    /// <summary>Lists the managers' salary profiles.</summary>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The profiles.</returns>
-    [HttpGet("profiles/managers")]
-    public async Task<IActionResult> GetManagerProfiles(CancellationToken ct) =>
-        Ok(ApiResponse<IReadOnlyList<SalaryProfileDto>>.Ok(await Sender.Send(new GetManagerProfilesQuery(), ct)));
-
-    /// <summary>Sets anyone's salary profile (managers included).</summary>
-    /// <param name="staffUserId">The person.</param>
-    /// <param name="body">The pay terms.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The profile.</returns>
-    [HttpPut("profiles/{staffUserId:guid}")]
-    public async Task<IActionResult> SaveProfile(Guid staffUserId, [FromBody] SaveSalaryProfileRequest body, CancellationToken ct) =>
-        Ok(ApiResponse<SalaryProfileDto>.Ok(await Sender.Send(new SaveSalaryProfileCommand(null, staffUserId, body.ToTerms(), GetUserId()), ct)));
-
-    /// <summary>Lists periods: all, one lot's, or the managers'.</summary>
+    /// <summary>Lists the periods of every lot, or of one lot (read only).</summary>
     /// <param name="lotId">Only this lot.</param>
-    /// <param name="managersOnly">Only the managers' periods.</param>
     /// <param name="status">Only this state.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The periods.</returns>
     [HttpGet("periods")]
-    public async Task<IActionResult> GetPeriods([FromQuery] Guid? lotId, [FromQuery] bool managersOnly, [FromQuery] PayrollPeriodStatus? status, CancellationToken ct) =>
-        Ok(ApiResponse<IReadOnlyList<PayrollPeriodSummaryDto>>.Ok(await Sender.Send(new GetPayrollPeriodsQuery(lotId, managersOnly, status), ct)));
-
-    /// <summary>Creates and computes the managers' payroll of a month.</summary>
-    /// <param name="body">The month.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The draft (201).</returns>
-    [HttpPost("periods/managers")]
-    public async Task<IActionResult> CreateManagerPeriod([FromBody] CreatePayrollPeriodRequest body, CancellationToken ct) =>
-        StatusCode(StatusCodes.Status201Created, ApiResponse<PayrollPeriodDto>.Ok(
-            await Sender.Send(new CreatePayrollPeriodCommand(null, body.Year, body.Month, GetUserId()), ct)));
+    public async Task<IActionResult> GetPeriods([FromQuery] Guid? lotId, [FromQuery] PayrollPeriodStatus? status, CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<PayrollPeriodSummaryDto>>.Ok(await Sender.Send(new GetPayrollPeriodsQuery(lotId, status), ct)));
 
     /// <summary>Gets a period with its table.</summary>
     /// <param name="id">The period.</param>
@@ -153,54 +130,6 @@ public sealed class AdminPayrollController : ApiControllerBase
     public async Task<IActionResult> GetPayslip(Guid id, Guid payslipId, CancellationToken ct) =>
         Ok(ApiResponse<PayslipDto>.Ok(await Sender.Send(new GetPeriodPayslipQuery(id, null, payslipId), ct)));
 
-    /// <summary>Recomputes a draft.</summary>
-    /// <param name="id">The period.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The period.</returns>
-    [HttpPost("periods/{id:guid}/recalculate")]
-    public async Task<IActionResult> Recalculate(Guid id, CancellationToken ct) =>
-        Ok(ApiResponse<PayrollPeriodDto>.Ok(await Sender.Send(new RecalculatePayrollPeriodCommand(id, null), ct)));
-
-    /// <summary>Sets the bonus, advance and deduction of a payslip of a draft.</summary>
-    /// <param name="id">The period.</param>
-    /// <param name="payslipId">The payslip.</param>
-    /// <param name="body">The adjustment.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The period.</returns>
-    [HttpPut("periods/{id:guid}/payslips/{payslipId:guid}/adjustments")]
-    public async Task<IActionResult> Adjust(Guid id, Guid payslipId, [FromBody] AdjustPayslipRequest body, CancellationToken ct) =>
-        Ok(ApiResponse<PayrollPeriodDto>.Ok(await Sender.Send(
-            new AdjustPayslipCommand(id, null, payslipId, body.Bonus, body.Advance, body.Deduction, body.Note), ct)));
-
-    /// <summary>Approves a draft (no more edits).</summary>
-    /// <param name="id">The period.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The period.</returns>
-    [HttpPost("periods/{id:guid}/approve")]
-    public Task<IActionResult> Approve(Guid id, CancellationToken ct) => Change(id, PayrollPeriodAction.Approve, null, ct);
-
-    /// <summary>Sends an approved period back to draft.</summary>
-    /// <param name="id">The period.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The period.</returns>
-    [HttpPost("periods/{id:guid}/reopen")]
-    public Task<IActionResult> Reopen(Guid id, CancellationToken ct) => Change(id, PayrollPeriodAction.Reopen, null, ct);
-
-    /// <summary>Finalizes an approved period: the staff see their payslips.</summary>
-    /// <param name="id">The period.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The period.</returns>
-    [HttpPost("periods/{id:guid}/finalize")]
-    public Task<IActionResult> Finalize(Guid id, CancellationToken ct) => Change(id, PayrollPeriodAction.Finalize, null, ct);
-
-    /// <summary>Records the payment of a finalized period.</summary>
-    /// <param name="id">The period.</param>
-    /// <param name="body">The payment date.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The period.</returns>
-    [HttpPost("periods/{id:guid}/mark-paid")]
-    public Task<IActionResult> MarkPaid(Guid id, [FromBody] MarkPayrollPaidRequest body, CancellationToken ct) => Change(id, PayrollPeriodAction.MarkPaid, body.PaidOn, ct);
-
     /// <summary>Downloads a period as CSV.</summary>
     /// <param name="id">The period.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -211,17 +140,6 @@ public sealed class AdminPayrollController : ApiControllerBase
         var file = await Sender.Send(new ExportPayrollPeriodQuery(id, null), ct);
         return File(file.Content, "text/csv; charset=utf-8", file.FileName);
     }
-
-    /// <summary>
-    /// Applies a workflow step.
-    /// </summary>
-    /// <param name="id">The period.</param>
-    /// <param name="action">The step.</param>
-    /// <param name="paidOn">Payment date.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The period.</returns>
-    private async Task<IActionResult> Change(Guid id, PayrollPeriodAction action, DateOnly? paidOn, CancellationToken ct) =>
-        Ok(ApiResponse<PayrollPeriodSummaryDto>.Ok(await Sender.Send(new ChangePayrollPeriodCommand(id, action, GetUserId(), paidOn), ct)));
 
     /// <summary>
     /// Builds the grade command.
@@ -279,7 +197,7 @@ public sealed class ManagerPayrollController : ApiControllerBase
     /// <returns>The periods.</returns>
     [HttpGet("periods")]
     public async Task<IActionResult> GetPeriods(Guid lotId, CancellationToken ct) =>
-        Ok(ApiResponse<IReadOnlyList<PayrollPeriodSummaryDto>>.Ok(await Sender.Send(new GetPayrollPeriodsQuery(lotId, false, null), ct)));
+        Ok(ApiResponse<IReadOnlyList<PayrollPeriodSummaryDto>>.Ok(await Sender.Send(new GetPayrollPeriodsQuery(lotId, null), ct)));
 
     /// <summary>Creates and computes the lot's payroll of a month (its attendance must be locked).</summary>
     /// <param name="lotId">The lot.</param>
@@ -343,6 +261,40 @@ public sealed class ManagerPayrollController : ApiControllerBase
         return File(file.Content, "text/csv; charset=utf-8", file.FileName);
     }
 
+    /// <summary>Approves a draft of the lot (no more edits).</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="id">The period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The period.</returns>
+    [HttpPost("periods/{id:guid}/approve")]
+    public Task<IActionResult> Approve(Guid lotId, Guid id, CancellationToken ct) => Change(lotId, id, PayrollPeriodAction.Approve, null, ct);
+
+    /// <summary>Sends an approved period of the lot back to draft.</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="id">The period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The period.</returns>
+    [HttpPost("periods/{id:guid}/reopen")]
+    public Task<IActionResult> Reopen(Guid lotId, Guid id, CancellationToken ct) => Change(lotId, id, PayrollPeriodAction.Reopen, null, ct);
+
+    /// <summary>Finalizes an approved period of the lot: the staff see their payslips.</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="id">The period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The period.</returns>
+    [HttpPost("periods/{id:guid}/finalize")]
+    public Task<IActionResult> Finalize(Guid lotId, Guid id, CancellationToken ct) => Change(lotId, id, PayrollPeriodAction.Finalize, null, ct);
+
+    /// <summary>Records the payment of a finalized period of the lot.</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="id">The period.</param>
+    /// <param name="body">The payment date.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The period.</returns>
+    [HttpPost("periods/{id:guid}/mark-paid")]
+    public Task<IActionResult> MarkPaid(Guid lotId, Guid id, [FromBody] MarkPayrollPaidRequest body, CancellationToken ct) =>
+        Change(lotId, id, PayrollPeriodAction.MarkPaid, body.PaidOn, ct);
+
     /// <summary>Lists the lot's overtime requests.</summary>
     /// <param name="lotId">The lot.</param>
     /// <param name="status">Only this state.</param>
@@ -399,6 +351,18 @@ public sealed class ManagerPayrollController : ApiControllerBase
     [HttpPost("swaps/{id:guid}/review")]
     public async Task<IActionResult> ReviewSwap(Guid lotId, Guid id, [FromBody] ReviewStaffRequest body, CancellationToken ct) =>
         Ok(ApiResponse<SwapDto>.Ok(await Sender.Send(new ReviewSwapCommand(lotId, id, body.Approve, GetUserId(), body.Note), ct)));
+
+    /// <summary>
+    /// Applies a workflow step to a period of the lot.
+    /// </summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="id">The period.</param>
+    /// <param name="action">The step.</param>
+    /// <param name="paidOn">Payment date.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The period.</returns>
+    private async Task<IActionResult> Change(Guid lotId, Guid id, PayrollPeriodAction action, DateOnly? paidOn, CancellationToken ct) =>
+        Ok(ApiResponse<PayrollPeriodSummaryDto>.Ok(await Sender.Send(new ChangePayrollPeriodCommand(id, lotId, action, GetUserId(), paidOn), ct)));
 }
 
 /// <summary>Staff: payslips, overtime, leave and shift swaps.</summary>

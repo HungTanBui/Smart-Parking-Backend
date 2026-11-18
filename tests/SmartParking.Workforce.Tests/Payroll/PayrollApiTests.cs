@@ -199,22 +199,26 @@ public class PayrollPeriodApiTests : PayrollApiTestBase
 
             (await GetAsync<List<SlipView>>("/api/v1/staff/payslips", staff)).Data.Should().BeEmpty(); // drafts stay hidden
 
-            var approved = await PostAsync<SummaryView>($"{AdminBase}/periods/{period.Period.Id}/approve", null, admin);
+            // The lot's manager runs the whole workflow; the admin only looks
+            var approved = await PostAsync<SummaryView>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/approve"), null, manager);
+            approved.Status.Should().Be(HttpStatusCode.OK, approved.Body);
             approved.Data!.Status.Should().Be("Approved");
             (await PutAsync<object>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/payslips/{newRowId}/adjustments"),
                 new { bonus = 0, advance = 0, deduction = 0 }, manager)).ErrorCode.Should().Be(PayrollMessages.PeriodStateCode);
             (await PostAsync<object>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/recalculate"), null, manager)).ErrorCode.Should().Be(PayrollMessages.PeriodStateCode);
-            (await PostAsync<SummaryView>($"{AdminBase}/periods/{period.Period.Id}/finalize", null, admin)).Data!.Status.Should().Be("Finalized");
+            (await PostAsync<SummaryView>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/reopen"), null, manager)).Data!.Status.Should().Be("Draft");
+            (await PostAsync<SummaryView>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/approve"), null, manager)).Data!.Status.Should().Be("Approved");
+            (await PostAsync<SummaryView>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/finalize"), null, manager)).Data!.Status.Should().Be("Finalized");
 
             var mine = await GetAsync<List<SlipView>>("/api/v1/staff/payslips", staff);
             mine.Data.Should().ContainSingle();
             mine.Data![0].Month.Should().Be(10);
             mine.Data[0].Lines.Should().Contain(l => l.Code == "BONUS" && l.Amount == 1_000_000);
 
-            var paid = await PostAsync<SummaryView>($"{AdminBase}/periods/{period.Period.Id}/mark-paid", new { paidOn = "2026-11-05" }, admin);
+            var paid = await PostAsync<SummaryView>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/mark-paid"), new { paidOn = "2026-11-05" }, manager);
             paid.Data!.Status.Should().Be("Paid");
             paid.Data.PaidOn.Should().Be("2026-11-05");
-            (await PostAsync<object>($"{AdminBase}/periods/{period.Period.Id}/reopen", null, admin)).ErrorCode.Should().Be(PayrollMessages.PeriodStateCode);
+            (await PostAsync<object>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/reopen"), null, manager)).ErrorCode.Should().Be(PayrollMessages.PeriodStateCode);
 
             var csv = await Client.SendAsync(new HttpRequestMessage(HttpMethod.Get, LotPayroll(lot.Id, $"periods/{period.Period.Id}/export.csv"))
             {
@@ -226,8 +230,37 @@ public class PayrollPeriodApiTests : PayrollApiTestBase
 
             var list = await GetAsync<List<SummaryView>>(LotPayroll(lot.Id, "periods"), manager);
             list.Data!.Select(p => p.Id).Should().Equal(period.Period.Id);
+
+            // Admin: read only, every lot
             (await GetAsync<List<SummaryView>>($"{AdminBase}/periods?lotId={lot.Id}&status=Paid", admin)).Data.Should().ContainSingle();
+            (await GetAsync<List<SummaryView>>($"{AdminBase}/periods", admin)).Data!.Should().Contain(p => p.Id == period.Period.Id && p.ParkingLotId == lot.Id);
+            (await GetAsync<PeriodView>($"{AdminBase}/periods/{period.Period.Id}", admin)).Data!.Payslips.Should().ContainSingle();
+            (await GetAsync<SlipView>($"{AdminBase}/periods/{period.Period.Id}/payslips/{newRowId}", admin)).Data!.Lines.Should().Contain(l => l.Code == "BASE");
+            var adminCsv = await Client.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"{AdminBase}/periods/{period.Period.Id}/export.csv")
+            {
+                Headers = { Authorization = new("Bearer", admin.Token) }
+            });
+            (await adminCsv.Content.ReadAsStringAsync()).Should().Contain("Nguyễn Văn Lương");
         });
+    }
+
+    [Fact]
+    public async Task Admin_CannotChangeALotsPayroll()
+    {
+        var admin = NewAdmin();
+        var id = Guid.NewGuid();
+
+        foreach (var step in new[] { "approve", "reopen", "finalize", "mark-paid", "recalculate" })
+        {
+            (await PostAsync<object>($"{AdminBase}/periods/{id}/{step}", new { paidOn = "2026-11-05" }, admin)).Status
+                .Should().Be(HttpStatusCode.NotFound, step);
+        }
+
+        // No route creates a period or sets a profile for the admin any more (405 where a GET shares the path)
+        (await PostAsync<object>($"{AdminBase}/periods/managers", new { year = 2026, month = 6 }, admin)).Status
+            .Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed);
+        (await PutAsync<object>($"{AdminBase}/profiles/{Guid.NewGuid()}", new { }, admin)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await GetAsync<object>($"{AdminBase}/profiles/managers", admin)).Status.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -249,49 +282,11 @@ public class PayrollPeriodApiTests : PayrollApiTestBase
             (await GetAsync<object>(LotPayroll(lot.Id, $"periods/{id}/payslips/{Guid.NewGuid()}"), manager)).ErrorCode.Should().Be(PayrollMessages.PayslipNotFoundCode);
             (await PutAsync<object>(LotPayroll(lot.Id, $"periods/{id}/payslips/{Guid.NewGuid()}/adjustments"),
                 new { bonus = 0, advance = 0, deduction = 0 }, manager)).ErrorCode.Should().Be(PayrollMessages.PayslipNotFoundCode);
-            (await PostAsync<object>($"{AdminBase}/periods/{id}/mark-paid", new { }, NewAdmin())).Status.Should().Be(HttpStatusCode.BadRequest); // needs a date
-        });
-    }
-
-    [Fact]
-    public async Task ManagersPayroll_ByTheAdmin_PaysTheFullMonth()
-    {
-        var admin = NewAdmin();
-        var managerId = Guid.NewGuid();
-        Factory.StaffDirectory.Add(managerId, "Quản Lý Bãi");
-
-        await InMidNovemberAsync(async () =>
-        {
-            var profile = await PutAsync<ProfileView>($"{AdminBase}/profiles/{managerId}", new
-            {
-                contractType = "FullTime", payGradeId = await GradeAsync("MGR-2"), hourlyRate = 0, responsibilityAllowance = 0,
-                mealAllowance = 0, dependents = 1, longTermContract = true, employmentStartDate = "2021-03-01"
-            }, admin);
-            profile.Status.Should().Be(HttpStatusCode.OK, profile.Body);
-            (await GetAsync<List<ProfileView>>($"{AdminBase}/profiles/managers", admin)).Data!.Should().Contain(p => p.StaffUserId == managerId);
-
-            var created = await PostAsync<PeriodView>($"{AdminBase}/periods/managers", new { year = 2026, month = 6 }, admin);
-
-            created.Status.Should().Be(HttpStatusCode.Created, created.Body);
-            var row = created.Data!.Payslips.Single(p => p.StaffUserId == managerId);
-            row.PaidDays.Should().Be(26); // June 2026: 30 days minus 4 Sundays
-            row.Gross.Should().Be(21_000_000);
-            row.Net.Should().Be(18_795_000); // the payroll plan's example
-            var id = created.Data.Period.Id;
-            (await GetAsync<PeriodView>($"{AdminBase}/periods/{id}", admin)).Data!.Period.ParkingLotId.Should().BeNull();
-            (await GetAsync<SlipView>($"{AdminBase}/periods/{id}/payslips/{row.Id}", admin)).Data!.Lines.Should().Contain(l => l.Code == "POSITION");
-            (await PostAsync<PeriodView>($"{AdminBase}/periods/{id}/recalculate", null, admin)).Status.Should().Be(HttpStatusCode.OK);
-            var slipId = (await GetAsync<PeriodView>($"{AdminBase}/periods/{id}", admin)).Data!.Payslips.Single(p => p.StaffUserId == managerId).Id;
-            (await PutAsync<PeriodView>($"{AdminBase}/periods/{id}/payslips/{slipId}/adjustments", new { bonus = 2_000_000, advance = 0, deduction = 0 }, admin))
-                .Data!.Payslips.Single(p => p.StaffUserId == managerId).Bonus.Should().Be(2_000_000);
-            (await PostAsync<object>($"{AdminBase}/periods/{id}/approve", null, admin)).Status.Should().Be(HttpStatusCode.OK);
-            (await PostAsync<object>($"{AdminBase}/periods/{id}/reopen", null, admin)).Status.Should().Be(HttpStatusCode.OK);
-            (await GetAsync<List<SummaryView>>($"{AdminBase}/periods?managersOnly=true&status=Draft", admin)).Data!.Should().Contain(p => p.Id == id);
-            var export = await Client.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"{AdminBase}/periods/{id}/export.csv")
-            {
-                Headers = { Authorization = new("Bearer", admin.Token) }
-            });
-            (await export.Content.ReadAsStringAsync()).Should().Contain("Quản Lý Bãi");
+            (await PostAsync<object>(LotPayroll(lot.Id, $"periods/{id}/mark-paid"), new { }, manager)).Status.Should().Be(HttpStatusCode.BadRequest); // needs a date
+            // Another lot's manager cannot move this period, even through their own lot
+            (await PostAsync<object>(LotPayroll(otherLot.Id, $"periods/{id}/approve"), null, otherManager)).ErrorCode.Should().Be(PayrollMessages.PeriodNotFoundCode);
+            (await PostAsync<object>(LotPayroll(lot.Id, $"periods/{id}/approve"), null, otherManager)).Status.Should().Be(HttpStatusCode.NotFound);
+            (await GetAsync<PeriodView>(LotPayroll(lot.Id, $"periods/{id}"), manager)).Data!.Period.Status.Should().Be("Draft");
         });
     }
 
@@ -430,14 +425,13 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     }
 
     [Fact]
-    public async Task ManagerProfiles_OnlyForTheLotsStaff_NotOnManagerGrades_AndNotUnderTheMinimumWage()
+    public async Task ManagerProfiles_OnlyForTheLotsStaff_AndNotUnderTheMinimumWage()
     {
         var (manager, lot, staff) = await LotWithStaffAsync("Trần Thị Hồ Sơ");
         var staff1 = await GradeAsync("STAFF-1");
         var url = LotPayroll(lot.Id, $"profiles/{staff.UserId}");
 
         var notOnLot = await PutAsync<object>(LotPayroll(lot.Id, $"profiles/{Guid.NewGuid()}"), Profile(staff1), manager);
-        var managerGrade = await PutAsync<object>(url, Profile(await GradeAsync("MGR-1")), manager);
         var unknownGrade = await PutAsync<object>(url, Profile(Guid.NewGuid()), manager);
         var tooLowHourly = await PutAsync<object>(url, Profile(staff1, "PartTime", 20_000), manager); // region I minimum is 25,500
         var hourlyOnMonthly = await PutAsync<object>(url, Profile(staff1, "FullTime", 30_000), manager);
@@ -449,7 +443,6 @@ public class PayrollSetupApiTests : PayrollApiTestBase
         var grades = await GetAsync<List<GradeView>>(LotPayroll(lot.Id, "grades"), manager);
 
         notOnLot.ErrorCode.Should().Be(PayrollMessages.StaffNotOnLotCode);
-        managerGrade.ErrorCode.Should().Be(PayrollMessages.GradeNotAllowedCode);
         unknownGrade.ErrorCode.Should().Be(PayrollMessages.GradeNotFoundCode);
         tooLowHourly.ErrorCode.Should().Be(PayrollMessages.BelowMinimumWageCode);
         hourlyOnMonthly.Status.Should().Be(HttpStatusCode.BadRequest);
@@ -475,15 +468,16 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     }
 
     [Fact]
-    public async Task AdminProfiles_UseRegionOne_AndRejectAGradeUnderIt()
+    public async Task ManagerProfiles_RejectAMonthlyGradeUnderTheLotsMinimumWage()
     {
         var admin = NewAdmin();
+        var (manager, lot, staff) = await LotWithStaffAsync();
         var low = await PostAsync<GradeView>($"{AdminBase}/grades",
             new { code = $"LOW-{Tag()}"[..12], title = "Dưới lương tối thiểu", category = "Staff", level = 1, monthlySalary = 4_000_000, positionAllowance = 0 }, admin);
 
-        var result = await PutAsync<object>($"{AdminBase}/profiles/{Guid.NewGuid()}", Profile(low.Data!.Id), admin);
+        var result = await PutAsync<object>(LotPayroll(lot.Id, $"profiles/{staff.UserId}"), Profile(low.Data!.Id), manager);
 
-        result.ErrorCode.Should().Be(PayrollMessages.BelowMinimumWageCode);
+        result.ErrorCode.Should().Be(PayrollMessages.BelowMinimumWageCode); // region I by default: 4,960,000
     }
 
     internal sealed record RuleView(Guid Id, Domain.Entities.PayrollRuleValues Values);

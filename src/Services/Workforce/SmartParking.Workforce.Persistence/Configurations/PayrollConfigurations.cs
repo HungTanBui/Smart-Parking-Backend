@@ -110,10 +110,8 @@ public class PayrollPeriodConfiguration : IEntityTypeConfiguration<PayrollPeriod
         builder.Ignore(x => x.FirstDay);
         builder.Ignore(x => x.LastDay);
         builder.Property(x => x.MissingProfiles).HasMaxLength(4000);
-        // One period per lot and month; the managers' period has no lot (filtered so NULLs stay unique too)
-        builder.HasIndex(x => new { x.ParkingLotId, x.Year, x.Month }).IsUnique().HasFilter("[ParkingLotId] IS NOT NULL");
-        builder.HasIndex(x => new { x.Year, x.Month }).IsUnique().HasFilter("[ParkingLotId] IS NULL")
-            .HasDatabaseName("UX_PayrollPeriods_Managers_Month");
+        // One period per lot and month
+        builder.HasIndex(x => new { x.ParkingLotId, x.Year, x.Month }).IsUnique();
         builder.HasMany(x => x.Payslips).WithOne().HasForeignKey(x => x.PayrollPeriodId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(x => x.Payslips).UsePropertyAccessMode(PropertyAccessMode.Field);
     }

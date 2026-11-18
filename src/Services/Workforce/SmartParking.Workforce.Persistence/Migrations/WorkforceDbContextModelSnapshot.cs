@@ -528,7 +528,7 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.Property<DateOnly?>("PaidOn")
                         .HasColumnType("date");
 
-                    b.Property<Guid?>("ParkingLotId")
+                    b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("RuleSetId")
@@ -545,14 +545,8 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Year", "Month")
-                        .IsUnique()
-                        .HasDatabaseName("UX_PayrollPeriods_Managers_Month")
-                        .HasFilter("[ParkingLotId] IS NULL");
-
                     b.HasIndex("ParkingLotId", "Year", "Month")
-                        .IsUnique()
-                        .HasFilter("[ParkingLotId] IS NOT NULL");
+                        .IsUnique();
 
                     b.ToTable("PayrollPeriods", (string)null);
                 });
