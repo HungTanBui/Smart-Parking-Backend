@@ -218,9 +218,11 @@ public static class DemoRequestsSeeder
 
         // Swaps exchange two shifts of the same day at different times, so the manager can approve them without
         // anyone ending up on two overlapping shifts: a1 → a0 waits for a0's answer, staff[2] ↔ staff[3] for the manager.
+        // Both shifts must still be ahead: early in the day the colleague's morning shift of that day has already started.
         (ShiftAssignment, ShiftAssignment)? Exchange(Guid requester, Guid colleague) =>
             near.Where(m => m.StaffUserId == requester && m.StartsAt > now.AddHours(6))
-                .Select(m => (m, near.FirstOrDefault(t => t.StaffUserId == colleague && t.WorkDate == m.WorkDate && t.StartsAt != m.StartsAt)))
+                .Select(m => (m, near.FirstOrDefault(t => t.StaffUserId == colleague && t.WorkDate == m.WorkDate
+                    && t.StartsAt != m.StartsAt && t.StartsAt > now.AddHours(6))))
                 .Where(x => x.Item2 != null)
                 .Select(x => ((ShiftAssignment, ShiftAssignment)?)(x.m, x.Item2!))
                 .FirstOrDefault();
