@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Grpc.Net.Client;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Infrastructure.Identity;
+using SmartParking.Parking.Infrastructure.Messaging.Mqtt;
 using SmartParking.Parking.Infrastructure.Notifications;
 using SmartParking.Shared.Grpc.Identity;
 using SmartParking.Shared.Grpc.Notification;
@@ -27,6 +28,11 @@ public static class DependencyInjection
 
         // Distributed Lock Service (US-4.2 Anti Double-Booking)
         services.AddSingleton<IDistributedLockService, Services.RedisDistributedLockService>();
+
+        services.Configure<MqttOptions>(configuration.GetSection(MqttOptions.SectionName));
+        services.AddSingleton<MqttSensorService>();
+        services.AddSingleton<IMqttSensorPublisher>(sp => sp.GetRequiredService<MqttSensorService>());
+        services.AddSingleton<IMqttSensorSubscriber>(sp => sp.GetRequiredService<MqttSensorService>());
 
         services.AddScoped<ILotStatusChangedNotifier, NoOpLotStatusChangedNotifier>();
 

@@ -59,4 +59,11 @@ public static class ParkingStructureMessages
     public const string FloorStatusRequired = "Vui lòng chọn trạng thái tầng.";
     public const string FloorStatusInvalid = "Trạng thái tầng phải là Open hoặc Maintenance.";
     public const string FloorStatusReasonTooLong = "Lý do tối đa 500 ký tự.";
+
+    // IoT Sensor & MQTT Simulation
+    public const string SensorSimulatedSuccess = "Giả lập tín hiệu cảm biến ô đỗ thành công.";
+    public const string SensorBatchSimulatedSuccess = "Giả lập hàng loạt tín hiệu cảm biến thành công.";
+    public const string SensorAutoSimConfiguredSuccess = "Cập nhật chế độ tự động giả lập cảm biến thành công.";
+    public const string SensorStatusRetrievedSuccess = "Lấy trạng thái kết nối cảm biến MQTT thành công.";
+    public const string AutoSimulationRequiresLotForManager = "Quản lý bãi xe phải chỉ định bãi đỗ cụ thể để bật hoặc tắt chế độ tự động giả lập.";
 }

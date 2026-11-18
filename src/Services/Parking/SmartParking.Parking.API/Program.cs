@@ -103,6 +103,8 @@ builder.Services.AddParkingInfrastructure(builder.Configuration);
 builder.Services.AddScoped<SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier, SignalRLotStatusChangedNotifier>();
 // Reservation expiration is now handled by SmartParking.Booking.API.
 builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.OccupancySurgeWorker>();
+builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.MqttSensorSubscriberWorker>();
+builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.SensorAutoSimulationWorker>();
 
 // CORS for Frontend & SignalR
 builder.Services.AddCors(options =>

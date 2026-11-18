@@ -33,10 +33,11 @@
     <PackageVersion Include="Grpc.Net.Client" Version="2.84.0" />
     <PackageVersion Include="Grpc.Tools" Version="2.84.0" />
 
-    <!-- Message Broker (MassTransit) -->
+    <!-- Message Broker (MassTransit & MQTT) -->
     <PackageVersion Include="MassTransit" Version="8.3.6" />
     <PackageVersion Include="MassTransit.RabbitMQ" Version="8.3.6" />
     <PackageVersion Include="MassTransit.EntityFrameworkCore" Version="8.3.6" />
+    <PackageVersion Include="MQTTnet" Version="4.3.7.1207" />
 
     <!-- Caching, Reverse Proxy & External Services -->
     <PackageVersion Include="Google.Apis.Auth" Version="1.77.0" />
