@@ -37,6 +37,8 @@ public sealed record SensorTelemetryPayload(
 /// <param name="MessagesProcessed">Total telemetry messages processed by the subscriber since startup.</param>
 /// <param name="LastMessageAtUtc">UTC timestamp of the last processed telemetry message.</param>
 /// <param name="LastError">Last broker connection error message, if any.</param>
+/// <param name="IsSubscribed">Whether the subscriber has an active topic subscription with the broker.</param>
+/// <param name="SubscribedTopicFilters">Active MQTT wildcard topic filters subscribed by the parking service.</param>
 public sealed record MqttSensorStatusDto(
     bool Enabled,
     bool IsConnected,
@@ -48,7 +50,72 @@ public sealed record MqttSensorStatusDto(
     string? AutoSimulationLotCode,
     long MessagesProcessed,
     DateTimeOffset? LastMessageAtUtc,
-    string? LastError);
+    string? LastError,
+    bool IsSubscribed = false,
+    IReadOnlyList<string>? SubscribedTopicFilters = null);
+
+/// <summary>
+/// Represents a single normalized telemetry event captured by the MQTT subscriber or telemetry ingestion API.
+/// </summary>
+/// <param name="EventId">Unique event identifier.</param>
+/// <param name="ReceivedAtUtc">UTC timestamp when the event was processed.</param>
+/// <param name="Source">Origin channel (<c>MQTT</c> or <c>API</c>).</param>
+/// <param name="Topic">MQTT topic associated with the telemetry event.</param>
+/// <param name="SensorId">Logical sensor identifier.</param>
+/// <param name="LotCode">Resolved parking lot code, if known.</param>
+/// <param name="LotId">Resolved parking lot ID, if known.</param>
+/// <param name="SlotCode">Normalized slot code.</param>
+/// <param name="Occupied">True when occupied ("Có xe"); false when available ("Trống").</param>
+/// <param name="OccupancyLabel">Localized display status ("Có xe", "Trống", or "Không xác định").</param>
+/// <param name="DistanceCm">Optional ultrasonic distance measurement in centimeters.</param>
+/// <param name="BatteryPercent">Optional battery percentage.</param>
+/// <param name="Applied">True when the slot database status changed.</param>
+/// <param name="Guarded">True when a consistency guard preserved the slot state.</param>
+/// <param name="Reason">Machine-readable processing outcome code.</param>
+public sealed record SensorTelemetryEventLogDto(
+    Guid EventId,
+    DateTimeOffset ReceivedAtUtc,
+    string Source,
+    string Topic,
+    string SensorId,
+    string? LotCode,
+    Guid? LotId,
+    string SlotCode,
+    bool Occupied,
+    string OccupancyLabel,
+    double? DistanceCm,
+    int? BatteryPercent,
+    bool Applied,
+    bool Guarded,
+    string Reason);
+
+/// <summary>
+/// Bounded thread-safe feed retaining the most recent IoT sensor telemetry events for operational diagnostics.
+/// </summary>
+public interface ISensorTelemetryFeed
+{
+    /// <summary>
+    /// Appends a processed or rejected telemetry event into the ring buffer.
+    /// </summary>
+    /// <param name="entry">Telemetry event entry.</param>
+    void Record(SensorTelemetryEventLogDto entry);
+
+    /// <summary>
+    /// Queries recent telemetry events filtered by caller scope and optional target lot.
+    /// </summary>
+    /// <param name="allowedLotIds">Optional allowed lot IDs (null for unbounded Admin access).</param>
+    /// <param name="allowedLotCodes">Optional allowed lot codes (null for unbounded Admin access).</param>
+    /// <param name="filterLotId">Optional explicit lot ID filter.</param>
+    /// <param name="filterLotCode">Optional explicit lot code filter.</param>
+    /// <param name="limit">Maximum items to return (clamped to 1..50).</param>
+    /// <returns>Newest telemetry entries matching the filter.</returns>
+    IReadOnlyList<SensorTelemetryEventLogDto> GetRecent(
+        IReadOnlySet<Guid>? allowedLotIds = null,
+        IReadOnlySet<string>? allowedLotCodes = null,
+        Guid? filterLotId = null,
+        string? filterLotCode = null,
+        int limit = 20);
+}
 
 /// <summary>
 /// Publishes simulated sensor telemetry messages to EMQX and exposes broker status controls.
@@ -104,6 +171,17 @@ public interface IMqttSensorSubscriber
     /// </summary>
     /// <returns>Reconnect delay in seconds.</returns>
     int GetReconnectDelaySeconds();
+
+    /// <summary>
+    /// Indicates whether the MQTT client currently holds an active topic subscription.
+    /// </summary>
+    bool IsSubscribed => false;
+
+    /// <summary>
+    /// Returns the configured ultrasonic distance threshold in centimeters below which a slot is inferred occupied.
+    /// </summary>
+    /// <returns>Distance threshold in centimeters.</returns>
+    double GetOccupancyDistanceThresholdCm() => 100.0;
 }
 
 /// <summary>
@@ -125,16 +203,29 @@ public static class SensorTopicHelper
     }
 
     /// <summary>
-    /// Extracts the lot code and slot code from a standard sensor telemetry topic.
+    /// Extracts the lot code and slot code from supported MQTT sensor topics.
     /// </summary>
     /// <param name="topic">Incoming MQTT topic path.</param>
     /// <param name="lotCode">Extracted lot code when matched.</param>
     /// <param name="slotCode">Extracted slot code when matched.</param>
-    /// <returns>True when the topic matches <c>smartparking/lots/{lotCode}/slots/{slotCode}/sensor</c>.</returns>
-    public static bool TryParseTopic(string? topic, out string lotCode, out string slotCode)
+    /// <returns>True when the topic matches a supported sensor topic pattern.</returns>
+    public static bool TryParseTopic(string? topic, out string lotCode, out string slotCode) =>
+        TryParseTopic(topic, out lotCode, out slotCode, out _);
+
+    /// <summary>
+    /// Extracts the lot code, slot code, and sensor ID from supported MQTT sensor topics:
+    /// <c>smartparking/lots/{lotCode}/slots/{slotCode}/sensor|status</c> or <c>smartparking/sensors/{sensorId}/status|sensor</c>.
+    /// </summary>
+    /// <param name="topic">Incoming MQTT topic path.</param>
+    /// <param name="lotCode">Extracted lot code when present.</param>
+    /// <param name="slotCode">Extracted or inferred slot code when present.</param>
+    /// <param name="sensorId">Extracted or synthesized logical sensor ID.</param>
+    /// <returns>True when the topic matches a supported pattern.</returns>
+    public static bool TryParseTopic(string? topic, out string lotCode, out string slotCode, out string sensorId)
     {
         lotCode = string.Empty;
         slotCode = string.Empty;
+        sensorId = string.Empty;
         if (string.IsNullOrWhiteSpace(topic))
         {
             return false;
@@ -145,10 +236,32 @@ public static class SensorTopicHelper
             parts[0].Equals("smartparking", StringComparison.OrdinalIgnoreCase) &&
             parts[1].Equals("lots", StringComparison.OrdinalIgnoreCase) &&
             parts[3].Equals("slots", StringComparison.OrdinalIgnoreCase) &&
-            parts[5].Equals("sensor", StringComparison.OrdinalIgnoreCase))
+            (parts[5].Equals("sensor", StringComparison.OrdinalIgnoreCase) ||
+             parts[5].Equals("status", StringComparison.OrdinalIgnoreCase)))
         {
-            lotCode = parts[2];
-            slotCode = parts[4].ToUpperInvariant();
+            lotCode = parts[2].Trim();
+            slotCode = parts[4].Trim().ToUpperInvariant();
+            sensorId = $"SNS-{slotCode}";
+            return !string.IsNullOrWhiteSpace(lotCode) && !string.IsNullOrWhiteSpace(slotCode);
+        }
+
+        if (parts.Length == 4 &&
+            parts[0].Equals("smartparking", StringComparison.OrdinalIgnoreCase) &&
+            parts[1].Equals("sensors", StringComparison.OrdinalIgnoreCase) &&
+            (parts[3].Equals("status", StringComparison.OrdinalIgnoreCase) ||
+             parts[3].Equals("sensor", StringComparison.OrdinalIgnoreCase)))
+        {
+            sensorId = parts[2].Trim();
+            if (string.IsNullOrWhiteSpace(sensorId))
+            {
+                return false;
+            }
+
+            if (sensorId.StartsWith("SNS-", StringComparison.OrdinalIgnoreCase) && sensorId.Length > 4)
+            {
+                slotCode = sensorId[4..].Trim().ToUpperInvariant();
+            }
+
             return true;
         }
 

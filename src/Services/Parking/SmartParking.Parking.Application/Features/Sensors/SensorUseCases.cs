@@ -152,13 +152,64 @@ internal static class SensorUseCaseHelpers
 
         return new LotSlotCounts(slots.Count, available, reserved, occupied, maintenance, unavailable);
     }
+
+    /// <summary>
+    /// Resolves both target parking lot and slot for operator simulation or ingestion APIs.
+    /// Rejects ambiguous lot-less slot codes with <see cref="ConflictException"/>.
+    /// </summary>
+    public static async Task<(ParkingLot Lot, ParkingSlot Slot)> ResolveLotAndSlotAsync(
+        IParkingLotRepository lotRepository,
+        IParkingSlotRepository slotRepository,
+        Guid? lotId,
+        string? lotCode,
+        string slotCode,
+        CancellationToken cancellationToken)
+    {
+        var hasExplicitLot = (lotId.HasValue && lotId.Value != Guid.Empty) || !string.IsNullOrWhiteSpace(lotCode);
+        if (hasExplicitLot)
+        {
+            var resolvedLot = await ResolveLotAsync(lotRepository, lotId, lotCode, allowDefaultFirstLot: false, cancellationToken)
+                ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+
+            var slotInLot = await slotRepository.GetByCodeInLotAsync(resolvedLot.Id, slotCode, cancellationToken)
+                ?? throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
+
+            return (resolvedLot, slotInLot);
+        }
+
+        var codeCount = await slotRepository.CountByCodeAsync(slotCode, cancellationToken);
+        if (codeCount == 0)
+        {
+            throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
+        }
+
+        if (codeCount > 1)
+        {
+            throw new ConflictException(string.Format(ParkingStructureMessages.SlotCodeAmbiguous, slotCode));
+        }
+
+        var singleSlot = await slotRepository.GetByCodeAsync(slotCode, cancellationToken)
+            ?? throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
+
+        var parentLot = await lotRepository.GetSummaryAsync(singleSlot.ParkingLotId, cancellationToken)
+            ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+
+        return (parentLot, singleSlot);
+    }
 }
 
 /// <summary>
 /// Processes an incoming IoT sensor telemetry reading while enforcing cross-service consistency guards.
 /// </summary>
 /// <param name="Payload">Normalized sensor telemetry payload.</param>
-public sealed record ProcessSensorTelemetryCommand(SensorTelemetryPayload Payload) : IRequest<SensorTelemetryProcessResult>;
+/// <param name="Source">Origin channel (<c>MQTT</c> or <c>API</c>).</param>
+/// <param name="Topic">Optional raw MQTT topic for diagnostics.</param>
+/// <param name="RecordTelemetryEvent">True to append the outcome to the telemetry ring buffer.</param>
+public sealed record ProcessSensorTelemetryCommand(
+    SensorTelemetryPayload Payload,
+    string Source = "MQTT",
+    string? Topic = null,
+    bool RecordTelemetryEvent = true) : IRequest<SensorTelemetryProcessResult>;
 
 /// <summary>
 /// Handles <see cref="ProcessSensorTelemetryCommand"/>.
@@ -170,6 +221,7 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
     private readonly ILotPricingRepository _pricingRepository;
     private readonly ISender _sender;
     private readonly ILotStatusChangedNotifier? _notifier;
+    private readonly ISensorTelemetryFeed? _telemetryFeed;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ProcessSensorTelemetryHandler> _logger;
 
@@ -183,6 +235,7 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
     /// <param name="timeProvider">Time provider for UTC clock checks.</param>
     /// <param name="logger">Logger instance.</param>
     /// <param name="notifier">Optional real-time SignalR notifier.</param>
+    /// <param name="telemetryFeed">Optional bounded in-memory telemetry feed.</param>
     public ProcessSensorTelemetryHandler(
         IParkingLotRepository lotRepository,
         IParkingSlotRepository slotRepository,
@@ -190,7 +243,8 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
         ISender sender,
         TimeProvider timeProvider,
         ILogger<ProcessSensorTelemetryHandler> logger,
-        ILotStatusChangedNotifier? notifier = null)
+        ILotStatusChangedNotifier? notifier = null,
+        ISensorTelemetryFeed? telemetryFeed = null)
     {
         _lotRepository = lotRepository;
         _slotRepository = slotRepository;
@@ -199,21 +253,25 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
         _timeProvider = timeProvider;
         _logger = logger;
         _notifier = notifier;
+        _telemetryFeed = telemetryFeed;
     }
 
     /// <summary>
     /// Validates cross-service guards, delegates slot transition to <see cref="UpdateSlotStatusCommand"/>,
-    /// refreshes dynamic surge pricing state, and broadcasts floor capacity updates.
+    /// refreshes dynamic surge pricing state, records telemetry diagnostics, and broadcasts floor capacity updates.
     /// </summary>
     /// <param name="request">Telemetry processing command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Outcome describing whether the update was applied, guarded, or deduplicated.</returns>
     public async Task<SensorTelemetryProcessResult> Handle(ProcessSensorTelemetryCommand request, CancellationToken cancellationToken)
     {
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var payload = request.Payload;
         if (string.IsNullOrWhiteSpace(payload.SlotCode))
         {
-            return new SensorTelemetryProcessResult(false, false, "INVALID_SLOT_CODE", null);
+            var invalidResult = new SensorTelemetryProcessResult(false, false, "INVALID_SLOT_CODE", null);
+            RecordFeedEntry(request, payload, null, null, nowUtc, invalidResult);
+            return invalidResult;
         }
 
         var slotCode = payload.SlotCode.Trim().ToUpperInvariant();
@@ -221,28 +279,33 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
         if (slot == null)
         {
             _logger.LogWarning("Ignoring sensor telemetry for unknown slot {SlotCode} (LotCode={LotCode}, LotId={LotId}).", slotCode, payload.LotCode, payload.LotId);
-            return new SensorTelemetryProcessResult(false, false, "SLOT_NOT_FOUND", null);
+            var notFoundResult = new SensorTelemetryProcessResult(false, false, "SLOT_NOT_FOUND", null);
+            RecordFeedEntry(request, payload, lot, null, nowUtc, notFoundResult);
+            return notFoundResult;
         }
 
         if (lot != null && !lot.IsActive)
         {
-            return new SensorTelemetryProcessResult(false, true, "LOT_INACTIVE", null);
+            var inactiveResult = new SensorTelemetryProcessResult(false, true, "LOT_INACTIVE", null);
+            RecordFeedEntry(request, payload, lot, slot, nowUtc, inactiveResult);
+            return inactiveResult;
         }
 
-        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var guardOutcome = EvaluateConsistencyGuards(slot, payload.Occupied, nowUtc);
         if (guardOutcome != null)
         {
             _logger.LogDebug(
                 "Sensor telemetry skipped for slot {SlotCode} in lot {LotId}: {Reason}",
                 slot.SlotCode, slot.ParkingLotId, guardOutcome.Reason);
+            RecordFeedEntry(request, payload, lot, slot, nowUtc, guardOutcome);
             return guardOutcome;
         }
 
         var targetStatus = payload.Occupied ? SlotStatus.Occupied : SlotStatus.Available;
         var sensorLabel = string.IsNullOrWhiteSpace(payload.SensorId) ? $"SNS-{slot.SlotCode}" : payload.SensorId.Trim();
+        var occupancyLabel = SensorTelemetryParser.ToOccupancyLabel(payload.Occupied);
         var distanceSuffix = payload.DistanceCm.HasValue ? $" (distance={payload.DistanceCm.Value:F1}cm)" : string.Empty;
-        var reason = $"IoT Sensor {sensorLabel}: occupied={payload.Occupied}{distanceSuffix}";
+        var reason = $"IoT Sensor {sensorLabel}: {occupancyLabel} (occupied={payload.Occupied}){distanceSuffix}";
 
         var updated = await _sender.Send(
             new UpdateSlotStatusCommand(
@@ -256,7 +319,47 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
 
         await SynchronizeLotCapacityAndPricingAsync(lot, slot, nowUtc, cancellationToken);
 
-        return new SensorTelemetryProcessResult(true, false, "APPLIED", updated);
+        var appliedResult = new SensorTelemetryProcessResult(true, false, "APPLIED", updated);
+        RecordFeedEntry(request, payload, lot, slot, nowUtc, appliedResult);
+        return appliedResult;
+    }
+
+    private void RecordFeedEntry(
+        ProcessSensorTelemetryCommand request,
+        SensorTelemetryPayload payload,
+        ParkingLot? lot,
+        ParkingSlot? slot,
+        DateTime nowUtc,
+        SensorTelemetryProcessResult result)
+    {
+        if (!request.RecordTelemetryEvent || _telemetryFeed == null)
+        {
+            return;
+        }
+
+        var resolvedSlotCode = slot?.SlotCode ?? payload.SlotCode.Trim().ToUpperInvariant();
+        var resolvedLotCode = lot?.Code ?? payload.LotCode;
+        var resolvedLotId = lot?.Id ?? slot?.ParkingLotId ?? payload.LotId;
+        var topic = string.IsNullOrWhiteSpace(request.Topic)
+            ? SensorUseCaseHelpers.BuildTopic(resolvedLotCode ?? "default", resolvedSlotCode)
+            : request.Topic.Trim();
+
+        _telemetryFeed.Record(new SensorTelemetryEventLogDto(
+            Guid.NewGuid(),
+            new DateTimeOffset(nowUtc, TimeSpan.Zero),
+            string.IsNullOrWhiteSpace(request.Source) ? "MQTT" : request.Source.Trim().ToUpperInvariant(),
+            topic,
+            string.IsNullOrWhiteSpace(payload.SensorId) ? $"SNS-{resolvedSlotCode}" : payload.SensorId.Trim(),
+            resolvedLotCode,
+            resolvedLotId,
+            resolvedSlotCode,
+            payload.Occupied,
+            SensorTelemetryParser.ToOccupancyLabel(payload.Occupied),
+            payload.DistanceCm,
+            payload.BatteryPercent,
+            result.Applied,
+            result.Guarded,
+            result.Reason));
     }
 
     private async Task<(ParkingLot? Lot, ParkingSlot? Slot)> ResolveTargetSlotAsync(
@@ -510,7 +613,13 @@ public sealed class SimulateSensorEventHandler : IRequestHandler<SimulateSensorE
         }
 
         var normalizedSlotCode = request.SlotCode.Trim().ToUpperInvariant();
-        var (lot, slot) = await ResolveLotAndSlotForSimulationAsync(request.LotId, request.LotCode, normalizedSlotCode, cancellationToken);
+        var (lot, slot) = await SensorUseCaseHelpers.ResolveLotAndSlotAsync(
+            _lotRepository,
+            _slotRepository,
+            request.LotId,
+            request.LotCode,
+            normalizedSlotCode,
+            cancellationToken);
 
         if (!await _lotAccess.CanOperateAsync(request.Caller, lot.Id, cancellationToken))
         {
@@ -530,7 +639,7 @@ public sealed class SimulateSensorEventHandler : IRequestHandler<SimulateSensorE
 
         var topic = SensorUseCaseHelpers.BuildTopic(lot.Code, slot.SlotCode);
         var published = await _publisher.PublishSensorTelemetryAsync(payload, cancellationToken);
-        var processResult = await _sender.Send(new ProcessSensorTelemetryCommand(payload), cancellationToken);
+        var processResult = await _sender.Send(new ProcessSensorTelemetryCommand(payload, "API", topic), cancellationToken);
 
         return new SensorSimulationResultDto(
             published,
@@ -541,43 +650,216 @@ public sealed class SimulateSensorEventHandler : IRequestHandler<SimulateSensorE
             payload,
             processResult.UpdatedSlot);
     }
+}
 
-    private async Task<(ParkingLot Lot, ParkingSlot Slot)> ResolveLotAndSlotForSimulationAsync(
-        Guid? lotId,
-        string? lotCode,
-        string slotCode,
+/// <summary>
+/// Queries recent IoT telemetry events processed by the MQTT subscriber or telemetry API, scoped by <see cref="LotAccess"/>.
+/// </summary>
+/// <param name="Caller">Authenticated caller context.</param>
+/// <param name="LotIdOrCode">Optional lot ID or code filter.</param>
+/// <param name="Limit">Maximum records to return (1..50, default 20).</param>
+public sealed record GetSensorTelemetryEventsQuery(
+    LotCaller Caller,
+    string? LotIdOrCode = null,
+    int Limit = 20) : IRequest<IReadOnlyList<SensorTelemetryEventLogDto>>;
+
+/// <summary>
+/// Handles <see cref="GetSensorTelemetryEventsQuery"/>.
+/// </summary>
+public sealed class GetSensorTelemetryEventsHandler
+    : IRequestHandler<GetSensorTelemetryEventsQuery, IReadOnlyList<SensorTelemetryEventLogDto>>
+{
+    private readonly ISensorTelemetryFeed _telemetryFeed;
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IStaffAssignmentRepository _assignments;
+    private readonly LotAccess _lotAccess;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="GetSensorTelemetryEventsHandler"/>.
+    /// </summary>
+    public GetSensorTelemetryEventsHandler(
+        ISensorTelemetryFeed telemetryFeed,
+        IParkingLotRepository lotRepository,
+        IStaffAssignmentRepository assignments,
+        LotAccess lotAccess)
+    {
+        _telemetryFeed = telemetryFeed;
+        _lotRepository = lotRepository;
+        _assignments = assignments;
+        _lotAccess = lotAccess;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SensorTelemetryEventLogDto>> Handle(
+        GetSensorTelemetryEventsQuery request,
         CancellationToken cancellationToken)
     {
-        var hasExplicitLot = (lotId.HasValue && lotId.Value != Guid.Empty) || !string.IsNullOrWhiteSpace(lotCode);
-        if (hasExplicitLot)
+        if (!string.IsNullOrWhiteSpace(request.LotIdOrCode))
         {
-            var resolvedLot = await SensorUseCaseHelpers.ResolveLotAsync(_lotRepository, lotId, lotCode, allowDefaultFirstLot: false, cancellationToken)
-                ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+            var lot = await SensorUseCaseHelpers.ResolveLotAsync(
+                _lotRepository,
+                null,
+                request.LotIdOrCode,
+                allowDefaultFirstLot: false,
+                cancellationToken) ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
 
-            var slotInLot = await _slotRepository.GetByCodeInLotAsync(resolvedLot.Id, slotCode, cancellationToken)
-                ?? throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
+            if (!await _lotAccess.CanOperateAsync(request.Caller, lot.Id, cancellationToken))
+            {
+                throw new ForbiddenException(ParkingLotMessages.Forbidden);
+            }
 
-            return (resolvedLot, slotInLot);
+            return _telemetryFeed.GetRecent(filterLotId: lot.Id, filterLotCode: lot.Code, limit: request.Limit);
         }
 
-        var codeCount = await _slotRepository.CountByCodeAsync(slotCode, cancellationToken);
-        if (codeCount == 0)
+        if (request.Caller.IsAdmin)
         {
-            throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
+            return _telemetryFeed.GetRecent(limit: request.Limit);
         }
 
-        if (codeCount > 1)
+        var allLots = await _lotRepository.GetAllAsync(cancellationToken);
+        var allowedLotIds = new HashSet<Guid>();
+        var allowedLotCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (request.Caller.IsManager)
         {
-            throw new ConflictException(string.Format(ParkingStructureMessages.SlotCodeAmbiguous, slotCode));
+            foreach (var lot in allLots.Where(l => l.IsActive && l.ManagerId == request.Caller.UserId))
+            {
+                allowedLotIds.Add(lot.Id);
+                allowedLotCodes.Add(lot.Code);
+            }
         }
 
-        var singleSlot = await _slotRepository.GetByCodeAsync(slotCode, cancellationToken)
-            ?? throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
+        if (request.Caller.IsStaff)
+        {
+            var activeAssignments = await _assignments.GetActiveAssignmentsByStaffIdAsync(request.Caller.UserId, cancellationToken);
+            var activeIds = activeAssignments.Select(a => a.ParkingLotId).ToHashSet();
+            foreach (var lot in allLots.Where(l => activeIds.Contains(l.Id)))
+            {
+                allowedLotIds.Add(lot.Id);
+                allowedLotCodes.Add(lot.Code);
+            }
+        }
 
-        var parentLot = await _lotRepository.GetSummaryAsync(singleSlot.ParkingLotId, cancellationToken)
-            ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+        if (allowedLotIds.Count == 0)
+        {
+            throw new ForbiddenException(ParkingLotMessages.Forbidden);
+        }
 
-        return (parentLot, singleSlot);
+        return _telemetryFeed.GetRecent(allowedLotIds, allowedLotCodes, limit: request.Limit);
+    }
+}
+
+/// <summary>
+/// Ingests an IoT telemetry payload supporting "Có xe"/"Trống", boolean, integer, or ultrasonic distance signals.
+/// </summary>
+public sealed record IngestSensorTelemetryCommand(
+    string? LotCode,
+    Guid? LotId,
+    string SlotCode,
+    string? SensorId,
+    bool? Occupied,
+    string? Status,
+    double? DistanceCm,
+    int? BatteryPercent,
+    bool PublishToBroker,
+    LotCaller Caller) : IRequest<SensorSimulationResultDto>;
+
+/// <summary>
+/// Handles <see cref="IngestSensorTelemetryCommand"/>.
+/// </summary>
+public sealed class IngestSensorTelemetryHandler
+    : IRequestHandler<IngestSensorTelemetryCommand, SensorSimulationResultDto>
+{
+    private readonly IParkingLotRepository _lotRepository;
+    private readonly IParkingSlotRepository _slotRepository;
+    private readonly LotAccess _lotAccess;
+    private readonly IMqttSensorPublisher _publisher;
+    private readonly ISender _sender;
+    private readonly TimeProvider _timeProvider;
+    private readonly IMqttSensorSubscriber? _subscriber;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="IngestSensorTelemetryHandler"/>.
+    /// </summary>
+    public IngestSensorTelemetryHandler(
+        IParkingLotRepository lotRepository,
+        IParkingSlotRepository slotRepository,
+        LotAccess lotAccess,
+        IMqttSensorPublisher publisher,
+        ISender sender,
+        TimeProvider timeProvider,
+        IMqttSensorSubscriber? subscriber = null)
+    {
+        _lotRepository = lotRepository;
+        _slotRepository = slotRepository;
+        _lotAccess = lotAccess;
+        _publisher = publisher;
+        _sender = sender;
+        _timeProvider = timeProvider;
+        _subscriber = subscriber;
+    }
+
+    /// <inheritdoc />
+    public async Task<SensorSimulationResultDto> Handle(IngestSensorTelemetryCommand request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.SlotCode))
+        {
+            throw new BusinessRuleException(ParkingStructureMessages.SlotIdsRequired);
+        }
+
+        var threshold = _subscriber?.GetOccupancyDistanceThresholdCm() ?? SensorTelemetryParser.DefaultOccupancyDistanceThresholdCm;
+        if (!SensorTelemetryParser.TryResolveSignal(
+                request.Occupied,
+                request.Status,
+                request.DistanceCm,
+                threshold,
+                out var resolvedOccupied,
+                out var failureReason))
+        {
+            throw new BusinessRuleException(
+                failureReason == "MISSING_SIGNAL"
+                    ? ParkingStructureMessages.SensorTelemetrySignalRequired
+                    : ParkingStructureMessages.SensorTelemetrySignalInvalid);
+        }
+
+        var normalizedSlotCode = request.SlotCode.Trim().ToUpperInvariant();
+        var (lot, slot) = await SensorUseCaseHelpers.ResolveLotAndSlotAsync(
+            _lotRepository,
+            _slotRepository,
+            request.LotId,
+            request.LotCode,
+            normalizedSlotCode,
+            cancellationToken);
+
+        if (!await _lotAccess.CanOperateAsync(request.Caller, lot.Id, cancellationToken))
+        {
+            throw new ForbiddenException(ParkingLotMessages.Forbidden);
+        }
+
+        var sensorId = string.IsNullOrWhiteSpace(request.SensorId) ? $"SNS-{slot.SlotCode}" : request.SensorId.Trim();
+        var payload = new SensorTelemetryPayload(
+            SensorId: sensorId,
+            LotCode: lot.Code,
+            LotId: lot.Id,
+            SlotCode: slot.SlotCode,
+            Occupied: resolvedOccupied,
+            DistanceCm: request.DistanceCm,
+            BatteryPercent: request.BatteryPercent,
+            PlateNumber: null,
+            Timestamp: _timeProvider.GetUtcNow());
+
+        var topic = SensorUseCaseHelpers.BuildTopic(lot.Code, slot.SlotCode);
+        var published = request.PublishToBroker && await _publisher.PublishSensorTelemetryAsync(payload, cancellationToken);
+        var processResult = await _sender.Send(new ProcessSensorTelemetryCommand(payload, "API", topic), cancellationToken);
+
+        return new SensorSimulationResultDto(
+            published,
+            processResult.Applied,
+            processResult.Guarded,
+            processResult.Reason,
+            topic,
+            payload,
+            processResult.UpdatedSlot);
     }
 }
 
@@ -684,7 +966,7 @@ public sealed class SimulateSensorBatchHandler : IRequestHandler<SimulateSensorB
 
             var topic = SensorUseCaseHelpers.BuildTopic(lot.Code, slot.SlotCode);
             var published = await _publisher.PublishSensorTelemetryAsync(payload, cancellationToken);
-            var processResult = await _sender.Send(new ProcessSensorTelemetryCommand(payload), cancellationToken);
+            var processResult = await _sender.Send(new ProcessSensorTelemetryCommand(payload, "API", topic), cancellationToken);
 
             results.Add(new SensorSimulationResultDto(
                 published,
@@ -861,8 +1143,9 @@ public sealed class RunAutoSimulationTickHandler : IRequestHandler<RunAutoSimula
             PlateNumber: null,
             Timestamp: _timeProvider.GetUtcNow());
 
+        var topic = SensorUseCaseHelpers.BuildTopic(lot.Code, chosen.SlotCode);
         await _publisher.PublishSensorTelemetryAsync(payload, cancellationToken);
-        await _sender.Send(new ProcessSensorTelemetryCommand(payload), cancellationToken);
+        await _sender.Send(new ProcessSensorTelemetryCommand(payload, "AUTO_SIM", topic), cancellationToken);
         return true;
     }
 }

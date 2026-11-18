@@ -46,6 +46,60 @@ public sealed class SensorsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Returns recent IoT sensor telemetry events received via MQTT or API, scoped to the caller's authorized lots.
+    /// </summary>
+    /// <param name="lotIdOrCode">Optional lot identifier or code filter.</param>
+    /// <param name="limit">Maximum number of recent events (1–50, default 20).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Newest sensor telemetry diagnostic entries.</returns>
+    [HttpGet("telemetry")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<SensorTelemetryEventLogDto>>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetTelemetryFeed(
+        [FromQuery] string? lotIdOrCode = null,
+        [FromQuery] int limit = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Sender.Send(
+            new GetSensorTelemetryEventsQuery(GetLotCaller(), lotIdOrCode, limit),
+            cancellationToken);
+
+        return Ok(ApiResponse<IReadOnlyList<SensorTelemetryEventLogDto>>.Ok(
+            result,
+            ParkingStructureMessages.SensorTelemetryEventsRetrievedSuccess));
+    }
+
+    /// <summary>
+    /// Ingests an IoT slot sensor telemetry reading ("Có xe" / "Trống", boolean, or ultrasonic distance) with per-lot role checks.
+    /// </summary>
+    /// <param name="request">Multi-format sensor telemetry payload.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Broker publish status and guarded slot transition result.</returns>
+    [HttpPost("telemetry")]
+    [ProducesResponseType(typeof(ApiResponse<SensorSimulationResultDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> IngestTelemetry(
+        [FromBody] IngestSensorTelemetryRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Sender.Send(
+            new IngestSensorTelemetryCommand(
+                request.LotCode,
+                request.LotId,
+                request.SlotCode,
+                request.SensorId,
+                request.Occupied,
+                request.Status,
+                request.DistanceCm,
+                request.BatteryPercent,
+                request.PublishToBroker,
+                GetLotCaller()),
+            cancellationToken);
+
+        return Ok(ApiResponse<SensorSimulationResultDto>.Ok(
+            result,
+            ParkingStructureMessages.SensorTelemetryIngestedSuccess));
+    }
+
+    /// <summary>
     /// Simulates a single slot sensor reading via EMQX while preserving Booking reservations and active Session plates.
     /// </summary>
     /// <param name="request">Target slot and occupancy payload.</param>

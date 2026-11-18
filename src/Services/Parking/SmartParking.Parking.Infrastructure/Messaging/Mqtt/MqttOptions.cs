@@ -29,6 +29,17 @@ public sealed class MqttOptions
     /// <summary>Wildcard MQTT topic filter subscribed to by the parking service.</summary>
     public string TopicFilter { get; set; } = "smartparking/lots/+/slots/+/sensor";
 
+    /// <summary>Additional wildcard MQTT topic filters subscribed alongside <see cref="TopicFilter"/>.</summary>
+    public string[] AdditionalTopicFilters { get; set; } =
+    [
+        "smartparking/lots/+/slots/+/status",
+        "smartparking/sensors/+/status",
+        "smartparking/sensors/+/sensor"
+    ];
+
+    /// <summary>Ultrasonic distance threshold (cm) below which readings without explicit status count as occupied.</summary>
+    public double OccupancyDistanceThresholdCm { get; set; } = 100.0;
+
     /// <summary>Delay in seconds between automatic reconnect attempts when EMQX is unavailable.</summary>
     public int ReconnectDelaySeconds { get; set; } = 5;
 

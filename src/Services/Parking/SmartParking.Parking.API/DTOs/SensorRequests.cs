@@ -46,3 +46,26 @@ public sealed record ConfigureAutoSimulationRequest(
     int? IntervalSeconds = null,
     string? LotCode = null,
     Guid? LotId = null);
+
+/// <summary>
+/// Request body for ingesting a multi-format IoT telemetry signal ("Có xe" / "Trống", boolean, or ultrasonic distance).
+/// </summary>
+/// <param name="SlotCode">Target slot code inside the parking lot (for example, G-A01).</param>
+/// <param name="LotCode">Optional parking lot code.</param>
+/// <param name="LotId">Optional parking lot ID.</param>
+/// <param name="SensorId">Optional physical sensor identifier.</param>
+/// <param name="Occupied">Optional explicit occupancy boolean.</param>
+/// <param name="Status">Optional semantic status ("Có xe", "Trống", "Occupied", "Available").</param>
+/// <param name="DistanceCm">Optional ultrasonic distance measurement in centimeters.</param>
+/// <param name="BatteryPercent">Optional battery percentage.</param>
+/// <param name="PublishToBroker">True to publish to EMQX when connected in addition to guarded processing.</param>
+public sealed record IngestSensorTelemetryRequest(
+    string SlotCode,
+    string? LotCode = null,
+    Guid? LotId = null,
+    string? SensorId = null,
+    bool? Occupied = null,
+    string? Status = null,
+    double? DistanceCm = null,
+    int? BatteryPercent = null,
+    bool PublishToBroker = true);

@@ -65,5 +65,9 @@ public static class ParkingStructureMessages
     public const string SensorBatchSimulatedSuccess = "Giả lập hàng loạt tín hiệu cảm biến thành công.";
     public const string SensorAutoSimConfiguredSuccess = "Cập nhật chế độ tự động giả lập cảm biến thành công.";
     public const string SensorStatusRetrievedSuccess = "Lấy trạng thái kết nối cảm biến MQTT thành công.";
+    public const string SensorTelemetryIngestedSuccess = "Tiếp nhận tín hiệu cảm biến ô đỗ thành công.";
+    public const string SensorTelemetryEventsRetrievedSuccess = "Lấy nhật ký tín hiệu cảm biến ô đỗ thành công.";
+    public const string SensorTelemetrySignalRequired = "Vui lòng cung cấp trạng thái cảm biến hợp lệ (occupied, status hoặc distanceCm).";
+    public const string SensorTelemetrySignalInvalid = "Tín hiệu cảm biến không hợp lệ. Chỉ chấp nhận \"Có xe\", \"Trống\", boolean hoặc khoảng cách distanceCm >= 0.";
     public const string AutoSimulationRequiresLotForManager = "Quản lý bãi xe phải chỉ định bãi đỗ cụ thể để bật hoặc tắt chế độ tự động giả lập.";
 }

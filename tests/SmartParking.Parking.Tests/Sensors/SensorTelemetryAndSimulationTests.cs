@@ -312,6 +312,182 @@ public sealed class SensorTelemetryUnitTests
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             handler.Handle(new ConfigureSensorAutoSimulationCommand(true, 10, null, null, managerCaller), CancellationToken.None));
     }
+
+    [Theory]
+    [InlineData("smartparking/lots/lot-01/slots/g-a01/status", """{"status":"Có xe","batteryPercent":91}""", "lot-01", "G-A01", "SNS-G-A01", true)]
+    [InlineData("smartparking/lots/lot-01/slots/g-a01/status", """{"status":"Trống"}""", "lot-01", "G-A01", "SNS-G-A01", false)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"status":"Co xe"}""", "lot-01", "G-A01", "SNS-G-A01", true)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"state":"CoXe"}""", "lot-01", "G-A01", "SNS-G-A01", true)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"status":"Occupied"}""", "lot-01", "G-A01", "SNS-G-A01", true)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"state":2}""", "lot-01", "G-A01", "SNS-G-A01", true)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"state":1}""", "lot-01", "G-A01", "SNS-G-A01", true)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"status":"Trong"}""", "lot-01", "G-A01", "SNS-G-A01", false)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"status":"Available"}""", "lot-01", "G-A01", "SNS-G-A01", false)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"state":"Empty"}""", "lot-01", "G-A01", "SNS-G-A01", false)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"state":0}""", "lot-01", "G-A01", "SNS-G-A01", false)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"isOccupied":1}""", "lot-01", "G-A01", "SNS-G-A01", true)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"isOccupied":0}""", "lot-01", "G-A01", "SNS-G-A01", false)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"occupied":"Có xe"}""", "lot-01", "G-A01", "SNS-G-A01", true)]
+    [InlineData("smartparking/lots/lot-01/slots/G-A01/sensor", """{"occupied":"Trống"}""", "lot-01", "G-A01", "SNS-G-A01", false)]
+    [InlineData("smartparking/sensors/SNS-G-A02/status", """{"lotCode":"lot-02","distanceCm":42.5}""", "lot-02", "G-A02", "SNS-G-A02", true)]
+    [InlineData("smartparking/sensors/SNS-G-A03/sensor", """{"distanceCm":140.0}""", null, "G-A03", "SNS-G-A03", false)]
+    [InlineData("smartparking/sensors/HW-RAW-99/status", """{"lotCode":"lot-03","slotCode":"g-b02","status":"Có xe"}""", "lot-03", "G-B02", "HW-RAW-99", true)]
+    public void ParseTelemetryMessage_ShouldSupportMultiFormatPayloadsAndTopics(
+        string topic,
+        string payloadJson,
+        string? expectedLotCode,
+        string expectedSlotCode,
+        string expectedSensorId,
+        bool expectedOccupied)
+    {
+        var parsed = MqttSensorSubscriberWorker.ParseTelemetryMessage(topic, payloadJson, 100.0);
+
+        parsed.Should().NotBeNull();
+        parsed!.LotCode.Should().Be(expectedLotCode);
+        parsed.SlotCode.Should().Be(expectedSlotCode);
+        parsed.SensorId.Should().Be(expectedSensorId);
+        parsed.Occupied.Should().Be(expectedOccupied);
+    }
+
+    [Fact]
+    public void ParseTelemetryMessage_ShouldRespectDistanceThreshold_AndRejectInvalidPayloads()
+    {
+        var emptyWithTightThreshold = MqttSensorSubscriberWorker.ParseTelemetryMessage(
+            "smartparking/lots/lot-01/slots/G-A01/status",
+            """{"distanceCm":42.5}""",
+            occupancyDistanceThresholdCm: 30.0);
+        emptyWithTightThreshold.Should().NotBeNull();
+        emptyWithTightThreshold!.Occupied.Should().BeFalse();
+
+        SensorTelemetryParser.TryParse("smartparking/lots/lot-01/slots/G-A01/status", """{"status":"Reserved"}""", 100.0, out _, out var reservedErr)
+            .Should().BeFalse();
+        reservedErr.Should().Be("UNSUPPORTED_SENSOR_STATUS");
+
+        SensorTelemetryParser.TryParse("smartparking/lots/lot-01/slots/G-A01/status", """{"distanceCm":-1}""", 100.0, out _, out var distErr)
+            .Should().BeFalse();
+        distErr.Should().Be("INVALID_DISTANCE_CM");
+
+        SensorTelemetryParser.TryParse("smartparking/sensors/RAW-99/status", """{"status":"Có xe"}""", 100.0, out _, out var missingSlotErr)
+            .Should().BeFalse();
+        missingSlotErr.Should().Be("MISSING_SLOT_CODE");
+    }
+
+    [Fact]
+    public void MqttSensorService_ShouldExposeIsSubscribed_SubscribedTopics_AndDistanceThreshold()
+    {
+        var options = Options.Create(new MqttOptions
+        {
+            Enabled = false,
+            Host = "emqx",
+            Port = 1883,
+            TopicFilter = "smartparking/lots/+/slots/+/sensor",
+            AdditionalTopicFilters = ["smartparking/lots/+/slots/+/status", "smartparking/sensors/+/status"],
+            OccupancyDistanceThresholdCm = 85.0
+        });
+
+        using var service = new MqttSensorService(options, NullLogger<MqttSensorService>.Instance);
+
+        service.IsSubscribed.Should().BeFalse();
+        service.GetOccupancyDistanceThresholdCm().Should().Be(85.0);
+
+        var status = service.GetStatus();
+        status.IsSubscribed.Should().BeFalse();
+        status.SubscribedTopicFilters.Should().Contain([
+            "smartparking/lots/+/slots/+/sensor",
+            "smartparking/lots/+/slots/+/status",
+            "smartparking/sensors/+/status"
+        ]);
+    }
+
+    [Fact]
+    public void InMemorySensorTelemetryFeed_ShouldRetain50NewestItems_AndFilterByAllowedLots()
+    {
+        var feed = new InMemorySensorTelemetryFeed();
+        var lotAId = Guid.NewGuid();
+        var lotBId = Guid.NewGuid();
+
+        for (var i = 1; i <= 60; i++)
+        {
+            var isA = i % 2 == 0;
+            feed.Record(new SensorTelemetryEventLogDto(
+                Guid.NewGuid(),
+                DateTimeOffset.UtcNow.AddSeconds(i),
+                "MQTT",
+                $"smartparking/lots/{(isA ? "LOT-A" : "LOT-B")}/slots/G-A01/sensor",
+                "SNS-G-A01",
+                isA ? "LOT-A" : "LOT-B",
+                isA ? lotAId : lotBId,
+                $"S-{i:D2}",
+                true,
+                "Có xe",
+                40.0,
+                95,
+                true,
+                false,
+                "APPLIED"));
+        }
+
+        var all = feed.GetRecent(limit: 50);
+        all.Should().HaveCount(50);
+        all[0].SlotCode.Should().Be("S-60");
+        all[^1].SlotCode.Should().Be("S-11");
+
+        var onlyLotA = feed.GetRecent(
+            allowedLotIds: new HashSet<Guid> { lotAId },
+            allowedLotCodes: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "LOT-A" },
+            limit: 50);
+        onlyLotA.Should().OnlyContain(e => e.LotId == lotAId);
+    }
+
+    [Fact]
+    public async Task MqttSensorSubscriberWorker_ShouldResubscribeWhenConnectedButNotSubscribed()
+    {
+        var subscriberMock = new Mock<IMqttSensorSubscriber>();
+        var publisherMock = new Mock<IMqttSensorPublisher>();
+        var scopeFactoryMock = new Mock<IServiceScopeFactory>();
+
+        var subscribed = false;
+        subscriberMock.Setup(s => s.GetReconnectDelaySeconds()).Returns(2);
+        subscriberMock.SetupGet(s => s.IsSubscribed).Returns(() => subscribed);
+        publisherMock.Setup(p => p.GetStatus()).Returns(() => new MqttSensorStatusDto(
+            true,
+            true,
+            "emqx",
+            1883,
+            "smartparking/lots/+/slots/+/sensor",
+            false,
+            10,
+            null,
+            0,
+            null,
+            null,
+            subscribed));
+
+        var ensureCalls = 0;
+        subscriberMock
+            .Setup(s => s.EnsureConnectedAndSubscribedAsync(
+                It.IsAny<Func<string, string, CancellationToken, Task>>(),
+                It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                ensureCalls++;
+                subscribed = true;
+            })
+            .ReturnsAsync(true);
+
+        using var worker = new MqttSensorSubscriberWorker(
+            subscriberMock.Object,
+            publisherMock.Object,
+            scopeFactoryMock.Object,
+            NullLogger<MqttSensorSubscriberWorker>.Instance);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+        await worker.StartAsync(cts.Token);
+        await Task.Delay(150);
+        await worker.StopAsync(CancellationToken.None);
+
+        ensureCalls.Should().BeGreaterThanOrEqualTo(1);
+    }
 }
 
 /// <summary>
@@ -587,5 +763,139 @@ public sealed class SensorApiConsistencyIntegrationTests : ParkingApiTestBase
         var sender = scope.ServiceProvider.GetRequiredService<ISender>();
         var tickResult = await sender.Send(new RunAutoSimulationTickCommand(lot.Code));
         tickResult.Should().BeTrue();
+    }
+
+    private sealed record TelemetryEventData(
+        Guid EventId,
+        DateTimeOffset ReceivedAtUtc,
+        string Source,
+        string Topic,
+        string SensorId,
+        string? LotCode,
+        Guid? LotId,
+        string SlotCode,
+        bool Occupied,
+        string OccupancyLabel,
+        double? DistanceCm,
+        int? BatteryPercent,
+        bool Applied,
+        bool Guarded,
+        string Reason);
+
+    [Fact]
+    public async Task TelemetryFeedAndIngestionApi_ShouldSupportVietnameseStatusAndEnforceCrossRoleLotAccess()
+    {
+        var manager1 = NewManager();
+        var manager2 = NewManager();
+        var staffOnDuty = CreateAssignedStaff(out _);
+        var staffOffDuty = CreateAssignedStaff(out _);
+        var customer = NewUser("Customer");
+        var admin = NewAdmin();
+
+        var (lot1, _, slots1) = await CreateLotWithSlotsAsync(manager1, count: 2);
+        var (lot2, _, slots2) = await CreateLotWithSlotsAsync(manager2, count: 2);
+
+        (await PostAsync<object>($"{ManagerBase}/{lot1.Id}/staff", new { staffUserId = staffOnDuty.UserId }, manager1))
+            .Status.Should().Be(HttpStatusCode.Created);
+
+        // Staff on duty sends "Có xe" to lot1[0]
+        var occResp = await PostAsync<SimulationResultData>(
+            "/api/v1/sensors/telemetry",
+            new { lotCode = lot1.Code, slotCode = slots1[0].SlotCode, status = "Có xe", batteryPercent = 93 },
+            staffOnDuty);
+        occResp.Status.Should().Be(HttpStatusCode.OK, occResp.Body);
+        occResp.Data!.Applied.Should().BeTrue();
+
+        // Admin sends ultrasonic distanceCm < 100 to lot1[1] -> Occupied
+        var distResp = await PostAsync<SimulationResultData>(
+            "/api/v1/sensors/telemetry",
+            new { lotCode = lot1.Code, slotCode = slots1[1].SlotCode, distanceCm = 45.0 },
+            admin);
+        distResp.Status.Should().Be(HttpStatusCode.OK, distResp.Body);
+        distResp.Data!.Applied.Should().BeTrue();
+
+        // Manager1 sends "Trống" to release lot1[0]
+        var freeResp = await PostAsync<SimulationResultData>(
+            "/api/v1/sensors/telemetry",
+            new { lotCode = lot1.Code, slotCode = slots1[0].SlotCode, status = "Trống" },
+            manager1);
+        freeResp.Status.Should().Be(HttpStatusCode.OK, freeResp.Body);
+        freeResp.Data!.Applied.Should().BeTrue();
+
+        // Manager2 ingests on lot2[0]
+        var lot2Resp = await PostAsync<SimulationResultData>(
+            "/api/v1/sensors/telemetry",
+            new { lotCode = lot2.Code, slotCode = slots2[0].SlotCode, status = "Có xe" },
+            manager2);
+        lot2Resp.Status.Should().Be(HttpStatusCode.OK, lot2Resp.Body);
+
+        // Unsupported status triggers 400 Bad Request
+        (await PostAsync<object>(
+            "/api/v1/sensors/telemetry",
+            new { lotCode = lot1.Code, slotCode = slots1[0].SlotCode, status = "Reserved" },
+            admin)).Status.Should().Be(HttpStatusCode.BadRequest);
+
+        // MQTT rejected payload gets logged cleanly into Telemetry Feed without throwing
+        var subscriber = Factory.Services.GetRequiredService<IMqttSensorSubscriber>();
+        var publisher = Factory.Services.GetRequiredService<IMqttSensorPublisher>();
+        var scopeFactory = Factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var logger = Factory.Services.GetRequiredService<ILogger<MqttSensorSubscriberWorker>>();
+        using var worker = new MqttSensorSubscriberWorker(subscriber, publisher, scopeFactory, logger);
+        await worker.ProcessIncomingMessageAsync(
+            $"smartparking/lots/{lot1.Code}/slots/{slots1[0].SlotCode}/status",
+            """{"status":"Maintenance"}""",
+            CancellationToken.None);
+
+        // Cross-role GET /api/v1/sensors/telemetry visibility
+        var adminFeed = await GetAsync<List<TelemetryEventData>>("/api/v1/sensors/telemetry?limit=50", admin);
+        adminFeed.Status.Should().Be(HttpStatusCode.OK, adminFeed.Body);
+        adminFeed.Data!.Should().Contain(e => e.LotCode == lot1.Code && e.OccupancyLabel == "Có xe" && e.Applied);
+        adminFeed.Data.Should().Contain(e => e.LotCode == lot1.Code && e.OccupancyLabel == "Trống" && e.Applied);
+        adminFeed.Data.Should().Contain(e => e.LotCode == lot1.Code && e.Reason == "UNSUPPORTED_SENSOR_STATUS");
+        adminFeed.Data.Should().Contain(e => e.LotCode == lot2.Code);
+
+        // Manager1 unscoped feed must only include lot1 (never leak lot2)
+        Factory.Notifier.SlotChanges.Should().Contain(s => s.Id == slots1[0].Id && s.Status == SlotStatus.Occupied && s.CurrentPlateNumber == null);
+        Factory.Notifier.SlotChanges.Should().Contain(s => s.Id == slots1[0].Id && s.Status == SlotStatus.Available);
+
+        var manager1Feed = await GetAsync<List<TelemetryEventData>>("/api/v1/sensors/telemetry?limit=50", manager1);
+        manager1Feed.Status.Should().Be(HttpStatusCode.OK, manager1Feed.Body);
+        manager1Feed.Data!.Should().NotBeEmpty();
+        manager1Feed.Data.Should().OnlyContain(e => e.LotId == lot1.Id || e.LotCode == lot1.Code);
+        manager1Feed.Data.Should().NotContain(e => e.LotId == lot2.Id || e.LotCode == lot2.Code);
+
+        (await GetAsync<object>($"/api/v1/sensors/telemetry?lotIdOrCode={lot2.Code}", manager1))
+            .Status.Should().Be(HttpStatusCode.Forbidden);
+
+        // Staff on duty gets lot1, forbidden on lot2
+        var staffFeed = await GetAsync<List<TelemetryEventData>>($"/api/v1/sensors/telemetry?lotIdOrCode={lot1.Code}", staffOnDuty);
+        staffFeed.Status.Should().Be(HttpStatusCode.OK, staffFeed.Body);
+        (await GetAsync<object>($"/api/v1/sensors/telemetry?lotIdOrCode={lot2.Code}", staffOnDuty))
+            .Status.Should().Be(HttpStatusCode.Forbidden);
+
+        // Off-duty staff & Customer blocked completely
+        (await GetAsync<object>("/api/v1/sensors/telemetry", staffOffDuty))
+            .Status.Should().Be(HttpStatusCode.Forbidden);
+        (await GetAsync<object>($"/api/v1/sensors/telemetry?lotIdOrCode={lot1.Code}", customer))
+            .Status.Should().Be(HttpStatusCode.Forbidden);
+        (await PostAsync<object>(
+            "/api/v1/sensors/telemetry",
+            new { lotCode = lot1.Code, slotCode = slots1[0].SlotCode, status = "Có xe" },
+            customer)).Status.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task SwaggerJson_ShouldIncludeNamedBearerSecurityRequirement()
+    {
+        var response = await Client.GetAsync("/swagger/v1/swagger.json");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = await response.Content.ReadAsStringAsync();
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+
+        doc.RootElement.TryGetProperty("security", out var securityArray).Should().BeTrue(body);
+        securityArray.ValueKind.Should().Be(System.Text.Json.JsonValueKind.Array);
+        securityArray.EnumerateArray().Any(item => item.TryGetProperty("Bearer", out _))
+            .Should().BeTrue($"Swagger UI only attaches the Authorization header when root security contains Bearer: {securityArray}");
     }
 }

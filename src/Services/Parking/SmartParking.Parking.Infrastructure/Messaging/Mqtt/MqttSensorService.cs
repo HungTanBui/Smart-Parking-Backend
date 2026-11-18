@@ -120,6 +120,13 @@ public sealed class MqttSensorService : IMqttSensorPublisher, IMqttSensorSubscri
     public int GetReconnectDelaySeconds() => Math.Clamp(_options.ReconnectDelaySeconds <= 0 ? 5 : _options.ReconnectDelaySeconds, 2, 60);
 
     /// <inheritdoc />
+    public bool IsSubscribed => (_client?.IsConnected ?? false) && _subscribed;
+
+    /// <inheritdoc />
+    public double GetOccupancyDistanceThresholdCm() =>
+        _options.OccupancyDistanceThresholdCm > 0 ? _options.OccupancyDistanceThresholdCm : 100.0;
+
+    /// <inheritdoc />
     public MqttSensorStatusDto GetStatus() => new(
         _options.Enabled,
         _client?.IsConnected ?? false,
@@ -131,7 +138,9 @@ public sealed class MqttSensorService : IMqttSensorPublisher, IMqttSensorSubscri
         _autoSimulationLotCode,
         Interlocked.Read(ref _messagesProcessed),
         _lastMessageAtUtc,
-        _lastError);
+        _lastError,
+        IsSubscribed,
+        GetConfiguredTopicFilters());
 
     /// <inheritdoc />
     public MqttSensorStatusDto ConfigureAutoSimulation(bool enabled, int? intervalSeconds = null, string? lotCode = null)
@@ -208,11 +217,18 @@ public sealed class MqttSensorService : IMqttSensorPublisher, IMqttSensorSubscri
 
             if (subscribeToTopic && _client.IsConnected && !_subscribed)
             {
-                var subscribeOptions = _factory.CreateSubscribeOptionsBuilder()
-                    .WithTopicFilter(f => f.WithTopic(_options.TopicFilter).WithAtLeastOnceQoS())
-                    .Build();
+                var filters = GetConfiguredTopicFilters();
+                if (filters.Count > 0)
+                {
+                    var builder = _factory.CreateSubscribeOptionsBuilder();
+                    foreach (var filter in filters)
+                    {
+                        builder = builder.WithTopicFilter(f => f.WithTopic(filter).WithAtLeastOnceQoS());
+                    }
 
-                await _client.SubscribeAsync(subscribeOptions, cancellationToken);
+                    await _client.SubscribeAsync(builder.Build(), cancellationToken);
+                }
+
                 _subscribed = true;
             }
 
@@ -228,6 +244,38 @@ public sealed class MqttSensorService : IMqttSensorPublisher, IMqttSensorSubscri
         {
             _connectLock.Release();
         }
+    }
+
+    private IReadOnlyList<string> GetConfiguredTopicFilters()
+    {
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrWhiteSpace(_options.TopicFilter))
+        {
+            var primary = _options.TopicFilter.Trim();
+            if (seen.Add(primary))
+            {
+                list.Add(primary);
+            }
+        }
+
+        if (_options.AdditionalTopicFilters != null)
+        {
+            foreach (var raw in _options.AdditionalTopicFilters)
+            {
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    var trimmed = raw.Trim();
+                    if (seen.Add(trimmed))
+                    {
+                        list.Add(trimmed);
+                    }
+                }
+            }
+        }
+
+        return list;
     }
 
     private async Task HandleIncomingMessageAsync(MqttApplicationMessageReceivedEventArgs args)
