@@ -4,6 +4,7 @@ using Grpc.Net.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Session.Application.Common.Interfaces;
+using SmartParking.Session.Infrastructure.ExternalServices.Barrier;
 using SmartParking.Session.Infrastructure.ExternalServices.Vision;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Session.Infrastructure.Storage;
@@ -101,6 +102,9 @@ public static class DependencyInjection
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
         services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
         services.AddScoped<INotificationSender, NotificationGrpcSender>();
+
+        // Simulated IoT barrier gateway until real barrier hardware is connected (US-5.2).
+        services.AddScoped<IBarrierGateway, SimulatedBarrierGateway>();
 
         return services;
     }

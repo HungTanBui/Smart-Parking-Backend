@@ -16,6 +16,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
     private readonly ISessionImageStorage _imageStorage;
     private readonly IPrepaidBookingLookup? _prepaidBookings;
+    private readonly IBarrierGateway? _barrierGateway;
+    private readonly INotificationSender? _notifications;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RecognizeVehicleCommandHandler"/> class.
@@ -24,15 +26,21 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     /// <param name="sessionRepository">The session repository.</param>
     /// <param name="parkingLotGateway">The parking lot gRPC gateway.</param>
     /// <param name="imageStorage">The session image storage.</param>
-    /// <param name="prepaidBookings">Prepaid booking lookup, so the exit gate shows only what is still owed.</param>
+    /// <param name="prepaidBookings">Booking lookup for entry plate matching and exit prepayment deduction.</param>
+    /// <param name="barrierGateway">Gateway for sending open commands to the entry barrier.</param>
+    /// <param name="notifications">Best-effort notification sender for staff alerts.</param>
     public RecognizeVehicleCommandHandler(
         IVisionPlateRecognizer visionRecognizer,
         IParkingSessionRepository sessionRepository,
         IParkingLotGrpcGateway parkingLotGateway,
         ISessionImageStorage imageStorage,
-        IPrepaidBookingLookup? prepaidBookings = null)
+        IPrepaidBookingLookup? prepaidBookings = null,
+        IBarrierGateway? barrierGateway = null,
+        INotificationSender? notifications = null)
     {
         _prepaidBookings = prepaidBookings;
+        _barrierGateway = barrierGateway;
+        _notifications = notifications;
         _visionRecognizer = visionRecognizer;
         _sessionRepository = sessionRepository;
         _parkingLotGateway = parkingLotGateway;
@@ -80,11 +88,59 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 ? await _sessionRepository.GetActiveByNormalizedPlateAsync(normalizedPlate, request.ParkingLotId, cancellationToken)
                 : null;
 
+            // US-5.2: Compare scanned plate against active confirmed bookings in Booking Service.
+            PrepaidBookingInfo? matchingBooking = null;
+            if (!string.IsNullOrWhiteSpace(detectedPlate) &&
+                existingSession == null &&
+                request.ParkingLotId is { } lotId && lotId != Guid.Empty &&
+                _prepaidBookings != null)
+            {
+                matchingBooking = await _prepaidBookings.FindAsync(detectedPlate, lotId, nowUtc, cancellationToken);
+            }
+
+            var barrierDecision = EntryBarrierDecision.Evaluate(
+                visionResult.ConfidencePercent,
+                matchingBooking != null,
+                existingSession != null);
+
+            bool? barrierOpened = null;
+            string? barrierMessage = null;
+            string? barrierTrigger = null;
+
+            if (barrierDecision.ShouldOpen)
+            {
+                var targetLotId = request.ParkingLotId ?? Guid.Empty;
+                var barrierResult = _barrierGateway != null
+                    ? await _barrierGateway.OpenEntryBarrierAsync(
+                        new BarrierOpenCommand(targetLotId, detectedPlate, barrierDecision.Reason, matchingBooking?.ReservationCode),
+                        cancellationToken)
+                    : new BarrierOpenResult(true, "Đã mở barrier");
+
+                barrierOpened = barrierResult.Opened;
+                barrierMessage = barrierResult.Message;
+                barrierTrigger = barrierDecision.Reason.ToString();
+
+                if (barrierResult.Opened &&
+                    request.StaffUserId is { } staffUserId && staffUserId != Guid.Empty &&
+                    _notifications != null)
+                {
+                    await _notifications.SendAsync(
+                        SessionNotifications.BarrierOpened(
+                            staffUserId,
+                            targetLotId,
+                            normalizedPlate,
+                            barrierDecision.Reason,
+                            matchingBooking?.ReservationCode,
+                            nowUtc),
+                        cancellationToken);
+                }
+            }
+
             var status = string.IsNullOrWhiteSpace(detectedPlate)
                 ? "needs_review"
                 : existingSession != null
                     ? "needs_review"
-                    : visionResult.AutoAccepted
+                    : visionResult.AutoAccepted || matchingBooking != null
                         ? "valid"
                         : "needs_review";
 
@@ -92,7 +148,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 ? $"Xe {detectedPlate} hiện đang ở trong bãi (Ô {existingSession.SlotCode})."
                 : string.IsNullOrWhiteSpace(detectedPlate)
                     ? (visionResult.Message ?? "Không nhận diện được biển số")
-                    : !visionResult.AutoAccepted
+                    : !visionResult.AutoAccepted && matchingBooking == null
                         ? visionResult.Message
                         : null;
 
@@ -116,7 +172,10 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 BodyType: visionResult.BodyType,
                 AutoAccepted: visionResult.AutoAccepted,
                 CheckInTimeUtc: nowUtc,
-                CheckOutTimeUtc: null);
+                CheckOutTimeUtc: null,
+                BarrierOpened: barrierOpened,
+                BarrierMessage: barrierMessage,
+                BarrierTrigger: barrierTrigger);
         }
 
         // Mode = Check-out: Chỉ lấy phiên gửi xe đang hoạt động nếu THẬT SỰ TỒN TẠI khớp với biển số quét được

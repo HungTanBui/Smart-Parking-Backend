@@ -10,4 +10,5 @@ public sealed record RecognizeVehicleCommand(
     byte[] ImageBytes,
     string ContentType,
     string Mode,
-    Guid? ParkingLotId = null) : IRequest<RecognitionResponseDto>;
+    Guid? ParkingLotId = null,
+    Guid? StaffUserId = null) : IRequest<RecognitionResponseDto>;
