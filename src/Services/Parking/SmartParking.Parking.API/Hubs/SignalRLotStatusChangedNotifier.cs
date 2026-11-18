@@ -43,6 +43,25 @@ public sealed class SignalRLotStatusChangedNotifier(
             .FloorCapacityChanged(floorId, availableCount, totalCount);
     }
 
+    /// <summary>
+    /// Broadcasts updated floor available and total slot counts to floor subscribers and listeners.
+    /// </summary>
+    /// <param name="floorId">Floor identifier.</param>
+    /// <param name="availableCount">Current available slot count.</param>
+    /// <param name="totalCount">Current active slot count on the floor.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task NotifyFloorCapacityChangedAsync(
+        Guid floorId,
+        int availableCount,
+        int totalCount,
+        CancellationToken cancellationToken = default)
+    {
+        await hubContext.Clients.Group($"floor_{floorId}")
+            .FloorCapacityChanged(floorId, availableCount, totalCount);
+        await hubContext.Clients.All
+            .FloorCapacityChanged(floorId, availableCount, totalCount);
+    }
+
     public async Task NotifyFloorLayoutUpdatedAsync(
         Guid lotId,
         Guid floorId,

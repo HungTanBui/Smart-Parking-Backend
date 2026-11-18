@@ -95,9 +95,18 @@ services:
       - GrpcServices__PaymentUrl=http://payment-service:5107
       - GrpcServices__NotificationUrl=http://notification-service:5109
       - GrpcServices__WorkforceUrl=http://workforce-service:5110
+      - MqttSettings__Enabled=${MQTT_ENABLED:-true}
+      - MqttSettings__Host=${MQTT_HOST:-emqx}
+      - MqttSettings__Port=${MQTT_PORT:-1883}
+      - MqttSettings__Username=${MQTT_USERNAME:-}
+      - MqttSettings__Password=${MQTT_PASSWORD:-}
+      - MqttSettings__TopicFilter=${MQTT_TOPIC_FILTER:-smartparking/lots/+/slots/+/sensor}
+      - MqttSettings__EnableAutoSimulation=${MQTT_ENABLE_AUTO_SIMULATION:-false}
+      - MqttSettings__AutoSimulationIntervalSeconds=${MQTT_AUTO_SIMULATION_INTERVAL_SECONDS:-10}
     depends_on:
       - sqlserver
       - redis
+      - emqx
     networks:
       - smartparking-net
 
@@ -349,6 +358,26 @@ services:
       - "127.0.0.1:15672:15672"   # management UI, loopback only
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - smartparking-net
+
+  # ============ MQTT BROKER (EMQX - IOT SENSORS) ============
+  emqx:
+    image: emqx/emqx:5.8
+    container_name: smartparking-emqx
+    restart: always
+    ports:
+      - "127.0.0.1:1883:1883"    # MQTT TCP
+      - "127.0.0.1:8083:8083"    # MQTT WebSocket
+      - "127.0.0.1:18083:18083"  # EMQX Dashboard UI
+    environment:
+      - EMQX_DASHBOARD__DEFAULT_USERNAME=${EMQX_DASHBOARD_USER:-}
+      - EMQX_DASHBOARD__DEFAULT_PASSWORD=${EMQX_DASHBOARD_PASSWORD:-}
+    healthcheck:
+      test: ["CMD", "/opt/emqx/bin/emqx", "ctl", "status"]
       interval: 10s
       timeout: 5s
       retries: 5

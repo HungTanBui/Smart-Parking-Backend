@@ -19,6 +19,14 @@ public interface ILotStatusChangedNotifier
     Task NotifyFloorStatusChangedAsync(Guid floorId, IReadOnlyList<ParkingSlotDto> changedSlots, int availableCount, int totalCount, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
 
+    /// <summary>Broadcasts updated floor capacity counts after a slot state change.</summary>
+    /// <param name="floorId">The floor identifier.</param>
+    /// <param name="availableCount">Available slot count on the floor.</param>
+    /// <param name="totalCount">Total active slot count on the floor.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task NotifyFloorCapacityChangedAsync(Guid floorId, int availableCount, int totalCount, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
     Task NotifyFloorLayoutUpdatedAsync(Guid lotId, Guid floorId, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
 
