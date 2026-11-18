@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MediatR;
 using SmartParking.Parking.Application.Features.Sensors;
 using SmartParking.Parking.Application.Interfaces;
@@ -37,74 +36,19 @@ public sealed class MqttSensorSubscriberWorker : BackgroundService
 
     /// <summary>
     /// Parses a raw MQTT topic and JSON payload into a normalized <see cref="SensorTelemetryPayload"/>.
-    /// Rejects malformed JSON or payloads missing an explicit boolean <c>occupied</c> field.
+    /// Supports "Có xe"/"Trống", "Occupied"/"Available", boolean, integer, and distance inference.
     /// </summary>
     /// <param name="topic">MQTT topic on which the message arrived.</param>
     /// <param name="payloadJson">Raw JSON payload string.</param>
+    /// <param name="occupancyDistanceThresholdCm">Distance threshold (cm) below which a reading counts as occupied.</param>
     /// <returns>A parsed payload if valid; otherwise null.</returns>
-    public static SensorTelemetryPayload? ParseTelemetryMessage(string topic, string payloadJson)
-    {
-        if (string.IsNullOrWhiteSpace(payloadJson))
-        {
-            return null;
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(payloadJson);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return null;
-            }
-
-            if (!TryGetPropertyIgnoreCase(doc.RootElement, "occupied", out var occupiedElement) ||
-                occupiedElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-            {
-                return null;
-            }
-
-            var occupied = occupiedElement.GetBoolean();
-            SensorTopicHelper.TryParseTopic(topic, out var topicLotCode, out var topicSlotCode);
-
-            var slotCode = TryGetStringIgnoreCase(doc.RootElement, "slotCode") ?? topicSlotCode;
-            if (string.IsNullOrWhiteSpace(slotCode))
-            {
-                return null;
-            }
-
-            var lotCode = TryGetStringIgnoreCase(doc.RootElement, "lotCode") ?? (string.IsNullOrWhiteSpace(topicLotCode) ? null : topicLotCode);
-            Guid? lotId = Guid.TryParse(TryGetStringIgnoreCase(doc.RootElement, "lotId"), out var parsedLotId) && parsedLotId != Guid.Empty
-                ? parsedLotId
-                : null;
-
-            var sensorId = TryGetStringIgnoreCase(doc.RootElement, "sensorId") ?? $"SNS-{slotCode.Trim().ToUpperInvariant()}";
-            double? distanceCm = TryGetPropertyIgnoreCase(doc.RootElement, "distanceCm", out var distEl) && distEl.ValueKind == JsonValueKind.Number && distEl.TryGetDouble(out var dist)
-                ? dist
-                : null;
-            int? batteryPercent = TryGetPropertyIgnoreCase(doc.RootElement, "batteryPercent", out var batEl) && batEl.ValueKind == JsonValueKind.Number && batEl.TryGetInt32(out var bat)
-                ? bat
-                : null;
-            var plateNumber = TryGetStringIgnoreCase(doc.RootElement, "plateNumber");
-            DateTimeOffset? timestamp = DateTimeOffset.TryParse(TryGetStringIgnoreCase(doc.RootElement, "timestamp"), out var parsedTs)
-                ? parsedTs
-                : null;
-
-            return new SensorTelemetryPayload(
-                sensorId.Trim(),
-                lotCode?.Trim(),
-                lotId,
-                slotCode.Trim().ToUpperInvariant(),
-                occupied,
-                distanceCm,
-                batteryPercent,
-                plateNumber,
-                timestamp);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+    public static SensorTelemetryPayload? ParseTelemetryMessage(
+        string topic,
+        string payloadJson,
+        double occupancyDistanceThresholdCm = SensorTelemetryParser.DefaultOccupancyDistanceThresholdCm) =>
+        SensorTelemetryParser.TryParse(topic, payloadJson, occupancyDistanceThresholdCm, out var parsed, out _)
+            ? parsed
+            : null;
 
     /// <summary>
     /// Handles a single incoming MQTT telemetry message within a fresh DI scope.
@@ -114,10 +58,20 @@ public sealed class MqttSensorSubscriberWorker : BackgroundService
     /// <param name="cancellationToken">Cancellation token.</param>
     public async Task ProcessIncomingMessageAsync(string topic, string payloadJson, CancellationToken cancellationToken)
     {
-        var payload = ParseTelemetryMessage(topic, payloadJson);
-        if (payload == null)
+        var threshold = _subscriber.GetOccupancyDistanceThresholdCm();
+        if (!SensorTelemetryParser.TryParse(topic, payloadJson, threshold, out var payload, out var failureReason) || payload == null)
         {
-            _logger.LogWarning("Rejected malformed MQTT sensor payload on topic '{Topic}'.", topic);
+            _logger.LogWarning("Rejected MQTT sensor payload on topic '{Topic}': {Reason}.", topic, failureReason);
+            try
+            {
+                using var rejectedScope = _scopeFactory.CreateScope();
+                TryRecordRejectedTelemetry(rejectedScope.ServiceProvider, topic, failureReason);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Could not record rejected telemetry diagnostic for topic '{Topic}'.", topic);
+            }
+
             return;
         }
 
@@ -126,7 +80,7 @@ public sealed class MqttSensorSubscriberWorker : BackgroundService
             using var scope = _scopeFactory.CreateScope();
             var sender = scope.ServiceProvider.GetRequiredService<ISender>();
             _publisher.RecordMessageReceived();
-            await sender.Send(new ProcessSensorTelemetryCommand(payload), cancellationToken);
+            await sender.Send(new ProcessSensorTelemetryCommand(payload, "MQTT", topic), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -135,7 +89,7 @@ public sealed class MqttSensorSubscriberWorker : BackgroundService
     }
 
     /// <summary>
-    /// Continuously verifies EMQX connectivity and reconnects with delay if disconnected.
+    /// Continuously verifies EMQX connectivity and active topic subscriptions, reconnecting when needed.
     /// </summary>
     /// <param name="stoppingToken">Host shutdown cancellation token.</param>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -152,7 +106,8 @@ public sealed class MqttSensorSubscriberWorker : BackgroundService
         {
             try
             {
-                if (!_publisher.GetStatus().IsConnected)
+                var status = _publisher.GetStatus();
+                if (!status.IsConnected || !status.IsSubscribed || !_subscriber.IsSubscribed)
                 {
                     await _subscriber.EnsureConnectedAndSubscribedAsync(ProcessIncomingMessageAsync, stoppingToken);
                 }
@@ -178,23 +133,31 @@ public sealed class MqttSensorSubscriberWorker : BackgroundService
         }
     }
 
-    private static bool TryGetPropertyIgnoreCase(JsonElement obj, string propertyName, out JsonElement value)
+    private static void TryRecordRejectedTelemetry(IServiceProvider services, string topic, string failureReason)
     {
-        foreach (var prop in obj.EnumerateObject())
+        var feed = services.GetService<ISensorTelemetryFeed>();
+        if (feed == null)
         {
-            if (prop.Name.Equals(propertyName, StringComparison.OrdinalIgnoreCase))
-            {
-                value = prop.Value;
-                return true;
-            }
+            return;
         }
 
-        value = default;
-        return false;
+        var now = services.GetService<TimeProvider>()?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+        SensorTopicHelper.TryParseTopic(topic, out var lotCode, out var slotCode, out var sensorId);
+        feed.Record(new SensorTelemetryEventLogDto(
+            Guid.NewGuid(),
+            now,
+            "MQTT",
+            string.IsNullOrWhiteSpace(topic) ? "unknown" : topic.Trim(),
+            string.IsNullOrWhiteSpace(sensorId) ? "unknown" : sensorId,
+            string.IsNullOrWhiteSpace(lotCode) ? null : lotCode,
+            null,
+            slotCode,
+            false,
+            SensorTelemetryParser.UnknownLabel,
+            null,
+            null,
+            false,
+            false,
+            failureReason));
     }
-
-    private static string? TryGetStringIgnoreCase(JsonElement obj, string propertyName) =>
-        TryGetPropertyIgnoreCase(obj, propertyName, out var el) && el.ValueKind == JsonValueKind.String
-            ? el.GetString()
-            : null;
 }
