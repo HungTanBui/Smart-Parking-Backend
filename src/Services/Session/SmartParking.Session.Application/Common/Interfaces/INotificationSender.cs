@@ -1,5 +1,6 @@
 using System.Globalization;
 using SmartParking.Session.Domain.Entities;
+using SmartParking.Session.Domain.ValueObjects;
 
 namespace SmartParking.Session.Application.Common.Interfaces;
 
@@ -51,6 +52,46 @@ public static class SessionNotifications
         owner, "Session", "Xe của bạn đã ra khỏi bãi",
         $"Xe đã ra lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} từ ô {Bold(s.SlotCode)}. Phí gửi xe: {Bold(string.Create(Vi, $"{s.TotalFeeVnd:N0} đ"))}.",
         null, s.Id.ToString(), $"session:{s.Id}:checkout", true);
+
+    /// <summary>
+    /// Staff screen notification when the entry barrier auto-opens (US-5.2).
+    /// </summary>
+    /// <param name="staffUserId">Authenticated staff user receiving the SignalR alert.</param>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="normalizedPlate">Normalized license plate used only for deduplication.</param>
+    /// <param name="reason">Rule that triggered the automatic barrier open.</param>
+    /// <param name="reservationCode">Matched reservation code, if any.</param>
+    /// <param name="timestampUtc">UTC timestamp of the scan.</param>
+    /// <returns>A real-time in-app notification for the staff member.</returns>
+    public static NotificationMessage BarrierOpened(
+        Guid staffUserId,
+        Guid parkingLotId,
+        string normalizedPlate,
+        BarrierTriggerReason reason,
+        string? reservationCode = null,
+        DateTime? timestampUtc = null)
+    {
+        var utc = timestampUtc ?? DateTime.UtcNow;
+        var detail = reason switch
+        {
+            BarrierTriggerReason.HighConfidenceAndBookingMatched =>
+                $"Độ tin cậy nhận diện {Bold("> 90%")} và khớp đặt chỗ {Bold(reservationCode ?? string.Empty)}.",
+            BarrierTriggerReason.BookingMatched =>
+                $"Biển số khớp đặt chỗ {Bold(reservationCode ?? string.Empty)}.",
+            _ =>
+                $"Độ tin cậy nhận diện đạt {Bold("> 90%")}."
+        };
+
+        return new NotificationMessage(
+            UserId: staffUserId,
+            Category: "Session",
+            Title: "Đã mở barrier",
+            Body: $"Đã mở barrier tự động lúc {Bold(Local(utc))}. {detail}",
+            LinkUrl: null,
+            ReferenceId: parkingLotId.ToString(),
+            DedupKey: $"barrier:entry:{parkingLotId}:{normalizedPlate}:{utc:yyyyMMddHHmm}",
+            SendEmail: false);
+    }
 
     /// <summary>
     /// Formats a UTC time in Vietnam time (UTC+7, no daylight saving).

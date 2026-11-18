@@ -28,7 +28,10 @@ public sealed record RecognitionResponseDto(
     string? BodyType = null,
     bool AutoAccepted = false,
     DateTime? CheckInTimeUtc = null,
-    DateTime? CheckOutTimeUtc = null);
+    DateTime? CheckOutTimeUtc = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BarrierOpened = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BarrierMessage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BarrierTrigger = null);
 
 /// <summary>
 /// Data transfer object representing a parking session.

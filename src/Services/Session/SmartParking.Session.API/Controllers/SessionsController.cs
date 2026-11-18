@@ -67,7 +67,8 @@ public class SessionsController : ApiControllerBase
                 ms.ToArray(),
                 request.Image.ContentType ?? "image/jpeg",
                 request.Mode ?? "checkin",
-                request.LotId),
+                request.LotId,
+                GetUserId()),
             cancellationToken);
 
         return Ok(ApiResponse<RecognitionResponseDto>.Ok(result, SessionMessages.RecognitionSuccess));
