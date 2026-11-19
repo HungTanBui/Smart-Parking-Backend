@@ -6,8 +6,8 @@ using SmartParking.Shared.Contracts.Seed;
 namespace SmartParking.Parking.Infrastructure.Persistence.Seed;
 
 /// <summary>
-/// Puts the demo manager and demo staff (<see cref="DemoAccounts"/>) on the two demo lots, so the Workforce demo schedule
-/// has a lot owner and people on duty. Only adds what is missing.
+/// Puts the demo managers and demo staff (<see cref="DemoAccounts"/>) on all four demo lots, so the Workforce demo
+/// schedule has a lot owner and people on duty. Only adds what is missing.
 /// </summary>
 public static class DemoLotStaffSeeder
 {
@@ -18,7 +18,7 @@ public static class DemoLotStaffSeeder
     public const string OutdoorLotCode = "lot-outdoor";
 
     /// <summary>
-    /// Assigns the demo managers and puts the demo staff on duty at the demo lots.
+    /// Assigns the demo managers and puts the demo staff on duty across all four demo lots.
     /// </summary>
     /// <param name="context">The Parking database context.</param>
     /// <param name="now">Current UTC time.</param>
@@ -26,11 +26,17 @@ public static class DemoLotStaffSeeder
     public static async Task<int> SeedAsync(ParkingDbContext context, DateTimeOffset now)
     {
         var created = await SeedLotAsync(
-            context, ParkingDataSeeder.UndergroundLotCode, DemoAccounts.Manager.UserId,
-            DemoAccounts.Staff.Select(s => s.UserId).ToList(), now);
+            context, ParkingDataSeeder.SeedLotCode, DemoAccounts.MultiFloorManager.UserId,
+            [DemoAccounts.MultiFloorStaff.UserId], now);
         created += await SeedLotAsync(
             context, OutdoorLotCode, DemoAccounts.OutdoorManager.UserId,
             DemoAccounts.OutdoorStaff.Select(s => s.UserId).ToList(), now);
+        created += await SeedLotAsync(
+            context, ParkingDataSeeder.UndergroundLotCode, DemoAccounts.Manager.UserId,
+            DemoAccounts.Staff.Select(s => s.UserId).ToList(), now);
+        created += await SeedLotAsync(
+            context, ParkingDataSeeder.DiagonalLotCode, DemoAccounts.DiagonalManager.UserId,
+            [DemoAccounts.DiagonalStaff.UserId], now);
         return created;
     }
 

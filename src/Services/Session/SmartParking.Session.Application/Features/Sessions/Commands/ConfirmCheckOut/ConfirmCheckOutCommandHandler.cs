@@ -160,8 +160,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
 
             if (prepaid is { PrepaidAmountVnd: > 0 })
             {
-                overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid);
-                notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd);
+                overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc);
+                notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
             }
         }
 

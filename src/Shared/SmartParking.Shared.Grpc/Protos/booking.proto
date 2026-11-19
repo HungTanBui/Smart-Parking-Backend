@@ -87,4 +87,5 @@ message CheckActiveBookingResponse {
   // Amount the customer prepaid in full when the booking was confirmed (VND).
   int64 total_amount = 8;
   string reservation_code = 9;
+  string booking_type = 10;
 }

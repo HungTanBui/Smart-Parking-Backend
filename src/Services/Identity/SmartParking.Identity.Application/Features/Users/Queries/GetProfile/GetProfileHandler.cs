@@ -7,7 +7,7 @@ using SmartParking.Identity.Domain.Interfaces;
 namespace SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 
 /// <summary>
-/// Handler retrieving user profile information with masked email and role names.
+/// Handler retrieving user profile information with full email and role names.
 /// </summary>
 public class GetProfileHandler : IRequestHandler<GetProfileQuery, UserProfileResult>
 {
@@ -27,7 +27,7 @@ public class GetProfileHandler : IRequestHandler<GetProfileQuery, UserProfileRes
     /// </summary>
     /// <param name="request">The get profile query containing the user ID.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>The user profile result with masked email.</returns>
+    /// <returns>The user profile result with full unmasked email.</returns>
     public async Task<UserProfileResult> Handle(GetProfileQuery request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
@@ -36,12 +36,11 @@ public class GetProfileHandler : IRequestHandler<GetProfileQuery, UserProfileRes
             throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
         }
 
-        var maskedEmail = EmailMasker.Mask(user.Email);
         var roleName = user.Role?.RoleName ?? "User";
 
         return new UserProfileResult(
             user.UserId,
-            maskedEmail,
+            user.Email,
             user.FullName,
             user.PhoneNumber,
             roleName,

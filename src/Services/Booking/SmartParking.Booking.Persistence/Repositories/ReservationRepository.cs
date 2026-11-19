@@ -260,6 +260,39 @@ public class ReservationRepository : IReservationRepository
         return (items, total);
     }
 
+    /// <summary>Reads a page of reservations scoped to a parking lot before pagination.</summary>
+    /// <param name="lotId">Parking lot identifier.</param>
+    /// <param name="search">Optional reservation code, plate, or slot fragment.</param>
+    /// <param name="page">The one-based page number.</param>
+    /// <param name="pageSize">The maximum number of rows to return.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The matching page and the total number of matches.</returns>
+    public async Task<(IReadOnlyList<Reservation> Items, int TotalCount)> GetPagedByLotAsync(
+        Guid lotId, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var query = _context.Reservations.AsNoTracking().Where(r => r.ParkingLotId == lotId);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToUpperInvariant();
+            var plate = StripPlateSeparators(term);
+            query = query.Where(r => r.ReservationCode.Contains(term) ||
+                                     r.SlotCode.Contains(term) ||
+                                     (plate != "" && r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "").Contains(plate)));
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var offset = (long)(page - 1) * pageSize;
+        if (offset >= total) return ([], total);
+
+        var items = await query
+            .OrderByDescending(r => r.CreatedAt)
+            .ThenByDescending(r => r.Id)
+            .Skip((int)offset)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+        return (items, total);
+    }
+
     /// <inheritdoc/>
     public async Task<IReadOnlyList<Reservation>> GetConfirmedStartingBetweenAsync(DateTime fromUtc, DateTime toUtc, int limit = 100, CancellationToken cancellationToken = default)
     {

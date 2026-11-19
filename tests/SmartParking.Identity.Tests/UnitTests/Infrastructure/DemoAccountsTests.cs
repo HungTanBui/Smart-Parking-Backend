@@ -72,12 +72,28 @@ public class DemoAccountsTests
     }
 
     [Fact]
+    public void FourLots_EachHaveManagerAndPrimaryStaff_AndUseSharedPasswordForLotsACD()
+    {
+        DemoAccounts.Managers.Should().HaveCount(4);
+        DemoAccounts.Managers.Select(m => m.UserId).Should().OnlyHaveUniqueItems();
+        DemoAccounts.AllStaff.Select(s => s.UserId).Should().OnlyHaveUniqueItems();
+
+        DemoAccounts.MultiFloorManager.Email.Should().Be("manager.a@spacein.local");
+        DemoAccounts.MultiFloorManager.Password.Should().BeNull();
+        DemoAccounts.MultiFloorStaff.Email.Should().Be("staff.a@spacein.local");
+        DemoAccounts.MultiFloorStaff.Password.Should().BeNull();
+
+        DemoAccounts.DiagonalManager.Email.Should().Be("manager.d@spacein.local");
+        DemoAccounts.DiagonalManager.Password.Should().BeNull();
+        DemoAccounts.DiagonalStaff.Email.Should().Be("staff.d@spacein.local");
+        DemoAccounts.DiagonalStaff.Password.Should().BeNull();
+    }
+
+    [Fact]
     public void EveryDemoAccount_ShouldPassLoginEmailValidation()
     {
         var validator = new LoginCommandValidator();
-        var all = new[] { DemoAccounts.Manager, DemoAccounts.OutdoorManager }
-            .Concat(DemoAccounts.Staff)
-            .Concat(DemoAccounts.OutdoorStaff);
+        var all = DemoAccounts.Managers.Concat(DemoAccounts.AllStaff);
 
         foreach (var account in all)
         {

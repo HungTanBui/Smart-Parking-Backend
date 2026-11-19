@@ -80,6 +80,7 @@ public static class DemoScheduleSeeder
         created += await SeedLotAsync(
             context, await resolveLotId(OutdoorLotCode), OutdoorLotCode, DemoAccounts.OutdoorManager.UserId,
             DemoAccounts.OutdoorStaff.Select(s => s.UserId).ToList(), OutdoorRoster, leaveLastAfternoonEmpty: false, now);
+
         return created;
     }
 

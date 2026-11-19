@@ -80,6 +80,21 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
 
         if (existingSession != null)
         {
+            if (request.ParkingLotId is { } targetLotId &&
+                targetLotId != Guid.Empty &&
+                existingSession.ParkingLotId != targetLotId)
+            {
+                var otherLotName = await _parkingLotGateway.GetParkingLotNameAsync(
+                    existingSession.ParkingLotId,
+                    cancellationToken);
+
+                var otherLotMessage = !string.IsNullOrWhiteSpace(otherLotName)
+                    ? $"Xe {existingSession.EntryLicensePlate} hiện đang đỗ ở bãi khác: {otherLotName} (Ô {existingSession.SlotCode})."
+                    : $"Xe {existingSession.EntryLicensePlate} hiện đang đỗ ở bãi khác (Ô {existingSession.SlotCode}).";
+
+                throw new ConflictException(otherLotMessage);
+            }
+
             throw new ConflictException(
                 $"Xe mang biển số {existingSession.EntryLicensePlate} đang có phiên gửi xe hoạt động tại ô {existingSession.SlotCode}.");
         }

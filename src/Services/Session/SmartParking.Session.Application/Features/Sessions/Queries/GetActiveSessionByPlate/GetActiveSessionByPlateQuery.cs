@@ -16,15 +16,26 @@ public class GetActiveSessionByPlateQueryHandler : IRequestHandler<GetActiveSess
 {
     private readonly IParkingSessionRepository _sessionRepository;
     private readonly ISessionImageStorage _imageStorage;
+    private readonly IPrepaidBookingLookup? _prepaidBookings;
 
+    /// <summary>Initializes the active session lookup.</summary>
+    /// <param name="sessionRepository">The repository of parking sessions.</param>
+    /// <param name="imageStorage">The storage for entry images.</param>
+    /// <param name="prepaidBookings">The optional booking lookup used to resolve ticket types.</param>
     public GetActiveSessionByPlateQueryHandler(
         IParkingSessionRepository sessionRepository,
-        ISessionImageStorage imageStorage)
+        ISessionImageStorage imageStorage,
+        IPrepaidBookingLookup? prepaidBookings = null)
     {
         _sessionRepository = sessionRepository;
         _imageStorage = imageStorage;
+        _prepaidBookings = prepaidBookings;
     }
 
+    /// <summary>Finds the active session by plate or slot and resolves its ticket type and entry images.</summary>
+    /// <param name="request">The plate or slot and optional parking lot to search.</param>
+    /// <param name="cancellationToken">Cancellation token for the lookup.</param>
+    /// <returns>The matched session with its entry images, or null if none matches.</returns>
     public async Task<ParkingSessionDto?> Handle(GetActiveSessionByPlateQuery request, CancellationToken cancellationToken)
     {
         ParkingSession? session = null;
@@ -52,6 +63,14 @@ public class GetActiveSessionByPlateQueryHandler : IRequestHandler<GetActiveSess
         }
 
         var dto = ParkingSessionDto.From(session);
+        var booking = await _prepaidBookings.FindMatchingAsync(session, cancellationToken);
+        if (booking != null)
+        {
+            dto = dto with
+            {
+                TicketType = SessionTicketTypes.From(booking.ReservationId, booking.BookingType)
+            };
+        }
 
         var storedEntryFull = !string.IsNullOrWhiteSpace(session.EntryFullImagePath)
             ? await _imageStorage.DownloadAsync(session.EntryFullImagePath, cancellationToken)

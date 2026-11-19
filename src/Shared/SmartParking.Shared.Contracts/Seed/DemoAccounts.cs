@@ -38,6 +38,14 @@ public static class DemoAccounts
     // Seed accounts use the reserved .local domain (RFC 6762) so that a password-reset or OTP mail can never reach
     // a real mailbox owned by someone outside the team.
 
+    /// <summary>Manager of lot A (bai-xe-nguyen-hue, "Bãi xe nhiều tầng A") when that lot has no manager yet.</summary>
+    public static readonly DemoAccount MultiFloorManager =
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000041"), "manager.a@spacein.local", "Quản lý Bãi A");
+
+    /// <summary>Primary staff account assigned to lot A (bai-xe-nguyen-hue).</summary>
+    public static readonly DemoAccount MultiFloorStaff =
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000051"), "staff.a@spacein.local", "Nhân viên Bãi A");
+
     /// <summary>Manager of the demo lot (lot-underground) when that lot has no manager yet.</summary>
     public static readonly DemoAccount Manager =
         new(Guid.Parse("d0000000-0000-4000-8000-000000000001"), "demo.manager@spacein.local", "Quản lý Demo");
@@ -67,6 +75,22 @@ public static class DemoAccounts
         new(Guid.Parse("d0000000-0000-4000-8000-000000000031"), "staff3@gmail.com", "Staff 3", OutdoorStaffPassword),
         new(Guid.Parse("d0000000-0000-4000-8000-000000000032"), "staff4@gmail.com", "Staff 4", OutdoorStaffPassword),
     ];
+
+    /// <summary>Manager of lot D (lot-diagonal, "Bãi xe ngoài trời D") when that lot has no manager yet.</summary>
+    public static readonly DemoAccount DiagonalManager =
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000061"), "manager.d@spacein.local", "Quản lý Bãi D");
+
+    /// <summary>Primary staff account assigned to lot D (lot-diagonal).</summary>
+    public static readonly DemoAccount DiagonalStaff =
+        new(Guid.Parse("d0000000-0000-4000-8000-000000000071"), "staff.d@spacein.local", "Nhân viên Bãi D");
+
+    /// <summary>All four demo managers covering lots A, B, C, and D.</summary>
+    public static readonly IReadOnlyList<DemoAccount> Managers =
+        [MultiFloorManager, OutdoorManager, Manager, DiagonalManager];
+
+    /// <summary>All demo staff accounts across lots A, B, C, and D.</summary>
+    public static readonly IReadOnlyList<DemoAccount> AllStaff =
+        [MultiFloorStaff, ..OutdoorStaff, ..Staff, DiagonalStaff];
 }
 
 /// <summary>

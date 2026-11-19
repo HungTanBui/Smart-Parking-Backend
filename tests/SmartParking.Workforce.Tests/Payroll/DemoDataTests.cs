@@ -44,7 +44,7 @@ public class DemoDataTests : WorkforceApiTestBase
         }
 
         var lots = new Dictionary<string, Guid> { [DemoScheduleSeeder.UndergroundLotCode] = underground.Id, [DemoScheduleSeeder.OutdoorLotCode] = outdoor.Id };
-        Task<Guid?> Resolve(string code) => Task.FromResult<Guid?>(lots[code]);
+        Task<Guid?> Resolve(string code) => Task.FromResult<Guid?>(lots.TryGetValue(code, out var id) ? id : null);
         var demoLots = new List<(Guid, Guid)> { (underground.Id, DemoAccounts.Manager.UserId), (outdoor.Id, DemoAccounts.OutdoorManager.UserId) };
 
         async Task<int> SeedAllAsync()

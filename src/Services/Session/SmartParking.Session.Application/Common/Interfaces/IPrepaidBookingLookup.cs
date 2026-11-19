@@ -1,3 +1,5 @@
+using SmartParking.Session.Domain.Entities;
+
 namespace SmartParking.Session.Application.Common.Interfaces;
 
 /// <summary>A confirmed booking the customer prepaid in full, matched to a parking session.</summary>
@@ -5,7 +7,19 @@ namespace SmartParking.Session.Application.Common.Interfaces;
 /// <param name="ReservationCode">Code shown to the customer.</param>
 /// <param name="PrepaidAmountVnd">Amount already paid when the booking was confirmed.</param>
 /// <param name="SlotId">Originally booked slot, when supplied by Booking.</param>
-public sealed record PrepaidBookingInfo(Guid ReservationId, string ReservationCode, long PrepaidAmountVnd, Guid? SlotId = null);
+/// <param name="SlotCode">Originally booked slot code, when supplied by Booking.</param>
+/// <param name="BookingType">Booking type ("Hourly" or "Monthly").</param>
+/// <param name="StartTimeUtc">Start of the prepaid window, if Booking supplied it.</param>
+/// <param name="EndTimeUtc">End of the prepaid window, if Booking supplied it.</param>
+public sealed record PrepaidBookingInfo(
+    Guid ReservationId,
+    string ReservationCode,
+    long PrepaidAmountVnd,
+    Guid? SlotId = null,
+    string? SlotCode = null,
+    string BookingType = "Hourly",
+    DateTime? StartTimeUtc = null,
+    DateTime? EndTimeUtc = null);
 
 /// <summary>
 /// Finds the prepaid booking that covers a parking session, so check-out only charges what is still owed.
@@ -32,24 +46,65 @@ public interface IPrepaidBookingLookup
     Task CompleteReservationAsync(Guid reservationId, Guid sessionId, CancellationToken cancellationToken = default);
 }
 
+internal static class PrepaidBookingLookupExtensions
+{
+    /// <summary>Finds the booking at entry time and checks it against any reservation already linked to the session.</summary>
+    /// <param name="lookup">The optional Booking service client.</param>
+    /// <param name="session">The parking session being looked up.</param>
+    /// <param name="cancellationToken">Cancellation token for the lookup.</param>
+    /// <returns>The matching reservation, or null when it cannot be verified.</returns>
+    public static async Task<PrepaidBookingInfo?> FindMatchingAsync(
+        this IPrepaidBookingLookup? lookup, ParkingSession session, CancellationToken cancellationToken)
+    {
+        if (lookup == null)
+        {
+            return null;
+        }
+
+        var booking = await lookup.FindAsync(
+            session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+        return session.ReservationId is { } linkedId && booking?.ReservationId != linkedId ? null : booking;
+    }
+}
+
 /// <summary>Applies a prepaid booking to the fee computed at the gate.</summary>
 public static class PrepaidBookingFee
 {
     /// <summary>
-    /// Fee still owed after the prepaid amount; never negative (no refund at the gate).
+    /// Returns zero for a paid stay within its reservation window, otherwise applies the prepaid amount as credit.
     /// </summary>
     /// <param name="computedFeeVnd">Fee of the stay.</param>
     /// <param name="booking">Prepaid booking, if any.</param>
+    /// <param name="entryTimeUtc">When the stay began, if known.</param>
+    /// <param name="exitTimeUtc">When the stay ended, if known.</param>
     /// <returns>The amount to collect.</returns>
-    public static long Remaining(long computedFeeVnd, PrepaidBookingInfo? booking) =>
-        booking is { PrepaidAmountVnd: > 0 } ? Math.Max(0, computedFeeVnd - booking.PrepaidAmountVnd) : computedFeeVnd;
+    public static long Remaining(
+        long computedFeeVnd, PrepaidBookingInfo? booking, DateTime? entryTimeUtc = null, DateTime? exitTimeUtc = null)
+    {
+        if (booking is not { PrepaidAmountVnd: > 0 })
+        {
+            return computedFeeVnd;
+        }
+
+        if (booking.StartTimeUtc is { } startsAt && booking.EndTimeUtc is { } endsAt &&
+            entryTimeUtc is { } entry && exitTimeUtc is { } exit &&
+            startsAt <= entry && entry <= exit && exit <= endsAt)
+        {
+            return 0;
+        }
+
+        return Math.Max(0, computedFeeVnd - booking.PrepaidAmountVnd);
+    }
 
     /// <summary>
     /// Note stored on the session so staff, receipts and revenue reports can tell the deduction apart from a manual override.
     /// </summary>
     /// <param name="booking">Prepaid booking.</param>
     /// <param name="computedFeeVnd">Fee before the deduction.</param>
+    /// <param name="remainingFeeVnd">Fee still due after applying the prepaid booking.</param>
     /// <returns>Vietnamese note shown on the session.</returns>
-    public static string Note(PrepaidBookingInfo booking, long computedFeeVnd) =>
-        $"Đã trừ {Math.Min(booking.PrepaidAmountVnd, computedFeeVnd):N0} ₫ trả trước (đặt chỗ {booking.ReservationCode}); phí theo thời gian đỗ {computedFeeVnd:N0} ₫.";
+    public static string Note(PrepaidBookingInfo booking, long computedFeeVnd, long remainingFeeVnd) =>
+        remainingFeeVnd == 0 && computedFeeVnd > booking.PrepaidAmountVnd
+            ? $"Đặt chỗ {booking.ReservationCode} đã thanh toán {booking.PrepaidAmountVnd:N0} ₫ và bao trọn thời gian đỗ."
+            : $"Đã trừ {Math.Min(booking.PrepaidAmountVnd, computedFeeVnd):N0} ₫ trả trước (đặt chỗ {booking.ReservationCode}); phí theo thời gian đỗ {computedFeeVnd:N0} ₫.";
 }
