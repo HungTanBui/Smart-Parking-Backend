@@ -71,17 +71,28 @@ public sealed class PayrollRepository(WorkforceDbContext db) : IPayrollRepositor
     public void Add(LotPayrollSetting setting) => db.LotPayrollSettings.Add(setting);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PublicHoliday>> GetHolidaysAsync(DateOnly from, DateOnly to, Guid? parkingLotId, CancellationToken ct = default) =>
-        await db.PublicHolidays
-            .Where(x => x.Date >= from && x.Date <= to && (x.ParkingLotId == null || (parkingLotId != null && x.ParkingLotId == parkingLotId)))
-            .OrderBy(x => x.Date).ThenBy(x => x.ParkingLotId != null).ToListAsync(ct);
+    public async Task<IReadOnlyList<HolidayOn>> GetHolidaysAsync(DateOnly from, DateOnly to, Guid? parkingLotId, CancellationToken ct = default)
+    {
+        var days = await db.PublicHolidays
+            .Where(x => (x.ParkingLotId == null || (parkingLotId != null && x.ParkingLotId == parkingLotId))
+                        && ((x.Date >= from && x.Date <= to) || (x.RepeatsYearly && x.Date <= to)))
+            .ToListAsync(ct);
+        return days
+            .SelectMany(h => h.DatesIn(from, to).Select(date => new HolidayOn(h, date)))
+            .OrderBy(x => x.Date).ThenBy(x => x.Holiday.ParkingLotId != null)
+            .ToList();
+    }
 
     /// <inheritdoc />
     public Task<PublicHoliday?> GetHolidayAsync(Guid id, CancellationToken ct = default) => db.PublicHolidays.FirstOrDefaultAsync(x => x.Id == id, ct);
 
     /// <inheritdoc />
-    public Task<bool> HolidayExistsAsync(DateOnly date, Guid? parkingLotId, CancellationToken ct = default) =>
-        db.PublicHolidays.AnyAsync(x => x.Date == date && (x.ParkingLotId == null || (parkingLotId != null && x.ParkingLotId == parkingLotId)), ct);
+    public async Task<bool> HolidayExistsAsync(DateOnly date, bool repeatsYearly, Guid? parkingLotId, CancellationToken ct = default) =>
+        (await db.PublicHolidays
+            .Where(x => (x.ParkingLotId == null || (parkingLotId != null && x.ParkingLotId == parkingLotId))
+                        && x.Date.Month == date.Month && x.Date.Day == date.Day)
+            .ToListAsync(ct))
+        .Any(x => x.Overlaps(date, repeatsYearly));
 
     /// <inheritdoc />
     public void Add(PublicHoliday holiday) => db.PublicHolidays.Add(holiday);

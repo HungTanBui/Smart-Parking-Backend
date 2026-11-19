@@ -16,7 +16,8 @@ public sealed record SavePayGradeRequest(string Code, string Title, PayGradeCate
 /// <summary>Body of adding a holiday.</summary>
 /// <param name="Date">The date.</param>
 /// <param name="Name">The name.</param>
-public sealed record AddHolidayRequest(DateOnly Date, string Name);
+/// <param name="RepeatsYearly">True when the day comes back every year from <paramref name="Date"/> on.</param>
+public sealed record AddHolidayRequest(DateOnly Date, string Name, bool RepeatsYearly = false);
 
 /// <summary>Body of a lot's pay settings.</summary>
 /// <param name="Region">Minimum-wage region 1 to 4.</param>

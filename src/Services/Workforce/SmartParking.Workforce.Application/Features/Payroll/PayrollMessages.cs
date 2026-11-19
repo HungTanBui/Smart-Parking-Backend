@@ -38,6 +38,9 @@ public static class PayrollMessages
     public const string GradeCodeTaken = "Mã bậc lương đã tồn tại.";
     public const string BelowMinimumWage = "Mức lương thấp hơn lương tối thiểu vùng của bãi.";
     public const string HolidayExists = "Ngày này đã là ngày lễ.";
+
+    /// <summary>A yearly day off on 29 February.</summary>
+    public const string YearlyLeapDay = "Ngày 29/02 không có ở mọi năm nên không đặt lặp lại hằng năm được.";
     public const string HolidayNotFound = "Không tìm thấy ngày lễ.";
     public const string StaffNotOnLot = "Nhân viên này không trực ở bãi của bạn.";
     public const string PeriodExists = "Tháng này đã có bảng lương.";

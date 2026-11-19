@@ -402,14 +402,67 @@ public class PublicHoliday
     /// <summary>Gets the lot of an extra day off; null for a public holiday of the whole country.</summary>
     public Guid? ParkingLotId { get; private set; }
 
-    /// <summary>Gets the date (one per date for the country, one per date for each lot).</summary>
+    /// <summary>Gets the date (one per date for the country, one per date for each lot); the first year of a yearly day.</summary>
     public DateOnly Date { get; private set; }
 
     /// <summary>Gets the name.</summary>
     public string Name { get; private set; } = string.Empty;
 
+    /// <summary>Gets whether the day comes back on the same day and month every year from <see cref="Date"/> on.</summary>
+    public bool RepeatsYearly { get; private set; }
+
     private PublicHoliday()
     {
+    }
+
+    /// <summary>
+    /// Lists the dates on which the day off falls inside a range: its own date, or every year from its first year on for
+    /// a yearly day.
+    /// </summary>
+    /// <param name="from">First date of the range.</param>
+    /// <param name="to">Last date of the range.</param>
+    /// <returns>The dates, in order.</returns>
+    public IEnumerable<DateOnly> DatesIn(DateOnly from, DateOnly to)
+    {
+        if (!RepeatsYearly)
+        {
+            if (Date >= from && Date <= to)
+            {
+                yield return Date;
+            }
+
+            yield break;
+        }
+
+        for (var year = Math.Max(from.Year, Date.Year); year <= to.Year; year++)
+        {
+            var date = new DateOnly(year, Date.Month, Date.Day);
+            if (date >= from && date <= to)
+            {
+                yield return date;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tells whether this day off and another one would fall on the same date in some year.
+    /// </summary>
+    /// <param name="date">The date of the other day (its first year when yearly).</param>
+    /// <param name="repeatsYearly">Whether the other day repeats every year.</param>
+    /// <returns>True when they meet.</returns>
+    public bool Overlaps(DateOnly date, bool repeatsYearly)
+    {
+        if (Date == date)
+        {
+            return true;
+        }
+
+        if (Date.Month != date.Month || Date.Day != date.Day)
+        {
+            return false;
+        }
+
+        return (RepeatsYearly && Date.Year <= date.Year) || (repeatsYearly && date.Year <= Date.Year);
     }
 
     /// <summary>
@@ -418,9 +471,10 @@ public class PublicHoliday
     /// <param name="date">The date.</param>
     /// <param name="name">The name, 1 to 100 characters.</param>
     /// <param name="parkingLotId">The lot of an extra day off; null for a public holiday.</param>
+    /// <param name="repeatsYearly">Whether the day comes back every year from <paramref name="date"/> on.</param>
     /// <returns>The holiday.</returns>
-    /// <exception cref="ArgumentException">The name is empty or too long, or the lot id is empty.</exception>
-    public static PublicHoliday Create(DateOnly date, string name, Guid? parkingLotId = null)
+    /// <exception cref="ArgumentException">The name is empty or too long, the lot id is empty, or a yearly day is on 29 February.</exception>
+    public static PublicHoliday Create(DateOnly date, string name, Guid? parkingLotId = null, bool repeatsYearly = false)
     {
         name = (name ?? string.Empty).Trim();
         if (name.Length is 0 or > NameMaxLength)
@@ -433,6 +487,16 @@ public class PublicHoliday
             throw new ArgumentException("Parking lot ID cannot be empty.", nameof(parkingLotId));
         }
 
-        return new PublicHoliday { Id = Guid.NewGuid(), Date = date, Name = name, ParkingLotId = parkingLotId };
+        if (repeatsYearly && date.Month == 2 && date.Day == 29)
+        {
+            throw new ArgumentException("A yearly day off cannot be on 29 February.", nameof(repeatsYearly));
+        }
+
+        return new PublicHoliday { Id = Guid.NewGuid(), Date = date, Name = name, ParkingLotId = parkingLotId, RepeatsYearly = repeatsYearly };
     }
 }
+
+/// <summary>A paid day off and the date it falls on (a yearly day falls on one date per year).</summary>
+/// <param name="Holiday">The day off.</param>
+/// <param name="Date">The date it falls on.</param>
+public sealed record HolidayOn(PublicHoliday Holiday, DateOnly Date);

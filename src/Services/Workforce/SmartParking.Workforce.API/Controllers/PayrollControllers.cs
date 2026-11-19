@@ -50,7 +50,7 @@ public sealed class AdminPayrollController : ApiControllerBase
     /// <returns>The holiday (201).</returns>
     [HttpPost("holidays")]
     public async Task<IActionResult> AddHoliday([FromBody] AddHolidayRequest body, CancellationToken ct) =>
-        StatusCode(StatusCodes.Status201Created, ApiResponse<HolidayDto>.Ok(await Sender.Send(new AddHolidayCommand(body.Date, body.Name), ct)));
+        StatusCode(StatusCodes.Status201Created, ApiResponse<HolidayDto>.Ok(await Sender.Send(new AddHolidayCommand(body.Date, body.Name, null, body.RepeatsYearly), ct)));
 
     /// <summary>Deletes a public holiday.</summary>
     /// <param name="id">The holiday.</param>
@@ -133,7 +133,7 @@ public sealed class ManagerPayrollController : ApiControllerBase
     /// <returns>The day off (201).</returns>
     [HttpPost("holidays")]
     public async Task<IActionResult> AddHoliday(Guid lotId, [FromBody] AddHolidayRequest body, CancellationToken ct) =>
-        StatusCode(StatusCodes.Status201Created, ApiResponse<HolidayDto>.Ok(await Sender.Send(new AddHolidayCommand(body.Date, body.Name, lotId), ct)));
+        StatusCode(StatusCodes.Status201Created, ApiResponse<HolidayDto>.Ok(await Sender.Send(new AddHolidayCommand(body.Date, body.Name, lotId, body.RepeatsYearly), ct)));
 
     /// <summary>Removes one of the lot's own days off (public holidays cannot be removed by a manager).</summary>
     /// <param name="lotId">The lot.</param>

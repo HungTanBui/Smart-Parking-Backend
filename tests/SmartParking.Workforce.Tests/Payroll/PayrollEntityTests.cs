@@ -383,4 +383,38 @@ public class PayrollEntityTests
         PublicHoliday.Create(new DateOnly(2026, 6, 1), "Ngày bãi", lot).ParkingLotId.Should().Be(lot);
         ((Action)(() => PublicHoliday.Create(new DateOnly(2026, 6, 1), "x", Guid.Empty))).Should().Throw<ArgumentException>().WithParameterName("parkingLotId");
     }
+
+    [Fact]
+    public void YearlyDay_FallsOnTheSameDayEveryYear_FromItsFirstYear()
+    {
+        var yearly = PublicHoliday.Create(new DateOnly(2026, 6, 1), "Thành lập bãi", Guid.NewGuid(), repeatsYearly: true);
+        var once = PublicHoliday.Create(new DateOnly(2026, 6, 1), "Một lần");
+
+        yearly.RepeatsYearly.Should().BeTrue();
+        once.RepeatsYearly.Should().BeFalse();
+        yearly.DatesIn(new DateOnly(2024, 1, 1), new DateOnly(2028, 12, 31))
+            .Should().Equal(new DateOnly(2026, 6, 1), new DateOnly(2027, 6, 1), new DateOnly(2028, 6, 1));
+        yearly.DatesIn(new DateOnly(2030, 6, 2), new DateOnly(2031, 5, 31)).Should().BeEmpty();
+        yearly.DatesIn(new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31)).Should().BeEmpty();
+        once.DatesIn(new DateOnly(2026, 1, 1), new DateOnly(2027, 12, 31)).Should().Equal(new DateOnly(2026, 6, 1));
+        once.DatesIn(new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void YearlyDay_OverlapsTheSameDayInItsYears_AndIsNeverOn29February()
+    {
+        var yearly = PublicHoliday.Create(new DateOnly(2026, 6, 1), "Thành lập bãi", repeatsYearly: true);
+        var once = PublicHoliday.Create(new DateOnly(2028, 6, 1), "Một lần");
+
+        yearly.Overlaps(new DateOnly(2030, 6, 1), false).Should().BeTrue();
+        yearly.Overlaps(new DateOnly(2025, 6, 1), false).Should().BeFalse("the yearly day starts in 2026");
+        yearly.Overlaps(new DateOnly(2020, 6, 1), true).Should().BeTrue("both repeat, they meet from 2026 on");
+        yearly.Overlaps(new DateOnly(2030, 6, 2), true).Should().BeFalse();
+        once.Overlaps(new DateOnly(2027, 6, 1), true).Should().BeTrue("a day repeating from 2027 meets it in 2028");
+        once.Overlaps(new DateOnly(2029, 6, 1), true).Should().BeFalse();
+        once.Overlaps(new DateOnly(2028, 6, 1), false).Should().BeTrue();
+        PublicHoliday.Create(new DateOnly(2028, 2, 29), "Nhuận").RepeatsYearly.Should().BeFalse();
+        ((Action)(() => PublicHoliday.Create(new DateOnly(2028, 2, 29), "Nhuận", repeatsYearly: true)))
+            .Should().Throw<ArgumentException>().WithParameterName("repeatsYearly");
+    }
 }

@@ -55,17 +55,27 @@ public sealed record PayGradeDto(Guid Id, string Code, string Title, string Cate
 
 /// <summary>A paid day off.</summary>
 /// <param name="Id">Identifier.</param>
-/// <param name="Date">The date (yyyy-MM-dd).</param>
+/// <param name="Date">The date it falls on (yyyy-MM-dd).</param>
 /// <param name="Name">The name.</param>
 /// <param name="IsLotDay">True for a lot's own day off (its manager can remove it); false for a public holiday.</param>
-public sealed record HolidayDto(Guid Id, string Date, string Name, bool IsLotDay = false)
+/// <param name="RepeatsYearly">True when the day comes back every year.</param>
+/// <param name="FirstYear">First year of a yearly day; the year of the date otherwise.</param>
+public sealed record HolidayDto(Guid Id, string Date, string Name, bool IsLotDay = false, bool RepeatsYearly = false, int FirstYear = 0)
 {
     /// <summary>
-    /// Maps a day off.
+    /// Maps a day off on its own date.
     /// </summary>
     /// <param name="h">The day off.</param>
     /// <returns>The DTO.</returns>
-    public static HolidayDto From(PublicHoliday h) => new(h.Id, h.Date.ToString("yyyy-MM-dd"), h.Name, h.ParkingLotId != null);
+    public static HolidayDto From(PublicHoliday h) => From(new HolidayOn(h, h.Date));
+
+    /// <summary>
+    /// Maps a day off on the date it falls on in a given year.
+    /// </summary>
+    /// <param name="on">The day off and its date.</param>
+    /// <returns>The DTO.</returns>
+    public static HolidayDto From(HolidayOn on) =>
+        new(on.Holiday.Id, on.Date.ToString("yyyy-MM-dd"), on.Holiday.Name, on.Holiday.ParkingLotId != null, on.Holiday.RepeatsYearly, on.Holiday.Date.Year);
 }
 
 /// <summary>Pay settings of a lot.</summary>
@@ -403,7 +413,7 @@ public sealed class GetHolidaysHandler(IPayrollRepository payroll) : IRequestHan
     /// <returns>The days off.</returns>
     public async Task<IReadOnlyList<HolidayDto>> Handle(GetHolidaysQuery request, CancellationToken cancellationToken) =>
         (await payroll.GetHolidaysAsync(new DateOnly(request.Year, 1, 1), new DateOnly(request.Year, 12, 31), request.LotId, cancellationToken))
-        .Select(HolidayDto.From).ToList();
+        .Select(on => HolidayDto.From(on)).ToList();
 }
 
 /// <summary>Validates <see cref="GetHolidaysQuery"/>.</summary>
@@ -423,7 +433,8 @@ public sealed class GetHolidaysValidator : AbstractValidator<GetHolidaysQuery>
 /// <param name="Date">The date.</param>
 /// <param name="Name">The name.</param>
 /// <param name="LotId">The manager's lot for an own day off; null (admin) for a public holiday.</param>
-public sealed record AddHolidayCommand(DateOnly Date, string Name, Guid? LotId = null) : IRequest<HolidayDto>;
+/// <param name="RepeatsYearly">True when the day comes back every year from <paramref name="Date"/> on (for example 30/4, or a lot's founding day).</param>
+public sealed record AddHolidayCommand(DateOnly Date, string Name, Guid? LotId = null, bool RepeatsYearly = false) : IRequest<HolidayDto>;
 
 /// <summary>Validates <see cref="AddHolidayCommand"/>.</summary>
 public sealed class AddHolidayValidator : AbstractValidator<AddHolidayCommand>
@@ -432,6 +443,7 @@ public sealed class AddHolidayValidator : AbstractValidator<AddHolidayCommand>
     public AddHolidayValidator()
     {
         RuleFor(x => x.Name).NotEmpty().Must(n => n.Trim().Length <= PublicHoliday.NameMaxLength).WithMessage("Tên ngày lễ tối đa 100 ký tự.");
+        RuleFor(x => x.Date).Must(d => d.Month != 2 || d.Day != 29).When(x => x.RepeatsYearly).WithMessage(PayrollMessages.YearlyLeapDay);
     }
 }
 
@@ -441,7 +453,7 @@ public sealed class AddHolidayValidator : AbstractValidator<AddHolidayCommand>
 public sealed class AddHolidayHandler(IPayrollRepository payroll, IUnitOfWork unitOfWork) : IRequestHandler<AddHolidayCommand, HolidayDto>
 {
     /// <summary>
-    /// Adds the day off; a lot cannot add a date that is already a public holiday or one of its days off.
+    /// Adds the day off; it cannot fall, in any year, on a public holiday or on one of the lot's days off.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -449,12 +461,12 @@ public sealed class AddHolidayHandler(IPayrollRepository payroll, IUnitOfWork un
     /// <exception cref="ConflictException">The date is already a day off (400).</exception>
     public async Task<HolidayDto> Handle(AddHolidayCommand request, CancellationToken cancellationToken)
     {
-        if (await payroll.HolidayExistsAsync(request.Date, request.LotId, cancellationToken))
+        if (await payroll.HolidayExistsAsync(request.Date, request.RepeatsYearly, request.LotId, cancellationToken))
         {
             throw new ConflictException(PayrollMessages.HolidayExists, PayrollMessages.HolidayExistsCode);
         }
 
-        var holiday = PublicHoliday.Create(request.Date, request.Name, request.LotId);
+        var holiday = PublicHoliday.Create(request.Date, request.Name, request.LotId, request.RepeatsYearly);
         payroll.Add(holiday);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return HolidayDto.From(holiday);

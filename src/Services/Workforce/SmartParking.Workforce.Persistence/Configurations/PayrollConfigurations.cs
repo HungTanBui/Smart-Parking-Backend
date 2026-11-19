@@ -95,7 +95,7 @@ public class PublicHolidayConfiguration : IEntityTypeConfiguration<PublicHoliday
         builder.ToTable("PublicHolidays");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Name).HasMaxLength(PublicHoliday.NameMaxLength).IsRequired();
-        // One public holiday per date, and one own day off per date for each lot
+        // One public holiday per date, and one own day off per date for each lot (a yearly day is stored on its first date)
         builder.HasIndex(x => new { x.ParkingLotId, x.Date }).IsUnique();
     }
 }

@@ -479,6 +479,35 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     }
 
     [Fact]
+    public async Task YearlyLotDayOff_ShowsEveryYearFromItsFirstYear_AndBlocksTheSameDayLater()
+    {
+        var (manager, lot, _) = await LotWithStaffAsync();
+        var holidays = LotPayroll(lot.Id, "holidays");
+
+        var added = await PostAsync<HolidayDto>(holidays, new { date = "2037-03-15", name = "Thành lập bãi", repeatsYearly = true }, manager);
+        var before = await GetAsync<List<HolidayDto>>($"{holidays}?year=2036", manager);
+        var later = await GetAsync<List<HolidayDto>>($"{holidays}?year=2040", manager);
+        var onceLater = await PostAsync<object>(holidays, new { date = "2041-03-15", name = "Trùng" }, manager);
+        var onceBefore = await PostAsync<HolidayDto>(holidays, new { date = "2036-03-15", name = "Trước đó" }, manager);
+        var leapDay = await PostAsync<object>(holidays, new { date = "2036-02-29", name = "Nhuận", repeatsYearly = true }, manager);
+        var removed = await DeleteAsync<object>($"{holidays}/{added.Data!.Id}", manager);
+        var afterRemove = await GetAsync<List<HolidayDto>>($"{holidays}?year=2040", manager);
+
+        added.Status.Should().Be(HttpStatusCode.Created, added.Body);
+        added.Data.Should().Match<HolidayDto>(h => h.RepeatsYearly && h.FirstYear == 2037 && h.Date == "2037-03-15");
+        before.Data!.Should().NotContain(h => h.Id == added.Data.Id);
+        later.Data!.Should().ContainSingle(h => h.Id == added.Data.Id)
+            .Which.Should().Match<HolidayDto>(h => h.Date == "2040-03-15" && h.RepeatsYearly && h.IsLotDay && h.FirstYear == 2037);
+        onceLater.ErrorCode.Should().Be(PayrollMessages.HolidayExistsCode);
+        onceBefore.Status.Should().Be(HttpStatusCode.Created, "the yearly day only starts in 2037");
+        onceBefore.Data!.RepeatsYearly.Should().BeFalse();
+        leapDay.Status.Should().Be(HttpStatusCode.BadRequest);
+        leapDay.Body.Should().Contain(PayrollMessages.YearlyLeapDay);
+        removed.Status.Should().Be(HttpStatusCode.NoContent);
+        afterRemove.Data!.Should().NotContain(h => h.Id == added.Data.Id);
+    }
+
+    [Fact]
     public async Task LotSettings_DefaultToRegionOne_AreSetByTheManager_WhoIsRecorded()
     {
         var (manager, lot, _) = await LotWithStaffAsync();

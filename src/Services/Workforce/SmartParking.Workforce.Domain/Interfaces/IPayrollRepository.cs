@@ -90,13 +90,16 @@ public interface IPayrollRepository
     /// <param name="setting">The settings.</param>
     void Add(LotPayrollSetting setting);
 
-    /// <summary>Lists the paid days off of a date range, by date: the public holidays, plus a lot's own days off when a lot is given.</summary>
+    /// <summary>
+    /// Lists the paid days off of a date range, by date: the public holidays, plus a lot's own days off when a lot is
+    /// given. A yearly day appears once for each year of the range from its first year on.
+    /// </summary>
     /// <param name="from">First date.</param>
     /// <param name="to">Last date.</param>
     /// <param name="parkingLotId">The lot whose own days off to include; null for public holidays only.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The days off.</returns>
-    Task<IReadOnlyList<PublicHoliday>> GetHolidaysAsync(DateOnly from, DateOnly to, Guid? parkingLotId, CancellationToken ct = default);
+    /// <returns>The days off with the date each falls on.</returns>
+    Task<IReadOnlyList<HolidayOn>> GetHolidaysAsync(DateOnly from, DateOnly to, Guid? parkingLotId, CancellationToken ct = default);
 
     /// <summary>Gets a holiday by id.</summary>
     /// <param name="id">The id.</param>
@@ -104,12 +107,16 @@ public interface IPayrollRepository
     /// <returns>The holiday, or null.</returns>
     Task<PublicHoliday?> GetHolidayAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>Tells whether a date is already a public holiday, or one of the lot's own days off when a lot is given.</summary>
-    /// <param name="date">The date.</param>
+    /// <summary>
+    /// Tells whether a new day off would fall on a public holiday, or on one of the lot's own days off when a lot is
+    /// given, in some year (yearly days included).
+    /// </summary>
+    /// <param name="date">The date of the new day (its first year when yearly).</param>
+    /// <param name="repeatsYearly">Whether the new day repeats every year.</param>
     /// <param name="parkingLotId">The lot; null to check the public holidays only.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>True when it is.</returns>
-    Task<bool> HolidayExistsAsync(DateOnly date, Guid? parkingLotId, CancellationToken ct = default);
+    /// <returns>True when it would.</returns>
+    Task<bool> HolidayExistsAsync(DateOnly date, bool repeatsYearly, Guid? parkingLotId, CancellationToken ct = default);
 
     /// <summary>Adds a holiday.</summary>
     /// <param name="holiday">The holiday.</param>

@@ -831,6 +831,9 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.Property<Guid?>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("RepeatsYearly")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ParkingLotId", "Date")
