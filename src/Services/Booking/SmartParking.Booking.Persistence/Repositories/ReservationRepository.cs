@@ -85,6 +85,22 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<Reservation>> GetNearForPlateAsync(string plateNumber, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
+    {
+        // Same separator-free comparison as GetActiveConfirmedForPlateAsync.
+        var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
+        return await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+                        r.Status != ReservationStatus.Cancelled &&
+                        r.Status != ReservationStatus.Failed &&
+                        r.StartTime <= toUtc &&
+                        r.EndTime >= fromUtc)
+            .OrderBy(r => r.StartTime)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> HasActiveReservationForPlateAsync(string plateNumber, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(plateNumber))

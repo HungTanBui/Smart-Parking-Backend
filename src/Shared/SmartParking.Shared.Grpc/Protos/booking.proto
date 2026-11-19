@@ -10,7 +10,10 @@ service BookingGrpc {
   rpc CheckActiveBookingForCheckIn (CheckActiveBookingRequest) returns (CheckActiveBookingResponse);
   rpc HasActiveBookingByPlate (HasActiveBookingByPlateRequest) returns (HasActiveBookingByPlateResponse);
   // Session calls this after the first check-out that used the prepayment, so the booking covers one stay only.
+  // A monthly pass still in force is left as it is: it covers every stay until it ends.
   rpc CompleteReservation (CompleteReservationRequest) returns (CompleteReservationResponse);
+  // Why a plate has no booking to enter a lot with now (another lot, too early, ended, not paid), for the gate staff.
+  rpc ExplainNoBookingForEntry (CheckActiveBookingRequest) returns (ExplainNoBookingResponse);
 }
 
 message HasActiveBookingByPlateRequest {
@@ -87,4 +90,13 @@ message CheckActiveBookingResponse {
   // Amount the customer prepaid in full when the booking was confirmed (VND).
   int64 total_amount = 8;
   string reservation_code = 9;
+  // "Hourly" or "Monthly" (a monthly pass covers every stay until end_time).
+  string booking_type = 10;
+}
+
+message ExplainNoBookingResponse {
+  // OTHER_LOT, TOO_EARLY, ENDED, NOT_PAID, or empty when the plate has no booking near now.
+  string reason = 1;
+  // Vietnamese sentence for the gate staff; empty with the reason.
+  string message = 2;
 }
