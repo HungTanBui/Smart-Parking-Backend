@@ -171,18 +171,18 @@ public enum PayrollPeriodAction
 internal static class PayrollAccess
 {
     /// <summary>
-    /// Loads a period; a manager (with a lot) only sees their lot's periods.
+    /// Loads a period of the manager's lot.
     /// </summary>
     /// <param name="payroll">Payroll storage.</param>
     /// <param name="periodId">The period.</param>
-    /// <param name="lotId">The manager's lot; null for the admin.</param>
+    /// <param name="lotId">The manager's lot.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The period with payslips.</returns>
     /// <exception cref="NotFoundException">No such period for the caller.</exception>
-    public static async Task<PayrollPeriod> LoadAsync(IPayrollRepository payroll, Guid periodId, Guid? lotId, CancellationToken ct)
+    public static async Task<PayrollPeriod> LoadAsync(IPayrollRepository payroll, Guid periodId, Guid lotId, CancellationToken ct)
     {
         var period = await payroll.GetPeriodAsync(periodId, ct);
-        if (period == null || (lotId != null && period.ParkingLotId != lotId))
+        if (period == null || period.ParkingLotId != lotId)
         {
             throw new NotFoundException(PayrollMessages.PeriodNotFoundCode, "periodId", PayrollMessages.PeriodNotFound);
         }
@@ -460,10 +460,10 @@ public sealed class ChangePayrollPeriodHandler(IPayrollRepository payroll, IUnit
 
 // ── Reading ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// <summary>Lists periods: a lot's (its manager), or every lot's (admin overview).</summary>
-/// <param name="LotId">Only this lot; every lot when null.</param>
+/// <summary>Lists a lot's periods (its manager; payroll belongs to the lot, so the admin does not read it).</summary>
+/// <param name="LotId">The manager's lot.</param>
 /// <param name="Status">Only this state.</param>
-public sealed record GetPayrollPeriodsQuery(Guid? LotId, PayrollPeriodStatus? Status) : IRequest<IReadOnlyList<PayrollPeriodSummaryDto>>;
+public sealed record GetPayrollPeriodsQuery(Guid LotId, PayrollPeriodStatus? Status) : IRequest<IReadOnlyList<PayrollPeriodSummaryDto>>;
 
 /// <summary>Handles <see cref="GetPayrollPeriodsQuery"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
@@ -482,8 +482,8 @@ public sealed class GetPayrollPeriodsHandler(IPayrollRepository payroll) : IRequ
 
 /// <summary>Gets a period with its table.</summary>
 /// <param name="PeriodId">The period.</param>
-/// <param name="LotId">The manager's lot; null for the admin.</param>
-public sealed record GetPayrollPeriodQuery(Guid PeriodId, Guid? LotId) : IRequest<PayrollPeriodDto>;
+/// <param name="LotId">The manager's lot.</param>
+public sealed record GetPayrollPeriodQuery(Guid PeriodId, Guid LotId) : IRequest<PayrollPeriodDto>;
 
 /// <summary>Handles <see cref="GetPayrollPeriodQuery"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
@@ -500,11 +500,11 @@ public sealed class GetPayrollPeriodHandler(IPayrollRepository payroll, IStaffDi
         await PayrollAccess.ToDtoAsync(await PayrollAccess.LoadAsync(payroll, request.PeriodId, request.LotId, cancellationToken), directory, cancellationToken);
 }
 
-/// <summary>Gets one payslip of a period (manager or admin).</summary>
+/// <summary>Gets one payslip of a lot's period (its manager).</summary>
 /// <param name="PeriodId">The period.</param>
-/// <param name="LotId">The manager's lot; null for the admin.</param>
+/// <param name="LotId">The manager's lot.</param>
 /// <param name="PayslipId">The payslip.</param>
-public sealed record GetPeriodPayslipQuery(Guid PeriodId, Guid? LotId, Guid PayslipId) : IRequest<PayslipDto>;
+public sealed record GetPeriodPayslipQuery(Guid PeriodId, Guid LotId, Guid PayslipId) : IRequest<PayslipDto>;
 
 /// <summary>Handles <see cref="GetPeriodPayslipQuery"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
@@ -528,8 +528,8 @@ public sealed class GetPeriodPayslipHandler(IPayrollRepository payroll) : IReque
 
 /// <summary>Exports a period as a CSV payroll table (UTF-8 with BOM, opens in Excel).</summary>
 /// <param name="PeriodId">The period.</param>
-/// <param name="LotId">The manager's lot; null for the admin.</param>
-public sealed record ExportPayrollPeriodQuery(Guid PeriodId, Guid? LotId) : IRequest<PayrollExportDto>;
+/// <param name="LotId">The manager's lot.</param>
+public sealed record ExportPayrollPeriodQuery(Guid PeriodId, Guid LotId) : IRequest<PayrollExportDto>;
 
 /// <summary>A CSV file.</summary>
 /// <param name="FileName">Suggested file name.</param>

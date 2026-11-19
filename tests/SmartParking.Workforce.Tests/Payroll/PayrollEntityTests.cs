@@ -326,4 +326,61 @@ public class PayrollEntityTests
         ((Action)(() => PayrollPeriod.Create(Guid.NewGuid(), 2026, 13, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("month");
         ((Action)(() => PayrollPeriod.Create(Guid.Empty, 2026, 12, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("parkingLotId");
     }
+
+    // ---- Lot-owned setup ----
+
+    [Fact]
+    public void Grade_BelongsToALotOrTheStartingScale_AndCopiesKeepTheValues()
+    {
+        var lot = Guid.NewGuid();
+        var starting = PayGrade.Create("STAFF-9", "Nhân viên", PayGradeCategory.Staff, 2, 6_500_000, 200_000);
+        starting.Update("STAFF-9", "Nhân viên", PayGradeCategory.Staff, 2, 6_500_000, 200_000, false);
+
+        var copy = starting.CopyFor(lot);
+
+        starting.ParkingLotId.Should().BeNull();
+        copy.ParkingLotId.Should().Be(lot);
+        copy.Id.Should().NotBe(starting.Id);
+        (copy.Code, copy.Title, copy.Category, copy.Level, copy.MonthlySalary, copy.PositionAllowance, copy.IsActive)
+            .Should().Be(("STAFF-9", "Nhân viên", PayGradeCategory.Staff, 2, 6_500_000m, 200_000m, false));
+        ((Action)(() => PayGrade.Create("A", "x", PayGradeCategory.Staff, 1, 1, 0, Guid.Empty))).Should().Throw<ArgumentException>().WithParameterName("parkingLotId");
+        ((Action)(() => starting.CopyFor(Guid.Empty))).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Profile_MovesToTheLotsGrade_WithoutChangingWhoLastEditedIt()
+    {
+        var editor = Guid.NewGuid();
+        var profile = SalaryProfile.Create(Guid.NewGuid(), new SalaryTerms(ContractType.FullTime, Guid.NewGuid(), 0, 0, 0, 0, true, new DateOnly(2025, 1, 1)), editor, Now);
+        var lotGrade = Guid.NewGuid();
+
+        profile.MoveToGrade(lotGrade);
+
+        (profile.PayGradeId, profile.UpdatedBy, profile.UpdatedAt).Should().Be((lotGrade, editor, Now));
+        ((Action)(() => profile.MoveToGrade(Guid.Empty))).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void LotSetting_RecordsWhoChangedIt_AndNeedsATimeWithAPerson()
+    {
+        var manager = Guid.NewGuid();
+        var system = LotPayrollSetting.Create(Guid.NewGuid(), 1, DayOfWeek.Sunday);
+        var set = LotPayrollSetting.Create(Guid.NewGuid(), 2, DayOfWeek.Monday, manager, Now.ToOffset(TimeSpan.FromHours(7)));
+
+        (system.UpdatedBy, system.UpdatedAt).Should().Be(((Guid?)null, (DateTimeOffset?)null));
+        (set.UpdatedBy, set.UpdatedAt!.Value.Offset).Should().Be((manager, TimeSpan.Zero));
+        set.Update(3, DayOfWeek.Sunday);
+        set.UpdatedBy.Should().Be(manager, "a change by the system keeps the last person");
+        ((Action)(() => set.Update(1, DayOfWeek.Sunday, manager))).Should().Throw<ArgumentException>().WithParameterName("at");
+    }
+
+    [Fact]
+    public void Holiday_IsNationalOrALotsOwnDayOff()
+    {
+        var lot = Guid.NewGuid();
+
+        PublicHoliday.Create(new DateOnly(2026, 6, 1), "Ngày bãi").ParkingLotId.Should().BeNull();
+        PublicHoliday.Create(new DateOnly(2026, 6, 1), "Ngày bãi", lot).ParkingLotId.Should().Be(lot);
+        ((Action)(() => PublicHoliday.Create(new DateOnly(2026, 6, 1), "x", Guid.Empty))).Should().Throw<ArgumentException>().WithParameterName("parkingLotId");
+    }
 }

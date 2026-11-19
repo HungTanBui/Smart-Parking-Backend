@@ -300,11 +300,17 @@ Parking (chấm công) ──gRPC──► Payroll ◄──gRPC── Identity 
 | Vai trò | Được làm |
 |---|---|
 | Staff | Xem và tải **phiếu lương của mình**; xem số dư phép; gửi đơn nghỉ và đơn OT |
-| Manager | Tự vận hành lương **nhân viên bãi mình**: lập, tính, nhập thưởng hiệu suất, tạm ứng, khấu trừ; **duyệt, mở lại, chốt, đánh dấu đã trả**; duyệt OT, đơn nghỉ, đổi ca của bãi mình. Không thấy bãi khác |
-| Admin (quản trị hệ thống) | Cấu hình bậc lương, ngày lễ, **tham số luật**, vùng lương của bãi; **chỉ xem** bảng lương và phiếu lương của mọi bãi (và xuất CSV), không duyệt hay sửa |
+| Manager | Tự vận hành lương **nhân viên bãi mình**: lập, tính, nhập thưởng hiệu suất, tạm ứng, khấu trừ; **duyệt, mở lại, chốt, đánh dấu đã trả**; duyệt OT, đơn nghỉ, đổi ca của bãi mình. Quản lý **bậc lương của bãi**, **vùng lương** và **ngày nghỉ tuần** (ghi lại ai đổi), thêm **ngày nghỉ riêng của bãi**. Không thấy bãi khác |
+| Admin (quản trị hệ thống) | Cấu hình **tham số luật** và **ngày lễ quốc gia**. Không đọc bảng lương, phiếu lương, bậc lương hay vùng lương của bãi |
 
 Quyết định 2026-11-18: mỗi bãi do quản lý bãi đó tự vận hành, admin chỉ quản lý hệ thống. Vì vậy hệ thống không còn
 lập lương cho Manager (bỏ bậc lương quản lý, hồ sơ lương và kỳ lương của Manager).
+
+Quyết định 2026-11-19: lương là việc kinh doanh và dữ liệu cá nhân của bãi, nên admin bỏ hẳn quyền xem bảng lương các
+bãi. Mỗi bãi có thang lương riêng: lần đầu manager mở bậc lương, hệ thống chép thang mặc định (5 bậc) cho bãi và chuyển
+hồ sơ lương của nhân viên bãi sang bản chép. Bậc lương đang dùng phải không thấp hơn lương tối thiểu vùng của bãi.
+Ngày lễ quốc gia do luật quy định nên vẫn ở admin; manager chỉ thêm được ngày nghỉ có lương riêng của bãi (tính lương như
+ngày lễ) và không xoá được ngày lễ quốc gia.
 
 Mọi lần xem phiếu lương của người khác đều ghi audit. Số tài khoản và MST chỉ hiện 4 số cuối.
 

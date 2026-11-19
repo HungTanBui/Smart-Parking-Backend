@@ -12,8 +12,9 @@ using SmartParking.Workforce.Domain.Enums;
 namespace SmartParking.Workforce.API.Controllers;
 
 /// <summary>
-/// Admin runs the system, not the lots: statutory rules, pay scale, holidays and lot regions, plus a read-only view of
-/// every lot's payroll. Each lot's manager runs the lot's payroll (<see cref="ManagerPayrollController"/>).
+/// Admin runs the system, not the lots: the statutory rule sets and the public holidays of the country. Each lot's
+/// manager owns the lot's pay scale, region, days off and payroll (<see cref="ManagerPayrollController"/>); payroll is
+/// the lot's business and personal data, so the admin does not read it.
 /// </summary>
 [ApiController]
 [Route("api/v1/admin/payroll")]
@@ -35,32 +36,7 @@ public sealed class AdminPayrollController : ApiControllerBase
     public async Task<IActionResult> AddRuleSet([FromBody] PayrollRuleValues body, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, ApiResponse<RuleSetDto>.Ok(await Sender.Send(new AddRuleSetCommand(body), ct)));
 
-    /// <summary>Lists the pay grades.</summary>
-    /// <param name="includeInactive">Include inactive grades.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The grades.</returns>
-    [HttpGet("grades")]
-    public async Task<IActionResult> GetGrades([FromQuery] bool includeInactive, CancellationToken ct) =>
-        Ok(ApiResponse<IReadOnlyList<PayGradeDto>>.Ok(await Sender.Send(new GetPayGradesQuery(includeInactive), ct)));
-
-    /// <summary>Creates a pay grade.</summary>
-    /// <param name="body">The grade.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The grade (201).</returns>
-    [HttpPost("grades")]
-    public async Task<IActionResult> CreateGrade([FromBody] SavePayGradeRequest body, CancellationToken ct) =>
-        StatusCode(StatusCodes.Status201Created, ApiResponse<PayGradeDto>.Ok(await Sender.Send(ToCommand(null, body), ct)));
-
-    /// <summary>Updates a pay grade.</summary>
-    /// <param name="id">The grade.</param>
-    /// <param name="body">The grade.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The grade.</returns>
-    [HttpPut("grades/{id:guid}")]
-    public async Task<IActionResult> UpdateGrade(Guid id, [FromBody] SavePayGradeRequest body, CancellationToken ct) =>
-        Ok(ApiResponse<PayGradeDto>.Ok(await Sender.Send(ToCommand(id, body), ct)));
-
-    /// <summary>Lists the holidays of a year.</summary>
+    /// <summary>Lists the public holidays of a year.</summary>
     /// <param name="year">The year.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The holidays.</returns>
@@ -68,7 +44,7 @@ public sealed class AdminPayrollController : ApiControllerBase
     public async Task<IActionResult> GetHolidays([FromQuery] int year, CancellationToken ct) =>
         Ok(ApiResponse<IReadOnlyList<HolidayDto>>.Ok(await Sender.Send(new GetHolidaysQuery(year), ct)));
 
-    /// <summary>Adds a holiday.</summary>
+    /// <summary>Adds a public holiday.</summary>
     /// <param name="body">The holiday.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The holiday (201).</returns>
@@ -76,7 +52,7 @@ public sealed class AdminPayrollController : ApiControllerBase
     public async Task<IActionResult> AddHoliday([FromBody] AddHolidayRequest body, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, ApiResponse<HolidayDto>.Ok(await Sender.Send(new AddHolidayCommand(body.Date, body.Name), ct)));
 
-    /// <summary>Deletes a holiday.</summary>
+    /// <summary>Deletes a public holiday.</summary>
     /// <param name="id">The holiday.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>204.</returns>
@@ -86,69 +62,6 @@ public sealed class AdminPayrollController : ApiControllerBase
         await Sender.Send(new DeleteHolidayCommand(id), ct);
         return NoContent();
     }
-
-    /// <summary>Gets a lot's minimum-wage region and weekly rest day.</summary>
-    /// <param name="ct">Cancellation token.</param>
-    /// <param name="lotId">The lot.</param>
-    /// <returns>The settings.</returns>
-    [HttpGet("lot-settings/{lotId:guid}")]
-    public async Task<IActionResult> GetLotSetting(Guid lotId, CancellationToken ct) =>
-        Ok(ApiResponse<LotPayrollSettingDto>.Ok(await Sender.Send(new GetLotPayrollSettingQuery(lotId), ct)));
-
-    /// <summary>Sets a lot's minimum-wage region and weekly rest day.</summary>
-    /// <param name="lotId">The lot.</param>
-    /// <param name="body">The settings.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The settings.</returns>
-    [HttpPut("lot-settings/{lotId:guid}")]
-    public async Task<IActionResult> SaveLotSetting(Guid lotId, [FromBody] SaveLotPayrollSettingRequest body, CancellationToken ct) =>
-        Ok(ApiResponse<LotPayrollSettingDto>.Ok(await Sender.Send(new SaveLotPayrollSettingCommand(lotId, body.Region, body.WeeklyRestDay), ct)));
-
-    /// <summary>Lists the periods of every lot, or of one lot (read only).</summary>
-    /// <param name="lotId">Only this lot.</param>
-    /// <param name="status">Only this state.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The periods.</returns>
-    [HttpGet("periods")]
-    public async Task<IActionResult> GetPeriods([FromQuery] Guid? lotId, [FromQuery] PayrollPeriodStatus? status, CancellationToken ct) =>
-        Ok(ApiResponse<IReadOnlyList<PayrollPeriodSummaryDto>>.Ok(await Sender.Send(new GetPayrollPeriodsQuery(lotId, status), ct)));
-
-    /// <summary>Gets a period with its table.</summary>
-    /// <param name="id">The period.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The period.</returns>
-    [HttpGet("periods/{id:guid}")]
-    public async Task<IActionResult> GetPeriod(Guid id, CancellationToken ct) =>
-        Ok(ApiResponse<PayrollPeriodDto>.Ok(await Sender.Send(new GetPayrollPeriodQuery(id, null), ct)));
-
-    /// <summary>Gets one payslip of a period.</summary>
-    /// <param name="id">The period.</param>
-    /// <param name="payslipId">The payslip.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The payslip.</returns>
-    [HttpGet("periods/{id:guid}/payslips/{payslipId:guid}")]
-    public async Task<IActionResult> GetPayslip(Guid id, Guid payslipId, CancellationToken ct) =>
-        Ok(ApiResponse<PayslipDto>.Ok(await Sender.Send(new GetPeriodPayslipQuery(id, null, payslipId), ct)));
-
-    /// <summary>Downloads a period as CSV.</summary>
-    /// <param name="id">The period.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The file.</returns>
-    [HttpGet("periods/{id:guid}/export.csv")]
-    public async Task<IActionResult> Export(Guid id, CancellationToken ct)
-    {
-        var file = await Sender.Send(new ExportPayrollPeriodQuery(id, null), ct);
-        return File(file.Content, "text/csv; charset=utf-8", file.FileName);
-    }
-
-    /// <summary>
-    /// Builds the grade command.
-    /// </summary>
-    /// <param name="id">The grade, or null to create.</param>
-    /// <param name="b">The body.</param>
-    /// <returns>The command.</returns>
-    private static SavePayGradeCommand ToCommand(Guid? id, SavePayGradeRequest b) =>
-        new(id, b.Code, b.Title, b.Category, b.Level, b.MonthlySalary, b.PositionAllowance, b.IsActive);
 }
 
 /// <summary>Lot manager: pay of the lot's staff (profiles, monthly payroll) and staff requests.</summary>
@@ -166,12 +79,73 @@ public sealed class ManagerPayrollController : ApiControllerBase
     public async Task<IActionResult> GetSettings(Guid lotId, CancellationToken ct) =>
         Ok(ApiResponse<LotPayrollSettingDto>.Ok(await Sender.Send(new GetLotPayrollSettingQuery(lotId), ct)));
 
-    /// <summary>Lists the active pay grades.</summary>
+    /// <summary>Sets the lot's minimum-wage region and weekly rest day (who changed them is kept).</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="body">The settings.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The settings.</returns>
+    [HttpPut("settings")]
+    public async Task<IActionResult> SaveSettings(Guid lotId, [FromBody] SaveLotPayrollSettingRequest body, CancellationToken ct) =>
+        Ok(ApiResponse<LotPayrollSettingDto>.Ok(await Sender.Send(
+            new SaveLotPayrollSettingCommand(lotId, body.Region, body.WeeklyRestDay, GetUserId()), ct)));
+
+    /// <summary>Lists the lot's pay grades (the lot gets the starting scale the first time).</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="includeInactive">Include inactive grades.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The grades.</returns>
     [HttpGet("grades")]
-    public async Task<IActionResult> GetGrades(CancellationToken ct) =>
-        Ok(ApiResponse<IReadOnlyList<PayGradeDto>>.Ok(await Sender.Send(new GetPayGradesQuery(false), ct)));
+    public async Task<IActionResult> GetGrades(Guid lotId, [FromQuery] bool includeInactive, CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<PayGradeDto>>.Ok(await Sender.Send(new GetPayGradesQuery(lotId, includeInactive), ct)));
+
+    /// <summary>Adds a grade to the lot's scale.</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="body">The grade.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The grade (201).</returns>
+    [HttpPost("grades")]
+    public async Task<IActionResult> CreateGrade(Guid lotId, [FromBody] SavePayGradeRequest body, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, ApiResponse<PayGradeDto>.Ok(await Sender.Send(ToCommand(lotId, null, body), ct)));
+
+    /// <summary>Changes a grade of the lot's scale.</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="id">The grade.</param>
+    /// <param name="body">The grade.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The grade.</returns>
+    [HttpPut("grades/{id:guid}")]
+    public async Task<IActionResult> UpdateGrade(Guid lotId, Guid id, [FromBody] SavePayGradeRequest body, CancellationToken ct) =>
+        Ok(ApiResponse<PayGradeDto>.Ok(await Sender.Send(ToCommand(lotId, id, body), ct)));
+
+    /// <summary>Lists the public holidays and the lot's own days off of a year.</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="year">The year.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The days off.</returns>
+    [HttpGet("holidays")]
+    public async Task<IActionResult> GetHolidays(Guid lotId, [FromQuery] int year, CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<HolidayDto>>.Ok(await Sender.Send(new GetHolidaysQuery(year, lotId), ct)));
+
+    /// <summary>Adds an extra paid day off of the lot.</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="body">The day off.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The day off (201).</returns>
+    [HttpPost("holidays")]
+    public async Task<IActionResult> AddHoliday(Guid lotId, [FromBody] AddHolidayRequest body, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, ApiResponse<HolidayDto>.Ok(await Sender.Send(new AddHolidayCommand(body.Date, body.Name, lotId), ct)));
+
+    /// <summary>Removes one of the lot's own days off (public holidays cannot be removed by a manager).</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="id">The day off.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>204.</returns>
+    [HttpDelete("holidays/{id:guid}")]
+    public async Task<IActionResult> DeleteHoliday(Guid lotId, Guid id, CancellationToken ct)
+    {
+        await Sender.Send(new DeleteHolidayCommand(id, lotId), ct);
+        return NoContent();
+    }
 
     /// <summary>Lists the lot's staff with their salary profiles.</summary>
     /// <param name="lotId">The lot.</param>
@@ -351,6 +325,16 @@ public sealed class ManagerPayrollController : ApiControllerBase
     [HttpPost("swaps/{id:guid}/review")]
     public async Task<IActionResult> ReviewSwap(Guid lotId, Guid id, [FromBody] ReviewStaffRequest body, CancellationToken ct) =>
         Ok(ApiResponse<SwapDto>.Ok(await Sender.Send(new ReviewSwapCommand(lotId, id, body.Approve, GetUserId(), body.Note), ct)));
+
+    /// <summary>
+    /// Builds the grade command.
+    /// </summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="id">The grade, or null to create.</param>
+    /// <param name="b">The body.</param>
+    /// <returns>The command.</returns>
+    private static SavePayGradeCommand ToCommand(Guid lotId, Guid? id, SavePayGradeRequest b) =>
+        new(lotId, id, b.Code, b.Title, b.Category, b.Level, b.MonthlySalary, b.PositionAllowance, b.IsActive);
 
     /// <summary>
     /// Applies a workflow step to a period of the lot.

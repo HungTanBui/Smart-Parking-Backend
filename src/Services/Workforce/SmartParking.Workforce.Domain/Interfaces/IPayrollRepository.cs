@@ -33,11 +33,12 @@ public interface IPayrollRepository
     /// <param name="ruleSet">The rule set.</param>
     void Add(PayrollRuleSet ruleSet);
 
-    /// <summary>Lists the pay grades by category and level.</summary>
+    /// <summary>Lists a lot's pay grades (or the starting scale) by category and level.</summary>
+    /// <param name="parkingLotId">The lot; null for the starting scale copied to new lots.</param>
     /// <param name="includeInactive">Whether to include inactive grades.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The grades.</returns>
-    Task<IReadOnlyList<PayGrade>> GetGradesAsync(bool includeInactive, CancellationToken ct = default);
+    Task<IReadOnlyList<PayGrade>> GetGradesAsync(Guid? parkingLotId, bool includeInactive, CancellationToken ct = default);
 
     /// <summary>Gets a grade by id.</summary>
     /// <param name="id">The id.</param>
@@ -45,12 +46,19 @@ public interface IPayrollRepository
     /// <returns>The grade, or null.</returns>
     Task<PayGrade?> GetGradeAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>Tells whether another grade uses a code.</summary>
+    /// <summary>Tells whether another grade of the lot uses a code.</summary>
+    /// <param name="parkingLotId">The lot.</param>
     /// <param name="code">The code (upper case).</param>
     /// <param name="exceptId">The grade being edited, if any.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>True when taken.</returns>
-    Task<bool> GradeCodeTakenAsync(string code, Guid? exceptId, CancellationToken ct = default);
+    Task<bool> GradeCodeTakenAsync(Guid parkingLotId, string code, Guid? exceptId, CancellationToken ct = default);
+
+    /// <summary>Tells whether a lot has its own pay scale yet.</summary>
+    /// <param name="parkingLotId">The lot.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>True when the lot has at least one grade.</returns>
+    Task<bool> LotHasGradesAsync(Guid parkingLotId, CancellationToken ct = default);
 
     /// <summary>Adds a grade.</summary>
     /// <param name="grade">The grade.</param>
@@ -82,12 +90,13 @@ public interface IPayrollRepository
     /// <param name="setting">The settings.</param>
     void Add(LotPayrollSetting setting);
 
-    /// <summary>Lists the public holidays of a date range, by date.</summary>
+    /// <summary>Lists the paid days off of a date range, by date: the public holidays, plus a lot's own days off when a lot is given.</summary>
     /// <param name="from">First date.</param>
     /// <param name="to">Last date.</param>
+    /// <param name="parkingLotId">The lot whose own days off to include; null for public holidays only.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The holidays.</returns>
-    Task<IReadOnlyList<PublicHoliday>> GetHolidaysAsync(DateOnly from, DateOnly to, CancellationToken ct = default);
+    /// <returns>The days off.</returns>
+    Task<IReadOnlyList<PublicHoliday>> GetHolidaysAsync(DateOnly from, DateOnly to, Guid? parkingLotId, CancellationToken ct = default);
 
     /// <summary>Gets a holiday by id.</summary>
     /// <param name="id">The id.</param>
@@ -95,11 +104,12 @@ public interface IPayrollRepository
     /// <returns>The holiday, or null.</returns>
     Task<PublicHoliday?> GetHolidayAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>Tells whether a date is already a holiday.</summary>
+    /// <summary>Tells whether a date is already a public holiday, or one of the lot's own days off when a lot is given.</summary>
     /// <param name="date">The date.</param>
+    /// <param name="parkingLotId">The lot; null to check the public holidays only.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>True when it is.</returns>
-    Task<bool> HolidayExistsAsync(DateOnly date, CancellationToken ct = default);
+    Task<bool> HolidayExistsAsync(DateOnly date, Guid? parkingLotId, CancellationToken ct = default);
 
     /// <summary>Adds a holiday.</summary>
     /// <param name="holiday">The holiday.</param>

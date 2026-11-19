@@ -12,7 +12,8 @@ namespace SmartParking.Workforce.API.Seed;
 public static class DemoPayrollSeeder
 {
     /// <summary>
-    /// Creates the demo periods that do not exist yet.
+    /// Gives each demo lot its own pay scale (and moves its staff onto it), then creates the demo periods that do not
+    /// exist yet.
     /// </summary>
     /// <param name="sender">MediatR sender.</param>
     /// <param name="lots">The demo lots with their managers.</param>
@@ -21,6 +22,11 @@ public static class DemoPayrollSeeder
     /// <returns>The number of periods created.</returns>
     public static async Task<int> SeedAsync(ISender sender, IReadOnlyList<(Guid LotId, Guid ManagerId)> lots, DateTimeOffset now, CancellationToken ct = default)
     {
+        foreach (var (lotId, _) in lots)
+        {
+            await sender.Send(new GetPayGradesQuery(lotId, false), ct);
+        }
+
         var months = DemoRequestsSeeder.HistoryMonths(now);
         var created = 0;
         foreach (var (first, released) in new[] { (months[0], true), (months[1], false) })

@@ -36,7 +36,23 @@ public abstract class PayrollApiTestBase : WorkforceApiTestBase
     /// </summary>
     /// <param name="code">The grade code.</param>
     /// <returns>The grade id.</returns>
-    protected Task<Guid> GradeAsync(string code) => Factory.WithDbAsync(db => db.PayGrades.Where(g => g.Code == code).Select(g => g.Id).SingleAsync());
+    protected Task<Guid> GradeAsync(string code) =>
+        Factory.WithDbAsync(db => db.PayGrades.Where(g => g.ParkingLotId == null && g.Code == code).Select(g => g.Id).SingleAsync());
+
+    /// <summary>
+    /// A grade of a lot's own scale, read through the manager's API (the lot gets the starting scale on first use).
+    /// </summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="manager">Its manager.</param>
+    /// <param name="code">The grade code.</param>
+    /// <returns>The grade id.</returns>
+    protected async Task<Guid> LotGradeAsync(Guid lotId, TestUser manager, string code) =>
+        (await GetAsync<List<LotGradeView>>(LotPayroll(lotId, "grades?includeInactive=true"), manager)).Data!.Single(g => g.Code == code).Id;
+
+    /// <summary>A grade as the manager's API returns it.</summary>
+    /// <param name="Id">Identifier.</param>
+    /// <param name="Code">Code.</param>
+    internal sealed record LotGradeView(Guid Id, string Code);
 
     /// <summary>
     /// Saves a salary profile directly.
@@ -231,21 +247,15 @@ public class PayrollPeriodApiTests : PayrollApiTestBase
             var list = await GetAsync<List<SummaryView>>(LotPayroll(lot.Id, "periods"), manager);
             list.Data!.Select(p => p.Id).Should().Equal(period.Period.Id);
 
-            // Admin: read only, every lot
-            (await GetAsync<List<SummaryView>>($"{AdminBase}/periods?lotId={lot.Id}&status=Paid", admin)).Data.Should().ContainSingle();
-            (await GetAsync<List<SummaryView>>($"{AdminBase}/periods", admin)).Data!.Should().Contain(p => p.Id == period.Period.Id && p.ParkingLotId == lot.Id);
-            (await GetAsync<PeriodView>($"{AdminBase}/periods/{period.Period.Id}", admin)).Data!.Payslips.Should().ContainSingle();
-            (await GetAsync<SlipView>($"{AdminBase}/periods/{period.Period.Id}/payslips/{newRowId}", admin)).Data!.Lines.Should().Contain(l => l.Code == "BASE");
-            var adminCsv = await Client.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"{AdminBase}/periods/{period.Period.Id}/export.csv")
-            {
-                Headers = { Authorization = new("Bearer", admin.Token) }
-            });
-            (await adminCsv.Content.ReadAsStringAsync()).Should().Contain("Nguyễn Văn Lương");
+            // Payroll is the lot's business: the admin has no route to read it
+            (await GetAsync<object>($"{AdminBase}/periods?lotId={lot.Id}", admin)).Status.Should().Be(HttpStatusCode.NotFound);
+            (await GetAsync<object>($"{AdminBase}/periods/{period.Period.Id}", admin)).Status.Should().Be(HttpStatusCode.NotFound);
+            (await GetAsync<object>($"{AdminBase}/periods/{period.Period.Id}/export.csv", admin)).Status.Should().Be(HttpStatusCode.NotFound);
         });
     }
 
     [Fact]
-    public async Task Admin_CannotChangeALotsPayroll()
+    public async Task Admin_CannotChangeALotsPayroll_NorItsScaleOrSettings()
     {
         var admin = NewAdmin();
         var id = Guid.NewGuid();
@@ -261,6 +271,8 @@ public class PayrollPeriodApiTests : PayrollApiTestBase
             .Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed);
         (await PutAsync<object>($"{AdminBase}/profiles/{Guid.NewGuid()}", new { }, admin)).Status.Should().Be(HttpStatusCode.NotFound);
         (await GetAsync<object>($"{AdminBase}/profiles/managers", admin)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await GetAsync<object>($"{AdminBase}/grades", admin)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await GetAsync<object>($"{AdminBase}/lot-settings/{Guid.NewGuid()}", admin)).Status.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -352,32 +364,59 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     }
 
     [Fact]
-    public async Task Grades_CanBeCreatedUpdatedAndListed_WithUniqueCodes()
+    public async Task LotScale_StartsFromTheStartingScale_AndItsManagerChangesIt()
     {
-        var admin = NewAdmin();
+        var (manager, lot, _) = await LotWithStaffAsync();
+        var (otherManager, otherLot, _) = await LotWithStaffAsync();
         var code = $"T-{Tag()}"[..12];
+        var grades = LotPayroll(lot.Id, "grades");
 
-        var created = await PostAsync<GradeView>($"{AdminBase}/grades",
-            new { code, title = "Bậc thử", category = "Staff", level = 4, monthlySalary = 8_000_000, positionAllowance = 0, isActive = false }, admin);
-        var duplicate = await PostAsync<object>($"{AdminBase}/grades",
-            new { code, title = "Trùng", category = "Staff", level = 4, monthlySalary = 8_000_000, positionAllowance = 0 }, admin);
-        var updated = await PutAsync<GradeView>($"{AdminBase}/grades/{created.Data!.Id}",
-            new { code, title = "Bậc thử 2", category = "ShiftLead", level = 3, monthlySalary = 9_500_000, positionAllowance = 500_000, isActive = true }, admin);
-        var missing = await PutAsync<object>($"{AdminBase}/grades/{Guid.NewGuid()}",
-            new { code = "NEW-X", title = "x", category = "Staff", level = 1, monthlySalary = 1, positionAllowance = 0 }, admin);
-        var invalid = await PostAsync<object>($"{AdminBase}/grades", new { code = "", title = "", category = "Staff", level = 0, monthlySalary = 0, positionAllowance = -1 }, admin);
-        var active = await GetAsync<List<GradeView>>($"{AdminBase}/grades", admin);
-        var all = await GetAsync<List<GradeView>>($"{AdminBase}/grades?includeInactive=true", admin);
+        var first = await GetAsync<List<GradeView>>(grades, manager);
+        var again = await GetAsync<List<GradeView>>(grades, manager);
+        var created = await PostAsync<GradeView>(grades,
+            new { code, title = "Bậc thử", category = "Staff", level = 4, monthlySalary = 4_000_000, positionAllowance = 0, isActive = false }, manager);
+        var duplicate = await PostAsync<object>(grades,
+            new { code, title = "Trùng", category = "Staff", level = 4, monthlySalary = 8_000_000, positionAllowance = 0 }, manager);
+        var sameCodeElsewhere = await PostAsync<GradeView>(LotPayroll(otherLot.Id, "grades"),
+            new { code, title = "Bãi khác", category = "Staff", level = 4, monthlySalary = 8_000_000, positionAllowance = 0 }, otherManager);
+        var underMinimum = await PutAsync<object>($"{grades}/{created.Data!.Id}",
+            new { code, title = "Bậc thử", category = "Staff", level = 4, monthlySalary = 4_000_000, positionAllowance = 0, isActive = true }, manager);
+        var updated = await PutAsync<GradeView>($"{grades}/{created.Data.Id}",
+            new { code, title = "Bậc thử 2", category = "ShiftLead", level = 3, monthlySalary = 9_500_000, positionAllowance = 500_000, isActive = true }, manager);
+        var otherLotsGrade = await PutAsync<object>($"{grades}/{sameCodeElsewhere.Data!.Id}",
+            new { code = "NEW-X", title = "x", category = "Staff", level = 1, monthlySalary = 6_000_000, positionAllowance = 0 }, manager);
+        var invalid = await PostAsync<object>(grades, new { code = "", title = "", category = "Staff", level = 0, monthlySalary = 0, positionAllowance = -1 }, manager);
+        var active = await GetAsync<List<GradeView>>(grades, manager);
+        var all = await GetAsync<List<GradeView>>($"{grades}?includeInactive=true", manager);
+        var lotIds = await Factory.WithDbAsync(db => db.PayGrades.Where(g => g.Code == "STAFF-1").Select(g => g.ParkingLotId).ToListAsync());
 
+        first.Data!.Select(g => g.Code).Should().Equal("STAFF-1", "STAFF-2", "STAFF-3", "LEAD-1", "LEAD-2");
+        again.Data!.Select(g => g.Id).Should().Equal(first.Data.Select(g => g.Id), "the starting scale is copied once");
+        first.Data.Select(g => g.Id).Should().NotContain(await GradeAsync("STAFF-1"));
         created.Status.Should().Be(HttpStatusCode.Created, created.Body);
-        created.Data.IsActive.Should().BeFalse();
+        created.Data.IsActive.Should().BeFalse("an inactive grade may stay under the minimum");
         duplicate.ErrorCode.Should().Be(PayrollMessages.GradeCodeTakenCode);
+        sameCodeElsewhere.Status.Should().Be(HttpStatusCode.Created, "codes are unique inside a lot only");
+        underMinimum.ErrorCode.Should().Be(PayrollMessages.BelowMinimumWageCode);
         updated.Data!.Title.Should().Be("Bậc thử 2");
         updated.Data.Category.Should().Be("ShiftLead");
-        missing.ErrorCode.Should().Be(PayrollMessages.GradeNotFoundCode);
+        otherLotsGrade.ErrorCode.Should().Be(PayrollMessages.GradeNotFoundCode);
         invalid.Status.Should().Be(HttpStatusCode.BadRequest);
-        active.Data!.Should().Contain(g => g.Code == "STAFF-1");
+        active.Data!.Should().Contain(g => g.Id == updated.Data.Id);
         all.Data!.Count.Should().BeGreaterThanOrEqualTo(active.Data.Count);
+        lotIds.Should().Contain([null, lot.Id, otherLot.Id]);
+    }
+
+    [Fact]
+    public async Task LotScale_MovesTheLotsProfilesOntoItsCopy()
+    {
+        var (manager, lot, staff) = await LotWithStaffAsync();
+        await AddProfileAsync(staff.UserId, new SalaryTerms(ContractType.FullTime, await GradeAsync("STAFF-2"), 0, 0, 0, 0, true, new DateOnly(2025, 1, 1)));
+
+        var list = await GetAsync<List<StaffPayView>>(LotPayroll(lot.Id, "profiles"), manager);
+        var lotStaff2 = await LotGradeAsync(lot.Id, manager, "STAFF-2");
+
+        list.Data!.Single(s => s.StaffUserId == staff.UserId).Profile!.PayGradeId.Should().Be(lotStaff2);
     }
 
     [Fact]
@@ -404,23 +443,59 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     }
 
     [Fact]
-    public async Task LotSettings_DefaultToRegionOne_AndOnlyExistingLotsCanBeSet()
+    public async Task LotDaysOff_AreAddedByTheManager_NextToThePublicHolidays()
     {
         var admin = NewAdmin();
         var (manager, lot, _) = await LotWithStaffAsync();
+        var (otherManager, otherLot, _) = await LotWithStaffAsync();
+        var day = new DateOnly(2036, 6, 1).AddDays(Random.Shared.Next(0, 150));
+        var holidays = LotPayroll(lot.Id, "holidays");
+        var national = (await GetAsync<List<HolidayDto>>($"{AdminBase}/holidays?year=2026", admin)).Data!.First();
 
-        var before = await GetAsync<SettingView>(LotPayroll(lot.Id, "settings"), manager);
-        var saved = await PutAsync<SettingView>($"{AdminBase}/lot-settings/{lot.Id}", new { region = 3, weeklyRestDay = "Monday" }, admin);
-        var resaved = await PutAsync<SettingView>($"{AdminBase}/lot-settings/{lot.Id}", new { region = 2, weeklyRestDay = "Sunday" }, admin);
-        var after = await GetAsync<SettingView>($"{AdminBase}/lot-settings/{lot.Id}", admin);
-        var unknown = await PutAsync<object>($"{AdminBase}/lot-settings/{Guid.NewGuid()}", new { region = 1, weeklyRestDay = "Sunday" }, admin);
-        var invalid = await PutAsync<object>($"{AdminBase}/lot-settings/{lot.Id}", new { region = 5, weeklyRestDay = "Sunday" }, admin);
+        var added = await PostAsync<HolidayDto>(holidays, new { date = day.ToString("yyyy-MM-dd"), name = "Kỷ niệm thành lập bãi" }, manager);
+        var twice = await PostAsync<object>(holidays, new { date = day.ToString("yyyy-MM-dd"), name = "Trùng" }, manager);
+        var onAHoliday = await PostAsync<object>(holidays, new { date = national.Date, name = "Trùng lễ" }, manager);
+        var mine = await GetAsync<List<HolidayDto>>($"{holidays}?year={day.Year}", manager);
+        var withNational = await GetAsync<List<HolidayDto>>($"{holidays}?year=2026", manager);
+        var theirs = await GetAsync<List<HolidayDto>>($"{LotPayroll(otherLot.Id, "holidays")}?year={day.Year}", otherManager);
+        var adminView = await GetAsync<List<HolidayDto>>($"{AdminBase}/holidays?year={day.Year}", admin);
+        var removeNational = await DeleteAsync<object>($"{holidays}/{national.Id}", manager);
+        var removeByOther = await DeleteAsync<object>($"{LotPayroll(otherLot.Id, "holidays")}/{added.Data!.Id}", otherManager);
+        var removeByAdmin = await DeleteAsync<object>($"{AdminBase}/holidays/{added.Data.Id}", admin);
+        var removed = await DeleteAsync<object>($"{holidays}/{added.Data.Id}", manager);
 
-        (before.Data!.Region, before.Data.WeeklyRestDay, before.Data.IsDefault).Should().Be((1, "Sunday", true));
+        added.Status.Should().Be(HttpStatusCode.Created, added.Body);
+        added.Data.IsLotDay.Should().BeTrue();
+        twice.ErrorCode.Should().Be(PayrollMessages.HolidayExistsCode);
+        onAHoliday.ErrorCode.Should().Be(PayrollMessages.HolidayExistsCode);
+        mine.Data!.Should().ContainSingle(h => h.Id == added.Data.Id);
+        withNational.Data!.Should().HaveCount(12).And.OnlyContain(h => !h.IsLotDay);
+        theirs.Data!.Should().NotContain(h => h.Id == added.Data.Id);
+        adminView.Data!.Should().NotContain(h => h.Id == added.Data.Id);
+        removeNational.ErrorCode.Should().Be(PayrollMessages.HolidayNotFoundCode);
+        removeByOther.ErrorCode.Should().Be(PayrollMessages.HolidayNotFoundCode);
+        removeByAdmin.ErrorCode.Should().Be(PayrollMessages.HolidayNotFoundCode);
+        removed.Status.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task LotSettings_DefaultToRegionOne_AreSetByTheManager_WhoIsRecorded()
+    {
+        var (manager, lot, _) = await LotWithStaffAsync();
+        Factory.StaffDirectory.Add(manager.UserId, "Quản lý Vùng");
+        var settings = LotPayroll(lot.Id, "settings");
+
+        var before = await GetAsync<SettingView>(settings, manager);
+        var saved = await PutAsync<SettingView>(settings, new { region = 3, weeklyRestDay = "Monday" }, manager);
+        var resaved = await PutAsync<SettingView>(settings, new { region = 2, weeklyRestDay = "Sunday" }, manager);
+        var after = await GetAsync<SettingView>(settings, manager);
+        var invalid = await PutAsync<object>(settings, new { region = 5, weeklyRestDay = "Sunday" }, manager);
+
+        (before.Data!.Region, before.Data.WeeklyRestDay, before.Data.IsDefault, before.Data.UpdatedBy).Should().Be((1, "Sunday", true, (Guid?)null));
         saved.Data!.Region.Should().Be(3);
         resaved.Data!.Region.Should().Be(2);
-        (after.Data!.Region, after.Data.IsDefault).Should().Be((2, false));
-        unknown.Status.Should().Be(HttpStatusCode.NotFound);
+        (after.Data!.Region, after.Data.IsDefault, after.Data.UpdatedBy, after.Data.UpdatedByName).Should().Be((2, false, manager.UserId, "Quản lý Vùng"));
+        after.Data.UpdatedAt.Should().NotBeNull();
         invalid.Status.Should().Be(HttpStatusCode.BadRequest);
     }
 
@@ -428,11 +503,12 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     public async Task ManagerProfiles_OnlyForTheLotsStaff_AndNotUnderTheMinimumWage()
     {
         var (manager, lot, staff) = await LotWithStaffAsync("Trần Thị Hồ Sơ");
-        var staff1 = await GradeAsync("STAFF-1");
+        var staff1 = await LotGradeAsync(lot.Id, manager, "STAFF-1");
         var url = LotPayroll(lot.Id, $"profiles/{staff.UserId}");
 
         var notOnLot = await PutAsync<object>(LotPayroll(lot.Id, $"profiles/{Guid.NewGuid()}"), Profile(staff1), manager);
         var unknownGrade = await PutAsync<object>(url, Profile(Guid.NewGuid()), manager);
+        var startingScale = await PutAsync<object>(url, Profile(await GradeAsync("STAFF-1")), manager);
         var tooLowHourly = await PutAsync<object>(url, Profile(staff1, "PartTime", 20_000), manager); // region I minimum is 25,500
         var hourlyOnMonthly = await PutAsync<object>(url, Profile(staff1, "FullTime", 30_000), manager);
         var noHourly = await PutAsync<object>(url, Profile(staff1, "Seasonal"), manager);
@@ -444,6 +520,7 @@ public class PayrollSetupApiTests : PayrollApiTestBase
 
         notOnLot.ErrorCode.Should().Be(PayrollMessages.StaffNotOnLotCode);
         unknownGrade.ErrorCode.Should().Be(PayrollMessages.GradeNotFoundCode);
+        startingScale.ErrorCode.Should().Be(PayrollMessages.GradeNotFoundCode, "a profile uses one of the lot's own grades");
         tooLowHourly.ErrorCode.Should().Be(PayrollMessages.BelowMinimumWageCode);
         hourlyOnMonthly.Status.Should().Be(HttpStatusCode.BadRequest);
         noHourly.Status.Should().Be(HttpStatusCode.BadRequest);
@@ -458,11 +535,10 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     [Fact]
     public async Task ManagerProfiles_UseTheLotsRegionForTheMinimumWage()
     {
-        var admin = NewAdmin();
         var (manager, lot, staff) = await LotWithStaffAsync();
-        await PutAsync<object>($"{AdminBase}/lot-settings/{lot.Id}", new { region = 4, weeklyRestDay = "Sunday" }, admin);
+        await PutAsync<object>(LotPayroll(lot.Id, "settings"), new { region = 4, weeklyRestDay = "Sunday" }, manager);
 
-        var result = await PutAsync<object>(LotPayroll(lot.Id, $"profiles/{staff.UserId}"), Profile(await GradeAsync("STAFF-1"), "PartTime", 20_000), manager);
+        var result = await PutAsync<object>(LotPayroll(lot.Id, $"profiles/{staff.UserId}"), Profile(await LotGradeAsync(lot.Id, manager, "STAFF-1"), "PartTime", 20_000), manager);
 
         result.Status.Should().Be(HttpStatusCode.OK, result.Body); // 20,000 is above the region IV minimum of 17,800
     }
@@ -470,23 +546,26 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     [Fact]
     public async Task ManagerProfiles_RejectAMonthlyGradeUnderTheLotsMinimumWage()
     {
-        var admin = NewAdmin();
         var (manager, lot, staff) = await LotWithStaffAsync();
-        var low = await PostAsync<GradeView>($"{AdminBase}/grades",
-            new { code = $"LOW-{Tag()}"[..12], title = "Dưới lương tối thiểu", category = "Staff", level = 1, monthlySalary = 4_000_000, positionAllowance = 0 }, admin);
+        // A 4,000,000 grade is lawful in region IV (3,700,000) but not after the lot moves to region I (5,310,000)
+        await PutAsync<object>(LotPayroll(lot.Id, "settings"), new { region = 4, weeklyRestDay = "Sunday" }, manager);
+        var low = await PostAsync<GradeView>(LotPayroll(lot.Id, "grades"),
+            new { code = $"LOW-{Tag()}"[..12], title = "Lương vùng IV", category = "Staff", level = 1, monthlySalary = 4_000_000, positionAllowance = 0 }, manager);
+        await PutAsync<object>(LotPayroll(lot.Id, "settings"), new { region = 1, weeklyRestDay = "Sunday" }, manager);
 
         var result = await PutAsync<object>(LotPayroll(lot.Id, $"profiles/{staff.UserId}"), Profile(low.Data!.Id), manager);
 
-        result.ErrorCode.Should().Be(PayrollMessages.BelowMinimumWageCode); // region I by default: 4,960,000
+        low.Status.Should().Be(HttpStatusCode.Created, low.Body);
+        result.ErrorCode.Should().Be(PayrollMessages.BelowMinimumWageCode);
     }
 
     internal sealed record RuleView(Guid Id, Domain.Entities.PayrollRuleValues Values);
 
     internal sealed record GradeView(Guid Id, string Code, string Title, string Category, bool IsActive);
 
-    internal sealed record SettingView(int Region, string WeeklyRestDay, bool IsDefault);
+    internal sealed record SettingView(int Region, string WeeklyRestDay, bool IsDefault, Guid? UpdatedBy, string? UpdatedByName, DateTimeOffset? UpdatedAt);
 
-    internal sealed record ProfileView(Guid StaffUserId, string? FullName, string ContractType, decimal HourlyRate);
+    internal sealed record ProfileView(Guid StaffUserId, string? FullName, string ContractType, decimal HourlyRate, Guid PayGradeId);
 
     internal sealed record StaffPayView(Guid StaffUserId, string? FullName, ProfileView? Profile);
 }

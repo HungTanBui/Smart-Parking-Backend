@@ -53,18 +53,47 @@ public sealed record PayGradeDto(Guid Id, string Code, string Title, string Cate
         new(g.Id, g.Code, g.Title, g.Category.ToString(), g.Level, g.MonthlySalary, g.PositionAllowance, g.IsActive);
 }
 
-/// <summary>A public holiday.</summary>
+/// <summary>A paid day off.</summary>
 /// <param name="Id">Identifier.</param>
 /// <param name="Date">The date (yyyy-MM-dd).</param>
 /// <param name="Name">The name.</param>
-public sealed record HolidayDto(Guid Id, string Date, string Name);
+/// <param name="IsLotDay">True for a lot's own day off (its manager can remove it); false for a public holiday.</param>
+public sealed record HolidayDto(Guid Id, string Date, string Name, bool IsLotDay = false)
+{
+    /// <summary>
+    /// Maps a day off.
+    /// </summary>
+    /// <param name="h">The day off.</param>
+    /// <returns>The DTO.</returns>
+    public static HolidayDto From(PublicHoliday h) => new(h.Id, h.Date.ToString("yyyy-MM-dd"), h.Name, h.ParkingLotId != null);
+}
 
 /// <summary>Pay settings of a lot.</summary>
 /// <param name="ParkingLotId">The lot.</param>
 /// <param name="Region">Minimum-wage region 1 to 4.</param>
 /// <param name="WeeklyRestDay">Weekly rest day.</param>
 /// <param name="IsDefault">True when nobody set them yet (region I, Sunday).</param>
-public sealed record LotPayrollSettingDto(Guid ParkingLotId, int Region, string WeeklyRestDay, bool IsDefault);
+/// <param name="UpdatedBy">Who last changed them; null when set by the system.</param>
+/// <param name="UpdatedByName">Their name, when Identity knows it.</param>
+/// <param name="UpdatedAt">When they last changed.</param>
+public sealed record LotPayrollSettingDto(
+    Guid ParkingLotId, int Region, string WeeklyRestDay, bool IsDefault,
+    Guid? UpdatedBy = null, string? UpdatedByName = null, DateTimeOffset? UpdatedAt = null)
+{
+    /// <summary>
+    /// Maps settings with the name of who last changed them.
+    /// </summary>
+    /// <param name="s">The settings.</param>
+    /// <param name="isDefault">Whether nobody set them yet.</param>
+    /// <param name="directory">Names.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The DTO.</returns>
+    public static async Task<LotPayrollSettingDto> FromAsync(LotPayrollSetting s, bool isDefault, IStaffDirectory directory, CancellationToken ct)
+    {
+        var name = s.UpdatedBy is { } by ? (await directory.FindAsync(by, ct))?.FullName : null;
+        return new(s.ParkingLotId, s.Region, s.WeeklyRestDay.ToString(), isDefault, s.UpdatedBy, name, s.UpdatedAt);
+    }
+}
 
 /// <summary>A salary profile.</summary>
 /// <param name="StaffUserId">The person.</param>
@@ -185,25 +214,80 @@ public sealed class AddRuleSetValidator : AbstractValidator<AddRuleSetCommand>
 
 // ── Grades ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// <summary>Lists the pay grades.</summary>
+/// <summary>
+/// Gives a lot its own pay scale the first time its manager uses it: copies the starting scale (the grades without a
+/// lot) and moves the lot's staff profiles onto the copies, so each lot can then change its scale on its own.
+/// </summary>
+public static class LotPayScale
+{
+    /// <summary>
+    /// Copies the starting scale to the lot unless the lot already has grades.
+    /// </summary>
+    /// <param name="payroll">Payroll storage.</param>
+    /// <param name="lots">Parking service (the lot's staff).</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when the lot has its scale.</returns>
+    public static async Task EnsureAsync(IPayrollRepository payroll, IParkingLotGateway lots, IUnitOfWork unitOfWork, Guid lotId, CancellationToken ct)
+    {
+        if (await payroll.LotHasGradesAsync(lotId, ct))
+        {
+            return;
+        }
+
+        var starting = await payroll.GetGradesAsync(null, includeInactive: true, ct);
+        if (starting.Count == 0)
+        {
+            return;
+        }
+
+        var copies = starting.ToDictionary(g => g.Id, g => g.CopyFor(lotId));
+        foreach (var copy in copies.Values)
+        {
+            payroll.Add(copy);
+        }
+
+        var staffIds = (await lots.GetActiveAssignmentsByLotIdAsync(lotId, ct)).Select(a => a.StaffUserId).Distinct().ToList();
+        foreach (var profile in await payroll.GetProfilesAsync(staffIds, ct))
+        {
+            if (profile.PayGrade.ParkingLotId == null && copies.TryGetValue(profile.PayGradeId, out var copy))
+            {
+                profile.MoveToGrade(copy.Id);
+            }
+        }
+
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+}
+
+/// <summary>Lists a lot's pay grades.</summary>
+/// <param name="LotId">The manager's lot.</param>
 /// <param name="IncludeInactive">Whether to include inactive grades.</param>
-public sealed record GetPayGradesQuery(bool IncludeInactive) : IRequest<IReadOnlyList<PayGradeDto>>;
+public sealed record GetPayGradesQuery(Guid LotId, bool IncludeInactive) : IRequest<IReadOnlyList<PayGradeDto>>;
 
 /// <summary>Handles <see cref="GetPayGradesQuery"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
-public sealed class GetPayGradesHandler(IPayrollRepository payroll) : IRequestHandler<GetPayGradesQuery, IReadOnlyList<PayGradeDto>>
+/// <param name="lots">Parking service.</param>
+/// <param name="unitOfWork">Unit of work.</param>
+public sealed class GetPayGradesHandler(IPayrollRepository payroll, IParkingLotGateway lots, IUnitOfWork unitOfWork)
+    : IRequestHandler<GetPayGradesQuery, IReadOnlyList<PayGradeDto>>
 {
     /// <summary>
-    /// Lists the grades by job family and level.
+    /// Lists the lot's grades by job family and level, giving the lot its starting scale first if it has none.
     /// </summary>
     /// <param name="request">The query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The grades.</returns>
-    public async Task<IReadOnlyList<PayGradeDto>> Handle(GetPayGradesQuery request, CancellationToken cancellationToken) =>
-        (await payroll.GetGradesAsync(request.IncludeInactive, cancellationToken)).Select(PayGradeDto.From).ToList();
+    public async Task<IReadOnlyList<PayGradeDto>> Handle(GetPayGradesQuery request, CancellationToken cancellationToken)
+    {
+        await LotPayScale.EnsureAsync(payroll, lots, unitOfWork, request.LotId, cancellationToken);
+        return (await payroll.GetGradesAsync(request.LotId, request.IncludeInactive, cancellationToken)).Select(PayGradeDto.From).ToList();
+    }
 }
 
-/// <summary>Creates (no id) or updates a pay grade.</summary>
+/// <summary>The lot's manager creates (no id) or updates a grade of the lot's scale.</summary>
+/// <param name="LotId">The manager's lot.</param>
 /// <param name="Id">The grade to update; null to create.</param>
 /// <param name="Code">Code.</param>
 /// <param name="Title">Title.</param>
@@ -213,6 +297,7 @@ public sealed class GetPayGradesHandler(IPayrollRepository payroll) : IRequestHa
 /// <param name="PositionAllowance">Position allowance.</param>
 /// <param name="IsActive">Whether it can be given.</param>
 public sealed record SavePayGradeCommand(
+    Guid LotId,
     Guid? Id,
     string Code,
     string Title,
@@ -239,35 +324,53 @@ public sealed class SavePayGradeValidator : AbstractValidator<SavePayGradeComman
 
 /// <summary>Handles <see cref="SavePayGradeCommand"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
+/// <param name="lots">Parking service.</param>
 /// <param name="unitOfWork">Unit of work.</param>
-public sealed class SavePayGradeHandler(IPayrollRepository payroll, IUnitOfWork unitOfWork) : IRequestHandler<SavePayGradeCommand, PayGradeDto>
+/// <param name="time">Server clock (the rule set in force).</param>
+public sealed class SavePayGradeHandler(IPayrollRepository payroll, IParkingLotGateway lots, IUnitOfWork unitOfWork, TimeProvider time)
+    : IRequestHandler<SavePayGradeCommand, PayGradeDto>
 {
     /// <summary>
-    /// Creates or updates the grade; the code must stay unique.
+    /// Creates or updates the grade: the code stays unique in the lot, and an active grade pays at least the minimum
+    /// wage of the lot's region.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The saved grade.</returns>
-    /// <exception cref="NotFoundException">The grade to update does not exist.</exception>
-    /// <exception cref="ConflictException">The code is taken.</exception>
+    /// <exception cref="NotFoundException">The grade to update is not one of the lot's, or no rule set is in force.</exception>
+    /// <exception cref="ConflictException">The code is taken in the lot (400).</exception>
+    /// <exception cref="BusinessRuleException">An active grade pays under the lot's minimum wage.</exception>
     public async Task<PayGradeDto> Handle(SavePayGradeCommand request, CancellationToken cancellationToken)
     {
+        await LotPayScale.EnsureAsync(payroll, lots, unitOfWork, request.LotId, cancellationToken);
         var code = request.Code.Trim().ToUpperInvariant();
-        if (await payroll.GradeCodeTakenAsync(code, request.Id, cancellationToken))
+        if (await payroll.GradeCodeTakenAsync(request.LotId, code, request.Id, cancellationToken))
         {
             throw new ConflictException(PayrollMessages.GradeCodeTaken, PayrollMessages.GradeCodeTakenCode);
+        }
+
+        if (request.IsActive)
+        {
+            var region = (await payroll.GetLotSettingAsync(request.LotId, cancellationToken))?.Region ?? 1;
+            var rules = await payroll.GetRuleSetInForceAsync(DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), cancellationToken)
+                ?? throw new NotFoundException(PayrollMessages.RuleSetNotFoundCode, null, PayrollMessages.RuleSetNotFound);
+            if (request.MonthlySalary < rules.MinimumWage(region))
+            {
+                throw new BusinessRuleException(PayrollMessages.BelowMinimumWage, PayrollMessages.BelowMinimumWageCode);
+            }
         }
 
         PayGrade grade;
         if (request.Id is { } id)
         {
-            grade = await payroll.GetGradeAsync(id, cancellationToken)
-                ?? throw new NotFoundException(PayrollMessages.GradeNotFoundCode, "id", PayrollMessages.GradeNotFound);
+            grade = await payroll.GetGradeAsync(id, cancellationToken) is { } found && found.ParkingLotId == request.LotId
+                ? found
+                : throw new NotFoundException(PayrollMessages.GradeNotFoundCode, "id", PayrollMessages.GradeNotFound);
             grade.Update(code, request.Title, request.Category, request.Level, request.MonthlySalary, request.PositionAllowance, request.IsActive);
         }
         else
         {
-            grade = PayGrade.Create(code, request.Title, request.Category, request.Level, request.MonthlySalary, request.PositionAllowance);
+            grade = PayGrade.Create(code, request.Title, request.Category, request.Level, request.MonthlySalary, request.PositionAllowance, request.LotId);
             if (!request.IsActive)
             {
                 grade.Update(code, request.Title, request.Category, request.Level, request.MonthlySalary, request.PositionAllowance, false);
@@ -283,23 +386,24 @@ public sealed class SavePayGradeHandler(IPayrollRepository payroll, IUnitOfWork 
 
 // ── Holidays ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// <summary>Lists the holidays of a year.</summary>
+/// <summary>Lists the paid days off of a year: the public holidays, plus a lot's own days off when a lot is given.</summary>
 /// <param name="Year">The year.</param>
-public sealed record GetHolidaysQuery(int Year) : IRequest<IReadOnlyList<HolidayDto>>;
+/// <param name="LotId">The manager's lot; null (admin) for public holidays only.</param>
+public sealed record GetHolidaysQuery(int Year, Guid? LotId = null) : IRequest<IReadOnlyList<HolidayDto>>;
 
 /// <summary>Handles <see cref="GetHolidaysQuery"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
 public sealed class GetHolidaysHandler(IPayrollRepository payroll) : IRequestHandler<GetHolidaysQuery, IReadOnlyList<HolidayDto>>
 {
     /// <summary>
-    /// Lists the holidays by date.
+    /// Lists the days off by date.
     /// </summary>
     /// <param name="request">The query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The holidays.</returns>
+    /// <returns>The days off.</returns>
     public async Task<IReadOnlyList<HolidayDto>> Handle(GetHolidaysQuery request, CancellationToken cancellationToken) =>
-        (await payroll.GetHolidaysAsync(new DateOnly(request.Year, 1, 1), new DateOnly(request.Year, 12, 31), cancellationToken))
-        .Select(h => new HolidayDto(h.Id, h.Date.ToString("yyyy-MM-dd"), h.Name)).ToList();
+        (await payroll.GetHolidaysAsync(new DateOnly(request.Year, 1, 1), new DateOnly(request.Year, 12, 31), request.LotId, cancellationToken))
+        .Select(HolidayDto.From).ToList();
 }
 
 /// <summary>Validates <see cref="GetHolidaysQuery"/>.</summary>
@@ -312,10 +416,14 @@ public sealed class GetHolidaysValidator : AbstractValidator<GetHolidaysQuery>
     }
 }
 
-/// <summary>Adds a public holiday (for example the government's yearly Tết schedule or a make-up day).</summary>
+/// <summary>
+/// Adds a public holiday (admin: for example the government's yearly Tết schedule or a make-up day) or an extra
+/// paid day off of one lot (its manager).
+/// </summary>
 /// <param name="Date">The date.</param>
 /// <param name="Name">The name.</param>
-public sealed record AddHolidayCommand(DateOnly Date, string Name) : IRequest<HolidayDto>;
+/// <param name="LotId">The manager's lot for an own day off; null (admin) for a public holiday.</param>
+public sealed record AddHolidayCommand(DateOnly Date, string Name, Guid? LotId = null) : IRequest<HolidayDto>;
 
 /// <summary>Validates <see cref="AddHolidayCommand"/>.</summary>
 public sealed class AddHolidayValidator : AbstractValidator<AddHolidayCommand>
@@ -333,29 +441,30 @@ public sealed class AddHolidayValidator : AbstractValidator<AddHolidayCommand>
 public sealed class AddHolidayHandler(IPayrollRepository payroll, IUnitOfWork unitOfWork) : IRequestHandler<AddHolidayCommand, HolidayDto>
 {
     /// <summary>
-    /// Adds the holiday; one per date.
+    /// Adds the day off; a lot cannot add a date that is already a public holiday or one of its days off.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The holiday.</returns>
-    /// <exception cref="ConflictException">The date is already a holiday.</exception>
+    /// <returns>The day off.</returns>
+    /// <exception cref="ConflictException">The date is already a day off (400).</exception>
     public async Task<HolidayDto> Handle(AddHolidayCommand request, CancellationToken cancellationToken)
     {
-        if (await payroll.HolidayExistsAsync(request.Date, cancellationToken))
+        if (await payroll.HolidayExistsAsync(request.Date, request.LotId, cancellationToken))
         {
             throw new ConflictException(PayrollMessages.HolidayExists, PayrollMessages.HolidayExistsCode);
         }
 
-        var holiday = PublicHoliday.Create(request.Date, request.Name);
+        var holiday = PublicHoliday.Create(request.Date, request.Name, request.LotId);
         payroll.Add(holiday);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return new HolidayDto(holiday.Id, holiday.Date.ToString("yyyy-MM-dd"), holiday.Name);
+        return HolidayDto.From(holiday);
     }
 }
 
-/// <summary>Deletes a public holiday (periods already computed keep their payslips).</summary>
-/// <param name="Id">The holiday.</param>
-public sealed record DeleteHolidayCommand(Guid Id) : IRequest;
+/// <summary>Deletes a day off (periods already computed keep their payslips).</summary>
+/// <param name="Id">The day off.</param>
+/// <param name="LotId">The manager's lot (only its own days off); null (admin) for public holidays only.</param>
+public sealed record DeleteHolidayCommand(Guid Id, Guid? LotId = null) : IRequest;
 
 /// <summary>Handles <see cref="DeleteHolidayCommand"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
@@ -363,16 +472,17 @@ public sealed record DeleteHolidayCommand(Guid Id) : IRequest;
 public sealed class DeleteHolidayHandler(IPayrollRepository payroll, IUnitOfWork unitOfWork) : IRequestHandler<DeleteHolidayCommand>
 {
     /// <summary>
-    /// Deletes the holiday.
+    /// Deletes the day off when the caller owns it: a manager never removes a public holiday or another lot's day.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when deleted.</returns>
-    /// <exception cref="NotFoundException">The holiday does not exist.</exception>
+    /// <exception cref="NotFoundException">No such day off for the caller.</exception>
     public async Task Handle(DeleteHolidayCommand request, CancellationToken cancellationToken)
     {
-        var holiday = await payroll.GetHolidayAsync(request.Id, cancellationToken)
-            ?? throw new NotFoundException(PayrollMessages.HolidayNotFoundCode, "id", PayrollMessages.HolidayNotFound);
+        var holiday = await payroll.GetHolidayAsync(request.Id, cancellationToken) is { } found && found.ParkingLotId == request.LotId
+            ? found
+            : throw new NotFoundException(PayrollMessages.HolidayNotFoundCode, "id", PayrollMessages.HolidayNotFound);
         payroll.Remove(holiday);
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
@@ -386,10 +496,11 @@ public sealed record GetLotPayrollSettingQuery(Guid LotId) : IRequest<LotPayroll
 
 /// <summary>Handles <see cref="GetLotPayrollSettingQuery"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
-public sealed class GetLotPayrollSettingHandler(IPayrollRepository payroll) : IRequestHandler<GetLotPayrollSettingQuery, LotPayrollSettingDto>
+/// <param name="directory">Names (who changed the settings).</param>
+public sealed class GetLotPayrollSettingHandler(IPayrollRepository payroll, IStaffDirectory directory) : IRequestHandler<GetLotPayrollSettingQuery, LotPayrollSettingDto>
 {
     /// <summary>
-    /// Gets the settings.
+    /// Gets the settings and who last changed them.
     /// </summary>
     /// <param name="request">The query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -397,16 +508,16 @@ public sealed class GetLotPayrollSettingHandler(IPayrollRepository payroll) : IR
     public async Task<LotPayrollSettingDto> Handle(GetLotPayrollSettingQuery request, CancellationToken cancellationToken)
     {
         var saved = await payroll.GetLotSettingAsync(request.LotId, cancellationToken);
-        var s = saved ?? LotPayrollSetting.Default(request.LotId);
-        return new LotPayrollSettingDto(s.ParkingLotId, s.Region, s.WeeklyRestDay.ToString(), saved == null);
+        return await LotPayrollSettingDto.FromAsync(saved ?? LotPayrollSetting.Default(request.LotId), saved == null, directory, cancellationToken);
     }
 }
 
-/// <summary>Sets the minimum-wage region and weekly rest day of a lot.</summary>
-/// <param name="LotId">The lot.</param>
+/// <summary>The lot's manager sets the minimum-wage region and weekly rest day of the lot.</summary>
+/// <param name="LotId">The manager's lot.</param>
 /// <param name="Region">Region 1 to 4.</param>
 /// <param name="WeeklyRestDay">Weekly rest day.</param>
-public sealed record SaveLotPayrollSettingCommand(Guid LotId, int Region, DayOfWeek WeeklyRestDay) : IRequest<LotPayrollSettingDto>;
+/// <param name="ByUserId">The manager.</param>
+public sealed record SaveLotPayrollSettingCommand(Guid LotId, int Region, DayOfWeek WeeklyRestDay, Guid ByUserId) : IRequest<LotPayrollSettingDto>;
 
 /// <summary>Validates <see cref="SaveLotPayrollSettingCommand"/>.</summary>
 public sealed class SaveLotPayrollSettingValidator : AbstractValidator<SaveLotPayrollSettingCommand>
@@ -423,12 +534,15 @@ public sealed class SaveLotPayrollSettingValidator : AbstractValidator<SaveLotPa
 /// <summary>Handles <see cref="SaveLotPayrollSettingCommand"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
 /// <param name="lots">Parking service (the lot must exist).</param>
+/// <param name="directory">Names.</param>
 /// <param name="unitOfWork">Unit of work.</param>
-public sealed class SaveLotPayrollSettingHandler(IPayrollRepository payroll, IParkingLotGateway lots, IUnitOfWork unitOfWork)
+/// <param name="time">Server clock.</param>
+public sealed class SaveLotPayrollSettingHandler(
+    IPayrollRepository payroll, IParkingLotGateway lots, IStaffDirectory directory, IUnitOfWork unitOfWork, TimeProvider time)
     : IRequestHandler<SaveLotPayrollSettingCommand, LotPayrollSettingDto>
 {
     /// <summary>
-    /// Creates or updates the settings of an existing lot.
+    /// Creates or updates the settings of an existing lot and records who changed them.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -438,19 +552,20 @@ public sealed class SaveLotPayrollSettingHandler(IPayrollRepository payroll, IPa
     {
         _ = await lots.GetSummaryAsync(request.LotId, cancellationToken)
             ?? throw new NotFoundException(null, "lotId", Shifts.ShiftMessages.LotNotFound);
+        var now = time.GetUtcNow();
         var setting = await payroll.GetLotSettingAsync(request.LotId, cancellationToken);
         if (setting == null)
         {
-            setting = LotPayrollSetting.Create(request.LotId, request.Region, request.WeeklyRestDay);
+            setting = LotPayrollSetting.Create(request.LotId, request.Region, request.WeeklyRestDay, request.ByUserId, now);
             payroll.Add(setting);
         }
         else
         {
-            setting.Update(request.Region, request.WeeklyRestDay);
+            setting.Update(request.Region, request.WeeklyRestDay, request.ByUserId, now);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return new LotPayrollSettingDto(setting.ParkingLotId, setting.Region, setting.WeeklyRestDay.ToString(), false);
+        return await LotPayrollSettingDto.FromAsync(setting, false, directory, cancellationToken);
     }
 }
 
@@ -464,17 +579,20 @@ public sealed record GetLotStaffPayQuery(Guid LotId) : IRequest<IReadOnlyList<Lo
 /// <param name="payroll">Payroll storage.</param>
 /// <param name="lots">Parking service (who is on duty).</param>
 /// <param name="directory">Staff names.</param>
-public sealed class GetLotStaffPayHandler(IPayrollRepository payroll, IParkingLotGateway lots, IStaffDirectory directory)
+/// <param name="unitOfWork">Unit of work (the lot's scale is created on first use).</param>
+public sealed class GetLotStaffPayHandler(IPayrollRepository payroll, IParkingLotGateway lots, IStaffDirectory directory, IUnitOfWork unitOfWork)
     : IRequestHandler<GetLotStaffPayQuery, IReadOnlyList<LotStaffPayDto>>
 {
     /// <summary>
-    /// Lists the lot's staff by name, with their profile or none.
+    /// Lists the lot's staff by name, with their profile or none; the lot gets its own scale first, so every profile
+    /// shows one of the lot's grades.
     /// </summary>
     /// <param name="request">The query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The staff.</returns>
     public async Task<IReadOnlyList<LotStaffPayDto>> Handle(GetLotStaffPayQuery request, CancellationToken cancellationToken)
     {
+        await LotPayScale.EnsureAsync(payroll, lots, unitOfWork, request.LotId, cancellationToken);
         var staffIds = (await lots.GetActiveAssignmentsByLotIdAsync(request.LotId, cancellationToken)).Select(a => a.StaffUserId).Distinct().ToList();
         var profiles = (await payroll.GetProfilesAsync(staffIds, cancellationToken)).ToDictionary(p => p.StaffUserId);
         var names = (await directory.GetByIdsAsync(staffIds, cancellationToken)).Found;
@@ -534,17 +652,19 @@ public sealed class SaveSalaryProfileHandler(
     TimeProvider time) : IRequestHandler<SaveSalaryProfileCommand, SalaryProfileDto>
 {
     /// <summary>
-    /// Checks the person is on the lot and paid at least the lot's minimum wage, then creates or updates the profile.
+    /// Checks the grade is an active grade of the lot's scale, the person is on the lot and paid at least the lot's
+    /// minimum wage, then creates or updates the profile.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The profile.</returns>
     /// <exception cref="BusinessRuleException">Not on the manager's lot, or under the minimum wage.</exception>
-    /// <exception cref="NotFoundException">The grade does not exist or is inactive.</exception>
+    /// <exception cref="NotFoundException">The grade is not an active grade of the lot.</exception>
     public async Task<SalaryProfileDto> Handle(SaveSalaryProfileCommand request, CancellationToken cancellationToken)
     {
+        await LotPayScale.EnsureAsync(payroll, lots, unitOfWork, request.LotId, cancellationToken);
         var grade = await payroll.GetGradeAsync(request.Terms.PayGradeId, cancellationToken);
-        if (grade is not { IsActive: true })
+        if (grade is not { IsActive: true } || grade.ParkingLotId != request.LotId)
         {
             throw new NotFoundException(PayrollMessages.GradeNotFoundCode, "payGradeId", PayrollMessages.GradeNotFound);
         }

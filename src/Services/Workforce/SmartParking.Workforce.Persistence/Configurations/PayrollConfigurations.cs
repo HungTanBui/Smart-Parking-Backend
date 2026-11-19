@@ -50,7 +50,8 @@ public class PayGradeConfiguration : IEntityTypeConfiguration<PayGrade>
         builder.Property(x => x.Title).HasMaxLength(PayGrade.TitleMaxLength).IsRequired();
         builder.Property(x => x.MonthlySalary).HasColumnType(PayrollColumns.Money);
         builder.Property(x => x.PositionAllowance).HasColumnType(PayrollColumns.Money);
-        builder.HasIndex(x => x.Code).IsUnique();
+        // Codes are unique inside a lot's scale (and inside the starting scale, where the lot is null)
+        builder.HasIndex(x => new { x.ParkingLotId, x.Code }).IsUnique();
     }
 }
 
@@ -94,7 +95,8 @@ public class PublicHolidayConfiguration : IEntityTypeConfiguration<PublicHoliday
         builder.ToTable("PublicHolidays");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Name).HasMaxLength(PublicHoliday.NameMaxLength).IsRequired();
-        builder.HasIndex(x => x.Date).IsUnique();
+        // One public holiday per date, and one own day off per date for each lot
+        builder.HasIndex(x => new { x.ParkingLotId, x.Date }).IsUnique();
     }
 }
 

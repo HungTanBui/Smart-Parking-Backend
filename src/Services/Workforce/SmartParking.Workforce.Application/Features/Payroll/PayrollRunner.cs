@@ -42,7 +42,7 @@ public sealed class PayrollRunner(
         var setting = await payroll.GetLotSettingAsync(period.ParkingLotId, ct) ?? LotPayrollSetting.Default(period.ParkingLotId);
         var restDay = setting.WeeklyRestDay;
         var region = setting.Region;
-        var holidays = (await payroll.GetHolidaysAsync(period.FirstDay, period.LastDay, ct)).Select(h => h.Date).ToHashSet();
+        var holidays = (await payroll.GetHolidaysAsync(period.FirstDay, period.LastDay, period.ParkingLotId, ct)).Select(h => h.Date).ToHashSet();
         var standardDays = PayrollCalculator.StandardDays(period.Year, period.Month, restDay);
         var paidHolidays = holidays.Count(d => d.DayOfWeek != restDay);
 

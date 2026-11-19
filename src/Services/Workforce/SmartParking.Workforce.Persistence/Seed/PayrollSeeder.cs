@@ -48,7 +48,8 @@ public static class PayrollSeeder
     /// <returns>The number of profiles added.</returns>
     public static async Task<int> SeedDemoProfilesAsync(WorkforceDbContext context, DateTimeOffset now)
     {
-        var grades = await context.PayGrades.ToDictionaryAsync(g => g.Code, g => g.Id);
+        // Demo profiles start on the starting scale; each lot moves them to its own copy when it first uses its scale
+        var grades = await context.PayGrades.Where(g => g.ParkingLotId == null).ToDictionaryAsync(g => g.Code, g => g.Id);
         var existing = (await context.SalaryProfiles.Select(p => p.StaffUserId).ToListAsync()).ToHashSet();
         SalaryTerms Terms(ContractType contract, string grade, decimal hourly, decimal responsibility, decimal meal, int dependents, bool longTerm, DateOnly start) =>
             new(contract, grades[grade], hourly, responsibility, meal, dependents, longTerm, start);

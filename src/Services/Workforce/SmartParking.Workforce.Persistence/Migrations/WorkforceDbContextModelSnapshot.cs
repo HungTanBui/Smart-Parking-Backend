@@ -353,6 +353,12 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.Property<int>("Region")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("WeeklyRestDay")
                         .HasColumnType("int");
 
@@ -474,6 +480,9 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.Property<decimal>("MonthlySalary")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<Guid?>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<decimal>("PositionAllowance")
                         .HasColumnType("decimal(18,2)");
 
@@ -484,8 +493,9 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Code")
-                        .IsUnique();
+                    b.HasIndex("ParkingLotId", "Code")
+                        .IsUnique()
+                        .HasFilter("[ParkingLotId] IS NOT NULL");
 
                     b.ToTable("PayGrades", (string)null);
                 });
@@ -818,10 +828,14 @@ namespace SmartParking.Workforce.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<Guid?>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("Date")
-                        .IsUnique();
+                    b.HasIndex("ParkingLotId", "Date")
+                        .IsUnique()
+                        .HasFilter("[ParkingLotId] IS NOT NULL");
 
                     b.ToTable("PublicHolidays", (string)null);
                 });
