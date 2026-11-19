@@ -70,8 +70,12 @@ public class PayrollEntityTests
         PayrollDefaults.Grades().Select(g => g.Code).Should().OnlyHaveUniqueItems().And.Equal("STAFF-1", "STAFF-2", "STAFF-3", "LEAD-1", "LEAD-2");
         var holidays = PayrollDefaults.Holidays();
         holidays.Select(h => h.Date).Should().OnlyHaveUniqueItems();
-        holidays.Count(h => h.Date.Year == 2026).Should().Be(12); // 11 days + the Giỗ Tổ make-up day
-        holidays.Count(h => h.Date.Year == 2027).Should().Be(11);
+        int CountIn(int year) => holidays.Sum(h => h.DatesIn(new DateOnly(year, 1, 1), new DateOnly(year, 12, 31)).Count());
+        CountIn(2026).Should().Be(12); // 11 days + the Giỗ Tổ make-up day
+        CountIn(2027).Should().Be(11);
+        holidays.Where(h => h.RepeatsYearly).Select(h => (h.Date.Month, h.Date.Day))
+            .Should().BeEquivalentTo(new[] { (1, 1), (4, 30), (5, 1), (9, 2) }, "only the fixed solar dates repeat");
+        holidays.Where(h => h.RepeatsYearly).Should().OnlyContain(h => h.Date.Year == 2026);
     }
 
     // ---- Grade, profile, lot settings, holiday ----

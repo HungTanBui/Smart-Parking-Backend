@@ -432,6 +432,7 @@ public class PayrollSetupApiTests : PayrollApiTestBase
         var gone = await DeleteAsync<object>($"{AdminBase}/holidays/{added.Data.Id}", admin);
         var badYear = await GetAsync<object>($"{AdminBase}/holidays?year=1990", admin);
         var y2026 = await GetAsync<List<HolidayDto>>($"{AdminBase}/holidays?year=2026", admin);
+        var y2045 = await GetAsync<List<HolidayDto>>($"{AdminBase}/holidays?year=2045", admin);
 
         added.Status.Should().Be(HttpStatusCode.Created, added.Body);
         again.ErrorCode.Should().Be(PayrollMessages.HolidayExistsCode);
@@ -440,6 +441,9 @@ public class PayrollSetupApiTests : PayrollApiTestBase
         gone.ErrorCode.Should().Be(PayrollMessages.HolidayNotFoundCode);
         badYear.Status.Should().Be(HttpStatusCode.BadRequest);
         y2026.Data!.Should().HaveCount(12);
+        y2026.Data!.Where(h => h.RepeatsYearly).Select(h => h.Date).Should().BeEquivalentTo("2026-01-01", "2026-04-30", "2026-05-01", "2026-09-02");
+        y2045.Data!.Where(h => h.RepeatsYearly && !h.IsLotDay).Select(h => h.Date)
+            .Should().Contain(new[] { "2045-01-01", "2045-04-30", "2045-05-01", "2045-09-02" }, "the fixed solar holidays repeat every year");
     }
 
     [Fact]
