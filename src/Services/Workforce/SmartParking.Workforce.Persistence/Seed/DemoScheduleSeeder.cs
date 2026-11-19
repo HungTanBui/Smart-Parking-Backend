@@ -29,7 +29,9 @@ public static class DemoScheduleSeeder
     ];
 
     /// <summary>
-    /// Who works which shift on a day: staff rotate by one each day; 2 morning, 2 afternoon, 1 night, 1 off.
+    /// Who works which shift on a day: 2 morning, 2 afternoon, 1 night, 1 off. Each person moves forward one place a
+    /// day (morning, morning, afternoon, afternoon, night, off), so nobody goes from an afternoon to the next morning:
+    /// every change of shift keeps at least 12 hours of rest (labour code art. 109) and 6 days hold at most 5 shifts.
     /// Returns the staff indexes for each shift in <see cref="Shifts"/> order.
     /// </summary>
     /// <param name="dayIndex">Days since the first roster day.</param>
@@ -37,27 +39,22 @@ public static class DemoScheduleSeeder
     /// <returns>Staff indexes per shift.</returns>
     public static IReadOnlyList<int[]> Roster(int dayIndex, int staffCount)
     {
-        int At(int slot) => (slot + dayIndex) % staffCount;
+        int At(int slot) => ((slot - dayIndex) % staffCount + staffCount) % staffCount;
         return [[At(0), At(1)], [At(2), At(3)], [At(4)]];
     }
 
     /// <summary>
-    /// Roster of lot-outdoor (2 staff): they swap morning / afternoon every day; on Wednesday and Friday the second
-    /// person takes the night instead. The first is off on Sunday, the second on Saturday.
+    /// Roster of lot-outdoor (2 staff): the first works mornings and is off on Sunday; the second works afternoons,
+    /// takes the night on Wednesday and Friday and is off on Saturday. The night ends at 02:00 and the next shift
+    /// starts at 14:00 at the earliest, so the 12-hour rest between shifts always holds.
     /// </summary>
     /// <param name="date">The work date.</param>
-    /// <param name="dayIndex">Days since the first roster day.</param>
     /// <returns>Staff indexes per shift.</returns>
-    public static IReadOnlyList<int[]> OutdoorRoster(DateOnly date, int dayIndex)
+    public static IReadOnlyList<int[]> OutdoorRoster(DateOnly date)
     {
         var a = date.DayOfWeek == DayOfWeek.Sunday ? Array.Empty<int>() : [0];
         var b = date.DayOfWeek == DayOfWeek.Saturday ? Array.Empty<int>() : [1];
-        if (date.DayOfWeek is DayOfWeek.Wednesday or DayOfWeek.Friday)
-        {
-            return [a, [], b];
-        }
-
-        return dayIndex % 2 == 0 ? [a, b, []] : [b, a, []];
+        return date.DayOfWeek is DayOfWeek.Wednesday or DayOfWeek.Friday ? [a, [], b] : [a, b, []];
     }
 
     /// <summary>
@@ -79,7 +76,7 @@ public static class DemoScheduleSeeder
             (_, dayIndex) => Roster(dayIndex, staff.Count), leaveLastAfternoonEmpty: true, now);
         created += await SeedLotAsync(
             context, await resolveLotId(OutdoorLotCode), OutdoorLotCode, DemoAccounts.OutdoorManager.UserId,
-            DemoAccounts.OutdoorStaff.Select(s => s.UserId).ToList(), OutdoorRoster, leaveLastAfternoonEmpty: false, now);
+            DemoAccounts.OutdoorStaff.Select(s => s.UserId).ToList(), (date, _) => OutdoorRoster(date), leaveLastAfternoonEmpty: false, now);
         return created;
     }
 

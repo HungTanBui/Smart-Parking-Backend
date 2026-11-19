@@ -61,7 +61,7 @@ public static class DemoAccounts
     public static readonly DemoAccount OutdoorManager =
         new(Guid.Parse("d0000000-0000-4000-8000-000000000021"), "manager2@gmail.com", "Quản lý Bãi B", OutdoorManagerPassword);
 
-    /// <summary>Staff of lot-outdoor, alternating morning / afternoon with a few nights.</summary>
+    /// <summary>Staff of lot-outdoor: Staff 3 on mornings, Staff 4 on afternoons with two nights a week.</summary>
     public static readonly IReadOnlyList<DemoAccount> OutdoorStaff =
     [
         new(Guid.Parse("d0000000-0000-4000-8000-000000000031"), "staff3@gmail.com", "Staff 3", OutdoorStaffPassword),

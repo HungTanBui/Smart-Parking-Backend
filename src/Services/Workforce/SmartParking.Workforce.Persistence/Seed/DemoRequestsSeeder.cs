@@ -216,15 +216,23 @@ public static class DemoRequestsSeeder
         unpaid.Reject(managerId, now, "Hôm đó thiếu người, vui lòng đổi ngày");
         context.LeaveRequests.Add(unpaid);
 
-        // Swaps exchange two shifts of the same day at different times, so the manager can approve them without
-        // anyone ending up on two overlapping shifts: a1 → a0 waits for a0's answer, staff[2] ↔ staff[3] for the manager.
-        // Both shifts must still be ahead: early in the day the colleague's morning shift of that day has already started.
+        // Swaps exchange two shifts at different times that the manager can approve: nobody ends up on overlapping
+        // shifts, under 12 hours of rest or over 48 hours a week (the same rules the API enforces). Same-day pairs come
+        // first. a1 → a0 waits for a0's answer, staff[2] ↔ staff[3] for the manager. Both shifts must still be ahead:
+        // early in the day the colleague's morning shift of that day has already started.
+        bool Allowed(Guid person, ShiftAssignment taking, ShiftAssignment givingAway)
+        {
+            var kept = near.Where(a => a.StaffUserId == person && a.Id != givingAway.Id).ToList();
+            return !kept.Any(a => ShiftClock.Overlaps(a.StartsAt, a.EndsAt, taking.StartsAt, taking.EndsAt)) &&
+                   ScheduleRules.CheckChange(person, kept.Append(taking), new HashSet<Guid> { taking.Id }).Count == 0;
+        }
         (ShiftAssignment, ShiftAssignment)? Exchange(Guid requester, Guid colleague) =>
             near.Where(m => m.StaffUserId == requester && m.StartsAt > now.AddHours(6))
-                .Select(m => (m, near.FirstOrDefault(t => t.StaffUserId == colleague && t.WorkDate == m.WorkDate
-                    && t.StartsAt != m.StartsAt && t.StartsAt > now.AddHours(6))))
-                .Where(x => x.Item2 != null)
-                .Select(x => ((ShiftAssignment, ShiftAssignment)?)(x.m, x.Item2!))
+                .SelectMany(m => near.Where(t => t.StaffUserId == colleague && t.StartsAt != m.StartsAt && t.StartsAt > now.AddHours(6))
+                    .Select(t => (m, t)))
+                .Where(x => Allowed(colleague, x.m, x.t) && Allowed(requester, x.t, x.m))
+                .OrderBy(x => x.m.WorkDate != x.t.WorkDate).ThenBy(x => x.m.StartsAt).ThenBy(x => x.t.StartsAt)
+                .Select(x => ((ShiftAssignment, ShiftAssignment)?)x)
                 .FirstOrDefault();
 
         if (staff.Count > 1 && Exchange(a1, a0) is var (offered, wanted))
