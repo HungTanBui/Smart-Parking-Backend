@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\Services\Workforce\SmartParking.Workforce.Domain\SmartParking.Workforce.Domain.csproj" />
     <ProjectReference Include="..\..\src\Services\Workforce\SmartParking.Workforce.Application\SmartParking.Workforce.Application.csproj" />
     <ProjectReference Include="..\..\src\Services\Workforce\SmartParking.Workforce.Persistence\SmartParking.Workforce.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\Services\Workforce\SmartParking.Workforce.Infrastructure\SmartParking.Workforce.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Services\Workforce\SmartParking.Workforce.API\SmartParking.Workforce.API.csproj" />
     <ProjectReference Include="..\..\src\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
   </ItemGroup>
