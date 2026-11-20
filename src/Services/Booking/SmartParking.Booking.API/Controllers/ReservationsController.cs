@@ -17,6 +17,7 @@ using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservat
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotSchedules;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetStaffReservations;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Shared.Contracts.Responses;
 
@@ -324,6 +325,30 @@ public class ReservationsController : ApiControllerBase
     {
         var result = await _sender.Send(new LookupReservationsQuery(lotId, code, plate, GetLotCaller()), cancellationToken);
         return Ok(ApiResponse<IReadOnlyList<ReservationDto>>.Ok(result));
+    }
+
+    /// <summary>Returns the reservation roster for a lot where the staff member is on duty.</summary>
+    /// <param name="lotId">The selected duty lot.</param>
+    /// <param name="search">An optional booking code, plate, or slot fragment.</param>
+    /// <param name="page">The one-based page number.</param>
+    /// <param name="pageSize">The requested page size, capped at 50.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A page of reservations or a forbidden response for a different lot.</returns>
+    [HttpGet("staff")]
+    [Authorize(Roles = "Staff")]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<ReservationDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetStaffReservations(
+        [FromQuery] Guid lotId,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _sender.Send(new GetStaffReservationsQuery(lotId, GetLotCaller(), page, pageSize, search), cancellationToken);
+        return Ok(ApiResponse<PagedResult<ReservationDto>>.Ok(result));
     }
 
     /// <summary>The signed-in caller with the roles the per-lot checks need.</summary>

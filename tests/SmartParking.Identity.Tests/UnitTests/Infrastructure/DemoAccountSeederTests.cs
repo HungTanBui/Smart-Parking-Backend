@@ -76,16 +76,22 @@ public class DemoAccountSeederTests : IDisposable
     [Fact]
     public async Task WithSharedPassword_SeedsEveryAccountOnce()
     {
+        var expectedCount = DemoAccounts.Managers.Count + DemoAccounts.AllStaff.Count;
+
         await using (var context = new IdentityDbContext(_options))
         {
-            (await DemoAccountSeeder.SeedAsync(context, "Shared#123", new FakeHasher())).Should().Be(10);
+            (await DemoAccountSeeder.SeedAsync(context, "Shared#123", new FakeHasher())).Should().Be(expectedCount);
         }
 
         await using (var again = new IdentityDbContext(_options))
         {
             (await DemoAccountSeeder.SeedAsync(again, "Shared#123", new FakeHasher())).Should().Be(0);
-            (await again.Users.CountAsync()).Should().Be(10);
+            (await again.Users.CountAsync()).Should().Be(expectedCount);
             (await again.Users.SingleAsync(u => u.Email == DemoAccounts.Manager.Email)).Password.Should().Be("h:Shared#123");
+            (await again.Users.SingleAsync(u => u.Email == DemoAccounts.MultiFloorManager.Email)).Password.Should().Be("h:Shared#123");
+            (await again.Users.SingleAsync(u => u.Email == DemoAccounts.MultiFloorStaff.Email)).Password.Should().Be("h:Shared#123");
+            (await again.Users.SingleAsync(u => u.Email == DemoAccounts.DiagonalManager.Email)).Password.Should().Be("h:Shared#123");
+            (await again.Users.SingleAsync(u => u.Email == DemoAccounts.DiagonalStaff.Email)).Password.Should().Be("h:Shared#123");
         }
     }
 }

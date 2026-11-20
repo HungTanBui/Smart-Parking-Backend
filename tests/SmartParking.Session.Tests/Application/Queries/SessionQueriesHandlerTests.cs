@@ -6,6 +6,7 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessio
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
+using SmartParking.Session.Application.Features.Sessions.Queries.LookupBookingForCheckIn;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
@@ -384,5 +385,45 @@ public class SessionQueriesHandlerTests
         var query = new GetSessionImageQuery(session.Id, "exit-full"); // session is active, no exit-full yet
 
         await Assert.ThrowsAsync<NotFoundException>(() => handler.Handle(query, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Verifies that LookupBookingForCheckIn reports when the vehicle already has an active session in another lot.
+    /// </summary>
+    [Fact]
+    public async Task LookupBookingForCheckIn_WhenActiveSessionInOtherLot_ReturnsOtherLotInfo()
+    {
+        var currentLotId = Guid.NewGuid();
+        var otherLotId = Guid.NewGuid();
+        var activeInOtherLot = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), otherLotId, Guid.NewGuid(), "C-08", "51K-882.99",
+            "sessions/entry-full.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(activeInOtherLot);
+
+        var parkingLotGatewayMock = new Mock<IParkingLotGrpcGateway>();
+        parkingLotGatewayMock
+            .Setup(g => g.GetParkingLotNameAsync(otherLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Bãi xe ngoài trời D");
+
+        var prepaidMock = new Mock<IPrepaidBookingLookup>();
+        var handler = new LookupBookingForCheckInQueryHandler(
+            prepaidMock.Object,
+            _sessionRepositoryMock.Object,
+            parkingLotGatewayMock.Object);
+
+        var result = await handler.Handle(
+            new LookupBookingForCheckInQuery("51K-882.99", currentLotId),
+            CancellationToken.None);
+
+        result.HasActiveBooking.Should().BeFalse();
+        result.IsParkedInOtherLot.Should().BeTrue();
+        result.ActiveLotName.Should().Be("Bãi xe ngoài trời D");
+        result.ActiveSlotCode.Should().Be("C-08");
+        prepaidMock.Verify(
+            p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

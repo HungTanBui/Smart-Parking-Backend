@@ -65,6 +65,44 @@ public class CheckInGrpcGatewayTests
         client.VerifyAll();
     }
 
+    /// <summary>
+    /// Verifies that GetParkingLotNameAsync returns the trimmed lot name when found via gRPC.
+    /// </summary>
+    [Fact]
+    public async Task GetParkingLotName_WhenFound_ReturnsTrimmedName()
+    {
+        var lotId = Guid.NewGuid();
+        var client = new Mock<ParkingLotGrpc.ParkingLotGrpcClient>();
+        client.Setup(x => x.GetParkingLotByIdAsync(
+                It.Is<GetParkingLotByIdRequest>(r => r.ParkingLotId == lotId.ToString()),
+                It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Returns(Call(new GetParkingLotByIdResponse { ParkingLotId = lotId.ToString(), Name = "  Bãi xe nhiều tầng A  " }));
+        var gateway = new ParkingLotGrpcGateway(client.Object, NullLogger<ParkingLotGrpcGateway>.Instance);
+
+        var name = await gateway.GetParkingLotNameAsync(lotId);
+
+        name.Should().Be("Bãi xe nhiều tầng A");
+    }
+
+    /// <summary>
+    /// Verifies that GetParkingLotNameAsync returns null when the parking lot is not found via gRPC.
+    /// </summary>
+    [Fact]
+    public async Task GetParkingLotName_WhenNotFound_ReturnsNull()
+    {
+        var lotId = Guid.NewGuid();
+        var client = new Mock<ParkingLotGrpc.ParkingLotGrpcClient>();
+        client.Setup(x => x.GetParkingLotByIdAsync(
+                It.IsAny<GetParkingLotByIdRequest>(),
+                It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Throws(new RpcException(new Status(StatusCode.NotFound, "not found")));
+        var gateway = new ParkingLotGrpcGateway(client.Object, NullLogger<ParkingLotGrpcGateway>.Instance);
+
+        var name = await gateway.GetParkingLotNameAsync(lotId);
+
+        name.Should().BeNull();
+    }
+
     /// <summary>Wraps a response in a completed gRPC call.</summary>
     /// <typeparam name="T">Response type.</typeparam>
     /// <param name="response">Response value.</param>

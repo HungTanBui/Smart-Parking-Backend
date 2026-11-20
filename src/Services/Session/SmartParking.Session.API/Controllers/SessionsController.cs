@@ -15,6 +15,7 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessio
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
+using SmartParking.Session.Application.Features.Sessions.Queries.LookupBookingForCheckIn;
 using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Session.API.Controllers;
@@ -106,6 +107,33 @@ public class SessionsController : ApiControllerBase
         }
 
         return Ok(ApiResponse<ParkingSessionDto>.Ok(session));
+    }
+
+    /// <summary>
+    /// Looks up whether a vehicle plate currently has an active reservation (Hourly or Monthly) at a parking lot
+    /// so check-in operators see the ticket type and reserved slot even on manual plate edits.
+    /// </summary>
+    /// <param name="plate">The vehicle license plate string.</param>
+    /// <param name="lotId">Parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing booking match status, slot code, and ticket type.</returns>
+    [HttpGet("booking-lookup")]
+    [Authorize(Roles = SessionRoles.LotOperators)]
+    [ProducesResponseType(typeof(ApiResponse<BookingCheckInLookupDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> LookupBookingForCheckIn(
+        [FromQuery] string? plate,
+        [FromQuery] Guid? lotId = null,
+        CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(
+            new EnsureLotAccessCommand(GetUserId(), GetUserRole(), lotId, LotIdRequired: true),
+            cancellationToken);
+
+        var result = await Sender.Send(
+            new LookupBookingForCheckInQuery(plate ?? string.Empty, lotId),
+            cancellationToken);
+
+        return Ok(ApiResponse<BookingCheckInLookupDto>.Ok(result));
     }
 
     /// <summary>

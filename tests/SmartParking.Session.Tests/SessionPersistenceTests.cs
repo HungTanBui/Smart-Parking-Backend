@@ -204,6 +204,31 @@ public class SessionPersistenceTests : IDisposable
         }
     }
 
+    /// <summary>Moves a newly checked-out older session ahead of newer entries before taking the requested page.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Fact]
+    public async Task History_MovesAnOlderSessionToPageOneWhenItChecksOut()
+    {
+        var lotId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        var old = ParkingSession.CreateCheckIn(Guid.NewGuid(), lotId, Guid.NewGuid(), "A01", "51A12345",
+            "/entry.jpg", null, 99, true, SessionPricingSnapshot.Default, entryTimeUtc: now.AddHours(-3));
+        var recent = ParkingSession.CreateCheckIn(Guid.NewGuid(), lotId, Guid.NewGuid(), "A02", "51A12346",
+            "/entry.jpg", null, 99, true, SessionPricingSnapshot.Default, entryTimeUtc: now.AddHours(-1));
+        await using var context = new SessionDbContext(_options);
+        context.ParkingSessions.AddRange(old, recent);
+        await context.SaveChangesAsync();
+        var repo = new ParkingSessionRepository(context);
+
+        var before = await repo.GetHistoryPagedAsync(null, null, lotId, 2, 1);
+        Assert.Equal(old.Id, Assert.Single(before.Items).Id);
+
+        old.CompleteCheckOut("51A12345", null, null, 99, exitTimeUtc: now);
+        await context.SaveChangesAsync();
+        var after = await repo.GetHistoryPagedAsync(null, null, lotId, 1, 1);
+        Assert.Equal(old.Id, Assert.Single(after.Items).Id);
+    }
+
     [Fact]
     public async Task GenericRepository_ShouldExecuteAllMethods()
     {

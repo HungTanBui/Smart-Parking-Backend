@@ -97,6 +97,12 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
         _reservationRepository = reservationRepository;
     }
 
+    /// <summary>
+    /// Looks up the active confirmed reservation matching a vehicle plate at a parking lot.
+    /// </summary>
+    /// <param name="request">Query containing the plate number, lot identifier, and optional lookup timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The active booking details including booking type, or null if none exists.</returns>
     public async Task<ActiveBookingForCheckInDto?> Handle(CheckActiveBookingForCheckInQuery request, CancellationToken cancellationToken)
     {
         var booking = await _reservationRepository.GetActiveConfirmedForPlateAsync(

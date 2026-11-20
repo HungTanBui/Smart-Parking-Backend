@@ -27,7 +27,12 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
         _logger = logger;
     }
 
-    /// <inheritdoc/>
+    /// <summary>Looks up the paid booking and its reserved window at the session's entry time.</summary>
+    /// <param name="plate">The license plate at entry.</param>
+    /// <param name="parkingLotId">The parking lot of the session.</param>
+    /// <param name="entryTimeUtc">The UTC timestamp used to match the booking.</param>
+    /// <param name="cancellationToken">Cancellation token for the Booking request.</param>
+    /// <returns>The verified booking, or null if no match is available.</returns>
     public async Task<PrepaidBookingInfo?> FindAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(plate) || parkingLotId == Guid.Empty)
@@ -52,12 +57,15 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
                 return null;
             }
 
-            return new PrepaidBookingInfo(reservationId, response.ReservationCode, response.TotalAmount,
+            return new PrepaidBookingInfo(
+                reservationId,
+                response.ReservationCode,
+                response.TotalAmount,
                 Guid.TryParse(response.SlotId, out var slotId) ? slotId : null,
-                IsMonthly: string.Equals(response.BookingType, "Monthly", StringComparison.OrdinalIgnoreCase),
-                ValidUntilUtc: DateTime.TryParse(response.EndTime, CultureInfo.InvariantCulture,
-                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var endsAt) ? endsAt : null,
-                SlotCode: string.IsNullOrWhiteSpace(response.SlotCode) ? null : response.SlotCode);
+                string.IsNullOrWhiteSpace(response.SlotCode) ? null : response.SlotCode,
+                string.IsNullOrWhiteSpace(response.BookingType) ? "Hourly" : response.BookingType,
+                ParseBookingTime(response.StartTime),
+                ParseBookingTime(response.EndTime));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -66,6 +74,15 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
             return null;
         }
     }
+
+    /// <summary>Reads a UTC booking-window timestamp from the gRPC response.</summary>
+    /// <param name="value">The timestamp supplied by Booking.</param>
+    /// <returns>The UTC time when valid, otherwise null.</returns>
+    private static DateTime? ParseBookingTime(string value) =>
+        DateTime.TryParse(value, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var utc)
+            ? utc
+            : null;
 
     /// <inheritdoc/>
     public async Task<string?> ExplainNoBookingAsync(string plate, Guid parkingLotId, DateTime atUtc, CancellationToken cancellationToken = default)
