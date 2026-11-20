@@ -22,6 +22,7 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
     private readonly ISessionGateway _sessionGateway;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISender? _sender;
+    private readonly ILoyaltyAwardService? _loyaltyAwardService;
     private readonly ILogger<RecordCashPaymentHandler> _logger;
 
     /// <summary>
@@ -34,7 +35,8 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         ISessionGateway sessionGateway,
         IUnitOfWork unitOfWork,
         ILogger<RecordCashPaymentHandler> logger,
-        ISender? sender = null)
+        ISender? sender = null,
+        ILoyaltyAwardService? loyaltyAwardService = null)
     {
         _paymentRepository = paymentRepository;
         _bookingGateway = bookingGateway;
@@ -43,6 +45,7 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         _unitOfWork = unitOfWork;
         _logger = logger;
         _sender = sender;
+        _loyaltyAwardService = loyaltyAwardService;
     }
 
     /// <summary>
@@ -169,6 +172,12 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
 
                 throw new BadRequestException(PaymentMessages.BookingConfirmFailed, ErrorCodes.CODE_BOOKING_CONFIRM_FAILED);
             }
+        }
+
+        if (_loyaltyAwardService != null && payment.UserId.HasValue)
+        {
+            await _loyaltyAwardService.AwardForPaymentAsync(payment, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         _logger.LogInformation(

@@ -17,7 +17,10 @@ public record WalletDto(
     decimal DailySpendingLimit,
     decimal TodaySpent,
     bool IsLowBalance,
-    DateTime CreatedAt)
+    DateTime CreatedAt,
+    int LoyaltyPoints = 0,
+    int LifetimeLoyaltyPoints = 0,
+    string LoyaltyTier = "Standard")
 {
     public static WalletDto FromEntity(Wallet wallet, decimal todaySpent = 0m) =>
         new(
@@ -31,7 +34,10 @@ public record WalletDto(
             wallet.DailySpendingLimit,
             todaySpent,
             wallet.IsLowBalance,
-            wallet.CreatedAt);
+            wallet.CreatedAt,
+            wallet.LoyaltyPoints,
+            wallet.LifetimeLoyaltyPoints,
+            wallet.LoyaltyTier.ToString());
 }
 
 /// <summary>

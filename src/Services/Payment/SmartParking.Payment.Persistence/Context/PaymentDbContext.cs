@@ -33,6 +33,11 @@ public class PaymentDbContext : DbContext
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
 
     /// <summary>
+    /// Gets the LoyaltyTransactions DbSet.
+    /// </summary>
+    public DbSet<LoyaltyTransaction> LoyaltyTransactions => Set<LoyaltyTransaction>();
+
+    /// <summary>
     /// Gets the PaymentReceipts DbSet.
     /// </summary>
     public DbSet<PaymentReceipt> PaymentReceipts => Set<PaymentReceipt>();

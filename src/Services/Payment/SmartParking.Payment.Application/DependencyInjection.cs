@@ -27,6 +27,7 @@ public static class DependencyInjection
             cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
         });
         services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
+        services.AddScoped<ILoyaltyAwardService, LoyaltyAwardService>();
         services.AddValidatorsFromAssembly(assembly);
 
         return services;

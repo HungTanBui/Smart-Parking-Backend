@@ -57,6 +57,14 @@ public class WalletConfiguration : IEntityTypeConfiguration<Wallet>
             .HasDefaultValue(5000000m)
             .IsRequired();
 
+        builder.Property(x => x.LoyaltyPoints)
+            .HasDefaultValue(0)
+            .IsRequired();
+
+        builder.Property(x => x.LifetimeLoyaltyPoints)
+            .HasDefaultValue(0)
+            .IsRequired();
+
         builder.Property(x => x.RowVersion)
             .IsRowVersion();
 

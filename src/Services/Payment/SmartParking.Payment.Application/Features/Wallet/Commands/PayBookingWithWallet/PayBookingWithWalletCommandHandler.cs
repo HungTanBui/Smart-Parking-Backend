@@ -23,6 +23,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPinHasher? _pinHasher;
     private readonly ISender? _sender;
+    private readonly ILoyaltyAwardService? _loyaltyAwardService;
     private readonly ILogger<PayBookingWithWalletCommandHandler> _logger;
 
     /// <summary>
@@ -35,7 +36,8 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         IUnitOfWork unitOfWork,
         ILogger<PayBookingWithWalletCommandHandler> logger,
         IPinHasher? pinHasher = null,
-        ISender? sender = null)
+        ISender? sender = null,
+        ILoyaltyAwardService? loyaltyAwardService = null)
     {
         _walletRepository = walletRepository;
         _paymentRepository = paymentRepository;
@@ -44,6 +46,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         _logger = logger;
         _pinHasher = pinHasher;
         _sender = sender;
+        _loyaltyAwardService = loyaltyAwardService;
     }
 
     public async Task<PayBookingWithWalletResponseDto> Handle(PayBookingWithWalletCommand request, CancellationToken cancellationToken)
@@ -234,6 +237,12 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             throw new BadRequestException(
                 "Không thể xác nhận lượt đặt chỗ vào lúc này. Số tiền đã được hoàn trả về ví của bạn.",
                 ErrorCodes.CODE_BOOKING_ALREADY_CONFIRMED);
+        }
+
+        if (_loyaltyAwardService != null)
+        {
+            await _loyaltyAwardService.AwardForPaymentAsync(paymentTx, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         var isLowBalance = wallet.IsLowBalance;

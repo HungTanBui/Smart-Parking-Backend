@@ -1,4 +1,5 @@
 using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Domain.Services;
 
 namespace SmartParking.Payment.Domain.Entities;
 
@@ -58,6 +59,21 @@ public class Wallet
     /// Hạn mức chi tiêu tối đa trong 1 ngày (VND / ngày). Mặc định 5,000,000 VND.
     /// </summary>
     public decimal DailySpendingLimit { get; private set; } = 5000000m;
+
+    /// <summary>
+    /// Số điểm thưởng Loyalty khả dụng hiện tại (dùng để quy đổi).
+    /// </summary>
+    public int LoyaltyPoints { get; private set; } = 0;
+
+    /// <summary>
+    /// Tổng điểm thưởng tích lũy trọn đời (dùng để xét hạng thẻ, không bị giảm khi đổi điểm).
+    /// </summary>
+    public int LifetimeLoyaltyPoints { get; private set; } = 0;
+
+    /// <summary>
+    /// Hạng thành viên Loyalty hiện tại dựa trên <see cref="LifetimeLoyaltyPoints"/>.
+    /// </summary>
+    public LoyaltyTier LoyaltyTier => LoyaltyPolicyCalculator.CalculateTier(LifetimeLoyaltyPoints);
 
     /// <summary>
     /// Kiểm tra người dùng đã thiết lập mã PIN ví hay chưa.
@@ -334,6 +350,65 @@ public class Wallet
         LowBalanceAlertThreshold = lowBalanceAlertThreshold;
         PinFreePaymentLimit = pinFreePaymentLimit;
         DailySpendingLimit = dailySpendingLimit;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Cộng điểm thưởng Loyalty vào cả điểm khả dụng và tổng điểm tích lũy xét hạng.
+    /// </summary>
+    /// <param name="points">Số điểm được cộng (phải lớn hơn 0).</param>
+    public void EarnLoyaltyPoints(int points)
+    {
+        if (points <= 0)
+        {
+            throw new ArgumentException("Số điểm thưởng phải lớn hơn 0.", nameof(points));
+        }
+
+        LoyaltyPoints += points;
+        LifetimeLoyaltyPoints += points;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Trừ điểm thưởng khả dụng khi người dùng quy đổi sang tiền ví (không làm giảm <see cref="LifetimeLoyaltyPoints"/>).
+    /// </summary>
+    /// <param name="points">Số điểm quy đổi (tối thiểu 100 và chia hết cho 100).</param>
+    public void RedeemLoyaltyPoints(int points)
+    {
+        if (Status != WalletStatus.Active)
+        {
+            throw new InvalidOperationException("Ví đang bị khóa, không thể quy đổi điểm.");
+        }
+
+        if (points < LoyaltyPolicyCalculator.MinimumRedeemPoints || points % LoyaltyPolicyCalculator.MinimumRedeemPoints != 0)
+        {
+            throw new ArgumentException(
+                $"Số điểm quy đổi phải tối thiểu {LoyaltyPolicyCalculator.MinimumRedeemPoints} và là bội số của {LoyaltyPolicyCalculator.MinimumRedeemPoints}.",
+                nameof(points));
+        }
+
+        if (LoyaltyPoints < points)
+        {
+            throw new InvalidOperationException($"Số điểm thưởng khả dụng không đủ ({LoyaltyPoints} điểm).");
+        }
+
+        LoyaltyPoints -= points;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Thu hồi điểm thưởng khi giao dịch thanh toán bị hoàn tiền.
+    /// </summary>
+    /// <param name="points">Số điểm cần thu hồi.</param>
+    public void ClawbackLoyaltyPoints(int points)
+    {
+        if (points <= 0)
+        {
+            return;
+        }
+
+        LoyaltyPoints = Math.Max(0, LoyaltyPoints - points);
+        LifetimeLoyaltyPoints = Math.Max(0, LifetimeLoyaltyPoints - points);
         UpdatedAt = DateTime.UtcNow;
     }
 }
