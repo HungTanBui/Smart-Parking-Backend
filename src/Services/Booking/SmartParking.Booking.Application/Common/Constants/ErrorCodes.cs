@@ -35,6 +35,15 @@ public static class ErrorCodes
     public const string CODE_RESERVATION_EXPIRED_PAID = "RESERVATION_EXPIRED_PAID";
     public const string CODE_POLICY_NOT_ACCEPTED = "POLICY_NOT_ACCEPTED";
 
+    public const string CODE_SUBSCRIPTION_NOT_FOUND = "SUBSCRIPTION_NOT_FOUND";
+    public const string CODE_SUBSCRIPTION_ORDER_NOT_FOUND = "SUBSCRIPTION_ORDER_NOT_FOUND";
+    public const string CODE_ACTIVE_SUBSCRIPTION_ORDER_EXISTS = "ACTIVE_SUBSCRIPTION_ORDER_EXISTS";
+    public const string CODE_SUBSCRIPTION_PLATE_CONFLICT = "SUBSCRIPTION_PLATE_CONFLICT";
+    public const string CODE_SUBSCRIPTION_NOT_RENEWABLE = "SUBSCRIPTION_NOT_RENEWABLE";
+    public const string CODE_SUBSCRIPTION_CANNOT_BE_CANCELLED = "SUBSCRIPTION_CANNOT_BE_CANCELLED";
+    public const string CODE_RANDOM_QUOTA_EXCEEDED = "RANDOM_QUOTA_EXCEEDED";
+    public const string CODE_FIXED_SLOT_REQUIRED = "FIXED_SLOT_REQUIRED";
+
     // ==========================================
     // 2. USER-FACING MESSAGES
     // ==========================================
@@ -65,4 +74,17 @@ public static class ErrorCodes
     public const string MSG_PAYMENT_AMOUNT_MISMATCH = "Số tiền đã thanh toán không khớp với tiền đặt chỗ. Vui lòng liên hệ hỗ trợ.";
     public const string MSG_RESERVATION_EXPIRED_PAID = "Lượt giữ chỗ đã hết hạn trước khi nhận được tiền. Chúng tôi sẽ hoàn tiền cho bạn; vui lòng liên hệ hỗ trợ nếu cần.";
     public const string MSG_POLICY_NOT_ACCEPTED = "Vui lòng đọc và đồng ý chính sách bãi đỗ trước khi đặt chỗ.";
+
+    public const string MSG_SUBSCRIPTION_PENDING_CREATED = "Đăng ký vé tháng thành công. Vui lòng thanh toán trong vòng 15 phút để kích hoạt.";
+    public const string MSG_SUBSCRIPTION_RENEWAL_CREATED = "Tạo yêu cầu gia hạn vé tháng thành công. Vui lòng thanh toán trong vòng 15 phút.";
+    public const string MSG_SUBSCRIPTION_CONFIRMED = "Xác nhận thanh toán vé tháng thành công.";
+    public const string MSG_SUBSCRIPTION_CANCELLED = "Hủy vé tháng thành công.";
+    public const string MSG_SUBSCRIPTION_NOT_FOUND = "Không tìm thấy thông tin vé tháng.";
+    public const string MSG_SUBSCRIPTION_ORDER_NOT_FOUND = "Không tìm thấy đơn thanh toán vé tháng.";
+    public const string MSG_ACTIVE_SUBSCRIPTION_ORDER_EXISTS = "Bạn đang có một đơn vé tháng chờ thanh toán. Vui lòng thanh toán hoặc hủy trước khi tạo đơn mới.";
+    public const string MSG_SUBSCRIPTION_PLATE_CONFLICT = "Biển số xe này đã có vé tháng đang hoạt động hoặc chờ thanh toán tại bãi đỗ trong khoảng thời gian đã chọn.";
+    public const string MSG_SUBSCRIPTION_NOT_RENEWABLE = "Vé tháng này không thể gia hạn (chưa kích hoạt hoặc đã bị hủy).";
+    public const string MSG_SUBSCRIPTION_CANNOT_BE_CANCELLED = "Chỉ có thể hủy vé tháng đang chờ thanh toán hoặc chưa đến ngày hiệu lực.";
+    public const string MSG_RANDOM_QUOTA_EXCEEDED = "Bãi đỗ đã hết hạn mức vé tháng ngẫu nhiên trong khoảng thời gian này.";
+    public const string MSG_FIXED_SLOT_REQUIRED = "Gói vé tháng chỗ cố định bắt buộc phải chọn ô đỗ (SlotId).";
 }

@@ -23,6 +23,16 @@ public class BookingDbContext : DbContext
     public DbSet<Reservation> Reservations => Set<Reservation>();
 
     /// <summary>
+    /// Gets the MonthlySubscriptions DbSet.
+    /// </summary>
+    public DbSet<MonthlySubscription> MonthlySubscriptions => Set<MonthlySubscription>();
+
+    /// <summary>
+    /// Gets the SubscriptionOrders DbSet.
+    /// </summary>
+    public DbSet<SubscriptionOrder> SubscriptionOrders => Set<SubscriptionOrder>();
+
+    /// <summary>
     /// Configures global conventions for entity properties.
     /// </summary>
     /// <param name="configurationBuilder">The model configuration builder.</param>

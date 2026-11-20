@@ -192,6 +192,119 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.ToTable("OutboxState");
                 });
 
+            modelBuilder.Entity("SmartParking.Booking.Domain.Entities.MonthlySubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ActivatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("EndDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid?>("FloorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("HoldExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("MonthlyFee")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ParkingLotName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte>("PlanType")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("PlateNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SlotCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid?>("SlotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("StartDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("SubscriptionCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<long>("TotalAmount")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("TotalMonths")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("VehicleType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("car4");
+
+                    b.Property<Guid?>("ZoneId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubscriptionCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_MonthlySubscriptions_SubscriptionCode");
+
+                    b.HasIndex("SlotId", "Status")
+                        .HasDatabaseName("IX_MonthlySubscriptions_SlotId_Status");
+
+                    b.HasIndex("UserId", "Status")
+                        .HasDatabaseName("IX_MonthlySubscriptions_UserId_Status");
+
+                    b.HasIndex("ParkingLotId", "Status", "PlanType")
+                        .HasDatabaseName("IX_MonthlySubscriptions_Lot_Status_Plan");
+
+                    b.HasIndex("PlateNumber", "ParkingLotId", "Status")
+                        .HasDatabaseName("IX_MonthlySubscriptions_Plate_Lot_Status");
+
+                    b.ToTable("MonthlySubscriptions", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Booking.Domain.Entities.Reservation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -313,6 +426,79 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.ToTable("Reservations", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Booking.Domain.Entities.SubscriptionOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("HoldExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("MonthlySubscriptionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Months")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("NewEndDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("OrderCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<byte>("OrderType")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("PaymentTransactionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.Property<long>("UnitMonthlyFee")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MonthlySubscriptionId");
+
+                    b.HasIndex("OrderCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SubscriptionOrders_OrderCode");
+
+                    b.HasIndex("HoldExpiresAt", "Status")
+                        .HasDatabaseName("IX_SubscriptionOrders_HoldExpiresAt_Status");
+
+                    b.HasIndex("UserId", "Status")
+                        .HasDatabaseName("IX_SubscriptionOrders_UserId_Status");
+
+                    b.ToTable("SubscriptionOrders", (string)null);
+                });
+
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.OutboxMessage", b =>
                 {
                     b.HasOne("MassTransit.EntityFrameworkCoreIntegration.OutboxState", null)
@@ -323,6 +509,22 @@ namespace SmartParking.Booking.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("InboxMessageId", "InboxConsumerId")
                         .HasPrincipalKey("MessageId", "ConsumerId");
+                });
+
+            modelBuilder.Entity("SmartParking.Booking.Domain.Entities.SubscriptionOrder", b =>
+                {
+                    b.HasOne("SmartParking.Booking.Domain.Entities.MonthlySubscription", "MonthlySubscription")
+                        .WithMany("Orders")
+                        .HasForeignKey("MonthlySubscriptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MonthlySubscription");
+                });
+
+            modelBuilder.Entity("SmartParking.Booking.Domain.Entities.MonthlySubscription", b =>
+                {
+                    b.Navigation("Orders");
                 });
 #pragma warning restore 612, 618
         }

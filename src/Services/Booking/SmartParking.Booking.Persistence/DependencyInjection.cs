@@ -29,6 +29,7 @@ public static class DependencyInjection
             options.UseSqlServer(connectionString));
 
         services.AddScoped<IReservationRepository, ReservationRepository>();
+        services.AddScoped<IMonthlySubscriptionRepository, MonthlySubscriptionRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         return services;
