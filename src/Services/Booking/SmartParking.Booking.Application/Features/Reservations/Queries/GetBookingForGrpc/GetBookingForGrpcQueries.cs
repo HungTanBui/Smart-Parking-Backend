@@ -147,11 +147,11 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
     }
 
     /// <summary>
-    /// Finds an active confirmed reservation or monthly subscription for a plate at a lot.
+    /// Looks up the active confirmed reservation or monthly subscription matching a vehicle plate at a parking lot.
     /// </summary>
-    /// <param name="request">Check-in lookup query.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Active booking/subscription info or null.</returns>
+    /// <param name="request">Query containing the plate number, lot identifier, and optional lookup timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The active booking or subscription details including booking type, or null if none exists.</returns>
     public async Task<ActiveBookingForCheckInDto?> Handle(CheckActiveBookingForCheckInQuery request, CancellationToken cancellationToken)
     {
         var atUtc = request.AtUtc ?? DateTime.UtcNow;

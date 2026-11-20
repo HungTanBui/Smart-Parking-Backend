@@ -5,6 +5,41 @@ using SmartParking.Session.Application.Common.Interfaces;
 namespace SmartParking.Session.Application.DTOs;
 
 /// <summary>
+/// Ticket type labels derived on the server from a session's reservation link.
+/// </summary>
+public static class SessionTicketTypes
+{
+    /// <summary>
+    /// Label for a session linked to a standard hourly reservation.
+    /// </summary>
+    public const string Reserved = "Đặt trước";
+
+    /// <summary>
+    /// Label for a session linked to a monthly subscription booking.
+    /// </summary>
+    public const string Monthly = "Vé tháng";
+
+    /// <summary>
+    /// Resolves the ticket type for a reservation link and optional booking type;
+    /// walk-in sessions return null so clients keep their default label.
+    /// </summary>
+    /// <param name="reservationId">The linked reservation identifier, if any.</param>
+    /// <param name="bookingType">Optional booking type returned by Booking Service ("Hourly" or "Monthly").</param>
+    /// <returns>The resolved ticket label, or null for walk-in sessions.</returns>
+    public static string? From(Guid? reservationId, string? bookingType = null)
+    {
+        if (!reservationId.HasValue || reservationId.Value == Guid.Empty)
+        {
+            return null;
+        }
+
+        return string.Equals(bookingType?.Trim(), "Monthly", StringComparison.OrdinalIgnoreCase)
+            ? Monthly
+            : Reserved;
+    }
+}
+
+/// <summary>
 /// Data transfer object representing the vehicle plate recognition result.
 /// </summary>
 // FullImageUrl was dropped: it echoed back the base64 of the image the client just uploaded.
@@ -33,6 +68,10 @@ public sealed record RecognitionResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BarrierOpened = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BarrierMessage = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BarrierTrigger = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActiveLotName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsParkedInOtherLot = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EntryBookingDto? Booking = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingMessage = null);
 
@@ -51,7 +90,7 @@ public sealed record EntryBookingDto(string ReservationCode, string BookingType,
     /// <param name="booking">The booking.</param>
     /// <returns>The DTO.</returns>
     public static EntryBookingDto From(PrepaidBookingInfo booking) =>
-        new(booking.ReservationCode, booking.IsMonthly ? "Monthly" : "Hourly", booking.SlotCode, booking.ValidUntilUtc);
+        new(booking.ReservationCode, booking.IsMonthly ? "Monthly" : "Hourly", booking.SlotCode, booking.EndTimeUtc);
 }
 
 /// <summary>
@@ -83,7 +122,8 @@ public sealed record ParkingSessionDto(
     DateTime? EntryTimeUtc = null,
     DateTime? ExitTimeUtc = null,
     // Staff screens show the booking behind a prepaid stay; omitted for walk-ins.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
@@ -147,7 +187,8 @@ public sealed record ParkingSessionDto(
             TotalFeeVnd: session.TotalFeeVnd,
             EntryTimeUtc: session.EntryTimeUtc,
             ExitTimeUtc: session.ExitTimeUtc,
-            ReservationId: session.ReservationId);
+            ReservationId: session.ReservationId,
+            TicketType: SessionTicketTypes.From(session.ReservationId));
     }
 
     public long TotalFee => TotalFeeVnd;
@@ -184,7 +225,9 @@ public sealed record SessionHistoryItemDto(
     string? ExitFullImageUrl,
     string? ExitCroppedPlateUrl,
     DateTime? CheckInTimeUtc = null,
-    DateTime? CheckOutTimeUtc = null)
+    DateTime? CheckOutTimeUtc = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null)
 {
     /// <summary>
     /// Creates a <see cref="SessionHistoryItemDto"/> from a <see cref="ParkingSession"/> entity.
@@ -235,7 +278,9 @@ public sealed record SessionHistoryItemDto(
                 ? $"/api/v1/sessions/{session.Id}/images/exit-plate"
                 : null,
             CheckInTimeUtc: session.EntryTimeUtc,
-            CheckOutTimeUtc: session.ExitTimeUtc);
+            CheckOutTimeUtc: session.ExitTimeUtc,
+            ReservationId: session.ReservationId,
+            TicketType: SessionTicketTypes.From(session.ReservationId));
     }
 
     public long TotalFeeVnd => TotalFee;
@@ -291,7 +336,9 @@ public sealed record ParkingSessionDetailDto(
     long TotalFeeVnd,
     string? Notes,
     DateTime? EntryTimeUtc = null,
-    DateTime? ExitTimeUtc = null)
+    DateTime? ExitTimeUtc = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null)
 {
     /// <summary>
     /// Creates a <see cref="ParkingSessionDetailDto"/> from a <see cref="ParkingSession"/> entity.
@@ -348,7 +395,9 @@ public sealed record ParkingSessionDetailDto(
             TotalFeeVnd: session.TotalFeeVnd,
             Notes: session.Notes,
             EntryTimeUtc: session.EntryTimeUtc,
-            ExitTimeUtc: session.ExitTimeUtc);
+            ExitTimeUtc: session.ExitTimeUtc,
+            ReservationId: session.ReservationId,
+            TicketType: SessionTicketTypes.From(session.ReservationId));
     }
 
     public long TotalFee => TotalFeeVnd;

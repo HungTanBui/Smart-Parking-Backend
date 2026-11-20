@@ -5,6 +5,7 @@ using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Infrastructure.Persistence.Seed;
 using SmartParking.Parking.Persistence;
+using SmartParking.Shared.Contracts.Seed;
 
 namespace SmartParking.Parking.Tests.ParkingStructure;
 
@@ -129,5 +130,35 @@ public class ParkingSeederTests : IAsyncLifetime
         var evSlots = await db.ParkingSlots.Where(s => s.ParkingLotId == diagonalLot.Id && s.SlotType == SlotType.EV).ToListAsync();
         evSlots.Should().HaveCount(18, "Bãi D có đúng 18 ô sạc điện EV01-EV18");
         evSlots.Select(s => s.SlotCode).Should().BeEquivalentTo(Enumerable.Range(1, 18).Select(i => $"EV{i:D2}"));
+    }
+
+    [Fact]
+    public async Task DemoLotStaffSeeder_AssignsManagersAndStaffToAllFourLots()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = NewContext())
+        {
+            var created = await DemoLotStaffSeeder.SeedAsync(db, now);
+            created.Should().BeGreaterThan(0);
+        }
+
+        await using var check = NewContext();
+        var lotsByCode = await check.ParkingLots.ToDictionaryAsync(l => l.Code);
+        var activeStaffByLot = (await check.StaffAssignments.Where(a => a.IsActive).ToListAsync())
+            .ToLookup(a => a.ParkingLotId, a => a.StaffUserId);
+
+        lotsByCode[ParkingDataSeeder.SeedLotCode].ManagerId.Should().Be(DemoAccounts.MultiFloorManager.UserId);
+        activeStaffByLot[lotsByCode[ParkingDataSeeder.SeedLotCode].Id].Should().Contain(DemoAccounts.MultiFloorStaff.UserId);
+
+        lotsByCode[DemoLotStaffSeeder.OutdoorLotCode].ManagerId.Should().Be(DemoAccounts.OutdoorManager.UserId);
+        activeStaffByLot[lotsByCode[DemoLotStaffSeeder.OutdoorLotCode].Id]
+            .Should().Contain(DemoAccounts.OutdoorStaff.Select(s => s.UserId));
+
+        lotsByCode[ParkingDataSeeder.UndergroundLotCode].ManagerId.Should().Be(DemoAccounts.Manager.UserId);
+        activeStaffByLot[lotsByCode[ParkingDataSeeder.UndergroundLotCode].Id]
+            .Should().Contain(DemoAccounts.Staff.Select(s => s.UserId));
+
+        lotsByCode[ParkingDataSeeder.DiagonalLotCode].ManagerId.Should().Be(DemoAccounts.DiagonalManager.UserId);
+        activeStaffByLot[lotsByCode[ParkingDataSeeder.DiagonalLotCode].Id].Should().Contain(DemoAccounts.DiagonalStaff.UserId);
     }
 }

@@ -169,6 +169,16 @@ public interface IParkingLotGrpcGateway
         Guid managerUserId,
         Guid parkingLotId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves the display name of a parking lot by its identifier via gRPC.
+    /// </summary>
+    /// <param name="parkingLotId">The parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The parking lot name if found; otherwise null.</returns>
+    Task<string?> GetParkingLotNameAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record RegisteredVehicleInfo(

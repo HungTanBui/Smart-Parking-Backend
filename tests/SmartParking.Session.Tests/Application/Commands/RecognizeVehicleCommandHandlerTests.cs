@@ -19,6 +19,7 @@ public class RecognizeVehicleCommandHandlerTests
     private readonly Mock<IParkingSessionRepository> _sessionRepositoryMock = new();
     private readonly Mock<IParkingLotGrpcGateway> _parkingLotGatewayMock = new();
     private readonly Mock<ISessionImageStorage> _imageStorageMock = new();
+    private readonly Mock<IPrepaidBookingLookup> _prepaidBookingsMock = new();
     private readonly RecognizeVehicleCommandHandler _handler;
 
     /// <summary>
@@ -30,7 +31,8 @@ public class RecognizeVehicleCommandHandlerTests
             _visionRecognizerMock.Object,
             _sessionRepositoryMock.Object,
             _parkingLotGatewayMock.Object,
-            _imageStorageMock.Object);
+            _imageStorageMock.Object,
+            _prepaidBookingsMock.Object);
     }
 
     /// <summary>
@@ -62,7 +64,7 @@ public class RecognizeVehicleCommandHandlerTests
             .ReturnsAsync(new SlotAvailabilityResult(true, slotId, "G-A05", 1, lotId, SessionPricingSnapshot.Default));
 
         _sessionRepositoryMock
-            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", lotId, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
             .ReturnsAsync((ParkingSession?)null);
 
         var command = new RecognizeVehicleCommand(imageBytes, "image/jpeg", "checkin", lotId);
@@ -122,7 +124,7 @@ public class RecognizeVehicleCommandHandlerTests
             Guid.NewGuid(), lotId, slotId, "G-A01", "51K-882.99", "entry.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
 
         _sessionRepositoryMock
-            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", lotId, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(existingSession);
 
         var command = new RecognizeVehicleCommand(imageBytes, "image/jpeg", "checkin", lotId);
@@ -235,6 +237,41 @@ public class RecognizeVehicleCommandHandlerTests
         }
     }
 
+    /// <summary>Uses the same paid-window check and reservation identity for the exit quote and ticket type.</summary>
+    /// <param name="bookingMatches">Whether Booking returned the reservation linked to the session.</param>
+    /// <returns>The asynchronous test task.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_CheckOutMode_UsesOnlyTheMatchedPrepaidBooking(bool bookingMatches)
+    {
+        var lotId = Guid.NewGuid();
+        var reservationId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        var activeSession = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "G-B02", "51K-882.99", "", null, 95, true,
+            SessionPricingSnapshot.Default with { OvernightFeeVnd = 0 },
+            entryTimeUtc: now.AddMinutes(-30), reservationId: reservationId);
+        _visionRecognizerMock
+            .Setup(v => v.RecognizePlateAsync(It.IsAny<byte[]>(), "image/jpeg", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VisionPlateRecognitionResult(true, "51K-882.99", true, 95, "Car", null, null, null, "OK"));
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(activeSession);
+        _prepaidBookingsMock
+            .Setup(b => b.FindAsync(activeSession.EntryLicensePlate, lotId, activeSession.EntryTimeUtc, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrepaidBookingInfo(
+                bookingMatches ? reservationId : Guid.NewGuid(), "RSV-TEST", 20_000,
+                BookingType: "Monthly", StartTimeUtc: now.AddHours(-1), EndTimeUtc: now.AddHours(1)));
+
+        var result = await _handler.Handle(
+            new RecognizeVehicleCommand([0x1, 0x2], "image/jpeg", "checkout", lotId), CancellationToken.None);
+
+        result.ReservationId.Should().Be(reservationId);
+        result.TicketType.Should().Be(bookingMatches ? "Vé tháng" : "Đặt trước");
+        result.EstimatedFee.Should().Be(bookingMatches ? 0 : 30_000);
+    }
+
     /// <summary>
     /// Tests that in checkout mode, if no active session is found, status is needs_review and error message is provided.
     /// </summary>
@@ -299,7 +336,7 @@ public class RecognizeVehicleCommandHandlerTests
             .ReturnsAsync(new SlotAvailabilityResult(true, slotId, "G-A01", 1, lotId, SessionPricingSnapshot.Default));
 
         _sessionRepositoryMock
-            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", lotId, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
             .ReturnsAsync((ParkingSession?)null);
 
         var command = new RecognizeVehicleCommand(imageBytes, "image/jpeg", "checkin", lotId);
@@ -408,5 +445,139 @@ public class RecognizeVehicleCommandHandlerTests
 
         result.Status.Should().Be("needs_review");
         result.ErrorMessage.Should().Be("Confidence slightly low");
+    }
+
+    /// <summary>
+    /// Verifies that in check-in mode, an active hourly booking supplies the reserved slot and "Đặt trước" ticket type.
+    /// </summary>
+    [Fact]
+    public async Task Handle_CheckInMode_WhenActiveBookingExists_UsesReservedSlotAndReturnsReservation()
+    {
+        var lotId = Guid.NewGuid();
+        var reservationId = Guid.NewGuid();
+        var slotId = Guid.NewGuid();
+        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF };
+        _visionRecognizerMock
+            .Setup(v => v.RecognizePlateAsync(imageBytes, "image/jpeg", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VisionPlateRecognitionResult(
+                true, "51K-882.99", true, 96.5, "Car", "Sedan", null, null, "Recognized"));
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ParkingSession?)null);
+        _prepaidBookingsMock
+            .Setup(g => g.FindAsync("51K-882.99", lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrepaidBookingInfo(reservationId, "RES-001", 30_000, slotId, "B-07", "Hourly"));
+
+        var result = await _handler.Handle(
+            new RecognizeVehicleCommand(imageBytes, "image/jpeg", "checkin", lotId),
+            CancellationToken.None);
+
+        result.AssignedSlot.Should().Be("B-07");
+        result.ReservationId.Should().Be(reservationId);
+        result.TicketType.Should().Be("Đặt trước");
+        _parkingLotGatewayMock.Verify(
+            g => g.CheckSlotAvailabilityAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    /// <summary>
+    /// Verifies that in check-in mode, an active Monthly reservation returns the "Vé tháng" ticket type.
+    /// </summary>
+    [Fact]
+    public async Task Handle_CheckInMode_WhenMonthlyReservationExists_ReturnsMonthlyTicketType()
+    {
+        var lotId = Guid.NewGuid();
+        var reservationId = Guid.NewGuid();
+        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF };
+        _visionRecognizerMock
+            .Setup(v => v.RecognizePlateAsync(imageBytes, "image/jpeg", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VisionPlateRecognitionResult(
+                true, "51K-882.99", true, 96.5, "Car", "Sedan", null, null, "Recognized"));
+        _prepaidBookingsMock
+            .Setup(g => g.FindAsync("51K-882.99", lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrepaidBookingInfo(reservationId, "RES-002", 1_600_000, Guid.NewGuid(), "M-02", "Monthly"));
+
+        var result = await _handler.Handle(
+            new RecognizeVehicleCommand(imageBytes, "image/jpeg", "checkin", lotId),
+            CancellationToken.None);
+
+        result.AssignedSlot.Should().Be("M-02");
+        result.ReservationId.Should().Be(reservationId);
+        result.TicketType.Should().Be("Vé tháng");
+    }
+
+    /// <summary>
+    /// Verifies that in check-in mode, an active session in another lot returns the other lot's name and suppresses barrier auto-open.
+    /// </summary>
+    [Fact]
+    public async Task Handle_CheckInMode_WhenExistingSessionInOtherLot_ReturnsOtherLotNameAndBlocksBarrier()
+    {
+        var currentLotId = Guid.NewGuid();
+        var otherLotId = Guid.NewGuid();
+        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF };
+        var existingInOtherLot = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), otherLotId, Guid.NewGuid(), "A-03", "51K-882.99", "entry.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
+
+        _visionRecognizerMock
+            .Setup(v => v.RecognizePlateAsync(imageBytes, "image/jpeg", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VisionPlateRecognitionResult(
+                true, "51K-882.99", true, 96.5, "Car", "Sedan", null, null, "Recognized"));
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existingInOtherLot);
+        _parkingLotGatewayMock
+            .Setup(g => g.GetParkingLotNameAsync(otherLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Bãi xe nhiều tầng A");
+
+        var result = await _handler.Handle(
+            new RecognizeVehicleCommand(imageBytes, "image/jpeg", "checkin", currentLotId),
+            CancellationToken.None);
+
+        result.Status.Should().Be("needs_review");
+        result.IsParkedInOtherLot.Should().BeTrue();
+        result.ActiveLotName.Should().Be("Bãi xe nhiều tầng A");
+        result.ErrorMessage.Should().Contain("bãi khác").And.Contain("Bãi xe nhiều tầng A");
+        result.SessionId.Should().BeNull();
+        result.AssignedSlot.Should().Be(string.Empty);
+        result.BarrierOpened.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Verifies that in check-out mode, an active session in another lot returns the other lot's name with no entry images.
+    /// </summary>
+    [Fact]
+    public async Task Handle_CheckOutMode_WhenActiveSessionInOtherLot_ReturnsOtherLotNameAndNoEntryImages()
+    {
+        var currentLotId = Guid.NewGuid();
+        var otherLotId = Guid.NewGuid();
+        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF };
+        var activeInOtherLot = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), otherLotId, Guid.NewGuid(), "B-04", "51K-882.99", "entry.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
+
+        _visionRecognizerMock
+            .Setup(v => v.RecognizePlateAsync(imageBytes, "image/jpeg", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VisionPlateRecognitionResult(
+                true, "51K-882.99", true, 96.5, "Car", "Sedan", null, null, "Recognized"));
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", currentLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ParkingSession?)null);
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(activeInOtherLot);
+        _parkingLotGatewayMock
+            .Setup(g => g.GetParkingLotNameAsync(otherLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Bãi xe nhiều tầng A");
+
+        var result = await _handler.Handle(
+            new RecognizeVehicleCommand(imageBytes, "image/jpeg", "checkout", currentLotId),
+            CancellationToken.None);
+
+        result.Status.Should().Be("needs_review");
+        result.IsParkedInOtherLot.Should().BeTrue();
+        result.ActiveLotName.Should().Be("Bãi xe nhiều tầng A");
+        result.ErrorMessage.Should().Contain("bãi khác").And.Contain("Bãi xe nhiều tầng A");
+        result.SessionId.Should().BeNull();
+        result.EntryFullImageUrl.Should().BeNull();
+        result.EntryCroppedPlateUrl.Should().BeNull();
     }
 }

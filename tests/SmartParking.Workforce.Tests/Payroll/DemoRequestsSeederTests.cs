@@ -42,7 +42,7 @@ public class DemoRequestsSeederTests : WorkforceApiTestBase
         }
 
         var lots = new Dictionary<string, Guid> { [DemoScheduleSeeder.UndergroundLotCode] = underground.Id, [DemoScheduleSeeder.OutdoorLotCode] = outdoor.Id };
-        Task<Guid?> Resolve(string code) => Task.FromResult<Guid?>(lots[code]);
+        Task<Guid?> Resolve(string code) => Task.FromResult<Guid?>(lots.TryGetValue(code, out var id) ? id : null);
 
         using (var scope = Factory.Services.CreateScope())
         {

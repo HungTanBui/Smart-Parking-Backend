@@ -7,6 +7,7 @@ using SmartParking.Booking.API.Grpc;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
 using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 using SmartParking.Shared.Grpc.Booking;
 
@@ -82,6 +83,30 @@ public class BookingGrpcServiceTests
 
         response.Success.Should().BeTrue();
         _senderMock.Verify(s => s.Send(It.Is<ConfirmReservationCommand>(c => c.ReservationId == resId), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CheckActiveBookingForCheckIn_ShouldIncludeBookingType()
+    {
+        var lotId = Guid.NewGuid();
+        var entity = Reservation.CreatePending(
+            lotId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "M-01",
+            Guid.NewGuid(), "51A-12345", "car4",
+            DateTime.UtcNow.AddMinutes(-10), DateTime.UtcNow.AddMonths(1), 1_600_000,
+            bookingType: BookingType.Monthly);
+        entity.MarkAsConfirmed();
+
+        _repoMock.Setup(r => r.GetActiveConfirmedForPlateAsync(
+                "51A-123.45", lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(entity);
+
+        var response = await _service.CheckActiveBookingForCheckIn(
+            new CheckActiveBookingRequest { PlateNumber = "51A-123.45", ParkingLotId = lotId.ToString() },
+            TestServerCallContext.Create());
+
+        response.HasActiveBooking.Should().BeTrue();
+        response.BookingType.Should().Be("Monthly");
+        response.SlotCode.Should().Be("M-01");
     }
 }
 
