@@ -32,6 +32,7 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     private readonly INotificationSender _notifications;
     private readonly LotAccess _lotAccess;
     private readonly IBookingEventPublisher _events;
+    private readonly IPaymentStatusClient? _paymentClient;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CancelReservationCommandHandler"/>.
@@ -41,13 +42,16 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     /// <param name="unitOfWork">Unit of work.</param>
     /// <param name="notifications">Notification sender.</param>
     /// <param name="lotAccess">Per-lot permission checks.</param>
+    /// <param name="events">Integration event publisher for outbox refund events.</param>
+    /// <param name="paymentClient">Optional synchronous Payment gRPC settlement client.</param>
     public CancelReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
         IUnitOfWork unitOfWork,
         INotificationSender notifications,
         LotAccess lotAccess,
-        IBookingEventPublisher events)
+        IBookingEventPublisher events,
+        IPaymentStatusClient? paymentClient = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -55,14 +59,15 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         _notifications = notifications;
         _lotAccess = lotAccess;
         _events = events;
+        _paymentClient = paymentClient;
     }
 
     /// <summary>
-    /// Executes the cancellation logic.
+    /// Executes the cancellation logic, commits state changes, triggers deposit settlement, and returns updated reservation details.
     /// </summary>
     /// <param name="request">The cancel command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Cancelled reservation DTO.</returns>
+    /// <returns>Cancelled reservation DTO including synchronous refund outcome when settled.</returns>
     public async Task<ReservationDto> Handle(CancelReservationCommand request, CancellationToken cancellationToken)
     {
         var reservation = await _reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken);
@@ -93,6 +98,7 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
             throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_IN_CHECKIN_WINDOW, ErrorCodes.CODE_RESERVATION_ALREADY_STARTED);
         }
 
+        var cancelReason = $"lượt đặt {reservation.ReservationCode} đã bị huỷ";
         reservation.MarkAsCancelled(refundPercent);
         _reservationRepository.Update(reservation);
 
@@ -101,12 +107,29 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
 
         // The driver may have paid on the gateway while the booking was being cancelled (BUG-02); Payment refunds
         // whatever completed deposit exists and does nothing when none does.
-        await _events.RequestRefundAsync(reservation.Id, refundPercent, $"lượt đặt {reservation.ReservationCode} đã bị huỷ", cancellationToken);
+        await _events.RequestRefundAsync(reservation.Id, refundPercent, cancelReason, cancellationToken);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // Settle deposits synchronously AFTER SaveChanges so Payment sees the committed Cancelled state + refund percent
+        // even when MessageBroker:Provider is InMemory in local host runs.
+        DepositSettlementResult? settlement = null;
+        if (_paymentClient != null)
+        {
+            settlement = await _paymentClient.SettleReservationDepositsAsync(
+                reservation.Id,
+                refundPercent,
+                cancelReason,
+                cancellationToken);
+        }
+
         await _notifications.SendAsync(ReservationNotifications.Cancelled(reservation), cancellationToken);
 
-        return ReservationDto.FromEntity(reservation);
+        return ReservationDto.FromEntity(reservation) with
+        {
+            RefundAmount = settlement?.RefundedAmount,
+            RefundChannel = settlement?.RefundChannel
+        };
     }
 
     /// <summary>How early check-in may match a booking; also when a driver can no longer cancel it.</summary>

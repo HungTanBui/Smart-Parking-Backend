@@ -3,6 +3,8 @@ using Grpc.Core;
 using MediatR;
 using Moq;
 using SmartParking.Payment.API.Grpc;
+using SmartParking.Payment.Application.Common.Services;
+using SmartParking.Payment.Application.Features.Payments.Commands.SettleReservationRefund;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
 using SmartParking.Payment.Domain.Entities;
@@ -113,6 +115,58 @@ public class PaymentGrpcServiceTests
         response.Should().NotBeNull();
         response.PaymentId.Should().Be(transaction.Id.ToString());
         response.Status.Should().Be("Pending");
+    }
+
+    [Fact]
+    public async Task SettleReservationRefund_WhenValid_ShouldReturnMappedResponse()
+    {
+        var reservationId = Guid.NewGuid();
+        _senderMock
+            .Setup(x => x.Send(
+                It.Is<SettleReservationRefundCommand>(c => c.ReservationId == reservationId && c.RefundPercent == 100 && c.Reason == "cancel"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReservationRefundResult(50000m, 50000m, 0m));
+
+        var response = await _service.SettleReservationRefund(
+            new SettleReservationRefundRequest
+            {
+                ReservationId = reservationId.ToString(),
+                RefundPercent = 100,
+                Reason = "cancel"
+            },
+            new TestServerCallContext());
+
+        response.RefundedAmount.Should().Be(50000);
+        response.WalletRefundedAmount.Should().Be(50000);
+        response.CashRefundQueuedAmount.Should().Be(0);
+        response.RefundChannel.Should().Be("Wallet");
+    }
+
+    [Fact]
+    public async Task SettleReservationRefund_WithInvalidGuid_ShouldThrowInvalidArgument()
+    {
+        var act = async () => await _service.SettleReservationRefund(
+            new SettleReservationRefundRequest { ReservationId = "not-a-guid", RefundPercent = 100 },
+            new TestServerCallContext());
+
+        var ex = await act.Should().ThrowAsync<RpcException>();
+        ex.Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
+    }
+
+    [Fact]
+    public async Task SettleReservationRefund_WhenBookingUnavailable_ShouldThrowUnavailable()
+    {
+        var reservationId = Guid.NewGuid();
+        _senderMock
+            .Setup(x => x.Send(It.IsAny<SettleReservationRefundCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Booking unavailable"));
+
+        var act = async () => await _service.SettleReservationRefund(
+            new SettleReservationRefundRequest { ReservationId = reservationId.ToString(), RefundPercent = 100 },
+            new TestServerCallContext());
+
+        var ex = await act.Should().ThrowAsync<RpcException>();
+        ex.Which.StatusCode.Should().Be(StatusCode.Unavailable);
     }
 }
 

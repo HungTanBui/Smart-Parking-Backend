@@ -15,7 +15,20 @@ public sealed record PaymentStatusInfo(string Status, long Amount, DateTime? Pai
 }
 
 /// <summary>
-/// Client contract for querying payment status from Payment Service.
+/// Summary of a synchronous deposit settlement attempt for a reservation.
+/// </summary>
+/// <param name="RefundedAmount">Total amount settled across wallet and counter cash.</param>
+/// <param name="WalletRefundedAmount">Amount credited directly to the payer's wallet.</param>
+/// <param name="CashRefundQueuedAmount">Amount queued for counter cash payout.</param>
+/// <param name="RefundChannel">Normalized channel (<c>Wallet</c>, <c>CashCounter</c>, <c>WalletAndCash</c>, or <c>None</c>).</param>
+public sealed record DepositSettlementResult(
+    long RefundedAmount,
+    long WalletRefundedAmount,
+    long CashRefundQueuedAmount,
+    string RefundChannel);
+
+/// <summary>
+/// Client contract for querying payment status and settling deposits with Payment Service.
 /// </summary>
 public interface IPaymentStatusClient
 {
@@ -26,4 +39,19 @@ public interface IPaymentStatusClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Payment status info or null if no payment exists.</returns>
     Task<PaymentStatusInfo?> GetLatestForReservationAsync(Guid reservationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Synchronously asks Payment Service to settle deposits held for a reservation when called over gRPC.
+    /// Returns <c>null</c> if Payment Service is temporarily unavailable so outbox retries can complete it later.
+    /// </summary>
+    /// <param name="reservationId">Target reservation identifier.</param>
+    /// <param name="refundPercent">Percentage (0-100) to return when closed without service.</param>
+    /// <param name="reason">Short reason recorded on wallet/cash refund entries.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Settlement totals and channel, or <c>null</c> on transient failure.</returns>
+    Task<DepositSettlementResult?> SettleReservationDepositsAsync(
+        Guid reservationId,
+        int refundPercent,
+        string reason,
+        CancellationToken cancellationToken = default);
 }

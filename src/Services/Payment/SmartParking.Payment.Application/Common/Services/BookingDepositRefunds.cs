@@ -25,10 +25,18 @@ public static class BookingDepositRefunds
          || bookingStatus.Equals("Expired", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Credits <paramref name="percent"/> of a completed payment back to its payer's wallet. A cash deposit is never
-    /// credited to a wallet (staff could record cash they never took): a pending cash refund is queued for the lot
-    /// counter instead.
+    /// Credits <paramref name="percent"/> of a completed payment back to its payer's wallet (auto-creating a wallet if needed
+    /// for gateway payers without one yet). A cash deposit is never credited to a wallet: a pending cash refund is queued for
+    /// the lot counter instead.
     /// </summary>
+    /// <param name="payments">Payment repository for queuing cash refunds.</param>
+    /// <param name="wallets">Wallet repository for crediting wallet refunds.</param>
+    /// <param name="payment">Completed deposit transaction to refund.</param>
+    /// <param name="percent">Percentage (0-100) of the deposit to refund.</param>
+    /// <param name="reason">Short human-readable refund reason.</param>
+    /// <param name="logger">Logger instance.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="createdWallets">Optional batch map tracking newly created wallets so follow-up deposits reuse them without duplicate adds or updates.</param>
     /// <returns>
     /// The amount refunded or queued as cash due; 0 when nothing was due or it was already refunded. Non-zero means
     /// the unit of work has changes to save.
@@ -40,7 +48,8 @@ public static class BookingDepositRefunds
         int percent,
         string reason,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IDictionary<Guid, Wallet>? createdWallets = null)
     {
         if (payment.Status != PaymentStatus.Completed)
         {
@@ -63,11 +72,28 @@ public static class BookingDepositRefunds
             return 0m;
         }
 
-        var wallet = await wallets.GetByUserIdAsync(userId, cancellationToken);
-        if (wallet == null)
+        var isNewWallet = false;
+        Wallet? wallet = null;
+        if (createdWallets != null && createdWallets.TryGetValue(userId, out var pendingWallet))
         {
-            logger.LogWarning("No wallet for user {UserId}; refund of payment {Reference} needs manual handling", userId, payment.TransactionReference);
-            return 0m;
+            wallet = pendingWallet;
+            isNewWallet = true;
+        }
+        else
+        {
+            wallet = await wallets.GetByUserIdAsync(userId, cancellationToken);
+            if (wallet == null)
+            {
+                wallet = Wallet.Create(userId, 0m);
+                await wallets.AddAsync(wallet, cancellationToken);
+                if (createdWallets != null)
+                {
+                    createdWallets[userId] = wallet;
+                }
+                isNewWallet = true;
+                logger.LogInformation("Auto-created wallet {WalletId} for user {UserId} to receive refund of payment {Reference}",
+                    wallet.Id, userId, payment.TransactionReference);
+            }
         }
 
         if (await wallets.HasRefundForReferenceAsync(wallet.Id, payment.TransactionReference, cancellationToken))
@@ -78,7 +104,10 @@ public static class BookingDepositRefunds
         var balanceBefore = wallet.Balance;
         var description = $"Hoàn tiền đặt chỗ: {reason}";
         wallet.Refund(amount);
-        await wallets.UpdateAsync(wallet, cancellationToken);
+        if (!isNewWallet)
+        {
+            await wallets.UpdateAsync(wallet, cancellationToken);
+        }
         await wallets.AddTransactionAsync(
             WalletTransaction.CreateRefund(wallet.Id, userId, amount, balanceBefore, description, payment.TransactionReference),
             cancellationToken);

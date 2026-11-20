@@ -18,7 +18,6 @@ using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservat
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotSchedules;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetStaffReservations;
-using SmartParking.Booking.Domain.Enums;
 using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Booking.API.Controllers;
@@ -247,22 +246,40 @@ public class ReservationsController : ApiControllerBase
     /// </summary>
     /// <param name="page">Page number.</param>
     /// <param name="pageSize">Page size.</param>
-    /// <param name="status">Optional status filter.</param>
+    /// <param name="status">Optional lifecycle status filter (<c>pending_payment</c>, <c>confirmed</c>, <c>active</c>, <c>expired</c>, <c>cancelled</c>, or <c>all</c>).</param>
     /// <param name="search">Optional keyword search.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Paginated reservation history.</returns>
     [HttpGet("mine")]
     [ProducesResponseType(typeof(ApiResponse<PagedResult<ReservationDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetMyReservations(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
-        [FromQuery] ReservationStatus? status = null,
+        [FromQuery] string? status = null,
         [FromQuery] string? search = null,
         CancellationToken cancellationToken = default)
     {
         var result = await _sender.Send(new GetMyReservationsQuery(GetUserId(), page, pageSize, status, search), cancellationToken);
         return Ok(ApiResponse<PagedResult<ReservationDto>>.Ok(result));
+    }
+
+    /// <summary>
+    /// Aggregated reservation counts across the 5 lifecycle states for the current user's history dashboard.
+    /// </summary>
+    /// <param name="search">Optional keyword filter matching <c>GET /api/v1/reservations/mine</c>.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Aggregated counts per lifecycle status.</returns>
+    [HttpGet("mine/summary")]
+    [ProducesResponseType(typeof(ApiResponse<ReservationHistorySummaryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetMyReservationsSummary(
+        [FromQuery] string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _sender.Send(new GetMyReservationsSummaryQuery(GetUserId(), search), cancellationToken);
+        return Ok(ApiResponse<ReservationHistorySummaryDto>.Ok(result));
     }
 
     /// <summary>

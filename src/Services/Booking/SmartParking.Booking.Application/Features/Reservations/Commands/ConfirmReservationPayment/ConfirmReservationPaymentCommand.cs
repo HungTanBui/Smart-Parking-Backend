@@ -39,6 +39,7 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
     /// <param name="unitOfWork">Unit of work.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="notifications">Notification sender.</param>
+    /// <param name="events">Booking integration event publisher.</param>
     public ConfirmReservationPaymentCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
@@ -135,10 +136,20 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
         return ReservationDto.FromEntity(reservation);
     }
 
-    // The API promises "we will refund you" (F4); the request leaves through the outbox, so it must be saved.
+    /// <summary>
+    /// Requests a 100% deposit refund via outbox event and synchronous Payment gRPC fallback.
+    /// </summary>
+    /// <param name="reservation">Target reservation.</param>
+    /// <param name="reason">Short refund reason.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     private async Task RequestRefundAsync(Reservation reservation, string reason, CancellationToken cancellationToken)
     {
-        await _events.RequestRefundAsync(reservation.Id, 100, $"{reason} ({reservation.ReservationCode})", cancellationToken);
+        var fullReason = $"{reason} ({reservation.ReservationCode})";
+        await _events.RequestRefundAsync(reservation.Id, 100, fullReason, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        if (_payments != null)
+        {
+            await _payments.SettleReservationDepositsAsync(reservation.Id, 100, fullReason, cancellationToken);
+        }
     }
 }

@@ -246,16 +246,32 @@ public class ReservationsControllerTests
         var paged = new PagedResult<ReservationDto>(
             new List<ReservationDto>(), 0, 1, 10);
 
-        _senderMock.Setup(s => s.Send(It.IsAny<GetMyReservationsQuery>(), It.IsAny<CancellationToken>()))
+        _senderMock.Setup(s => s.Send(It.Is<GetMyReservationsQuery>(q => q.Status == "Active" && q.Search == "EV"), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(paged);
 
-        var result = await _controller.GetMyReservations(1, 10, null, null, CancellationToken.None);
+        var result = await _controller.GetMyReservations(1, 10, "Active", "EV", CancellationToken.None);
 
         var okResult = result as OkObjectResult;
         okResult.Should().NotBeNull();
         var apiResponse = okResult!.Value as ApiResponse<PagedResult<ReservationDto>>;
         apiResponse.Should().NotBeNull();
         apiResponse!.Data.Should().BeEquivalentTo(paged);
+    }
+
+    [Fact]
+    public async Task GetMyReservationsSummary_ShouldReturn200Ok_WithSummary()
+    {
+        var summary = new ReservationHistorySummaryDto(8, 1, 2, 1, 2, 2);
+        _senderMock.Setup(s => s.Send(It.Is<GetMyReservationsSummaryQuery>(q => q.UserId == _userId && q.Search == "A-01"), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(summary);
+
+        var result = await _controller.GetMyReservationsSummary("A-01", CancellationToken.None);
+
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        var apiResponse = okResult!.Value as ApiResponse<ReservationHistorySummaryDto>;
+        apiResponse.Should().NotBeNull();
+        apiResponse!.Data.Should().BeEquivalentTo(summary);
     }
 
     [Fact]

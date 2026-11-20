@@ -126,4 +126,62 @@ public class ReservationRefundServiceTests
         refunded.Should().Be(90000m);
         _refunded.Should().BeEquivalentTo(new[] { "B" });
     }
+
+    [Fact]
+    public async Task SettleWithDetailsAsync_WhenGatewayPayerHasNoWallet_ShouldAutoCreateSingleWalletAndCreditAllDeposits()
+    {
+        // Arrange: user paid twice via VNPay without ever opening/creating a wallet first
+        var first = Deposit("VNP_NO_WALLET_1");
+        var second = Deposit("VNP_NO_WALLET_2");
+        Wallet? addedWallet = null;
+        var addedTransactions = new List<WalletTransaction>();
+        var mockWallets = new Mock<IWalletRepository>();
+        mockWallets.Setup(w => w.GetByUserIdAsync(_userId, It.IsAny<CancellationToken>())).ReturnsAsync((Wallet?)null);
+        mockWallets.Setup(w => w.AddAsync(It.IsAny<Wallet>(), It.IsAny<CancellationToken>()))
+            .Callback((Wallet w, CancellationToken _) => addedWallet = w)
+            .Returns(Task.CompletedTask);
+        mockWallets.Setup(w => w.HasRefundForReferenceAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        mockWallets.Setup(w => w.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()))
+            .Callback((WalletTransaction t, CancellationToken _) => addedTransactions.Add(t))
+            .Returns(Task.CompletedTask);
+
+        _payments.Setup(p => p.GetCompletedByOrderReferenceIdAsync(_bookingId.ToString(), PaymentType.BookingDeposit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentTransaction> { first, second });
+        _bookings.Setup(b => b.GetBookingDetailsAsync(_bookingId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            new BookingDetails(_bookingId, "BK-NEW-WALLET", _userId, Guid.NewGuid(), Guid.NewGuid(), "A-01", "51F-12345", "Cancelled", 90000m, false, DateTime.UtcNow));
+
+        var uow = new Mock<IUnitOfWork>();
+        var service = new ReservationRefundService(_payments.Object, mockWallets.Object, _bookings.Object, uow.Object,
+            NullLogger<ReservationRefundService>.Instance);
+
+        // Act
+        var result = await service.SettleWithDetailsAsync(_bookingId, 100, "cancel");
+
+        // Assert
+        result.TotalRefunded.Should().Be(180000m);
+        result.WalletRefunded.Should().Be(180000m);
+        result.CashRefundQueued.Should().Be(0m);
+        result.RefundChannel.Should().Be("Wallet");
+        addedWallet.Should().NotBeNull();
+        addedWallet!.Balance.Should().Be(180000m);
+        addedTransactions.Should().HaveCount(2);
+        mockWallets.Verify(w => w.AddAsync(It.IsAny<Wallet>(), It.IsAny<CancellationToken>()), Times.Once);
+        mockWallets.Verify(w => w.UpdateAsync(It.IsAny<Wallet>(), It.IsAny<CancellationToken>()), Times.Never);
+        uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SettleWithDetailsAsync_WhenNoDeposits_ShouldReturnNoneChannel()
+    {
+        // Arrange
+        var service = Service("Cancelled");
+
+        // Act
+        var result = await service.SettleWithDetailsAsync(_bookingId, 100, "cancel");
+
+        // Assert
+        result.TotalRefunded.Should().Be(0m);
+        result.RefundChannel.Should().Be("None");
+    }
 }

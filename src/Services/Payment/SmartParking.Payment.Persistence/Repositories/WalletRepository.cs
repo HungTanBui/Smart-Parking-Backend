@@ -13,16 +13,25 @@ public class WalletRepository : IWalletRepository
 {
     private readonly PaymentDbContext _context;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="WalletRepository"/>.
+    /// </summary>
+    /// <param name="context">Payment database context.</param>
     public WalletRepository(PaymentDbContext context)
     {
         _context = context;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Retrieves a user's wallet, checking uncommitted local context entities first to avoid duplicate inserts.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The matching <see cref="Wallet"/> if found; otherwise <c>null</c>.</returns>
     public async Task<Wallet?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        return await _context.Wallets
-            .FirstOrDefaultAsync(w => w.UserId == userId, cancellationToken);
+        return _context.Wallets.Local.FirstOrDefault(w => w.UserId == userId)
+            ?? await _context.Wallets.FirstOrDefaultAsync(w => w.UserId == userId, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -38,10 +47,17 @@ public class WalletRepository : IWalletRepository
         await _context.Wallets.AddAsync(wallet, cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Updates an existing tracked or detached wallet without overwriting newly added entities.
+    /// </summary>
+    /// <param name="wallet">Wallet entity to update.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     public Task UpdateAsync(Wallet wallet, CancellationToken cancellationToken = default)
     {
-        _context.Wallets.Update(wallet);
+        if (_context.Entry(wallet).State != EntityState.Added)
+        {
+            _context.Wallets.Update(wallet);
+        }
         return Task.CompletedTask;
     }
 
