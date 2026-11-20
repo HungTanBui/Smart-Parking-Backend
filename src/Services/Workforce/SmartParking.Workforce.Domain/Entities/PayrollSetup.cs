@@ -2,7 +2,10 @@ using SmartParking.Workforce.Domain.Enums;
 
 namespace SmartParking.Workforce.Domain.Entities;
 
-/// <summary>A step of the company pay scale (labour code art. 93): job family, level and monthly salary.</summary>
+/// <summary>
+/// A step of a lot's pay scale (labour code art. 93): job family, level and monthly salary. Each lot's manager owns
+/// the lot's scale; the grades without a lot are the starting scale copied to a lot the first time it is used.
+/// </summary>
 public class PayGrade
 {
     /// <summary>Longest code.</summary>
@@ -14,7 +17,10 @@ public class PayGrade
     /// <summary>Gets the identifier.</summary>
     public Guid Id { get; private set; }
 
-    /// <summary>Gets the unique code, for example STAFF-1.</summary>
+    /// <summary>Gets the lot whose manager owns the grade; null for the starting scale.</summary>
+    public Guid? ParkingLotId { get; private set; }
+
+    /// <summary>Gets the code, unique inside the lot, for example STAFF-1.</summary>
     public string Code { get; private set; } = string.Empty;
 
     /// <summary>Gets the display title.</summary>
@@ -48,13 +54,33 @@ public class PayGrade
     /// <param name="level">Level, 1 to 20.</param>
     /// <param name="monthlySalary">Monthly salary, positive.</param>
     /// <param name="positionAllowance">Monthly position allowance, zero or more.</param>
+    /// <param name="parkingLotId">The lot that owns the grade; null for the starting scale.</param>
     /// <returns>The grade.</returns>
-    /// <exception cref="ArgumentException">A value is out of range.</exception>
-    public static PayGrade Create(string code, string title, PayGradeCategory category, int level, decimal monthlySalary, decimal positionAllowance)
+    /// <exception cref="ArgumentException">A value is out of range, or the lot id is empty.</exception>
+    public static PayGrade Create(
+        string code, string title, PayGradeCategory category, int level, decimal monthlySalary, decimal positionAllowance, Guid? parkingLotId = null)
     {
-        var grade = new PayGrade { Id = Guid.NewGuid(), IsActive = true };
+        if (parkingLotId == Guid.Empty)
+        {
+            throw new ArgumentException("Parking lot ID cannot be empty.", nameof(parkingLotId));
+        }
+
+        var grade = new PayGrade { Id = Guid.NewGuid(), IsActive = true, ParkingLotId = parkingLotId };
         grade.Update(code, title, category, level, monthlySalary, positionAllowance, true);
         return grade;
+    }
+
+    /// <summary>
+    /// A copy of the grade owned by a lot (how a lot gets its starting scale).
+    /// </summary>
+    /// <param name="parkingLotId">The lot.</param>
+    /// <returns>The new grade, active like this one.</returns>
+    /// <exception cref="ArgumentException">The lot id is empty.</exception>
+    public PayGrade CopyFor(Guid parkingLotId)
+    {
+        var copy = Create(Code, Title, Category, Level, MonthlySalary, PositionAllowance, parkingLotId);
+        copy.IsActive = IsActive;
+        return copy;
     }
 
     /// <summary>
@@ -152,6 +178,22 @@ public class SalaryProfile
 
     private SalaryProfile()
     {
+    }
+
+    /// <summary>
+    /// Points the profile at the lot's copy of its grade when the lot gets its own scale; the pay does not change,
+    /// so who and when last changed the profile stay as they were.
+    /// </summary>
+    /// <param name="payGradeId">The lot's copy of the grade.</param>
+    /// <exception cref="ArgumentException">The grade id is empty.</exception>
+    public void MoveToGrade(Guid payGradeId)
+    {
+        if (payGradeId == Guid.Empty)
+        {
+            throw new ArgumentException("Pay grade is required.", nameof(payGradeId));
+        }
+
+        PayGradeId = payGradeId;
     }
 
     /// <summary>
@@ -262,7 +304,10 @@ public sealed record SalaryTerms(
     bool LongTermContract,
     DateOnly EmploymentStartDate);
 
-/// <summary>Pay settings of a parking lot: its minimum-wage region and weekly rest day.</summary>
+/// <summary>
+/// Pay settings of a parking lot, set by its manager: the minimum-wage region of its address and the weekly rest day.
+/// Who changed them last is kept, because a lower region lowers the legal minimum.
+/// </summary>
 public class LotPayrollSetting
 {
     /// <summary>Gets the lot (also the key).</summary>
@@ -274,6 +319,12 @@ public class LotPayrollSetting
     /// <summary>Gets the weekly rest day of the lot's staff.</summary>
     public DayOfWeek WeeklyRestDay { get; private set; }
 
+    /// <summary>Gets who last changed the settings; null for settings made by the system.</summary>
+    public Guid? UpdatedBy { get; private set; }
+
+    /// <summary>Gets when the settings last changed; null for settings made by the system.</summary>
+    public DateTimeOffset? UpdatedAt { get; private set; }
+
     private LotPayrollSetting()
     {
     }
@@ -284,8 +335,10 @@ public class LotPayrollSetting
     /// <param name="parkingLotId">The lot.</param>
     /// <param name="region">Region 1 to 4.</param>
     /// <param name="weeklyRestDay">Weekly rest day.</param>
+    /// <param name="by">Who sets them; null for the system.</param>
+    /// <param name="at">When; required with <paramref name="by"/>.</param>
     /// <returns>The settings.</returns>
-    public static LotPayrollSetting Create(Guid parkingLotId, int region, DayOfWeek weeklyRestDay)
+    public static LotPayrollSetting Create(Guid parkingLotId, int region, DayOfWeek weeklyRestDay, Guid? by = null, DateTimeOffset? at = null)
     {
         if (parkingLotId == Guid.Empty)
         {
@@ -293,7 +346,7 @@ public class LotPayrollSetting
         }
 
         var setting = new LotPayrollSetting { ParkingLotId = parkingLotId };
-        setting.Update(region, weeklyRestDay);
+        setting.Update(region, weeklyRestDay, by, at);
         return setting;
     }
 
@@ -309,20 +362,35 @@ public class LotPayrollSetting
     /// </summary>
     /// <param name="region">Region 1 to 4.</param>
     /// <param name="weeklyRestDay">Weekly rest day.</param>
-    /// <exception cref="ArgumentException">The region is not 1 to 4.</exception>
-    public void Update(int region, DayOfWeek weeklyRestDay)
+    /// <param name="by">Who changes them; null for the system.</param>
+    /// <param name="at">When; required with <paramref name="by"/>.</param>
+    /// <exception cref="ArgumentException">The region is not 1 to 4, or a person is given without a time.</exception>
+    public void Update(int region, DayOfWeek weeklyRestDay, Guid? by = null, DateTimeOffset? at = null)
     {
         if (region is < 1 or > 4)
         {
             throw new ArgumentException("Region must be 1 to 4.", nameof(region));
         }
 
+        if (by != null && at == null)
+        {
+            throw new ArgumentException("A change by a person needs its time.", nameof(at));
+        }
+
         Region = region;
         WeeklyRestDay = weeklyRestDay;
+        if (by != null)
+        {
+            UpdatedBy = by;
+            UpdatedAt = at!.Value.ToUniversalTime();
+        }
     }
 }
 
-/// <summary>A paid public holiday (labour code art. 112).</summary>
+/// <summary>
+/// A paid day off: a public holiday of the whole country (labour code art. 112, set by the admin) or an extra paid
+/// day off of one lot (set by its manager). Both are paid like a holiday at that lot.
+/// </summary>
 public class PublicHoliday
 {
     /// <summary>Longest name.</summary>
@@ -331,14 +399,70 @@ public class PublicHoliday
     /// <summary>Gets the identifier.</summary>
     public Guid Id { get; private set; }
 
-    /// <summary>Gets the date (unique).</summary>
+    /// <summary>Gets the lot of an extra day off; null for a public holiday of the whole country.</summary>
+    public Guid? ParkingLotId { get; private set; }
+
+    /// <summary>Gets the date (one per date for the country, one per date for each lot); the first year of a yearly day.</summary>
     public DateOnly Date { get; private set; }
 
     /// <summary>Gets the name.</summary>
     public string Name { get; private set; } = string.Empty;
 
+    /// <summary>Gets whether the day comes back on the same day and month every year from <see cref="Date"/> on.</summary>
+    public bool RepeatsYearly { get; private set; }
+
     private PublicHoliday()
     {
+    }
+
+    /// <summary>
+    /// Lists the dates on which the day off falls inside a range: its own date, or every year from its first year on for
+    /// a yearly day.
+    /// </summary>
+    /// <param name="from">First date of the range.</param>
+    /// <param name="to">Last date of the range.</param>
+    /// <returns>The dates, in order.</returns>
+    public IEnumerable<DateOnly> DatesIn(DateOnly from, DateOnly to)
+    {
+        if (!RepeatsYearly)
+        {
+            if (Date >= from && Date <= to)
+            {
+                yield return Date;
+            }
+
+            yield break;
+        }
+
+        for (var year = Math.Max(from.Year, Date.Year); year <= to.Year; year++)
+        {
+            var date = new DateOnly(year, Date.Month, Date.Day);
+            if (date >= from && date <= to)
+            {
+                yield return date;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tells whether this day off and another one would fall on the same date in some year.
+    /// </summary>
+    /// <param name="date">The date of the other day (its first year when yearly).</param>
+    /// <param name="repeatsYearly">Whether the other day repeats every year.</param>
+    /// <returns>True when they meet.</returns>
+    public bool Overlaps(DateOnly date, bool repeatsYearly)
+    {
+        if (Date == date)
+        {
+            return true;
+        }
+
+        if (Date.Month != date.Month || Date.Day != date.Day)
+        {
+            return false;
+        }
+
+        return (RepeatsYearly && Date.Year <= date.Year) || (repeatsYearly && date.Year <= Date.Year);
     }
 
     /// <summary>
@@ -346,9 +470,11 @@ public class PublicHoliday
     /// </summary>
     /// <param name="date">The date.</param>
     /// <param name="name">The name, 1 to 100 characters.</param>
+    /// <param name="parkingLotId">The lot of an extra day off; null for a public holiday.</param>
+    /// <param name="repeatsYearly">Whether the day comes back every year from <paramref name="date"/> on.</param>
     /// <returns>The holiday.</returns>
-    /// <exception cref="ArgumentException">The name is empty or too long.</exception>
-    public static PublicHoliday Create(DateOnly date, string name)
+    /// <exception cref="ArgumentException">The name is empty or too long, the lot id is empty, or a yearly day is on 29 February.</exception>
+    public static PublicHoliday Create(DateOnly date, string name, Guid? parkingLotId = null, bool repeatsYearly = false)
     {
         name = (name ?? string.Empty).Trim();
         if (name.Length is 0 or > NameMaxLength)
@@ -356,6 +482,21 @@ public class PublicHoliday
             throw new ArgumentException("Holiday name must contain 1 to 100 characters.", nameof(name));
         }
 
-        return new PublicHoliday { Id = Guid.NewGuid(), Date = date, Name = name };
+        if (parkingLotId == Guid.Empty)
+        {
+            throw new ArgumentException("Parking lot ID cannot be empty.", nameof(parkingLotId));
+        }
+
+        if (repeatsYearly && date.Month == 2 && date.Day == 29)
+        {
+            throw new ArgumentException("A yearly day off cannot be on 29 February.", nameof(repeatsYearly));
+        }
+
+        return new PublicHoliday { Id = Guid.NewGuid(), Date = date, Name = name, ParkingLotId = parkingLotId, RepeatsYearly = repeatsYearly };
     }
 }
+
+/// <summary>A paid day off and the date it falls on (a yearly day falls on one date per year).</summary>
+/// <param name="Holiday">The day off.</param>
+/// <param name="Date">The date it falls on.</param>
+public sealed record HolidayOn(PublicHoliday Holiday, DateOnly Date);

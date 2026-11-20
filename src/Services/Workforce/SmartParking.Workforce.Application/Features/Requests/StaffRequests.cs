@@ -459,7 +459,7 @@ internal static class LeaveDays
     public static async Task<int> CountAsync(IPayrollRepository payroll, Guid lotId, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var rest = (await payroll.GetLotSettingAsync(lotId, ct))?.WeeklyRestDay ?? DayOfWeek.Sunday;
-        var holidays = (await payroll.GetHolidaysAsync(from, to, ct)).Select(h => h.Date).ToHashSet();
+        var holidays = (await payroll.GetHolidaysAsync(from, to, lotId, ct)).Select(h => h.Date).ToHashSet();
         return PayrollRunner.WorkingDays(from, to, rest, holidays);
     }
 

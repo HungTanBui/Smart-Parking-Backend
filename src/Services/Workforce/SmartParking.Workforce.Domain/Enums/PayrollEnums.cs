@@ -23,10 +23,7 @@ public enum PayGradeCategory
     Staff = 0,
 
     /// <summary>Shift lead.</summary>
-    ShiftLead = 1,
-
-    /// <summary>Lot manager (paid by the admin, does not clock in).</summary>
-    Manager = 2
+    ShiftLead = 1
 }
 
 /// <summary>Kind of calendar day for pay purposes.</summary>

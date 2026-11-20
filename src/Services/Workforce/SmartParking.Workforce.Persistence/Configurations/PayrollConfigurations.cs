@@ -50,7 +50,8 @@ public class PayGradeConfiguration : IEntityTypeConfiguration<PayGrade>
         builder.Property(x => x.Title).HasMaxLength(PayGrade.TitleMaxLength).IsRequired();
         builder.Property(x => x.MonthlySalary).HasColumnType(PayrollColumns.Money);
         builder.Property(x => x.PositionAllowance).HasColumnType(PayrollColumns.Money);
-        builder.HasIndex(x => x.Code).IsUnique();
+        // Codes are unique inside a lot's scale (and inside the starting scale, where the lot is null)
+        builder.HasIndex(x => new { x.ParkingLotId, x.Code }).IsUnique();
     }
 }
 
@@ -94,7 +95,8 @@ public class PublicHolidayConfiguration : IEntityTypeConfiguration<PublicHoliday
         builder.ToTable("PublicHolidays");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Name).HasMaxLength(PublicHoliday.NameMaxLength).IsRequired();
-        builder.HasIndex(x => x.Date).IsUnique();
+        // One public holiday per date, and one own day off per date for each lot (a yearly day is stored on its first date)
+        builder.HasIndex(x => new { x.ParkingLotId, x.Date }).IsUnique();
     }
 }
 
@@ -110,10 +112,8 @@ public class PayrollPeriodConfiguration : IEntityTypeConfiguration<PayrollPeriod
         builder.Ignore(x => x.FirstDay);
         builder.Ignore(x => x.LastDay);
         builder.Property(x => x.MissingProfiles).HasMaxLength(4000);
-        // One period per lot and month; the managers' period has no lot (filtered so NULLs stay unique too)
-        builder.HasIndex(x => new { x.ParkingLotId, x.Year, x.Month }).IsUnique().HasFilter("[ParkingLotId] IS NOT NULL");
-        builder.HasIndex(x => new { x.Year, x.Month }).IsUnique().HasFilter("[ParkingLotId] IS NULL")
-            .HasDatabaseName("UX_PayrollPeriods_Managers_Month");
+        // One period per lot and month
+        builder.HasIndex(x => new { x.ParkingLotId, x.Year, x.Month }).IsUnique();
         builder.HasMany(x => x.Payslips).WithOne().HasForeignKey(x => x.PayrollPeriodId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(x => x.Payslips).UsePropertyAccessMode(PropertyAccessMode.Field);
     }

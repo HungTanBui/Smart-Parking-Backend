@@ -33,11 +33,12 @@ public interface IPayrollRepository
     /// <param name="ruleSet">The rule set.</param>
     void Add(PayrollRuleSet ruleSet);
 
-    /// <summary>Lists the pay grades by category and level.</summary>
+    /// <summary>Lists a lot's pay grades (or the starting scale) by category and level.</summary>
+    /// <param name="parkingLotId">The lot; null for the starting scale copied to new lots.</param>
     /// <param name="includeInactive">Whether to include inactive grades.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The grades.</returns>
-    Task<IReadOnlyList<PayGrade>> GetGradesAsync(bool includeInactive, CancellationToken ct = default);
+    Task<IReadOnlyList<PayGrade>> GetGradesAsync(Guid? parkingLotId, bool includeInactive, CancellationToken ct = default);
 
     /// <summary>Gets a grade by id.</summary>
     /// <param name="id">The id.</param>
@@ -45,12 +46,19 @@ public interface IPayrollRepository
     /// <returns>The grade, or null.</returns>
     Task<PayGrade?> GetGradeAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>Tells whether another grade uses a code.</summary>
+    /// <summary>Tells whether another grade of the lot uses a code.</summary>
+    /// <param name="parkingLotId">The lot.</param>
     /// <param name="code">The code (upper case).</param>
     /// <param name="exceptId">The grade being edited, if any.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>True when taken.</returns>
-    Task<bool> GradeCodeTakenAsync(string code, Guid? exceptId, CancellationToken ct = default);
+    Task<bool> GradeCodeTakenAsync(Guid parkingLotId, string code, Guid? exceptId, CancellationToken ct = default);
+
+    /// <summary>Tells whether a lot has its own pay scale yet.</summary>
+    /// <param name="parkingLotId">The lot.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>True when the lot has at least one grade.</returns>
+    Task<bool> LotHasGradesAsync(Guid parkingLotId, CancellationToken ct = default);
 
     /// <summary>Adds a grade.</summary>
     /// <param name="grade">The grade.</param>
@@ -68,12 +76,6 @@ public interface IPayrollRepository
     /// <returns>The profiles found.</returns>
     Task<IReadOnlyList<SalaryProfile>> GetProfilesAsync(IReadOnlyCollection<Guid> staffUserIds, CancellationToken ct = default);
 
-    /// <summary>Gets the salary profiles on a grade of a category, with their grades.</summary>
-    /// <param name="category">The job family.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The profiles.</returns>
-    Task<IReadOnlyList<SalaryProfile>> GetProfilesByCategoryAsync(PayGradeCategory category, CancellationToken ct = default);
-
     /// <summary>Adds a salary profile.</summary>
     /// <param name="profile">The profile.</param>
     void Add(SalaryProfile profile);
@@ -88,12 +90,16 @@ public interface IPayrollRepository
     /// <param name="setting">The settings.</param>
     void Add(LotPayrollSetting setting);
 
-    /// <summary>Lists the public holidays of a date range, by date.</summary>
+    /// <summary>
+    /// Lists the paid days off of a date range, by date: the public holidays, plus a lot's own days off when a lot is
+    /// given. A yearly day appears once for each year of the range from its first year on.
+    /// </summary>
     /// <param name="from">First date.</param>
     /// <param name="to">Last date.</param>
+    /// <param name="parkingLotId">The lot whose own days off to include; null for public holidays only.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The holidays.</returns>
-    Task<IReadOnlyList<PublicHoliday>> GetHolidaysAsync(DateOnly from, DateOnly to, CancellationToken ct = default);
+    /// <returns>The days off with the date each falls on.</returns>
+    Task<IReadOnlyList<HolidayOn>> GetHolidaysAsync(DateOnly from, DateOnly to, Guid? parkingLotId, CancellationToken ct = default);
 
     /// <summary>Gets a holiday by id.</summary>
     /// <param name="id">The id.</param>
@@ -101,11 +107,16 @@ public interface IPayrollRepository
     /// <returns>The holiday, or null.</returns>
     Task<PublicHoliday?> GetHolidayAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>Tells whether a date is already a holiday.</summary>
-    /// <param name="date">The date.</param>
+    /// <summary>
+    /// Tells whether a new day off would fall on a public holiday, or on one of the lot's own days off when a lot is
+    /// given, in some year (yearly days included).
+    /// </summary>
+    /// <param name="date">The date of the new day (its first year when yearly).</param>
+    /// <param name="repeatsYearly">Whether the new day repeats every year.</param>
+    /// <param name="parkingLotId">The lot; null to check the public holidays only.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>True when it is.</returns>
-    Task<bool> HolidayExistsAsync(DateOnly date, CancellationToken ct = default);
+    /// <returns>True when it would.</returns>
+    Task<bool> HolidayExistsAsync(DateOnly date, bool repeatsYearly, Guid? parkingLotId, CancellationToken ct = default);
 
     /// <summary>Adds a holiday.</summary>
     /// <param name="holiday">The holiday.</param>
@@ -121,21 +132,20 @@ public interface IPayrollRepository
     /// <returns>The period, or null.</returns>
     Task<PayrollPeriod?> GetPeriodAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>Tells whether a lot (or, with null, the managers) already has a period for a month.</summary>
-    /// <param name="parkingLotId">The lot, or null for the managers.</param>
+    /// <summary>Tells whether a lot already has a period for a month.</summary>
+    /// <param name="parkingLotId">The lot.</param>
     /// <param name="year">The year.</param>
     /// <param name="month">The month.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>True when it has.</returns>
-    Task<bool> PeriodExistsAsync(Guid? parkingLotId, int year, int month, CancellationToken ct = default);
+    Task<bool> PeriodExistsAsync(Guid parkingLotId, int year, int month, CancellationToken ct = default);
 
     /// <summary>Lists periods without payslips, newest month first.</summary>
-    /// <param name="parkingLotId">Only this lot; all when null and <paramref name="managersOnly"/> is false.</param>
-    /// <param name="managersOnly">Only the managers' periods.</param>
+    /// <param name="parkingLotId">Only this lot; every lot when null (admin overview).</param>
     /// <param name="status">Only this state, if given.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The periods.</returns>
-    Task<IReadOnlyList<PayrollPeriod>> GetPeriodsAsync(Guid? parkingLotId, bool managersOnly, PayrollPeriodStatus? status, CancellationToken ct = default);
+    Task<IReadOnlyList<PayrollPeriod>> GetPeriodsAsync(Guid? parkingLotId, PayrollPeriodStatus? status, CancellationToken ct = default);
 
     /// <summary>Adds a period (with its payslips).</summary>
     /// <param name="period">The period.</param>

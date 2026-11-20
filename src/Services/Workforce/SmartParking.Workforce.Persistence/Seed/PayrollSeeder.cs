@@ -40,15 +40,16 @@ public static class PayrollSeeder
     }
 
     /// <summary>
-    /// Gives every demo account without one a salary profile, one per kind of contract so the payroll demo shows
-    /// every rule: full-time with allowances, shift lead with dependants, part-time, probation, seasonal, managers.
+    /// Gives every demo staff account without one a salary profile, one per kind of contract so the payroll demo shows
+    /// every rule: full-time with allowances, shift lead with dependants, part-time, probation, seasonal.
     /// </summary>
     /// <param name="context">The Workforce database (defaults already seeded).</param>
     /// <param name="now">The current time.</param>
     /// <returns>The number of profiles added.</returns>
     public static async Task<int> SeedDemoProfilesAsync(WorkforceDbContext context, DateTimeOffset now)
     {
-        var grades = await context.PayGrades.ToDictionaryAsync(g => g.Code, g => g.Id);
+        // Demo profiles start on the starting scale; each lot moves them to its own copy when it first uses its scale
+        var grades = await context.PayGrades.Where(g => g.ParkingLotId == null).ToDictionaryAsync(g => g.Code, g => g.Id);
         var existing = (await context.SalaryProfiles.Select(p => p.StaffUserId).ToListAsync()).ToHashSet();
         SalaryTerms Terms(ContractType contract, string grade, decimal hourly, decimal responsibility, decimal meal, int dependents, bool longTerm, DateOnly start) =>
             new(contract, grades[grade], hourly, responsibility, meal, dependents, longTerm, start);
@@ -57,8 +58,6 @@ public static class PayrollSeeder
         var outdoor = DemoAccounts.OutdoorStaff;
         var plan = new List<(Guid UserId, SalaryTerms Terms)>
         {
-            (DemoAccounts.Manager.UserId, Terms(ContractType.FullTime, "MGR-2", 0, 0, 0, 1, true, new DateOnly(2021, 3, 1))),
-            (DemoAccounts.OutdoorManager.UserId, Terms(ContractType.FullTime, "MGR-1", 0, 0, 0, 0, true, new DateOnly(2023, 8, 1))),
             (underground[0].UserId, Terms(ContractType.FullTime, "STAFF-3", 0, 500_000, 730_000, 0, true, new DateOnly(2019, 5, 6))),
             (underground[1].UserId, Terms(ContractType.FullTime, "LEAD-1", 0, 0, 730_000, 2, true, new DateOnly(2020, 6, 1))),
             (underground[2].UserId, Terms(ContractType.PartTime, "STAFF-1", 32_000, 0, 0, 0, true, new DateOnly(2025, 2, 3))),

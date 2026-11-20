@@ -16,7 +16,7 @@ namespace SmartParking.Workforce.Application.Features.Payroll;
 
 /// <summary>A payroll period without its payslips.</summary>
 /// <param name="Id">Identifier.</param>
-/// <param name="ParkingLotId">The lot; null for the managers' period.</param>
+/// <param name="ParkingLotId">The lot.</param>
 /// <param name="Year">Year.</param>
 /// <param name="Month">Month.</param>
 /// <param name="Status">Workflow state.</param>
@@ -27,7 +27,7 @@ namespace SmartParking.Workforce.Application.Features.Payroll;
 /// <param name="PaidOn">Payment date.</param>
 public sealed record PayrollPeriodSummaryDto(
     Guid Id,
-    Guid? ParkingLotId,
+    Guid ParkingLotId,
     int Year,
     int Month,
     string Status,
@@ -151,7 +151,7 @@ public sealed record PayslipDto(
         s.Lines.OrderBy(l => l.SortOrder).Select(l => new PayslipLineDto(l.Code, l.Label, l.Group.ToString(), l.Quantity, l.Rate, l.Amount)).ToList());
 }
 
-/// <summary>What an admin does to a period.</summary>
+/// <summary>What the lot's manager does to a period.</summary>
 public enum PayrollPeriodAction
 {
     /// <summary>Draft → Approved.</summary>
@@ -171,18 +171,18 @@ public enum PayrollPeriodAction
 internal static class PayrollAccess
 {
     /// <summary>
-    /// Loads a period; a manager (with a lot) only sees their lot's periods.
+    /// Loads a period of the manager's lot.
     /// </summary>
     /// <param name="payroll">Payroll storage.</param>
     /// <param name="periodId">The period.</param>
-    /// <param name="lotId">The manager's lot; null for the admin.</param>
+    /// <param name="lotId">The manager's lot.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The period with payslips.</returns>
     /// <exception cref="NotFoundException">No such period for the caller.</exception>
-    public static async Task<PayrollPeriod> LoadAsync(IPayrollRepository payroll, Guid periodId, Guid? lotId, CancellationToken ct)
+    public static async Task<PayrollPeriod> LoadAsync(IPayrollRepository payroll, Guid periodId, Guid lotId, CancellationToken ct)
     {
         var period = await payroll.GetPeriodAsync(periodId, ct);
-        if (period == null || (lotId != null && period.ParkingLotId != lotId))
+        if (period == null || period.ParkingLotId != lotId)
         {
             throw new NotFoundException(PayrollMessages.PeriodNotFoundCode, "periodId", PayrollMessages.PeriodNotFound);
         }
@@ -224,14 +224,13 @@ internal static class PayrollAccess
 // ── Create and recalculate ──────────────────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
-/// Creates and computes a month's payroll: for a lot (its manager, from the locked attendance) or, with no lot, for
-/// the managers (admin).
+/// The lot's manager creates and computes a month's payroll of the lot, from the locked attendance.
 /// </summary>
-/// <param name="LotId">The lot; null for the managers' period.</param>
+/// <param name="LotId">The lot.</param>
 /// <param name="Year">Year.</param>
 /// <param name="Month">Month.</param>
-/// <param name="ByUserId">Who creates it.</param>
-public sealed record CreatePayrollPeriodCommand(Guid? LotId, int Year, int Month, Guid ByUserId) : IRequest<PayrollPeriodDto>;
+/// <param name="ByUserId">The manager.</param>
+public sealed record CreatePayrollPeriodCommand(Guid LotId, int Year, int Month, Guid ByUserId) : IRequest<PayrollPeriodDto>;
 
 /// <summary>Validates <see cref="CreatePayrollPeriodCommand"/>.</summary>
 public sealed class CreatePayrollPeriodValidator : AbstractValidator<CreatePayrollPeriodCommand>
@@ -260,7 +259,7 @@ public sealed class CreatePayrollPeriodHandler(
     TimeProvider time) : IRequestHandler<CreatePayrollPeriodCommand, PayrollPeriodDto>
 {
     /// <summary>
-    /// Checks the month is over, not done yet and (for a lot) fully locked, then computes the draft.
+    /// Checks the month is over, not done yet and fully locked, then computes the draft.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -281,16 +280,13 @@ public sealed class CreatePayrollPeriodHandler(
             throw new ConflictException(PayrollMessages.PeriodExists, PayrollMessages.PeriodExistsCode);
         }
 
-        if (request.LotId is { } lotId)
+        var lotLocks = await locks.GetByLotAsync(request.LotId, cancellationToken);
+        for (var d = period.FirstDay; d <= period.LastDay; d = d.AddDays(1))
         {
-            var lotLocks = await locks.GetByLotAsync(lotId, cancellationToken);
-            for (var d = period.FirstDay; d <= period.LastDay; d = d.AddDays(1))
+            var day = d;
+            if (!lotLocks.Any(l => l.FromDate <= day && day <= l.ToDate))
             {
-                var day = d;
-                if (!lotLocks.Any(l => l.FromDate <= day && day <= l.ToDate))
-                {
-                    throw new BusinessRuleException(PayrollMessages.PeriodNotLocked, PayrollMessages.PeriodNotLockedCode);
-                }
+                throw new BusinessRuleException(PayrollMessages.PeriodNotLocked, PayrollMessages.PeriodNotLockedCode);
             }
         }
 
@@ -303,8 +299,8 @@ public sealed class CreatePayrollPeriodHandler(
 
 /// <summary>Recomputes a draft (after attendance, profile or rule changes), keeping the adjustments.</summary>
 /// <param name="PeriodId">The period.</param>
-/// <param name="LotId">The manager's lot; null for the admin.</param>
-public sealed record RecalculatePayrollPeriodCommand(Guid PeriodId, Guid? LotId) : IRequest<PayrollPeriodDto>;
+/// <param name="LotId">The manager's lot.</param>
+public sealed record RecalculatePayrollPeriodCommand(Guid PeriodId, Guid LotId) : IRequest<PayrollPeriodDto>;
 
 /// <summary>Handles <see cref="RecalculatePayrollPeriodCommand"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
@@ -337,13 +333,13 @@ public sealed class RecalculatePayrollPeriodHandler(
 
 /// <summary>Sets the bonus, advance and damage deduction of one payslip of a draft, then recomputes.</summary>
 /// <param name="PeriodId">The period.</param>
-/// <param name="LotId">The manager's lot; null for the admin.</param>
+/// <param name="LotId">The manager's lot.</param>
 /// <param name="PayslipId">The payslip.</param>
 /// <param name="Bonus">Bonus.</param>
 /// <param name="Advance">Advance taken back.</param>
 /// <param name="Deduction">Damage deduction.</param>
 /// <param name="Note">Why.</param>
-public sealed record AdjustPayslipCommand(Guid PeriodId, Guid? LotId, Guid PayslipId, decimal Bonus, decimal Advance, decimal Deduction, string? Note)
+public sealed record AdjustPayslipCommand(Guid PeriodId, Guid LotId, Guid PayslipId, decimal Bonus, decimal Advance, decimal Deduction, string? Note)
     : IRequest<PayrollPeriodDto>;
 
 /// <summary>Validates <see cref="AdjustPayslipCommand"/>.</summary>
@@ -395,12 +391,14 @@ public sealed class AdjustPayslipHandler(
 
 // ── Workflow ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// <summary>An admin moves a period along: approve, reopen, finalize or mark paid.</summary>
+/// <summary>The lot's manager moves a period of the lot along: approve, reopen, finalize or mark paid.</summary>
 /// <param name="PeriodId">The period.</param>
+/// <param name="LotId">The manager's lot.</param>
 /// <param name="Action">What to do.</param>
-/// <param name="AdminId">The admin.</param>
+/// <param name="ManagerId">The manager.</param>
 /// <param name="PaidOn">Payment date (mark paid only).</param>
-public sealed record ChangePayrollPeriodCommand(Guid PeriodId, PayrollPeriodAction Action, Guid AdminId, DateOnly? PaidOn) : IRequest<PayrollPeriodSummaryDto>;
+public sealed record ChangePayrollPeriodCommand(Guid PeriodId, Guid LotId, PayrollPeriodAction Action, Guid ManagerId, DateOnly? PaidOn)
+    : IRequest<PayrollPeriodSummaryDto>;
 
 /// <summary>Validates <see cref="ChangePayrollPeriodCommand"/>.</summary>
 public sealed class ChangePayrollPeriodValidator : AbstractValidator<ChangePayrollPeriodCommand>
@@ -421,28 +419,29 @@ public sealed class ChangePayrollPeriodHandler(IPayrollRepository payroll, IUnit
     : IRequestHandler<ChangePayrollPeriodCommand, PayrollPeriodSummaryDto>
 {
     /// <summary>
-    /// Applies the step; a step out of order is a 400 error.
+    /// Applies the step; a step out of order is a 400 error, a period of another lot is not found.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The period.</returns>
+    /// <exception cref="NotFoundException">The lot has no such period.</exception>
     /// <exception cref="BusinessRuleException">The period is not in the state the step needs.</exception>
     public async Task<PayrollPeriodSummaryDto> Handle(ChangePayrollPeriodCommand request, CancellationToken cancellationToken)
     {
-        var period = await PayrollAccess.LoadAsync(payroll, request.PeriodId, null, cancellationToken);
+        var period = await PayrollAccess.LoadAsync(payroll, request.PeriodId, request.LotId, cancellationToken);
         var now = time.GetUtcNow();
         try
         {
             switch (request.Action)
             {
                 case PayrollPeriodAction.Approve:
-                    period.Approve(request.AdminId, now);
+                    period.Approve(request.ManagerId, now);
                     break;
                 case PayrollPeriodAction.Reopen:
                     period.Reopen();
                     break;
                 case PayrollPeriodAction.Finalize:
-                    period.Finalize(request.AdminId, now);
+                    period.Finalize(request.ManagerId, now);
                     break;
                 default:
                     period.MarkPaid(request.PaidOn!.Value);
@@ -461,11 +460,10 @@ public sealed class ChangePayrollPeriodHandler(IPayrollRepository payroll, IUnit
 
 // ── Reading ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// <summary>Lists periods: a lot's, the managers', or (admin, neither) all.</summary>
-/// <param name="LotId">Only this lot.</param>
-/// <param name="ManagersOnly">Only the managers' periods.</param>
+/// <summary>Lists a lot's periods (its manager; payroll belongs to the lot, so the admin does not read it).</summary>
+/// <param name="LotId">The manager's lot.</param>
 /// <param name="Status">Only this state.</param>
-public sealed record GetPayrollPeriodsQuery(Guid? LotId, bool ManagersOnly, PayrollPeriodStatus? Status) : IRequest<IReadOnlyList<PayrollPeriodSummaryDto>>;
+public sealed record GetPayrollPeriodsQuery(Guid LotId, PayrollPeriodStatus? Status) : IRequest<IReadOnlyList<PayrollPeriodSummaryDto>>;
 
 /// <summary>Handles <see cref="GetPayrollPeriodsQuery"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
@@ -478,14 +476,14 @@ public sealed class GetPayrollPeriodsHandler(IPayrollRepository payroll) : IRequ
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The periods.</returns>
     public async Task<IReadOnlyList<PayrollPeriodSummaryDto>> Handle(GetPayrollPeriodsQuery request, CancellationToken cancellationToken) =>
-        (await payroll.GetPeriodsAsync(request.LotId, request.ManagersOnly, request.Status, cancellationToken))
+        (await payroll.GetPeriodsAsync(request.LotId, request.Status, cancellationToken))
         .Select(PayrollPeriodSummaryDto.From).ToList();
 }
 
 /// <summary>Gets a period with its table.</summary>
 /// <param name="PeriodId">The period.</param>
-/// <param name="LotId">The manager's lot; null for the admin.</param>
-public sealed record GetPayrollPeriodQuery(Guid PeriodId, Guid? LotId) : IRequest<PayrollPeriodDto>;
+/// <param name="LotId">The manager's lot.</param>
+public sealed record GetPayrollPeriodQuery(Guid PeriodId, Guid LotId) : IRequest<PayrollPeriodDto>;
 
 /// <summary>Handles <see cref="GetPayrollPeriodQuery"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
@@ -502,11 +500,11 @@ public sealed class GetPayrollPeriodHandler(IPayrollRepository payroll, IStaffDi
         await PayrollAccess.ToDtoAsync(await PayrollAccess.LoadAsync(payroll, request.PeriodId, request.LotId, cancellationToken), directory, cancellationToken);
 }
 
-/// <summary>Gets one payslip of a period (manager or admin).</summary>
+/// <summary>Gets one payslip of a lot's period (its manager).</summary>
 /// <param name="PeriodId">The period.</param>
-/// <param name="LotId">The manager's lot; null for the admin.</param>
+/// <param name="LotId">The manager's lot.</param>
 /// <param name="PayslipId">The payslip.</param>
-public sealed record GetPeriodPayslipQuery(Guid PeriodId, Guid? LotId, Guid PayslipId) : IRequest<PayslipDto>;
+public sealed record GetPeriodPayslipQuery(Guid PeriodId, Guid LotId, Guid PayslipId) : IRequest<PayslipDto>;
 
 /// <summary>Handles <see cref="GetPeriodPayslipQuery"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
@@ -530,8 +528,8 @@ public sealed class GetPeriodPayslipHandler(IPayrollRepository payroll) : IReque
 
 /// <summary>Exports a period as a CSV payroll table (UTF-8 with BOM, opens in Excel).</summary>
 /// <param name="PeriodId">The period.</param>
-/// <param name="LotId">The manager's lot; null for the admin.</param>
-public sealed record ExportPayrollPeriodQuery(Guid PeriodId, Guid? LotId) : IRequest<PayrollExportDto>;
+/// <param name="LotId">The manager's lot.</param>
+public sealed record ExportPayrollPeriodQuery(Guid PeriodId, Guid LotId) : IRequest<PayrollExportDto>;
 
 /// <summary>A CSV file.</summary>
 /// <param name="FileName">Suggested file name.</param>
@@ -565,8 +563,7 @@ public sealed class ExportPayrollPeriodHandler(IPayrollRepository payroll) : IRe
             Number(slips.Sum(s => s.Tax)), Number(slips.Sum(s => s.Bonus)), Number(slips.Sum(s => s.Advance)), Number(slips.Sum(s => s.Deduction)),
             Number(slips.Sum(s => s.Net)), Number(slips.Sum(s => s.EmployerCost))));
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
-        var scope = period.ParkingLotId is { } lot ? lot.ToString("N")[..8] : "quan-ly";
-        return new PayrollExportDto($"bang-luong-{scope}-{period.Year}-{period.Month:00}.csv", bytes);
+        return new PayrollExportDto($"bang-luong-{period.ParkingLotId.ToString("N")[..8]}-{period.Year}-{period.Month:00}.csv", bytes);
     }
 
     /// <summary>

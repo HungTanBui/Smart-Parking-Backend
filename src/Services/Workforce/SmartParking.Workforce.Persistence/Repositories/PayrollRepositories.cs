@@ -32,15 +32,20 @@ public sealed class PayrollRepository(WorkforceDbContext db) : IPayrollRepositor
     public void Add(PayrollRuleSet ruleSet) => db.PayrollRuleSets.Add(ruleSet);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PayGrade>> GetGradesAsync(bool includeInactive, CancellationToken ct = default) =>
-        await db.PayGrades.Where(x => includeInactive || x.IsActive).OrderBy(x => x.Category).ThenBy(x => x.Level).ToListAsync(ct);
+    public async Task<IReadOnlyList<PayGrade>> GetGradesAsync(Guid? parkingLotId, bool includeInactive, CancellationToken ct = default) =>
+        await db.PayGrades.Where(x => x.ParkingLotId == parkingLotId && (includeInactive || x.IsActive))
+            .OrderBy(x => x.Category).ThenBy(x => x.Level).ToListAsync(ct);
 
     /// <inheritdoc />
     public Task<PayGrade?> GetGradeAsync(Guid id, CancellationToken ct = default) => db.PayGrades.FirstOrDefaultAsync(x => x.Id == id, ct);
 
     /// <inheritdoc />
-    public Task<bool> GradeCodeTakenAsync(string code, Guid? exceptId, CancellationToken ct = default) =>
-        db.PayGrades.AnyAsync(x => x.Code == code && x.Id != exceptId, ct);
+    public Task<bool> GradeCodeTakenAsync(Guid parkingLotId, string code, Guid? exceptId, CancellationToken ct = default) =>
+        db.PayGrades.AnyAsync(x => x.ParkingLotId == parkingLotId && x.Code == code && x.Id != exceptId, ct);
+
+    /// <inheritdoc />
+    public Task<bool> LotHasGradesAsync(Guid parkingLotId, CancellationToken ct = default) =>
+        db.PayGrades.AnyAsync(x => x.ParkingLotId == parkingLotId, ct);
 
     /// <inheritdoc />
     public void Add(PayGrade grade) => db.PayGrades.Add(grade);
@@ -56,10 +61,6 @@ public sealed class PayrollRepository(WorkforceDbContext db) : IPayrollRepositor
             : await db.SalaryProfiles.Include(x => x.PayGrade).Where(x => staffUserIds.Contains(x.StaffUserId)).ToListAsync(ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<SalaryProfile>> GetProfilesByCategoryAsync(PayGradeCategory category, CancellationToken ct = default) =>
-        await db.SalaryProfiles.Include(x => x.PayGrade).Where(x => x.PayGrade.Category == category).ToListAsync(ct);
-
-    /// <inheritdoc />
     public void Add(SalaryProfile profile) => db.SalaryProfiles.Add(profile);
 
     /// <inheritdoc />
@@ -70,14 +71,28 @@ public sealed class PayrollRepository(WorkforceDbContext db) : IPayrollRepositor
     public void Add(LotPayrollSetting setting) => db.LotPayrollSettings.Add(setting);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PublicHoliday>> GetHolidaysAsync(DateOnly from, DateOnly to, CancellationToken ct = default) =>
-        await db.PublicHolidays.Where(x => x.Date >= from && x.Date <= to).OrderBy(x => x.Date).ToListAsync(ct);
+    public async Task<IReadOnlyList<HolidayOn>> GetHolidaysAsync(DateOnly from, DateOnly to, Guid? parkingLotId, CancellationToken ct = default)
+    {
+        var days = await db.PublicHolidays
+            .Where(x => (x.ParkingLotId == null || (parkingLotId != null && x.ParkingLotId == parkingLotId))
+                        && ((x.Date >= from && x.Date <= to) || (x.RepeatsYearly && x.Date <= to)))
+            .ToListAsync(ct);
+        return days
+            .SelectMany(h => h.DatesIn(from, to).Select(date => new HolidayOn(h, date)))
+            .OrderBy(x => x.Date).ThenBy(x => x.Holiday.ParkingLotId != null)
+            .ToList();
+    }
 
     /// <inheritdoc />
     public Task<PublicHoliday?> GetHolidayAsync(Guid id, CancellationToken ct = default) => db.PublicHolidays.FirstOrDefaultAsync(x => x.Id == id, ct);
 
     /// <inheritdoc />
-    public Task<bool> HolidayExistsAsync(DateOnly date, CancellationToken ct = default) => db.PublicHolidays.AnyAsync(x => x.Date == date, ct);
+    public async Task<bool> HolidayExistsAsync(DateOnly date, bool repeatsYearly, Guid? parkingLotId, CancellationToken ct = default) =>
+        (await db.PublicHolidays
+            .Where(x => (x.ParkingLotId == null || (parkingLotId != null && x.ParkingLotId == parkingLotId))
+                        && x.Date.Month == date.Month && x.Date.Day == date.Day)
+            .ToListAsync(ct))
+        .Any(x => x.Overlaps(date, repeatsYearly));
 
     /// <inheritdoc />
     public void Add(PublicHoliday holiday) => db.PublicHolidays.Add(holiday);
@@ -90,18 +105,14 @@ public sealed class PayrollRepository(WorkforceDbContext db) : IPayrollRepositor
         db.PayrollPeriods.Include(x => x.Payslips).ThenInclude(x => x.Lines).AsSplitQuery().FirstOrDefaultAsync(x => x.Id == id, ct);
 
     /// <inheritdoc />
-    public Task<bool> PeriodExistsAsync(Guid? parkingLotId, int year, int month, CancellationToken ct = default) =>
+    public Task<bool> PeriodExistsAsync(Guid parkingLotId, int year, int month, CancellationToken ct = default) =>
         db.PayrollPeriods.AnyAsync(x => x.ParkingLotId == parkingLotId && x.Year == year && x.Month == month, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PayrollPeriod>> GetPeriodsAsync(Guid? parkingLotId, bool managersOnly, PayrollPeriodStatus? status, CancellationToken ct = default)
+    public async Task<IReadOnlyList<PayrollPeriod>> GetPeriodsAsync(Guid? parkingLotId, PayrollPeriodStatus? status, CancellationToken ct = default)
     {
         var query = db.PayrollPeriods.AsQueryable();
-        if (managersOnly)
-        {
-            query = query.Where(x => x.ParkingLotId == null);
-        }
-        else if (parkingLotId is { } lotId)
+        if (parkingLotId is { } lotId)
         {
             query = query.Where(x => x.ParkingLotId == lotId);
         }
