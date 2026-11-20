@@ -1,8 +1,10 @@
+using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CompleteReservation;
 using Grpc.Core;
 using MediatR;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
+using SmartParking.Booking.Application.Features.Subscriptions.Commands.ConfirmSubscriptionOrder;
 using SmartParking.Shared.Grpc.Booking;
 
 namespace SmartParking.Booking.API.Grpc;
@@ -86,24 +88,44 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new ConfirmBookingResponse { Success = false, Message = "Mã đặt chỗ không hợp lệ." };
         }
 
-        // Only a booking deposit may confirm, and the handler compares the paid amount with the price (F5).
+        // Only BookingDeposit or MonthlySubscription may confirm, and the handler compares the paid amount with the price (F5).
         if (!string.IsNullOrEmpty(request.PaymentType)
-            && !string.Equals(request.PaymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(request.PaymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(request.PaymentType, "MonthlySubscription", StringComparison.OrdinalIgnoreCase))
         {
             return new ConfirmBookingResponse { Success = false, Message = "Loại thanh toán không dùng để xác nhận đặt chỗ." };
         }
 
         try
         {
-            await _sender.Send(
-                new ConfirmReservationCommand(reservationId, request.Amount > 0 ? request.Amount : null),
-                context.CancellationToken);
-
-            return new ConfirmBookingResponse
+            try
             {
-                Success = true,
-                Message = "Xác nhận đặt chỗ thành công."
-            };
+                await _sender.Send(
+                    new ConfirmReservationCommand(reservationId, request.Amount > 0 ? request.Amount : null),
+                    context.CancellationToken);
+
+                return new ConfirmBookingResponse
+                {
+                    Success = true,
+                    Message = "Xác nhận đặt chỗ thành công."
+                };
+            }
+            catch (NotFoundException)
+            {
+                Guid? paymentTxId = Guid.TryParse(request.PaymentTransactionId, out var parsedTxId) ? parsedTxId : null;
+                await _sender.Send(
+                    new ConfirmSubscriptionOrderCommand(
+                        reservationId,
+                        request.Amount > 0 ? request.Amount : null,
+                        paymentTxId),
+                    context.CancellationToken);
+
+                return new ConfirmBookingResponse
+                {
+                    Success = true,
+                    Message = "Xác nhận thanh toán vé tháng thành công."
+                };
+            }
         }
         catch (Exception ex)
         {

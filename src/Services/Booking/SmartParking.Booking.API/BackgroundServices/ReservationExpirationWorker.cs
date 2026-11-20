@@ -1,6 +1,7 @@
 using SmartParking.Booking.Application.Features.Reservations.Commands.HoldUpcomingReservations;
 using MediatR;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ExpirePendingReservations;
+using SmartParking.Booking.Application.Features.Subscriptions.Commands.ExpirePendingSubscriptions;
 
 namespace SmartParking.Booking.API.BackgroundServices;
 
@@ -71,6 +72,7 @@ public class ReservationExpirationWorker : BackgroundService
         using var scope = _scopeFactory.CreateScope();
         var sender = scope.ServiceProvider.GetRequiredService<ISender>();
         var expired = await sender.Send(new ExpirePendingReservationsCommand(), cancellationToken);
+        await sender.Send(new ExpirePendingSubscriptionsCommand(), cancellationToken);
         await sender.Send(new HoldUpcomingReservationsCommand(), cancellationToken);
         return expired;
     }

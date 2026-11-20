@@ -54,96 +54,190 @@ public sealed record HasActiveBookingByPlateQuery(string PlateNumber) : IRequest
 public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpcQuery, BookingForGrpcDto?>
 {
     private readonly IReservationRepository _reservationRepository;
+    private readonly IMonthlySubscriptionRepository? _subscriptionRepository;
 
-    public GetBookingForGrpcHandler(IReservationRepository reservationRepository)
+    /// <summary>
+    /// Initializes a new instance of <see cref="GetBookingForGrpcHandler"/>.
+    /// </summary>
+    /// <param name="reservationRepository">Reservation repository.</param>
+    /// <param name="subscriptionRepository">Optional monthly subscription repository.</param>
+    public GetBookingForGrpcHandler(
+        IReservationRepository reservationRepository,
+        IMonthlySubscriptionRepository? subscriptionRepository = null)
     {
         _reservationRepository = reservationRepository;
+        _subscriptionRepository = subscriptionRepository;
     }
 
+    /// <summary>
+    /// Looks up a reservation or subscription order by ID for Payment gRPC verification.
+    /// </summary>
+    /// <param name="request">Query containing the ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Booking or subscription order details, or null.</returns>
     public async Task<BookingForGrpcDto?> Handle(GetBookingForGrpcQuery request, CancellationToken cancellationToken)
     {
+        var now = DateTime.UtcNow;
         var entity = await _reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken);
-        if (entity == null)
+        if (entity != null)
+        {
+            return new BookingForGrpcDto(
+                entity.Id,
+                entity.ReservationCode,
+                entity.UserId,
+                entity.ParkingLotId,
+                entity.SlotId,
+                entity.SlotCode,
+                entity.PlateNumber,
+                entity.Status.ToString(),
+                entity.TotalAmount,
+                entity.IsHoldExpired(now),
+                entity.HoldExpiresAt,
+                entity.StartTime,
+                entity.EndTime,
+                entity.CancelledAt,
+                entity.CancellationRefundPercent);
+        }
+
+        if (_subscriptionRepository == null)
         {
             return null;
         }
 
-        var now = DateTime.UtcNow;
+        var order = await _subscriptionRepository.GetOrderByIdAsync(request.ReservationId, cancellationToken);
+        if (order == null)
+        {
+            return null;
+        }
+
+        var sub = order.MonthlySubscription;
         return new BookingForGrpcDto(
-            entity.Id,
-            entity.ReservationCode,
-            entity.UserId,
-            entity.ParkingLotId,
-            entity.SlotId,
-            entity.SlotCode,
-            entity.PlateNumber,
-            entity.Status.ToString(),
-            entity.TotalAmount,
-            entity.IsHoldExpired(now),
-            entity.HoldExpiresAt,
-            entity.StartTime,
-            entity.EndTime,
-            entity.CancelledAt,
-            entity.CancellationRefundPercent);
+            order.Id,
+            order.OrderCode,
+            sub.UserId,
+            sub.ParkingLotId,
+            sub.SlotId ?? Guid.Empty,
+            sub.SlotCode ?? string.Empty,
+            sub.PlateNumber,
+            order.Status.ToString(),
+            order.Amount,
+            order.IsHoldExpired(now),
+            order.HoldExpiresAt,
+            sub.StartDate,
+            order.NewEndDate);
     }
 }
 
 public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckActiveBookingForCheckInQuery, ActiveBookingForCheckInDto?>
 {
     private readonly IReservationRepository _reservationRepository;
+    private readonly IMonthlySubscriptionRepository? _subscriptionRepository;
 
-    public CheckActiveBookingForCheckInHandler(IReservationRepository reservationRepository)
+    /// <summary>
+    /// Initializes a new instance of <see cref="CheckActiveBookingForCheckInHandler"/>.
+    /// </summary>
+    /// <param name="reservationRepository">Reservation repository.</param>
+    /// <param name="subscriptionRepository">Optional monthly subscription repository.</param>
+    public CheckActiveBookingForCheckInHandler(
+        IReservationRepository reservationRepository,
+        IMonthlySubscriptionRepository? subscriptionRepository = null)
     {
         _reservationRepository = reservationRepository;
+        _subscriptionRepository = subscriptionRepository;
     }
 
     /// <summary>
-    /// Looks up the active confirmed reservation matching a vehicle plate at a parking lot.
+    /// Looks up the active confirmed reservation or monthly subscription matching a vehicle plate at a parking lot.
     /// </summary>
     /// <param name="request">Query containing the plate number, lot identifier, and optional lookup timestamp.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>The active booking details including booking type, or null if none exists.</returns>
+    /// <returns>The active booking or subscription details including booking type, or null if none exists.</returns>
     public async Task<ActiveBookingForCheckInDto?> Handle(CheckActiveBookingForCheckInQuery request, CancellationToken cancellationToken)
     {
+        var atUtc = request.AtUtc ?? DateTime.UtcNow;
         var booking = await _reservationRepository.GetActiveConfirmedForPlateAsync(
             request.PlateNumber,
             request.ParkingLotId,
-            request.AtUtc ?? DateTime.UtcNow,
+            atUtc,
             cancellationToken);
 
-        if (booking == null)
+        if (booking != null)
+        {
+            return new ActiveBookingForCheckInDto(
+                booking.Id,
+                booking.SlotId,
+                booking.SlotCode,
+                booking.UserId,
+                booking.StartTime,
+                booking.EndTime,
+                booking.TotalAmount,
+                booking.ReservationCode,
+                booking.BookingType.ToString());
+        }
+
+        if (_subscriptionRepository == null)
+        {
+            return null;
+        }
+
+        var subscription = await _subscriptionRepository.GetActiveForPlateAtLotAsync(
+            request.PlateNumber,
+            request.ParkingLotId,
+            atUtc,
+            cancellationToken);
+
+        if (subscription == null)
         {
             return null;
         }
 
         return new ActiveBookingForCheckInDto(
-            booking.Id,
-            booking.SlotId,
-            booking.SlotCode,
-            booking.UserId,
-            booking.StartTime,
-            booking.EndTime,
-            booking.TotalAmount,
-            booking.ReservationCode,
-            booking.BookingType.ToString());
+            subscription.Id,
+            subscription.SlotId ?? Guid.Empty,
+            subscription.SlotCode ?? string.Empty,
+            subscription.UserId,
+            subscription.StartDate,
+            subscription.EndDate,
+            subscription.TotalAmount,
+            subscription.SubscriptionCode,
+            "Monthly");
     }
 }
 
 public sealed class HasActiveBookingByPlateHandler : IRequestHandler<HasActiveBookingByPlateQuery, bool>
 {
     private readonly IReservationRepository _reservationRepository;
+    private readonly IMonthlySubscriptionRepository? _subscriptionRepository;
 
-    public HasActiveBookingByPlateHandler(IReservationRepository reservationRepository)
+    /// <summary>
+    /// Initializes a new instance of <see cref="HasActiveBookingByPlateHandler"/>.
+    /// </summary>
+    /// <param name="reservationRepository">Reservation repository.</param>
+    /// <param name="subscriptionRepository">Optional monthly subscription repository.</param>
+    public HasActiveBookingByPlateHandler(
+        IReservationRepository reservationRepository,
+        IMonthlySubscriptionRepository? subscriptionRepository = null)
     {
         _reservationRepository = reservationRepository;
+        _subscriptionRepository = subscriptionRepository;
     }
 
-    public Task<bool> Handle(HasActiveBookingByPlateQuery request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Checks whether a vehicle plate has an active reservation or monthly subscription.
+    /// </summary>
+    /// <param name="request">Query containing the plate number.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if active booking or subscription exists.</returns>
+    public async Task<bool> Handle(HasActiveBookingByPlateQuery request, CancellationToken cancellationToken)
     {
-        return _reservationRepository.HasActiveReservationForPlateAsync(
-            request.PlateNumber,
-            DateTime.UtcNow,
-            cancellationToken);
+        var now = DateTime.UtcNow;
+        if (await _reservationRepository.HasActiveReservationForPlateAsync(request.PlateNumber, now, cancellationToken))
+        {
+            return true;
+        }
+
+        return _subscriptionRepository != null &&
+               await _subscriptionRepository.HasActiveSubscriptionForPlateAsync(request.PlateNumber, now, cancellationToken);
     }
 }
 
