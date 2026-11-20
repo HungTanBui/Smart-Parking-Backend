@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.Common.Options;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
@@ -25,6 +26,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     private readonly ILogger<CreatePendingReservationCommandHandler> _logger;
     private readonly ISessionActivityClient _sessionActivity;
     private readonly ISender? _sender;
+    private readonly BookingOptions _options;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CreatePendingReservationCommandHandler"/>.
@@ -35,6 +37,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     /// <param name="notifications">Notification sender.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="sessionActivity">Active parking session lookup.</param>
+    /// <param name="sender">Mediator used to expire a lapsed pending booking inline (optional).</param>
+    /// <param name="options">Booking switches (policy consent check on or off); defaults to the check on.</param>
     public CreatePendingReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
@@ -42,7 +46,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         INotificationSender notifications,
         ILogger<CreatePendingReservationCommandHandler> logger,
         ISessionActivityClient sessionActivity,
-        ISender? sender = null)
+        ISender? sender = null,
+        BookingOptions? options = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -51,6 +56,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         _logger = logger;
         _sessionActivity = sessionActivity;
         _sender = sender;
+        // Optional so existing call sites keep compiling; DI injects the registered BookingOptions.
+        _options = options ?? new BookingOptions();
     }
 
     /// <summary>
@@ -107,6 +114,16 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         {
             throw new ConflictException(ErrorCodes.MSG_PLATE_TIME_CONFLICT, ErrorCodes.CODE_PLATE_TIME_CONFLICT,
                 ConflictingReservationDto.From(blocking, DateTime.UtcNow));
+        }
+
+        // 1b. The customer must have accepted the lot's policy in force. Checked after the plate rules above (so their
+        // errors and checks come first, as before) and before any slot is picked, held or saved.
+        // Null (lot unknown to Parking) falls through so the steps below report it exactly as before.
+        // Switched off (BOOKING_REQUIRE_POLICY_CONSENT=false): Parking is not asked, the flow is the one before the feature.
+        if (_options.RequirePolicyConsent &&
+            await _parkingSlotGateway.HasAcceptedLotPolicyAsync(request.UserId, request.ParkingLotId, cancellationToken) == false)
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_POLICY_NOT_ACCEPTED, ErrorCodes.CODE_POLICY_NOT_ACCEPTED);
         }
 
         // 2. Resolve bookable slot

@@ -1,9 +1,13 @@
 using FluentAssertions;
 using Grpc.Core;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.Common.Options;
 using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Infrastructure;
 using SmartParking.Booking.Infrastructure.GrpcClients;
 using SmartParking.Booking.Infrastructure.Notifications;
 using SmartParking.Shared.Grpc.Notification;
@@ -66,6 +70,75 @@ public class BookingInfrastructureTests
                   .Returns(FaultedCall<GetBookableSlotResponse>(StatusCode.Unavailable));
         var act = async () => await gateway.GetBookableSlotAsync(slotId);
         await act.Should().ThrowAsync<ServiceUnavailableException>();
+    }
+
+    /// <summary>
+    /// HasAcceptedLotPolicy: passes the user and lot, returns the answer, null for an unknown lot,
+    /// and fails closed with ServiceUnavailableException when Parking cannot be reached.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task ParkingSlotGateway_HasAcceptedLotPolicyAsync_ShouldHandleSuccessAndErrors()
+    {
+        var clientMock = new Mock<ParkingLotGrpc.ParkingLotGrpcClient>();
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        HasAcceptedLotPolicyRequest? sent = null;
+        var gateway = new ParkingSlotGateway(clientMock.Object, NullLogger<ParkingSlotGateway>.Instance);
+
+        // 1. Accepted / not accepted
+        clientMock.Setup(c => c.HasAcceptedLotPolicyAsync(It.IsAny<HasAcceptedLotPolicyRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                  .Callback<HasAcceptedLotPolicyRequest, Metadata, DateTime?, CancellationToken>((r, _, _, _) => sent = r)
+                  .Returns(Call(new HasAcceptedLotPolicyResponse { Accepted = true, PolicyVersionId = Guid.NewGuid().ToString() }));
+        (await gateway.HasAcceptedLotPolicyAsync(userId, lotId)).Should().BeTrue();
+        sent!.UserId.Should().Be(userId.ToString());
+        sent.LotId.Should().Be(lotId.ToString());
+
+        clientMock.Setup(c => c.HasAcceptedLotPolicyAsync(It.IsAny<HasAcceptedLotPolicyRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                  .Returns(Call(new HasAcceptedLotPolicyResponse { Accepted = false }));
+        (await gateway.HasAcceptedLotPolicyAsync(userId, lotId)).Should().BeFalse();
+
+        // 2. RpcException NotFound -> returns null
+        clientMock.Setup(c => c.HasAcceptedLotPolicyAsync(It.IsAny<HasAcceptedLotPolicyRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                  .Returns(FaultedCall<HasAcceptedLotPolicyResponse>(StatusCode.NotFound));
+        (await gateway.HasAcceptedLotPolicyAsync(userId, lotId)).Should().BeNull();
+
+        // 3. RpcException Unavailable -> throws ServiceUnavailableException
+        clientMock.Setup(c => c.HasAcceptedLotPolicyAsync(It.IsAny<HasAcceptedLotPolicyRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                  .Returns(FaultedCall<HasAcceptedLotPolicyResponse>(StatusCode.Unavailable));
+        var act = async () => await gateway.HasAcceptedLotPolicyAsync(userId, lotId);
+        await act.Should().ThrowAsync<ServiceUnavailableException>();
+    }
+
+    /// <summary>
+    /// Booking:RequirePolicyConsent (env BOOKING_REQUIRE_POLICY_CONSENT) is read at registration;
+    /// missing or unreadable values keep it on.
+    /// </summary>
+    /// <param name="value">Configured value; null leaves the key out.</param>
+    /// <param name="expected">Expected switch state.</param>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    [InlineData("False", false)]
+    [InlineData("not-a-bool", true)]
+    public void AddBookingInfrastructure_ReadsRequirePolicyConsent(string? value, bool expected)
+    {
+        // Booking now refuses to start without the Session gRPC address, so give it one.
+        var settings = new Dictionary<string, string?> { ["GrpcServices:SessionUrl"] = "http://localhost:5104" };
+        if (value != null)
+        {
+            settings["Booking:RequirePolicyConsent"] = value;
+        }
+
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var services = new ServiceCollection();
+
+        services.AddBookingInfrastructure(configuration);
+
+        var options = services.Single(d => d.ServiceType == typeof(BookingOptions))
+            .ImplementationInstance as BookingOptions;
+        options!.RequirePolicyConsent.Should().Be(expected);
     }
 
     [Fact]

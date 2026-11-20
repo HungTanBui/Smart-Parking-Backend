@@ -2,6 +2,7 @@ using Grpc.Core;
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Features.Grpc;
+using SmartParking.Parking.Application.Features.ParkingPolicies.Queries.HasAcceptedLotPolicy;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Shared.Grpc.ParkingLot;
@@ -442,5 +443,39 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             context.CancellationToken);
 
         return new ReleaseSlotHoldResponse { Success = result.Success, Message = result.Message };
+    }
+
+    /// <summary>
+    /// Tells whether a customer accepted the parking policy in force at a lot (used by Booking before a reservation).
+    /// </summary>
+    /// <param name="request">The user id and lot id.</param>
+    /// <param name="context">The gRPC call context.</param>
+    /// <returns>The acceptance state and the id of the version in force.</returns>
+    /// <exception cref="RpcException">InvalidArgument for a malformed id, NotFound for an unknown or deactivated lot.</exception>
+    public override async Task<HasAcceptedLotPolicyResponse> HasAcceptedLotPolicy(
+        HasAcceptedLotPolicyRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.UserId, out var userId) || userId == Guid.Empty)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "user_id must be a GUID."));
+        }
+
+        if (!Guid.TryParse(request.LotId, out var lotId) || lotId == Guid.Empty)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "lot_id must be a GUID."));
+        }
+
+        var result = await _sender.Send(new HasAcceptedLotPolicyQuery(userId, lotId), context.CancellationToken);
+        if (result == null)
+        {
+            throw new RpcException(new Status(StatusCode.NotFound, $"Parking lot '{request.LotId}' not found."));
+        }
+
+        return new HasAcceptedLotPolicyResponse
+        {
+            Accepted = result.Accepted,
+            PolicyVersionId = result.PolicyVersionId.ToString()
+        };
     }
 }

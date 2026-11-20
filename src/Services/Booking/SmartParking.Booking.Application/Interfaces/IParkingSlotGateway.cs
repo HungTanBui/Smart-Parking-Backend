@@ -119,4 +119,14 @@ public interface IParkingSlotGateway
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True when on duty there; false otherwise, including when Parking cannot be reached.</returns>
     Task<bool> IsStaffOnDutyAsync(Guid staffUserId, Guid parkingLotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks whether a customer accepted the parking policy in force at a lot.
+    /// </summary>
+    /// <param name="userId">Customer identifier.</param>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True or false; null when Parking does not know the lot.</returns>
+    /// <exception cref="Common.Exceptions.ServiceUnavailableException">Parking cannot be reached.</exception>
+    Task<bool?> HasAcceptedLotPolicyAsync(Guid userId, Guid parkingLotId, CancellationToken cancellationToken = default);
 }

@@ -265,4 +265,38 @@ public class ParkingSlotGateway : IParkingSlotGateway
             return false;
         }
     }
+
+    /// <summary>
+    /// Asks the Parking service whether the user has accepted the parking policy currently in force at the lot.
+    /// </summary>
+    /// <param name="userId">Customer who is booking.</param>
+    /// <param name="parkingLotId">Lot being booked.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c>/<c>false</c> for accepted or not; <c>null</c> when Parking does not know the lot (or it is inactive).</returns>
+    public async Task<bool?> HasAcceptedLotPolicyAsync(Guid userId, Guid parkingLotId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.HasAcceptedLotPolicyAsync(
+                new HasAcceptedLotPolicyRequest
+                {
+                    UserId = userId.ToString(),
+                    LotId = parkingLotId.ToString()
+                },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+
+            return response.Accepted;
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
+        {
+            return null;
+        }
+        catch (RpcException ex)
+        {
+            // Fail closed: without an answer from Parking the reservation must not go ahead.
+            _logger.LogError(ex, "Failed to call HasAcceptedLotPolicy for LotId {LotId}", parkingLotId);
+            throw new ServiceUnavailableException("Không thể kết nối đến dịch vụ quản lý bãi đỗ xe.");
+        }
+    }
 }
