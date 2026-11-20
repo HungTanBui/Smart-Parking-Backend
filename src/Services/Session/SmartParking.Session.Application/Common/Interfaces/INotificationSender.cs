@@ -94,6 +94,27 @@ public static class SessionNotifications
     }
 
     /// <summary>
+    /// Staff screen notification when a temporary parking session is automatically created for a guest vehicle (US-5.5).
+    /// </summary>
+    /// <param name="staffUserId">Authenticated staff user receiving the SignalR alert.</param>
+    /// <param name="session">The newly created active parking session.</param>
+    /// <returns>A real-time in-app notification for the staff member.</returns>
+    public static NotificationMessage GuestSessionAutoCreated(
+        Guid staffUserId,
+        ParkingSession session)
+    {
+        return new NotificationMessage(
+            UserId: staffUserId,
+            Category: "Session",
+            Title: "Đã tạo phiên đỗ xe vãng lai tự động",
+            Body: $"Xe vãng lai {Bold(session.EntryLicensePlate)} đã vào bãi lúc {Bold(Local(session.EntryTimeUtc))}, tự động xếp vào ô {Bold(session.SlotCode)}. Mã phiên: {Bold(session.SessionCode)}.",
+            LinkUrl: null,
+            ReferenceId: session.Id.ToString(),
+            DedupKey: $"session:{session.Id}:guest-auto-checkin",
+            SendEmail: false);
+    }
+
+    /// <summary>
     /// Formats a UTC time in Vietnam time (UTC+7, no daylight saving).
     /// </summary>
     /// <param name="utc">UTC time.</param>

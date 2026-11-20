@@ -1,6 +1,8 @@
 using MediatR;
+using SmartParking.Session.Application.Common.Images;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
+using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
 
@@ -18,6 +20,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     private readonly IPrepaidBookingLookup? _prepaidBookings;
     private readonly IBarrierGateway? _barrierGateway;
     private readonly INotificationSender? _notifications;
+    private readonly IUnitOfWork? _unitOfWork;
+    private readonly IVehicleGrpcGateway? _vehicleGateway;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RecognizeVehicleCommandHandler"/> class.
@@ -29,6 +33,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     /// <param name="prepaidBookings">Booking lookup for entry plate matching and exit prepayment deduction.</param>
     /// <param name="barrierGateway">Gateway for sending open commands to the entry barrier.</param>
     /// <param name="notifications">Best-effort notification sender for staff alerts.</param>
+    /// <param name="unitOfWork">Unit of work for auto-creating guest parking sessions (US-5.5).</param>
+    /// <param name="vehicleGateway">Vehicle gateway to check registered owners.</param>
     public RecognizeVehicleCommandHandler(
         IVisionPlateRecognizer visionRecognizer,
         IParkingSessionRepository sessionRepository,
@@ -36,8 +42,12 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         ISessionImageStorage imageStorage,
         IPrepaidBookingLookup? prepaidBookings = null,
         IBarrierGateway? barrierGateway = null,
-        INotificationSender? notifications = null)
+        INotificationSender? notifications = null,
+        IUnitOfWork? unitOfWork = null,
+        IVehicleGrpcGateway? vehicleGateway = null)
     {
+        _unitOfWork = unitOfWork;
+        _vehicleGateway = vehicleGateway;
         _prepaidBookings = prepaidBookings;
         _barrierGateway = barrierGateway;
         _notifications = notifications;
@@ -109,17 +119,20 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 ? matchingBooking.SlotCode
                 : string.Empty;
 
+            SlotAvailabilityResult? slotAvailability = null;
             if (existingSession == null && string.IsNullOrWhiteSpace(suggestedSlot))
             {
-                var slotAvailability = await _parkingLotGateway.CheckSlotAvailabilityAsync(
+                slotAvailability = await _parkingLotGateway.CheckSlotAvailabilityAsync(
                     request.ParkingLotId,
                     preferredSlotCode: null,
                     cancellationToken);
 
-                suggestedSlot = slotAvailability.IsAvailable && !string.IsNullOrWhiteSpace(slotAvailability.SlotCode)
+                suggestedSlot = slotAvailability?.IsAvailable == true && !string.IsNullOrWhiteSpace(slotAvailability.SlotCode)
                     ? slotAvailability.SlotCode
                     : string.Empty;
             }
+
+            var assignedSlot = suggestedSlot;
 
             string? bookingMessage = null;
             if (matchingBooking == null && existingSession == null && !string.IsNullOrWhiteSpace(detectedPlate) &&
@@ -129,14 +142,23 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 bookingMessage = string.IsNullOrWhiteSpace(reason) ? null : reason;
             }
 
+            var isSlotAvailableForVehicle = matchingBooking != null || (slotAvailability?.IsAvailable == true);
+            string? lotFullMessage = null;
+            if (!isSlotAvailableForVehicle && existingSession == null)
+            {
+                lotFullMessage = "Bãi đỗ xe đã đầy, không còn chỗ trống cho khách vãng lai.";
+            }
+
             var barrierDecision = EntryBarrierDecision.Evaluate(
                 visionResult.ConfidencePercent,
                 matchingBooking != null,
-                existingSession != null);
+                existingSession != null,
+                isSlotAvailableForVehicle);
 
             bool? barrierOpened = null;
             string? barrierMessage = null;
             string? barrierTrigger = null;
+            ParkingSession? createdSession = null;
 
             if (barrierDecision.ShouldOpen)
             {
@@ -151,7 +173,117 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 barrierMessage = barrierResult.Message;
                 barrierTrigger = barrierDecision.Reason.ToString();
 
+                // US-5.5: Automatically create a parking session for walk-in / guest vehicles (Khách vãng lai)
                 if (barrierResult.Opened &&
+                    matchingBooking == null &&
+                    existingSession == null &&
+                    _unitOfWork != null &&
+                    targetLotId != Guid.Empty &&
+                    !string.IsNullOrWhiteSpace(assignedSlot))
+                {
+                    var sessionId = Guid.NewGuid();
+                    var occupyResult = await _parkingLotGateway.OccupySlotAsync(
+                        targetLotId,
+                        assignedSlot,
+                        detectedPlate,
+                        sessionId,
+                        cancellationToken);
+
+                    if (occupyResult.Success)
+                    {
+                        try
+                        {
+                            var fullContentType = SessionImageFormat.Detect(request.ImageBytes)
+                                ?? (string.IsNullOrWhiteSpace(request.ContentType) ? "image/jpeg" : request.ContentType);
+                            var entryFullPath = string.Empty;
+                            if (request.ImageBytes is { Length: > 0 })
+                            {
+                                entryFullPath = await _imageStorage.UploadAsync(
+                                    sessionId,
+                                    "entry-full",
+                                    request.ImageBytes,
+                                    fullContentType,
+                                    cancellationToken);
+                            }
+
+                            string? entryPlatePath = null;
+                            var croppedBytes = SessionImageFormat.TryDecodeDataUrl(visionResult.CroppedImageBase64DataUrl, out var croppedMime);
+                            if (croppedBytes is { Length: > 0 })
+                            {
+                                var detectedCroppedType = SessionImageFormat.Detect(croppedBytes) ?? croppedMime;
+                                entryPlatePath = await _imageStorage.UploadAsync(
+                                    sessionId,
+                                    "entry-plate",
+                                    croppedBytes,
+                                    detectedCroppedType,
+                                    cancellationToken);
+                            }
+                            else
+                            {
+                                entryPlatePath = entryFullPath;
+                            }
+
+                            RegisteredVehicleInfo? registeredVehicle = null;
+                            if (_vehicleGateway != null)
+                            {
+                                registeredVehicle = await _vehicleGateway.GetVehicleByPlateAsync(detectedPlate, cancellationToken);
+                            }
+
+                            var session = ParkingSession.CreateCheckIn(
+                                id: sessionId,
+                                parkingLotId: targetLotId,
+                                slotId: occupyResult.SlotId,
+                                slotCode: occupyResult.SlotCode,
+                                entryLicensePlate: detectedPlate,
+                                entryFullImagePath: entryFullPath,
+                                entryCroppedPlatePath: entryPlatePath,
+                                entryConfidence: visionResult.ConfidencePercent,
+                                entryAutoAccepted: true,
+                                pricing: occupyResult.Pricing,
+                                vehicleType: "Car",
+                                bodyType: visionResult.BodyType,
+                                registeredVehicleId: registeredVehicle?.VehicleId,
+                                ownerUserId: registeredVehicle?.OwnerUserId,
+                                checkInStaffId: request.StaffUserId,
+                                checkInStaffName: request.StaffUserId.HasValue ? "Staff" : "Tự động (Auto LPR)",
+                                entryTimeUtc: nowUtc,
+                                reservationId: null);
+
+                            await _sessionRepository.AddAsync(session, cancellationToken);
+                            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                            createdSession = session;
+                            assignedSlot = session.SlotCode;
+                            barrierMessage = $"Đã mở barrier & tạo phiên đỗ xe vãng lai tự động (Ô {session.SlotCode})";
+
+                            if (request.StaffUserId is { } staffUserId && staffUserId != Guid.Empty && _notifications != null)
+                            {
+                                await _notifications.SendAsync(
+                                    SessionNotifications.GuestSessionAutoCreated(staffUserId, session),
+                                    cancellationToken);
+                            }
+
+                            if (session.OwnerUserId is { } ownerId && _notifications != null)
+                            {
+                                var ownerNotice = SessionNotifications.CheckedIn(session);
+                                if (ownerNotice != null)
+                                {
+                                    await _notifications.SendAsync(ownerNotice, cancellationToken);
+                                }
+                            }
+                        }
+                        catch (Exception)
+                        {
+                            await _parkingLotGateway.ReleaseSlotAsync(
+                                occupyResult.SlotId,
+                                occupyResult.SlotCode,
+                                targetLotId,
+                                sessionId,
+                                CancellationToken.None);
+                        }
+                    }
+                }
+                else if (barrierResult.Opened &&
                     request.StaffUserId is { } staffUserId && staffUserId != Guid.Empty &&
                     _notifications != null)
                 {
@@ -171,9 +303,11 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 ? "needs_review"
                 : existingSession != null
                     ? "needs_review"
-                    : visionResult.AutoAccepted || matchingBooking != null
-                        ? "valid"
-                        : "needs_review";
+                    : !isSlotAvailableForVehicle
+                        ? "needs_review"
+                        : visionResult.AutoAccepted || matchingBooking != null || createdSession != null
+                            ? "valid"
+                            : "needs_review";
 
             var errorMsg = isInOtherLot
                 ? FormatOtherLotMessage(detectedPlate, activeLotName, existingSession!.SlotCode)
@@ -181,12 +315,13 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                     ? $"Xe {detectedPlate} hiện đang ở trong bãi (Ô {existingSession.SlotCode})."
                     : string.IsNullOrWhiteSpace(detectedPlate)
                         ? (visionResult.Message ?? "Không nhận diện được biển số")
-                        : !visionResult.AutoAccepted && matchingBooking == null
-                            ? visionResult.Message
-                            : null;
+                        : lotFullMessage
+                            ?? (!visionResult.AutoAccepted && matchingBooking == null
+                                ? visionResult.Message
+                                : null);
 
             return new RecognitionResponseDto(
-                SessionId: isInOtherLot ? null : existingSession?.Id,
+                SessionId: isInOtherLot ? null : (createdSession?.Id ?? existingSession?.Id),
                 LicensePlate: detectedPlate,
                 EntryLicensePlate: null,
                 Confidence: Math.Round(visionResult.ConfidencePercent, 1),
@@ -195,7 +330,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 EntryCroppedPlateUrl: null,
                 CheckInDate: nowDateStr,
                 CheckInTime: nowTimeStr,
-                AssignedSlot: isInOtherLot ? string.Empty : (existingSession?.SlotCode ?? suggestedSlot),
+                AssignedSlot: isInOtherLot ? string.Empty : (createdSession?.SlotCode ?? existingSession?.SlotCode ?? suggestedSlot),
                 CheckOutDate: null,
                 CheckOutTime: null,
                 TotalDuration: null,

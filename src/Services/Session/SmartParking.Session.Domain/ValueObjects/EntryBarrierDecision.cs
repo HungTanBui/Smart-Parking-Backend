@@ -32,18 +32,25 @@ public sealed record EntryBarrierDecision(bool ShouldOpen, BarrierTriggerReason 
 
     /// <summary>
     /// Evaluates whether the entry barrier should open automatically for a scanned vehicle.
-    /// Opens when the vehicle has no active session and either confidence &gt; 90% or an active booking matches.
+    /// Opens when the vehicle has no active session and either confidence &gt; 90% (with slot available) or an active booking matches.
     /// </summary>
     /// <param name="confidencePercent">Plate recognition confidence percentage (0-100).</param>
     /// <param name="hasMatchingBooking">True if the plate matches an active confirmed booking in the lot.</param>
     /// <param name="hasActiveSession">True if the vehicle already has an active parking session.</param>
+    /// <param name="isSlotAvailable">True if a free slot is available in the lot for walk-ins (US-5.5).</param>
     /// <returns>An <see cref="EntryBarrierDecision"/> describing whether to open and why.</returns>
     public static EntryBarrierDecision Evaluate(
         double confidencePercent,
         bool hasMatchingBooking,
-        bool hasActiveSession)
+        bool hasActiveSession,
+        bool isSlotAvailable = true)
     {
         if (hasActiveSession)
+        {
+            return new EntryBarrierDecision(false, BarrierTriggerReason.None);
+        }
+
+        if (!hasMatchingBooking && !isSlotAvailable)
         {
             return new EntryBarrierDecision(false, BarrierTriggerReason.None);
         }
