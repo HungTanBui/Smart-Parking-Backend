@@ -33,6 +33,7 @@ public static class ErrorCodes
     public const string CODE_PAYMENT_NOT_COMPLETED = "PAYMENT_NOT_COMPLETED";
     public const string CODE_PAYMENT_AMOUNT_MISMATCH = "PAYMENT_AMOUNT_MISMATCH";
     public const string CODE_RESERVATION_EXPIRED_PAID = "RESERVATION_EXPIRED_PAID";
+    public const string CODE_POLICY_NOT_ACCEPTED = "POLICY_NOT_ACCEPTED";
 
     // ==========================================
     // 2. USER-FACING MESSAGES
@@ -63,4 +64,5 @@ public static class ErrorCodes
     public const string MSG_PAYMENT_NOT_COMPLETED = "Chưa nhận được thanh toán cho lượt đặt chỗ này. Nếu bạn vừa trả tiền, vui lòng thử lại sau ít giây.";
     public const string MSG_PAYMENT_AMOUNT_MISMATCH = "Số tiền đã thanh toán không khớp với tiền đặt chỗ. Vui lòng liên hệ hỗ trợ.";
     public const string MSG_RESERVATION_EXPIRED_PAID = "Lượt giữ chỗ đã hết hạn trước khi nhận được tiền. Chúng tôi sẽ hoàn tiền cho bạn; vui lòng liên hệ hỗ trợ nếu cần.";
+    public const string MSG_POLICY_NOT_ACCEPTED = "Vui lòng đọc và đồng ý chính sách bãi đỗ trước khi đặt chỗ.";
 }

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using SmartParking.Session.Domain.Entities;
+using SmartParking.Session.Application.Common.Interfaces;
 
 namespace SmartParking.Session.Application.DTOs;
 
@@ -70,7 +71,27 @@ public sealed record RecognitionResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActiveLotName = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsParkedInOtherLot = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsParkedInOtherLot = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EntryBookingDto? Booking = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingMessage = null);
+
+/// <summary>
+/// The booking or monthly pass a vehicle enters with (US-5.1), shown to the gate staff.
+/// </summary>
+/// <param name="ReservationCode">Code shown to the customer.</param>
+/// <param name="BookingType">"Hourly" or "Monthly".</param>
+/// <param name="ReservedSlot">Booked slot code; the suggested slot of the check-in.</param>
+/// <param name="ValidUntilUtc">End of the booking or pass (UTC).</param>
+public sealed record EntryBookingDto(string ReservationCode, string BookingType, string? ReservedSlot, DateTime? ValidUntilUtc)
+{
+    /// <summary>
+    /// Maps the booking found for the plate.
+    /// </summary>
+    /// <param name="booking">The booking.</param>
+    /// <returns>The DTO.</returns>
+    public static EntryBookingDto From(PrepaidBookingInfo booking) =>
+        new(booking.ReservationCode, booking.IsMonthly ? "Monthly" : "Hourly", booking.SlotCode, booking.EndTimeUtc);
+}
 
 /// <summary>
 /// Data transfer object representing a parking session.

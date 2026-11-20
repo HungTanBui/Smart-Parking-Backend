@@ -164,6 +164,34 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
     }
 
     /// <summary>
+    /// Says why a plate has no booking to enter a lot with now (another lot, too early, used, ended, not paid), so
+    /// the gate staff can tell the driver. Empty reason when the plate has no booking near now.
+    /// </summary>
+    /// <param name="request">Plate, lot and optional arrival time.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>The reason and its Vietnamese message.</returns>
+    public override async Task<ExplainNoBookingResponse> ExplainNoBookingForEntry(
+        CheckActiveBookingRequest request,
+        ServerCallContext context)
+    {
+        if (string.IsNullOrWhiteSpace(request.PlateNumber) || !Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            return new ExplainNoBookingResponse();
+        }
+
+        DateTime? atUtc = DateTime.TryParse(
+            request.AtUtc,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var parsedAt)
+            ? parsedAt
+            : null;
+
+        var reason = await _sender.Send(new ExplainNoBookingForEntryQuery(request.PlateNumber, lotId, atUtc), context.CancellationToken);
+        return new ExplainNoBookingResponse { Reason = reason.Reason, Message = reason.Message };
+    }
+
+    /// <summary>
     /// Checks whether a vehicle plate currently has an active (unexpired Pending or Confirmed) reservation.
     /// </summary>
     public override async Task<HasActiveBookingByPlateResponse> HasActiveBookingByPlate(

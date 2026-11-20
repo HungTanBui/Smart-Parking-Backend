@@ -58,7 +58,9 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     /// <summary>
     /// Completes the session, releases the slot, then notifies the registered owner.
     /// The fee is computed by the server unless a Manager/Admin overrides it with a reason, and a plate mismatch
-    /// is refused unless the operator confirms it; both cases are written to the warning log for audit.
+    /// is refused unless the operator confirms it; both cases are written to the warning log for audit. A prepaid booking
+    /// is deducted and then completed; a monthly pass makes the stay free while in force, charges only the time after it
+    /// ends, and is never completed (US-5.1).
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -158,7 +160,13 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 prepaid = null;
             }
 
-            if (prepaid is { PrepaidAmountVnd: > 0 })
+            if (prepaid is { IsMonthly: true })
+            {
+                // US-5.1: a monthly pass makes the stay free while in force; only the time after it ends is charged.
+                overrideFeeVnd = MonthlyPassFee.Owed(session.EntryTimeUtc, exitTimeUtc, prepaid, session.GetPricingSnapshot());
+                notes = MonthlyPassFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
+            }
+            else if (prepaid is { PrepaidAmountVnd: > 0 })
             {
                 overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc);
                 notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
@@ -179,7 +187,14 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         await _sessionRepository.UpdateAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        if (prepaid is { PrepaidAmountVnd: > 0 })
+        if (prepaid is { IsMonthly: true })
+        {
+            // The pass keeps covering stays until it ends, so it is never completed at check-out.
+            _logger.LogInformation(
+                "Check-out covered by a monthly pass. SessionId={SessionId} ReservationId={ReservationId} ComputedFeeVnd={ComputedFee} FinalFeeVnd={FinalFee}",
+                session.Id, prepaid.ReservationId, computedFeeVnd, session.TotalFeeVnd);
+        }
+        else if (prepaid is { PrepaidAmountVnd: > 0 })
         {
             _logger.LogInformation(
                 "Check-out deducted a prepaid booking. SessionId={SessionId} ReservationId={ReservationId} ComputedFeeVnd={ComputedFee} PrepaidVnd={Prepaid} FinalFeeVnd={FinalFee}",

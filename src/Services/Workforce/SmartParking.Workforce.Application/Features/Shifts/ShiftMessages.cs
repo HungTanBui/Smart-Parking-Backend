@@ -13,6 +13,8 @@ public static class ShiftMessages
     public const string ShiftInactiveCode = "SHIFT_INACTIVE";
     public const string ShiftAssignmentNotFoundCode = "SHIFT_ASSIGNMENT_NOT_FOUND";
     public const string ShiftOverlapCode = "SHIFT_OVERLAP";
+    public const string ShiftRestTooShortCode = "SHIFT_REST_TOO_SHORT";
+    public const string ShiftWeekTooLongCode = "SHIFT_WEEK_TOO_LONG";
     public const string ShiftAssignmentStartedCode = "SHIFT_ASSIGNMENT_STARTED";
     public const string ShiftDateInPastCode = "SHIFT_DATE_IN_PAST";
     public const string StaffNotOnLotCode = "STAFF_NOT_ON_LOT";

@@ -278,6 +278,7 @@ services:
       - MessageBroker__Host=rabbitmq
       - MessageBroker__Username=${RABBITMQ_USER:-smartparking}
       - MessageBroker__Password=${RABBITMQ_PASSWORD:-smartparking_dev}
+      - Booking__RequirePolicyConsent=${BOOKING_REQUIRE_POLICY_CONSENT:-true}
     depends_on:
       - sqlserver
       - redis

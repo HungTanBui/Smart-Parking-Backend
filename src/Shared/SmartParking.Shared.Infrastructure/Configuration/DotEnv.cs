@@ -272,6 +272,11 @@ public static class DotEnv
                     if (!string.IsNullOrWhiteSpace(val))
                         Environment.SetEnvironmentVariable("GrpcServices__BookingUrl", val);
                     break;
+                case "BOOKING_REQUIRE_POLICY_CONSENT":
+                    // Booking refuses a reservation until the lot's parking policy is accepted; empty keeps appsettings (true)
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("Booking__RequirePolicyConsent", val);
+                    break;
                 case "WORKFORCE_DB_CONNECTION_STRING":
                     // Workforce (shifts, attendance, payroll); empty keeps the appsettings.json connection string
                     if (!string.IsNullOrWhiteSpace(val))

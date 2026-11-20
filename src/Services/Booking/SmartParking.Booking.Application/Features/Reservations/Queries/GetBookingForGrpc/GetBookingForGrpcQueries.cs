@@ -20,6 +20,16 @@ public sealed record BookingForGrpcDto(
     DateTime? CancelledAt = null,
     int? CancellationRefundPercent = null);
 
+/// <summary>The booking a plate can enter a lot with now.</summary>
+/// <param name="ReservationId">Booking id.</param>
+/// <param name="SlotId">Booked slot.</param>
+/// <param name="SlotCode">Booked slot code.</param>
+/// <param name="UserId">Customer.</param>
+/// <param name="StartTime">Start (UTC).</param>
+/// <param name="EndTime">End (UTC); for a monthly pass, the day it stops covering stays.</param>
+/// <param name="TotalAmount">Amount prepaid (VND).</param>
+/// <param name="ReservationCode">Code shown to the customer.</param>
+/// <param name="BookingType">"Hourly" or "Monthly".</param>
 public sealed record ActiveBookingForCheckInDto(
     Guid ReservationId,
     Guid SlotId,

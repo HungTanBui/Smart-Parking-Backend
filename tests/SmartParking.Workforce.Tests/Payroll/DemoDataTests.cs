@@ -61,13 +61,15 @@ public class DemoDataTests : WorkforceApiTestBase
         var periods = await SeedAllAsync();
         var again = await SeedAllAsync();
 
-        periods.Should().Be(6); // 2 lots + the managers, for 2 months
+        periods.Should().Be(4); // 2 lots, for 2 months, each run by its own manager
         again.Should().Be(0);
         var lotIds = new[] { underground.Id, outdoor.Id };
         var stored = await Factory.WithDbAsync(db => db.PayrollPeriods.Include(p => p.Payslips)
-            .Where(p => p.ParkingLotId == null || lotIds.Contains(p.ParkingLotId!.Value)).ToListAsync());
-        stored.Count(p => p.Status == PayrollPeriodStatus.Paid).Should().BeGreaterThanOrEqualTo(3);
-        stored.Count(p => p.Status == PayrollPeriodStatus.Draft && p.ParkingLotId != null).Should().Be(2);
+            .Where(p => lotIds.Contains(p.ParkingLotId)).ToListAsync());
+        stored.Count(p => p.Status == PayrollPeriodStatus.Paid).Should().Be(2);
+        stored.Count(p => p.Status == PayrollPeriodStatus.Draft).Should().Be(2);
+        stored.Where(p => p.Status == PayrollPeriodStatus.Paid)
+            .Should().OnlyContain(p => p.ApprovedBy == (p.ParkingLotId == underground.Id ? DemoAccounts.Manager.UserId : DemoAccounts.OutdoorManager.UserId));
         var contracts = stored.SelectMany(p => p.Payslips).Select(s => s.ContractType).Distinct().ToList();
         contracts.Should().Contain([ContractType.FullTime, ContractType.PartTime, ContractType.Probation, ContractType.Seasonal]);
         stored.SelectMany(p => p.Payslips).Should().OnlyContain(s => s.Net > 0);
@@ -101,8 +103,10 @@ public class DemoDataTests : WorkforceApiTestBase
         // Profiles of several people come back sorted by name
         var lotProfiles = await SendWithTokenAsync<List<NamedView>>(HttpMethod.Get, $"{ManagerBase}/{underground.Id}/payroll/profiles", null, managerToken);
         lotProfiles.Data!.Select(p => p.FullName).Should().BeInAscendingOrder(StringComparer.CurrentCultureIgnoreCase);
-        var managers = await GetAsync<List<NamedView>>("/api/v1/admin/payroll/profiles/managers", NewAdmin());
-        managers.Data!.Select(p => p.FullName).Should().Contain(["Quản lý Demo", "Quản lý Bãi B"]);
+
+        // Managers are not on the payroll any more: no salary profile, no manager pay grade
+        var managerIds = new[] { DemoAccounts.Manager.UserId, DemoAccounts.OutdoorManager.UserId };
+        (await Factory.WithDbAsync(db => db.SalaryProfiles.CountAsync(p => managerIds.Contains(p.StaffUserId)))).Should().Be(0);
     }
 
     private sealed record NamedView(Guid StaffUserId, string? FullName);

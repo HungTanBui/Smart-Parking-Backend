@@ -21,6 +21,8 @@ service ParkingLotGrpc {
   rpc GetSlotsOfLot (GetSlotsOfLotRequest) returns (GetSlotsOfLotResponse);
   rpc HoldSlot (HoldSlotRequest) returns (HoldSlotResponse);
   rpc ReleaseSlotHold (ReleaseSlotHoldRequest) returns (ReleaseSlotHoldResponse);
+  // Parking policy: whether the customer accepted the policy in force at the lot (Booking checks it before a reservation).
+  rpc HasAcceptedLotPolicy (HasAcceptedLotPolicyRequest) returns (HasAcceptedLotPolicyResponse);
 }
 
 message GetParkingLotByIdRequest {
@@ -275,4 +277,15 @@ message ReleaseSlotHoldRequest {
 message ReleaseSlotHoldResponse {
   bool success = 1;
   string message = 2;
+}
+
+message HasAcceptedLotPolicyRequest {
+  string user_id = 1;
+  string lot_id = 2;
+}
+
+message HasAcceptedLotPolicyResponse {
+  // The policy in force is the lot's own published version, otherwise the SPACEIN default.
+  bool accepted = 1;
+  string policy_version_id = 2;
 }

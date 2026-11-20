@@ -48,6 +48,17 @@ public interface IReservationRepository
     Task<Reservation?> GetActiveConfirmedForPlateAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Every booking of a plate, at any lot, that overlaps a time range and was not cancelled or failed, soonest first.
+    /// Lets the gate explain why a plate cannot enter with a booking (another lot, too early, used, ended, not paid).
+    /// </summary>
+    /// <param name="plateNumber">Plate, with or without separators.</param>
+    /// <param name="fromUtc">Start of the range (UTC).</param>
+    /// <param name="toUtc">End of the range (UTC).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The bookings.</returns>
+    Task<IReadOnlyList<Reservation>> GetNearForPlateAsync(string plateNumber, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Kiểm tra biển số xe có đang gắn với lượt đặt chỗ đang có hiệu lực (Pending còn hạn hoặc Confirmed chưa hết giờ) hay không.
     /// </summary>
     Task<bool> HasActiveReservationForPlateAsync(string plateNumber, DateTime nowUtc, CancellationToken cancellationToken = default);

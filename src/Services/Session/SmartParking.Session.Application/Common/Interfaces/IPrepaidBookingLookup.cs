@@ -1,4 +1,6 @@
+using System.Globalization;
 using SmartParking.Session.Domain.Entities;
+using SmartParking.Session.Domain.ValueObjects;
 
 namespace SmartParking.Session.Application.Common.Interfaces;
 
@@ -19,7 +21,11 @@ public sealed record PrepaidBookingInfo(
     string? SlotCode = null,
     string BookingType = "Hourly",
     DateTime? StartTimeUtc = null,
-    DateTime? EndTimeUtc = null);
+    DateTime? EndTimeUtc = null)
+{
+    /// <summary>Whether this booking covers repeated stays as a monthly pass.</summary>
+    public bool IsMonthly => string.Equals(BookingType, "Monthly", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>
 /// Finds the prepaid booking that covers a parking session, so check-out only charges what is still owed.
@@ -44,6 +50,17 @@ public interface IPrepaidBookingLookup
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>A task that completes when the call ends; never throws when Booking is unreachable (the vehicle already left).</returns>
     Task CompleteReservationAsync(Guid reservationId, Guid sessionId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Why <paramref name="plate"/> has no booking to enter <paramref name="parkingLotId"/> with now, for the gate staff
+    /// (another lot, too early, already used, ended, not paid). Asked only after <see cref="FindAsync"/> found nothing.
+    /// </summary>
+    /// <param name="plate">Plate read at the gate.</param>
+    /// <param name="parkingLotId">Lot of the gate.</param>
+    /// <param name="atUtc">Arrival time (UTC).</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The Vietnamese reason, or null when the plate simply has no booking or Booking cannot be reached.</returns>
+    Task<string?> ExplainNoBookingAsync(string plate, Guid parkingLotId, DateTime atUtc, CancellationToken cancellationToken = default);
 }
 
 internal static class PrepaidBookingLookupExtensions
@@ -107,4 +124,45 @@ public static class PrepaidBookingFee
         remainingFeeVnd == 0 && computedFeeVnd > booking.PrepaidAmountVnd
             ? $"Đặt chỗ {booking.ReservationCode} đã thanh toán {booking.PrepaidAmountVnd:N0} ₫ và bao trọn thời gian đỗ."
             : $"Đã trừ {Math.Min(booking.PrepaidAmountVnd, computedFeeVnd):N0} ₫ trả trước (đặt chỗ {booking.ReservationCode}); phí theo thời gian đỗ {computedFeeVnd:N0} ₫.";
+}
+
+/// <summary>Fee and note of a stay covered by a monthly pass (US-5.1).</summary>
+public static class MonthlyPassFee
+{
+    private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
+
+    /// <summary>
+    /// Fee owed for a stay of a pass holder: nothing while the pass is in force, the normal fee for the time after it ends.
+    /// </summary>
+    /// <param name="entryUtc">Entry time (UTC).</param>
+    /// <param name="exitUtc">Exit time (UTC).</param>
+    /// <param name="pass">The monthly pass.</param>
+    /// <param name="pricing">The session's pricing.</param>
+    /// <returns>The amount to collect (VND).</returns>
+    public static long Owed(DateTime entryUtc, DateTime exitUtc, PrepaidBookingInfo pass, SessionPricingSnapshot pricing)
+    {
+        if (pass.EndTimeUtc is not { } until || exitUtc <= until)
+        {
+            return 0;
+        }
+
+        return SessionFeeCalculator.Calculate(until > entryUtc ? until : entryUtc, exitUtc, pricing).FeeVnd;
+    }
+
+    /// <summary>
+    /// Note stored on the session so staff and receipts show the stay was covered by the pass.
+    /// </summary>
+    /// <param name="pass">The monthly pass.</param>
+    /// <param name="computedFeeVnd">Hourly fee of the whole stay.</param>
+    /// <param name="owedVnd">Fee collected.</param>
+    /// <returns>Vietnamese note shown on the session.</returns>
+    public static string Note(PrepaidBookingInfo pass, long computedFeeVnd, long owedVnd)
+    {
+        var until = pass.EndTimeUtc is { } u
+            ? DateTime.SpecifyKind(u, DateTimeKind.Utc).Add(VietnamOffset).ToString("HH:mm dd/MM/yyyy", CultureInfo.InvariantCulture)
+            : null;
+        return owedVnd > 0
+            ? $"Vé tháng {pass.ReservationCode} hết hạn lúc {until}: thu {owedVnd:N0} ₫ cho phần gửi sau khi hết hạn (phí theo giờ cả lượt {computedFeeVnd:N0} ₫)."
+            : $"Vé tháng {pass.ReservationCode}{(until != null ? $" (hạn đến {until})" : string.Empty)}: miễn phí lượt gửi này (phí theo giờ {computedFeeVnd:N0} ₫).";
+    }
 }

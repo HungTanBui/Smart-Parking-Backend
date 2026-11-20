@@ -48,8 +48,10 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     }
 
     /// <summary>
-    /// Handles the recognition command for check-in or check-out vehicle plate detection,
-    /// attaching booking link details and entry barrier auto-open results when applicable.
+    /// Handles the recognition command for check-in or check-out vehicle plate detection. At check-in the plate is
+    /// matched with the lot's bookings and monthly passes (US-5.1): a match suggests the booked slot and is returned
+    /// with its type and end; otherwise the staff gets the reason the plate cannot use a booking, if it has one.
+    /// At check-out, returns the estimated fee after applying any matched booking or pass.
     /// </summary>
     /// <param name="request">The recognize vehicle command request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -117,6 +119,14 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 suggestedSlot = slotAvailability.IsAvailable && !string.IsNullOrWhiteSpace(slotAvailability.SlotCode)
                     ? slotAvailability.SlotCode
                     : string.Empty;
+            }
+
+            string? bookingMessage = null;
+            if (matchingBooking == null && existingSession == null && !string.IsNullOrWhiteSpace(detectedPlate) &&
+                request.ParkingLotId is { } explainLotId && explainLotId != Guid.Empty && _prepaidBookings != null)
+            {
+                var reason = await _prepaidBookings.ExplainNoBookingAsync(detectedPlate, explainLotId, nowUtc, cancellationToken);
+                bookingMessage = string.IsNullOrWhiteSpace(reason) ? null : reason;
             }
 
             var barrierDecision = EntryBarrierDecision.Evaluate(
@@ -202,7 +212,9 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 ReservationId: matchingBooking?.ReservationId,
                 TicketType: SessionTicketTypes.From(matchingBooking?.ReservationId, matchingBooking?.BookingType),
                 ActiveLotName: activeLotName,
-                IsParkedInOtherLot: isInOtherLot ? true : null);
+                IsParkedInOtherLot: isInOtherLot ? true : null,
+                Booking: matchingBooking != null ? EntryBookingDto.From(matchingBooking) : null,
+                BookingMessage: bookingMessage);
         }
 
         // Mode = Check-out: Chỉ lấy phiên gửi xe đang hoạt động nếu THẬT SỰ TỒN TẠI khớp với biển số quét được
@@ -215,7 +227,9 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
             var (entryDateStr, entryTimeStr) = ParkingSessionDto.FormatVietnamDateTime(activeSession.EntryTimeUtc);
             var (_, estimatedFeeVnd, formattedDuration) = activeSession.EstimateFeeAt(nowUtc);
             var prepaid = await _prepaidBookings.FindMatchingAsync(activeSession, cancellationToken);
-            estimatedFeeVnd = PrepaidBookingFee.Remaining(estimatedFeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc);
+            estimatedFeeVnd = prepaid is { IsMonthly: true }
+                ? MonthlyPassFee.Owed(activeSession.EntryTimeUtc, nowUtc, prepaid, activeSession.GetPricingSnapshot())
+                : PrepaidBookingFee.Remaining(estimatedFeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc);
             var reservationId = activeSession.ReservationId ?? prepaid?.ReservationId;
 
             // Đọc ảnh xe vào & biển số vào đã lưu trong kho lưu trữ để trả về trực tiếp dưới dạng Data URL

@@ -241,7 +241,8 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
     }
 
     /// <summary>
-    /// Finds the active booking of the plate unless another session already holds it.
+    /// Finds the active booking of the plate unless another session already used it. A monthly pass is not linked:
+    /// it covers every stay while in force and check-out finds it by plate.
     /// </summary>
     /// <param name="plate">Formatted entry plate.</param>
     /// <param name="parkingLotId">Lot of the check-in.</param>
@@ -258,6 +259,16 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
         var booking = await _prepaidBookings.FindAsync(plate, parkingLotId, DateTime.UtcNow, cancellationToken);
         if (booking == null)
         {
+            return null;
+        }
+
+        if (booking.IsMonthly)
+        {
+            // A monthly pass covers every stay until it ends, so stays are not linked to it (one booking opens one
+            // linked session); check-out finds the pass by plate and entry time. Its slot stays held for the month.
+            _logger.LogInformation(
+                "Monthly pass holder checked in; stay not linked to the pass. ReservationId={ReservationId} SessionId={SessionId}",
+                booking.ReservationId, sessionId);
             return null;
         }
 

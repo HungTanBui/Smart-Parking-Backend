@@ -25,7 +25,7 @@ public static class PayrollDefaults
     ];
 
     /// <summary>
-    /// A sample company pay scale (labour code art. 93): staff 3 levels, shift lead 2, manager 3 (region I salaries).
+    /// A sample pay scale for lot staff (labour code art. 93): staff 3 levels, shift lead 2 (region I salaries).
     /// </summary>
     /// <returns>The grades.</returns>
     public static IReadOnlyList<PayGrade> Grades() =>
@@ -34,21 +34,20 @@ public static class PayrollDefaults
         PayGrade.Create("STAFF-2", "Nhân viên bãi bậc 2", PayGradeCategory.Staff, 2, 6_800_000m, 0),
         PayGrade.Create("STAFF-3", "Nhân viên bãi bậc 3", PayGradeCategory.Staff, 3, 7_600_000m, 0),
         PayGrade.Create("LEAD-1", "Trưởng ca bậc 1", PayGradeCategory.ShiftLead, 1, 9_000_000m, 1_000_000m),
-        PayGrade.Create("LEAD-2", "Trưởng ca bậc 2", PayGradeCategory.ShiftLead, 2, 10_000_000m, 1_000_000m),
-        PayGrade.Create("MGR-1", "Quản lý bãi bậc 1", PayGradeCategory.Manager, 1, 15_000_000m, 3_000_000m),
-        PayGrade.Create("MGR-2", "Quản lý bãi bậc 2", PayGradeCategory.Manager, 2, 18_000_000m, 3_000_000m),
-        PayGrade.Create("MGR-3", "Quản lý bãi bậc 3", PayGradeCategory.Manager, 3, 22_000_000m, 3_000_000m)
+        PayGrade.Create("LEAD-2", "Trưởng ca bậc 2", PayGradeCategory.ShiftLead, 2, 10_000_000m, 1_000_000m)
     ];
 
     /// <summary>
     /// The 11 paid public holidays of labour code art. 112 for 2026 and 2027, with the make-up day of a holiday on a
-    /// Sunday. Lunar dates: Tết Bính Ngọ 17/02/2026, Đinh Mùi 06/02/2027; Giỗ Tổ 26/04/2026 and 16/04/2027. The
-    /// Tết days and the extra National Day are the usual choice; check them against the government's yearly notice.
+    /// Sunday. The four days on a fixed solar date (1/1, 30/4, 1/5, 2/9) repeat every year from 2026; the others move
+    /// each year and are listed per year. Lunar dates: Tết Bính Ngọ 17/02/2026, Đinh Mùi 06/02/2027; Giỗ Tổ 26/04/2026
+    /// and 16/04/2027. The Tết days and the extra National Day are the usual choice; check them against the
+    /// government's yearly notice.
     /// </summary>
     /// <returns>The holidays.</returns>
     public static IReadOnlyList<PublicHoliday> Holidays() =>
     [
-        PublicHoliday.Create(new DateOnly(2026, 1, 1), "Tết Dương lịch"),
+        PublicHoliday.Create(new DateOnly(2026, 1, 1), "Tết Dương lịch", repeatsYearly: true),
         PublicHoliday.Create(new DateOnly(2026, 2, 16), "Tết Nguyên đán (29 Tết)"),
         PublicHoliday.Create(new DateOnly(2026, 2, 17), "Tết Nguyên đán (Mùng 1)"),
         PublicHoliday.Create(new DateOnly(2026, 2, 18), "Tết Nguyên đán (Mùng 2)"),
@@ -56,20 +55,16 @@ public static class PayrollDefaults
         PublicHoliday.Create(new DateOnly(2026, 2, 20), "Tết Nguyên đán (Mùng 4)"),
         PublicHoliday.Create(new DateOnly(2026, 4, 26), "Giỗ Tổ Hùng Vương"),
         PublicHoliday.Create(new DateOnly(2026, 4, 27), "Nghỉ bù Giỗ Tổ Hùng Vương"),
-        PublicHoliday.Create(new DateOnly(2026, 4, 30), "Ngày Chiến thắng"),
-        PublicHoliday.Create(new DateOnly(2026, 5, 1), "Quốc tế Lao động"),
+        PublicHoliday.Create(new DateOnly(2026, 4, 30), "Ngày Chiến thắng", repeatsYearly: true),
+        PublicHoliday.Create(new DateOnly(2026, 5, 1), "Quốc tế Lao động", repeatsYearly: true),
         PublicHoliday.Create(new DateOnly(2026, 9, 1), "Quốc khánh (ngày liền kề)"),
-        PublicHoliday.Create(new DateOnly(2026, 9, 2), "Quốc khánh"),
-        PublicHoliday.Create(new DateOnly(2027, 1, 1), "Tết Dương lịch"),
+        PublicHoliday.Create(new DateOnly(2026, 9, 2), "Quốc khánh", repeatsYearly: true),
         PublicHoliday.Create(new DateOnly(2027, 2, 5), "Tết Nguyên đán (30 Tết)"),
         PublicHoliday.Create(new DateOnly(2027, 2, 6), "Tết Nguyên đán (Mùng 1)"),
         PublicHoliday.Create(new DateOnly(2027, 2, 7), "Tết Nguyên đán (Mùng 2)"),
         PublicHoliday.Create(new DateOnly(2027, 2, 8), "Tết Nguyên đán (Mùng 3)"),
         PublicHoliday.Create(new DateOnly(2027, 2, 9), "Tết Nguyên đán (Mùng 4)"),
         PublicHoliday.Create(new DateOnly(2027, 4, 16), "Giỗ Tổ Hùng Vương"),
-        PublicHoliday.Create(new DateOnly(2027, 4, 30), "Ngày Chiến thắng"),
-        PublicHoliday.Create(new DateOnly(2027, 5, 1), "Quốc tế Lao động"),
-        PublicHoliday.Create(new DateOnly(2027, 9, 2), "Quốc khánh"),
         PublicHoliday.Create(new DateOnly(2027, 9, 3), "Quốc khánh (ngày liền kề)")
     ];
 

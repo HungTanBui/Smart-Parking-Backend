@@ -85,6 +85,35 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
             : null;
 
     /// <inheritdoc/>
+    public async Task<string?> ExplainNoBookingAsync(string plate, Guid parkingLotId, DateTime atUtc, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(plate) || parkingLotId == Guid.Empty)
+        {
+            return null;
+        }
+
+        try
+        {
+            var response = await _client.ExplainNoBookingForEntryAsync(
+                new CheckActiveBookingRequest
+                {
+                    PlateNumber = plate,
+                    ParkingLotId = parkingLotId.ToString(),
+                    AtUtc = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc).ToString("o")
+                },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+            return string.IsNullOrWhiteSpace(response.Message) ? null : response.Message;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Only a hint for the staff: the gate goes on as a walk-in.
+            _logger.LogWarning(ex, "BookingGrpc.ExplainNoBookingForEntry failed for Lot={LotId}.", parkingLotId);
+            return null;
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task CompleteReservationAsync(Guid reservationId, Guid sessionId, CancellationToken cancellationToken = default)
     {
         try

@@ -15,6 +15,7 @@ public record CompleteReservationCommand(Guid ReservationId) : IRequest<bool>;
 
 /// <summary>
 /// Handles <see cref="CompleteReservationCommand"/>. Idempotent: completing an already completed reservation is a no-op.
+/// A monthly pass that has not ended is left Confirmed: it covers every stay until its end time (US-5.1).
 /// </summary>
 public class CompleteReservationCommandHandler(
     IReservationRepository reservationRepository,
@@ -36,6 +37,12 @@ public class CompleteReservationCommandHandler(
         if (reservation.Status != ReservationStatus.Confirmed)
         {
             throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_NOT_PENDING, ErrorCodes.CODE_RESERVATION_NOT_PENDING);
+        }
+
+        if (reservation.BookingType == BookingType.Monthly && reservation.EndTime > DateTime.UtcNow)
+        {
+            // Session should not ask for a pass in force; refusing quietly keeps the pass and its slot hold.
+            return true;
         }
 
         reservation.MarkAsCompleted();

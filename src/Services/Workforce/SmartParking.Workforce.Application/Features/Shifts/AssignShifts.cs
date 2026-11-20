@@ -89,11 +89,14 @@ public sealed class AssignShiftsHandler : IRequestHandler<AssignShiftsCommand, I
     }
 
     /// <summary>
-    /// Checks every requested date before adding the batch and saving exactly once.
+    /// Checks every requested date, then the rest between shifts and the weekly hours of the whole batch, before
+    /// adding the batch and saving exactly once.
     /// </summary>
     /// <param name="request">The multi-date assignment command.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The created assignment DTOs.</returns>
+    /// <exception cref="BusinessRuleException">A date is in the past, or the batch leaves under 12 hours of rest or over 48 hours a week.</exception>
+    /// <exception cref="ConflictException">A date overlaps another shift of the person.</exception>
     public async Task<IReadOnlyList<AssignmentDto>> Handle(
         AssignShiftsCommand request,
         CancellationToken cancellationToken)
@@ -160,6 +163,11 @@ public sealed class AssignShiftsHandler : IRequestHandler<AssignShiftsCommand, I
 
             pending.Add(assignment);
         }
+
+        await ScheduleGuard.EnsureAllowedAsync(
+            _assignments,
+            [new ScheduleChange(request.StaffUserId, Who: null, pending, GivingAway: [])],
+            cancellationToken);
 
         await _assignments.AddRangeAsync(pending, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

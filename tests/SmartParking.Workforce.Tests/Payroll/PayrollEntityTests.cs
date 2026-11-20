@@ -64,14 +64,18 @@ public class PayrollEntityTests
     }
 
     [Fact]
-    public void Defaults_HaveTwoRuleSets_EightGrades_AndBothYearsOfHolidays()
+    public void Defaults_HaveTwoRuleSets_FiveStaffGrades_AndBothYearsOfHolidays()
     {
         PayrollDefaults.RuleSets(Now).Select(r => r.EffectiveFrom).Should().Equal(new DateOnly(2026, 1, 1), new DateOnly(2026, 7, 1));
-        PayrollDefaults.Grades().Select(g => g.Code).Should().OnlyHaveUniqueItems().And.HaveCount(8);
+        PayrollDefaults.Grades().Select(g => g.Code).Should().OnlyHaveUniqueItems().And.Equal("STAFF-1", "STAFF-2", "STAFF-3", "LEAD-1", "LEAD-2");
         var holidays = PayrollDefaults.Holidays();
         holidays.Select(h => h.Date).Should().OnlyHaveUniqueItems();
-        holidays.Count(h => h.Date.Year == 2026).Should().Be(12); // 11 days + the Giỗ Tổ make-up day
-        holidays.Count(h => h.Date.Year == 2027).Should().Be(11);
+        int CountIn(int year) => holidays.Sum(h => h.DatesIn(new DateOnly(year, 1, 1), new DateOnly(year, 12, 31)).Count());
+        CountIn(2026).Should().Be(12); // 11 days + the Giỗ Tổ make-up day
+        CountIn(2027).Should().Be(11);
+        holidays.Where(h => h.RepeatsYearly).Select(h => (h.Date.Month, h.Date.Day))
+            .Should().BeEquivalentTo(new[] { (1, 1), (4, 30), (5, 1), (9, 2) }, "only the fixed solar dates repeat");
+        holidays.Where(h => h.RepeatsYearly).Should().OnlyContain(h => h.Date.Year == 2026);
     }
 
     // ---- Grade, profile, lot settings, holiday ----
@@ -323,6 +327,98 @@ public class PayrollEntityTests
         slip.AdjustmentNote.Should().BeNull();
         slip.Lines.Select(l => l.SortOrder).Should().BeInAscendingOrder();
         slip.Adjustments.Should().Be(new PayrollAdjustment(0, 0, 0, null));
-        ((Action)(() => PayrollPeriod.Create(null, 2026, 13, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>();
+        ((Action)(() => PayrollPeriod.Create(Guid.NewGuid(), 2026, 13, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("month");
+        ((Action)(() => PayrollPeriod.Create(Guid.Empty, 2026, 12, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("parkingLotId");
+    }
+
+    // ---- Lot-owned setup ----
+
+    [Fact]
+    public void Grade_BelongsToALotOrTheStartingScale_AndCopiesKeepTheValues()
+    {
+        var lot = Guid.NewGuid();
+        var starting = PayGrade.Create("STAFF-9", "Nhân viên", PayGradeCategory.Staff, 2, 6_500_000, 200_000);
+        starting.Update("STAFF-9", "Nhân viên", PayGradeCategory.Staff, 2, 6_500_000, 200_000, false);
+
+        var copy = starting.CopyFor(lot);
+
+        starting.ParkingLotId.Should().BeNull();
+        copy.ParkingLotId.Should().Be(lot);
+        copy.Id.Should().NotBe(starting.Id);
+        (copy.Code, copy.Title, copy.Category, copy.Level, copy.MonthlySalary, copy.PositionAllowance, copy.IsActive)
+            .Should().Be(("STAFF-9", "Nhân viên", PayGradeCategory.Staff, 2, 6_500_000m, 200_000m, false));
+        ((Action)(() => PayGrade.Create("A", "x", PayGradeCategory.Staff, 1, 1, 0, Guid.Empty))).Should().Throw<ArgumentException>().WithParameterName("parkingLotId");
+        ((Action)(() => starting.CopyFor(Guid.Empty))).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Profile_MovesToTheLotsGrade_WithoutChangingWhoLastEditedIt()
+    {
+        var editor = Guid.NewGuid();
+        var profile = SalaryProfile.Create(Guid.NewGuid(), new SalaryTerms(ContractType.FullTime, Guid.NewGuid(), 0, 0, 0, 0, true, new DateOnly(2025, 1, 1)), editor, Now);
+        var lotGrade = Guid.NewGuid();
+
+        profile.MoveToGrade(lotGrade);
+
+        (profile.PayGradeId, profile.UpdatedBy, profile.UpdatedAt).Should().Be((lotGrade, editor, Now));
+        ((Action)(() => profile.MoveToGrade(Guid.Empty))).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void LotSetting_RecordsWhoChangedIt_AndNeedsATimeWithAPerson()
+    {
+        var manager = Guid.NewGuid();
+        var system = LotPayrollSetting.Create(Guid.NewGuid(), 1, DayOfWeek.Sunday);
+        var set = LotPayrollSetting.Create(Guid.NewGuid(), 2, DayOfWeek.Monday, manager, Now.ToOffset(TimeSpan.FromHours(7)));
+
+        (system.UpdatedBy, system.UpdatedAt).Should().Be(((Guid?)null, (DateTimeOffset?)null));
+        (set.UpdatedBy, set.UpdatedAt!.Value.Offset).Should().Be((manager, TimeSpan.Zero));
+        set.Update(3, DayOfWeek.Sunday);
+        set.UpdatedBy.Should().Be(manager, "a change by the system keeps the last person");
+        ((Action)(() => set.Update(1, DayOfWeek.Sunday, manager))).Should().Throw<ArgumentException>().WithParameterName("at");
+    }
+
+    [Fact]
+    public void Holiday_IsNationalOrALotsOwnDayOff()
+    {
+        var lot = Guid.NewGuid();
+
+        PublicHoliday.Create(new DateOnly(2026, 6, 1), "Ngày bãi").ParkingLotId.Should().BeNull();
+        PublicHoliday.Create(new DateOnly(2026, 6, 1), "Ngày bãi", lot).ParkingLotId.Should().Be(lot);
+        ((Action)(() => PublicHoliday.Create(new DateOnly(2026, 6, 1), "x", Guid.Empty))).Should().Throw<ArgumentException>().WithParameterName("parkingLotId");
+    }
+
+    [Fact]
+    public void YearlyDay_FallsOnTheSameDayEveryYear_FromItsFirstYear()
+    {
+        var yearly = PublicHoliday.Create(new DateOnly(2026, 6, 1), "Thành lập bãi", Guid.NewGuid(), repeatsYearly: true);
+        var once = PublicHoliday.Create(new DateOnly(2026, 6, 1), "Một lần");
+
+        yearly.RepeatsYearly.Should().BeTrue();
+        once.RepeatsYearly.Should().BeFalse();
+        yearly.DatesIn(new DateOnly(2024, 1, 1), new DateOnly(2028, 12, 31))
+            .Should().Equal(new DateOnly(2026, 6, 1), new DateOnly(2027, 6, 1), new DateOnly(2028, 6, 1));
+        yearly.DatesIn(new DateOnly(2030, 6, 2), new DateOnly(2031, 5, 31)).Should().BeEmpty();
+        yearly.DatesIn(new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31)).Should().BeEmpty();
+        once.DatesIn(new DateOnly(2026, 1, 1), new DateOnly(2027, 12, 31)).Should().Equal(new DateOnly(2026, 6, 1));
+        once.DatesIn(new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void YearlyDay_OverlapsTheSameDayInItsYears_AndIsNeverOn29February()
+    {
+        var yearly = PublicHoliday.Create(new DateOnly(2026, 6, 1), "Thành lập bãi", repeatsYearly: true);
+        var once = PublicHoliday.Create(new DateOnly(2028, 6, 1), "Một lần");
+
+        yearly.Overlaps(new DateOnly(2030, 6, 1), false).Should().BeTrue();
+        yearly.Overlaps(new DateOnly(2025, 6, 1), false).Should().BeFalse("the yearly day starts in 2026");
+        yearly.Overlaps(new DateOnly(2020, 6, 1), true).Should().BeTrue("both repeat, they meet from 2026 on");
+        yearly.Overlaps(new DateOnly(2030, 6, 2), true).Should().BeFalse();
+        once.Overlaps(new DateOnly(2027, 6, 1), true).Should().BeTrue("a day repeating from 2027 meets it in 2028");
+        once.Overlaps(new DateOnly(2029, 6, 1), true).Should().BeFalse();
+        once.Overlaps(new DateOnly(2028, 6, 1), false).Should().BeTrue();
+        PublicHoliday.Create(new DateOnly(2028, 2, 29), "Nhuận").RepeatsYearly.Should().BeFalse();
+        ((Action)(() => PublicHoliday.Create(new DateOnly(2028, 2, 29), "Nhuận", repeatsYearly: true)))
+            .Should().Throw<ArgumentException>().WithParameterName("repeatsYearly");
     }
 }
