@@ -21,6 +21,7 @@ public class PaymentCompletionService : IPaymentCompletionService
     private readonly ILogger<PaymentCompletionService> _logger;
     private readonly IPaymentEventPublisher? _eventPublisher;
     private readonly IBookingServiceGateway? _bookingGateway;
+    private readonly ILoyaltyAwardService? _loyaltyAwardService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PaymentCompletionService"/> class.
@@ -32,7 +33,8 @@ public class PaymentCompletionService : IPaymentCompletionService
         ISender sender,
         ILogger<PaymentCompletionService> logger,
         IPaymentEventPublisher? eventPublisher = null,
-        IBookingServiceGateway? bookingGateway = null)
+        IBookingServiceGateway? bookingGateway = null,
+        ILoyaltyAwardService? loyaltyAwardService = null)
     {
         _paymentRepository = paymentRepository;
         _walletRepository = walletRepository;
@@ -41,6 +43,7 @@ public class PaymentCompletionService : IPaymentCompletionService
         _logger = logger;
         _eventPublisher = eventPublisher;
         _bookingGateway = bookingGateway;
+        _loyaltyAwardService = loyaltyAwardService;
     }
 
     /// <inheritdoc />
@@ -72,6 +75,11 @@ public class PaymentCompletionService : IPaymentCompletionService
 
         var refunded = transaction.PaymentType == PaymentType.BookingDeposit
             && await RefundIfBookingNotPayableAsync(transaction, cancellationToken);
+
+        if (_loyaltyAwardService != null && !refunded)
+        {
+            await _loyaltyAwardService.AwardForPaymentAsync(transaction, cancellationToken);
+        }
 
         // A top-up only credits the wallet: Booking confirms reservations from this event, so a top-up
         // carrying a reservation id must never emit it (F1). Publishing before SaveChanges lets the

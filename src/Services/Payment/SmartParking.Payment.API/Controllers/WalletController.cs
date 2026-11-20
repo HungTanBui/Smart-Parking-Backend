@@ -19,6 +19,9 @@ using SmartParking.Payment.Application.Features.Wallet.Commands.TopupWallet;
 using SmartParking.Payment.Application.Features.Wallet.Commands.TransferWallet;
 using SmartParking.Payment.Application.Features.Wallet.Commands.UpdateWalletSettings;
 using SmartParking.Payment.Application.Features.Wallet.Commands.WithdrawWallet;
+using SmartParking.Payment.Application.Features.Wallet.Commands.RedeemLoyaltyPoints;
+using SmartParking.Payment.Application.Features.Wallet.Queries.GetLoyaltyHistory;
+using SmartParking.Payment.Application.Features.Wallet.Queries.GetLoyaltySummary;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletByUserId;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletQr;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletTransactions;
@@ -502,4 +505,79 @@ public class WalletController : ApiControllerBase
         var result = await Sender.Send(command, cancellationToken);
         return Ok(ApiResponse<WalletDto>.Ok(result, PaymentMessages.WalletLockStatusUpdatedSuccess));
     }
+
+    /// <summary>
+    /// Retrieves the authenticated user's loyalty point balance, tier, and earn/redeem policy rates.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Loyalty summary details.</returns>
+    [HttpGet("loyalty")]
+    [ProducesResponseType(typeof(ApiResponse<LoyaltySummaryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetLoyaltySummary(CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue)
+        {
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+        }
+
+        var result = await Sender.Send(new GetLoyaltySummaryQuery(userId.Value), cancellationToken);
+        return Ok(ApiResponse<LoyaltySummaryDto>.Ok(result, "Lấy thông tin điểm thưởng Loyalty thành công."));
+    }
+
+    /// <summary>
+    /// Retrieves paginated loyalty point transaction history for the authenticated user.
+    /// </summary>
+    /// <param name="page">1-based page number.</param>
+    /// <param name="pageSize">Page size (max 50).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Paginated loyalty transactions.</returns>
+    [HttpGet("loyalty/history")]
+    [ProducesResponseType(typeof(ApiResponse<PagedLoyaltyTransactionsDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetLoyaltyHistory(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue)
+        {
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+        }
+
+        var result = await Sender.Send(new GetLoyaltyHistoryQuery(userId.Value, page, pageSize), cancellationToken);
+        return Ok(ApiResponse<PagedLoyaltyTransactionsDto>.Ok(result, "Lấy lịch sử điểm thưởng Loyalty thành công."));
+    }
+
+    /// <summary>
+    /// Redeems loyalty points into the authenticated user's SPACEIN wallet balance (100 points = 10,000 VND).
+    /// </summary>
+    /// <param name="request">Redeem points payload.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Redemption result including added bonus VND and updated balances.</returns>
+    [HttpPost("loyalty/redeem")]
+    [ProducesResponseType(typeof(ApiResponse<RedeemLoyaltyPointsResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> RedeemLoyaltyPoints(
+        [FromBody] RedeemLoyaltyPointsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue)
+        {
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+        }
+
+        var result = await Sender.Send(new RedeemLoyaltyPointsCommand(userId.Value, request.Points), cancellationToken);
+        return Ok(ApiResponse<RedeemLoyaltyPointsResponseDto>.Ok(result, "Quy đổi điểm thưởng thành công."));
+    }
 }
+
+/// <summary>
+/// Request payload for redeeming loyalty points into wallet balance.
+/// </summary>
+/// <param name="Points">Number of points to redeem (minimum 100, multiple of 100).</param>
+public sealed record RedeemLoyaltyPointsRequest(int Points);

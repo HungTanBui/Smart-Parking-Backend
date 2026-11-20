@@ -247,6 +247,59 @@ namespace SmartParking.Payment.Persistence.Migrations
                     b.ToTable("InvoiceAuditLogs", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Payment.Domain.Entities.LoyaltyTransaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("AmountVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("BalanceAfter")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("LifetimeBalanceAfter")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PointsDelta")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReferenceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte>("TransactionType")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WalletId");
+
+                    b.HasIndex("ReferenceId", "TransactionType")
+                        .HasDatabaseName("IX_LoyaltyTransactions_ReferenceId_Type");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("IX_LoyaltyTransactions_UserId_CreatedAt");
+
+                    b.ToTable("LoyaltyTransactions", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Payment.Domain.Entities.PaymentReceipt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -591,11 +644,21 @@ namespace SmartParking.Payment.Persistence.Migrations
                         .HasColumnType("int")
                         .HasDefaultValue(0);
 
+                    b.Property<int>("LifetimeLoyaltyPoints")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<decimal>("LowBalanceAlertThreshold")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)")
                         .HasDefaultValue(50000m);
+
+                    b.Property<int>("LoyaltyPoints")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<decimal>("PinFreePaymentLimit")
                         .ValueGeneratedOnAdd()
@@ -721,6 +784,17 @@ namespace SmartParking.Payment.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("InboxMessageId", "InboxConsumerId")
                         .HasPrincipalKey("MessageId", "ConsumerId");
+                });
+
+            modelBuilder.Entity("SmartParking.Payment.Domain.Entities.LoyaltyTransaction", b =>
+                {
+                    b.HasOne("SmartParking.Payment.Domain.Entities.Wallet", "Wallet")
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Wallet");
                 });
 
             modelBuilder.Entity("SmartParking.Payment.Domain.Entities.PaymentReceipt", b =>
