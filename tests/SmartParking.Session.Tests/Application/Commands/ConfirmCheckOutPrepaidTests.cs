@@ -51,10 +51,16 @@ public class ConfirmCheckOutPrepaidTests
         return session;
     }
 
-    private void ArrangeBooking(ParkingSession session, long prepaidVnd) =>
+    /// <summary>Sets up the prepaid booking returned for the test session.</summary>
+    /// <param name="session">The active parking session.</param>
+    /// <param name="prepaidVnd">The amount paid when booking.</param>
+    /// <param name="startTimeUtc">The start of the paid window, if available.</param>
+    /// <param name="endTimeUtc">The end of the paid window, if available.</param>
+    private void ArrangeBooking(ParkingSession session, long prepaidVnd, DateTime? startTimeUtc = null, DateTime? endTimeUtc = null) =>
         _prepaid
             .Setup(p => p.FindAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PrepaidBookingInfo(Guid.NewGuid(), "RSV-TEST", prepaidVnd));
+            .ReturnsAsync(new PrepaidBookingInfo(Guid.NewGuid(), "RSV-TEST", prepaidVnd,
+                StartTimeUtc: startTimeUtc, EndTimeUtc: endTimeUtc));
 
     private ConfirmCheckOutCommand CheckOut(ParkingSession session, long? fee = null, string? role = "Staff", string? reason = null) =>
         new(
@@ -92,6 +98,20 @@ public class ConfirmCheckOutPrepaidTests
         var result = await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
 
         result.TotalFeeVnd.Should().Be(0);
+    }
+
+    /// <summary>Verifies that the paid window covers an on-time stay even when the gate tariff is higher.</summary>
+    /// <returns>The asynchronous test task.</returns>
+    [Fact]
+    public async Task OnTime_PrepaidWindowCoversStay_WhenGateTariffIsHigher()
+    {
+        var session = ArrangeSession(60);
+        ArrangeBooking(session, 20_000, session.EntryTimeUtc, FixedTimeProvider.DaytimeUtc);
+
+        var result = await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(0);
+        session.Notes.Should().Contain("RSV-TEST");
     }
 
     [Fact]

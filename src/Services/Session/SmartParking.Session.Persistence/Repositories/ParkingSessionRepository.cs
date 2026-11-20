@@ -211,7 +211,8 @@ public class ParkingSessionRepository : IParkingSessionRepository
         var safePageSize = Math.Clamp(pageSize, 1, 100);
 
         var items = await query
-            .OrderByDescending(x => x.EntryTimeUtc)
+            .OrderByDescending(x => x.ExitTimeUtc ?? x.EntryTimeUtc)
+            .ThenByDescending(x => x.Id)
             .Skip((safePageNumber - 1) * safePageSize)
             .Take(safePageSize)
             .ToListAsync(cancellationToken);

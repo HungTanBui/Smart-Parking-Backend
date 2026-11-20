@@ -4,6 +4,7 @@ using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CancelReservation;
 using SmartParking.Booking.Application.Features.Reservations.Queries.LookupReservations;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetStaffReservations;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
@@ -22,6 +23,28 @@ public class LookupAndCancelPaidTests
 
     private LookupReservationsQueryHandler Lookup() => new(_repo.Object, new LotAccess(_parking.Object));
     private LotCaller Staff => new(_staffId, false, false, true);
+
+    /// <summary>Verifies that the roster reads only the requested lot after verifying duty.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Fact]
+    public async Task StaffRoster_RequiresDutyAndUsesLotScopedPagination()
+    {
+        var query = new GetStaffReservationsQuery(_lotId, Staff, 2, 15, "51A");
+        var handler = new GetStaffReservationsQueryHandler(_repo.Object, new LotAccess(_parking.Object));
+        _parking.Setup(p => p.IsStaffOnDutyAsync(_staffId, _lotId, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var denied = () => handler.Handle(query, CancellationToken.None);
+        await denied.Should().ThrowAsync<ForbiddenException>();
+        _repo.VerifyNoOtherCalls();
+
+        _parking.Setup(p => p.IsStaffOnDutyAsync(_staffId, _lotId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var reservation = ReservationFactory.Confirmed(Guid.NewGuid(), DateTime.UtcNow.AddHours(1), DateTime.UtcNow.AddHours(2), lotId: _lotId);
+        _repo.Setup(r => r.GetPagedByLotAsync(_lotId, "51A", 2, 15, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<Reservation> { reservation }, 16));
+        var result = await handler.Handle(query, CancellationToken.None);
+
+        result.Items.Should().ContainSingle(item => item.Id == reservation.Id);
+        result.TotalPages.Should().Be(2);
+    }
 
     [Fact]
     public async Task Lookup_WhenStaffNotOnDutyAtLot_ShouldThrowForbidden()

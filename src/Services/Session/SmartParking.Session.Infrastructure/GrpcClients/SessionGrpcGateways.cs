@@ -242,6 +242,40 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
             return new LotManagerCheckResult(false, SessionMessages.LotOwnershipCheckUnavailable);
         }
     }
+
+    /// <summary>
+    /// Retrieves the display name of a parking lot by its identifier via gRPC.
+    /// </summary>
+    /// <param name="parkingLotId">The parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The parking lot name if found; otherwise null.</returns>
+    public async Task<string?> GetParkingLotNameAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        if (parkingLotId == Guid.Empty)
+        {
+            return null;
+        }
+
+        try
+        {
+            var response = await _client.GetParkingLotByIdAsync(
+                new GetParkingLotByIdRequest { ParkingLotId = parkingLotId.ToString() },
+                cancellationToken: cancellationToken);
+
+            return string.IsNullOrWhiteSpace(response.Name) ? null : response.Name.Trim();
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ParkingLotGrpc.GetParkingLotById failed while resolving lot name for Lot={LotId}.", parkingLotId);
+            return null;
+        }
+    }
 }
 
 public class VehicleGrpcGateway : IVehicleGrpcGateway

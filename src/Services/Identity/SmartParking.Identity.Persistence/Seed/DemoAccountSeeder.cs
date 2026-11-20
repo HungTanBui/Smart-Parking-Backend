@@ -22,13 +22,9 @@ public static class DemoAccountSeeder
     /// <returns>The number of accounts created.</returns>
     public static async Task<int> SeedAsync(IdentityDbContext context, string? sharedPassword, IPasswordHasher passwordHasher)
     {
-        var accounts = new List<(DemoAccount Account, int RoleId)>
-        {
-            (DemoAccounts.Manager, Roles.ManagerId),
-            (DemoAccounts.OutdoorManager, Roles.ManagerId),
-        };
-        accounts.AddRange(DemoAccounts.Staff.Select(s => (s, Roles.StaffId)));
-        accounts.AddRange(DemoAccounts.OutdoorStaff.Select(s => (s, Roles.StaffId)));
+        var accounts = DemoAccounts.Managers.Select(m => (Account: m, RoleId: Roles.ManagerId))
+            .Concat(DemoAccounts.AllStaff.Select(s => (Account: s, RoleId: Roles.StaffId)))
+            .ToList();
 
         var ids = accounts.Select(a => a.Account.UserId).ToList();
         var emails = accounts.Select(a => a.Account.Email).ToList();

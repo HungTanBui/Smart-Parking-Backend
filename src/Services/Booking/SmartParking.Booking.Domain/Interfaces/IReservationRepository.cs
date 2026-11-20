@@ -127,6 +127,16 @@ public interface IReservationRepository
     Task<(IReadOnlyList<Reservation> Items, int TotalCount)> GetPagedByUserAsync(
         Guid userId, ReservationStatus? status, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
+    /// <summary>Finds reservations for a single lot in descending creation order.</summary>
+    /// <param name="lotId">The parking lot to search.</param>
+    /// <param name="search">Optional reservation code, plate, or slot fragment.</param>
+    /// <param name="page">The one-based page number.</param>
+    /// <param name="pageSize">The maximum number of rows to return.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The matching page and the total number of matches.</returns>
+    Task<(IReadOnlyList<Reservation> Items, int TotalCount)> GetPagedByLotAsync(
+        Guid lotId, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Lấy danh sách các lượt đặt chỗ Pending đã quá hạn 15 phút để Background Worker xử lý thu hồi.
     /// </summary>

@@ -121,11 +121,11 @@ public class BookingPersistenceTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
 
-        // 11. GetActiveConfirmedForPlateAsync
+        // 11. GetActiveConfirmedForPlateAsync (including punctuation variations from camera OCR)
         await using (var db = NewContext())
         {
             var repo = new ReservationRepository(db);
-            var confirmed = await repo.GetActiveConfirmedForPlateAsync("51F-12345", lotId, start.AddMinutes(10));
+            var confirmed = await repo.GetActiveConfirmedForPlateAsync("51F-123.45", lotId, start.AddMinutes(10));
             confirmed.Should().NotBeNull();
             confirmed!.Id.Should().Be(r.Id);
 

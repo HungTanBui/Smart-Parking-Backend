@@ -271,12 +271,11 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserPr
     /// <returns>The populated UserProfileResult.</returns>
     private static UserProfileResult MapToResult(User user)
     {
-        var maskedEmail = EmailMasker.Mask(user.Email);
         var roleName = user.Role?.RoleName ?? "User";
 
         return new UserProfileResult(
             user.UserId,
-            maskedEmail,
+            user.Email,
             user.FullName,
             user.PhoneNumber,
             roleName,

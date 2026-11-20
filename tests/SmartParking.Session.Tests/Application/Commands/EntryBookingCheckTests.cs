@@ -39,7 +39,7 @@ public class EntryBookingCheckTests
     /// <param name="slotCode">Its booked slot.</param>
     /// <returns>The pass.</returns>
     private static PrepaidBookingInfo Pass(DateTime validUntilUtc, string? slotCode = "B-07") =>
-        new(Guid.NewGuid(), "RES-PASS", 1_200_000, Guid.NewGuid(), IsMonthly: true, ValidUntilUtc: validUntilUtc, SlotCode: slotCode);
+        new(Guid.NewGuid(), "RES-PASS", 1_200_000, Guid.NewGuid(), SlotCode: slotCode, BookingType: "Monthly", EndTimeUtc: validUntilUtc);
 
     // ---- Fee of a pass holder ----
 
@@ -56,7 +56,7 @@ public class EntryBookingCheckTests
             .Should().Be(SessionFeeCalculator.Calculate(entry.AddHours(2), exit, pricing).FeeVnd).And.BePositive();
         MonthlyPassFee.Owed(entry, exit, Pass(entry.AddHours(-1)), pricing)
             .Should().Be(SessionFeeCalculator.Calculate(entry, exit, pricing).FeeVnd, "a pass that ended before entry covers nothing");
-        MonthlyPassFee.Owed(entry, exit, Pass(exit) with { ValidUntilUtc = null }, pricing).Should().Be(0);
+        MonthlyPassFee.Owed(entry, exit, Pass(exit) with { EndTimeUtc = null }, pricing).Should().Be(0);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public class EntryBookingCheckTests
         MonthlyPassFee.Note(pass, 40_000, 0).Should().StartWith("Vé tháng RES-PASS (hạn đến 10:00 19/12/2026): miễn phí lượt gửi này (phí theo giờ 40");
         MonthlyPassFee.Note(pass, 40_000, 10_000).Should().StartWith("Vé tháng RES-PASS hết hạn lúc 10:00 19/12/2026: thu 10")
             .And.Contain("cho phần gửi sau khi hết hạn");
-        MonthlyPassFee.Note(pass with { ValidUntilUtc = null }, 40_000, 0).Should().StartWith("Vé tháng RES-PASS: miễn phí lượt gửi này");
+        MonthlyPassFee.Note(pass with { EndTimeUtc = null }, 40_000, 0).Should().StartWith("Vé tháng RES-PASS: miễn phí lượt gửi này");
     }
 
     // ---- Entry gate (recognition) ----
@@ -252,7 +252,7 @@ public class EntryBookingCheckTests
 
         pass!.IsMonthly.Should().BeTrue();
         pass.SlotCode.Should().Be("B-07");
-        pass.ValidUntilUtc.Should().Be(new DateTime(2026, 12, 19, 3, 0, 0, DateTimeKind.Utc));
+        pass.EndTimeUtc.Should().Be(new DateTime(2026, 12, 19, 3, 0, 0, DateTimeKind.Utc));
     }
 
     [Fact]

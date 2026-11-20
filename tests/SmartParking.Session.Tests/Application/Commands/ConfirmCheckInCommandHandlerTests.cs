@@ -182,6 +182,41 @@ public class ConfirmCheckInCommandHandlerTests
     }
 
     /// <summary>
+    /// Tests that when the vehicle has an active session in another parking lot, the conflict message names that lot.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenActiveSessionInOtherLot_ShouldThrowConflictWithOtherLotName()
+    {
+        // Arrange
+        var otherLotId = Guid.NewGuid();
+        var currentLotId = Guid.NewGuid();
+        var existing = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), otherLotId, Guid.NewGuid(), "A-05", "51K-882.99", "img.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+
+        _parkingLotGatewayMock
+            .Setup(g => g.GetParkingLotNameAsync(otherLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Bãi xe nhiều tầng A");
+
+        var command = new ConfirmCheckInCommand(
+            LicensePlate: "51K-882.99",
+            AssignedSlot: "G-A02",
+            Confidence: 95.0,
+            AutoAccepted: true,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: currentLotId);
+
+        // Act & Assert
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => _handler.Handle(command, CancellationToken.None));
+        ex.Message.Should().Contain("bãi khác").And.Contain("Bãi xe nhiều tầng A").And.Contain("A-05");
+    }
+
+    /// <summary>
     /// Tests that if slot occupation fails via gRPC, a BadRequestException is thrown.
     /// </summary>
     [Fact]

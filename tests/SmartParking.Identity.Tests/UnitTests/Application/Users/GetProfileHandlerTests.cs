@@ -18,7 +18,7 @@ public class GetProfileHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenUserExists_ShouldReturnMaskedEmailAndProfile()
+    public async Task Handle_WhenUserExists_ShouldReturnUnmaskedEmailAndProfile()
     {
         var user = User.Create("nguyen.van.a@gmail.com", "pass", "Nguyen Van A", "0901234567", Roles.UserId, "https://avatar.png");
         _userRepoMock.Setup(r => r.GetByIdAsync(user.UserId, It.IsAny<CancellationToken>()))
@@ -31,7 +31,7 @@ public class GetProfileHandlerTests
         result.FullName.Should().Be("Nguyen Van A");
         result.PhoneNumber.Should().Be("0901234567");
         result.AvatarUrl.Should().Be("https://avatar.png");
-        result.Email.Should().Contain("***"); // Masked email
+        result.Email.Should().Be("nguyen.van.a@gmail.com");
         result.PasswordLastChanged.Should().Be(user.PasswordLastChanged);
     }
 
