@@ -33,6 +33,10 @@
       {
         "Path": "src\\Services\\Booking\\SmartParking.Booking.API\\SmartParking.Booking.API.csproj",
         "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Workforce\\SmartParking.Workforce.API\\SmartParking.Workforce.API.csproj",
+        "Action": "Start"
       }
     ]
   }

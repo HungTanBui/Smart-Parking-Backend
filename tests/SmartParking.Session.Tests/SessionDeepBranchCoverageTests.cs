@@ -747,7 +747,21 @@ public class SessionDeepBranchCoverageTests
         resultFallback.Success.Should().BeTrue();
         resultFallback.Plate.Should().Be("51K-882.99");
 
-        // 3. Fallback when no plate pattern in bytes
+        // 3. Fallback with simulated low-confidence tag (SIM_CONF:65)
+        var lowConfBytes = Encoding.ASCII.GetBytes("PLATE:51K-882.99 SIM_CONF:65");
+        var resultLowConf = await service.RecognizePlateAsync(lowConfBytes, "image/jpeg");
+        resultLowConf.Success.Should().BeTrue();
+        resultLowConf.Plate.Should().Be("51K-882.99");
+        resultLowConf.AutoAccepted.Should().BeFalse();
+        resultLowConf.ConfidencePercent.Should().Be(65.0);
+
+        // 4. Fallback with unreadable simulator tag (SIM_CONF:0) returns PLATE_NOT_READ
+        var unreadableBytes = Encoding.ASCII.GetBytes("PLATE:51K-882.99 SIM_CONF:0");
+        var resultUnreadable = await service.RecognizePlateAsync(unreadableBytes, "image/jpeg");
+        resultUnreadable.Success.Should().BeFalse();
+        resultUnreadable.ErrorCode.Should().Be("PLATE_NOT_READ");
+
+        // 5. Fallback when no plate pattern in bytes
         var randomBytes = new byte[] { 0, 1, 2, 3, 4, 5 };
         var resultFail = await service.RecognizePlateAsync(randomBytes, "image/png");
         resultFail.Success.Should().BeFalse();

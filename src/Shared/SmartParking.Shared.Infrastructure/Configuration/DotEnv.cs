@@ -215,7 +215,6 @@ public static class DotEnv
                     // true = clock-in/out outside 300 m of the lot goes to manager review (off by default)
                     Environment.SetEnvironmentVariable("Attendance__GeofenceEnabled", val);
                     break;
-
                 case "VNPAY_TMN_CODE":
                     Environment.SetEnvironmentVariable("Vnpay__TmnCode", val);
                     break;
