@@ -168,6 +168,46 @@ public class ReceiptVatSecurityApiTests
         result.Should().BeOfType<OkObjectResult>();
     }
 
+    [Theory]
+    [InlineData("Staff", true, false)]
+    [InlineData("Manager", false, true)]
+    public async Task GetReceipt_ForStaffOrManager_ForwardsRoleFlagsToPaymentAccessCheck(string role, bool expectedStaff, bool expectedManager)
+    {
+        var userId = Guid.NewGuid();
+        var sender = SenderWherePaymentVisible(true);
+        sender.Setup(s => s.Send(It.IsAny<GetReceiptByPaymentIdQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PaymentReceiptDto)null!);
+
+        var result = await Receipts(sender, role, userId).GetReceipt(Guid.NewGuid(), CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>();
+        sender.Verify(s => s.Send(
+            It.Is<GetPaymentByIdQuery>(q =>
+                q.RequesterId == userId &&
+                !q.IsAdmin &&
+                q.IsStaff == expectedStaff &&
+                q.IsManager == expectedManager),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void SwaggerProgramSource_ShouldPassOpenApiDocumentIntoSecuritySchemeReference()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "SmartParkingSystem.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        dir.Should().NotBeNull("solution root must be discoverable from test output directory");
+        var apiProgramPath = Path.Combine(dir!.FullName, "src", "Services", "Payment", "SmartParking.Payment.API", "Program.cs");
+
+        File.Exists(apiProgramPath).Should().BeTrue();
+        var source = File.ReadAllText(apiProgramPath);
+        source.Should().Contain("AddSecurityDefinition(\"Bearer\"");
+        source.Should().Contain("new Microsoft.OpenApi.OpenApiSecuritySchemeReference(\"Bearer\", doc)");
+    }
+
     private static Mock<ISender> SenderWherePaymentVisible(bool visible)
     {
         var sender = new Mock<ISender>();

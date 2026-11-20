@@ -53,9 +53,25 @@ public record WalletTransactionDto(
     string? BankAccountNumber,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? BankAccountHolder,
-    DateTime CreatedAt)
+    DateTime CreatedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? PaymentId = null)
 {
+    /// <summary>
+    /// Maps a <see cref="WalletTransaction"/> domain entity to <see cref="WalletTransactionDto"/>.
+    /// </summary>
+    /// <param name="tx">Wallet transaction entity.</param>
+    /// <returns>Mapped wallet transaction DTO.</returns>
     public static WalletTransactionDto FromEntity(WalletTransaction tx) =>
+        FromEntity(tx, null);
+
+    /// <summary>
+    /// Maps a <see cref="WalletTransaction"/> domain entity with its linked <see cref="PaymentTransaction"/> ID.
+    /// </summary>
+    /// <param name="tx">Wallet transaction entity.</param>
+    /// <param name="paymentId">Resolved PaymentTransaction primary key GUID, if available.</param>
+    /// <returns>Mapped wallet transaction DTO.</returns>
+    public static WalletTransactionDto FromEntity(WalletTransaction tx, Guid? paymentId) =>
         new(
             tx.Id,
             tx.TransactionType.ToString(),
@@ -68,7 +84,8 @@ public record WalletTransactionDto(
             tx.BankName,
             tx.BankAccountNumber,
             tx.BankAccountHolder,
-            tx.CreatedAt);
+            tx.CreatedAt,
+            paymentId);
 }
 
 /// <summary>

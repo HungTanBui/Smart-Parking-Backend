@@ -1,8 +1,10 @@
 using SmartParking.Payment.Application.Common.Services;
+using SmartParking.Payment.Application.Common.Settings;
 using Grpc.Net.Client;
 using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Infrastructure.BackgroundServices;
 using SmartParking.Payment.Infrastructure.Configuration;
@@ -117,6 +119,7 @@ public static class DependencyInjection
                 options.SenderName = envSenderName.Trim();
         });
         services.Configure<VatInvoiceSettings>(configuration.GetSection(VatInvoiceSettings.SectionName));
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<VatInvoiceSettings>>().Value);
 
         services.AddScoped<IVnpayService, VnpayService>();
         services.AddScoped<IPayosService, PayosService>();

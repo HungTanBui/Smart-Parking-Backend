@@ -48,6 +48,19 @@ public abstract class ApiControllerBase : ControllerBase
     }
 
     /// <summary>
+    /// Gets the email address of the authenticated user from JWT claims.
+    /// </summary>
+    protected string? GetUserEmail()
+    {
+        var candidate = User.FindFirstValue(ClaimTypes.Email) ??
+                        User.FindFirstValue("email") ??
+                        User.Identity?.Name;
+        return !string.IsNullOrWhiteSpace(candidate) && candidate.Contains('@')
+            ? candidate.Trim()
+            : null;
+    }
+
+    /// <summary>
     /// Gets the security role of the authenticated user from JWT claims.
     /// </summary>
     protected string? GetUserRole()
@@ -74,14 +87,14 @@ public abstract class ApiControllerBase : ControllerBase
         User.Identity?.IsAuthenticated == true && (User.IsInRole("Manager") || string.Equals(GetUserRole(), "Manager", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Throws 404 unless the caller owns the payment or is an admin (same rule as GET /payments/{id}),
-    /// so receipt and invoice routes cannot be used to probe or read other people's payments.
+    /// Throws 404 unless the caller owns the payment, is an admin, or is an on-duty Staff/Manager
+    /// accessing a counter cash payment at their assigned/managed lot.
     /// </summary>
     /// <param name="paymentId">Payment transaction GUID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     protected async Task EnsureCanViewPaymentAsync(Guid paymentId, CancellationToken cancellationToken)
     {
-        if (await Sender.Send(new GetPaymentByIdQuery(paymentId, GetUserId(), IsAdmin()), cancellationToken) == null)
+        if (await Sender.Send(new GetPaymentByIdQuery(paymentId, GetUserId(), IsAdmin(), IsStaff(), IsManager()), cancellationToken) == null)
         {
             throw new NotFoundException(PaymentMessages.PaymentNotFound);
         }

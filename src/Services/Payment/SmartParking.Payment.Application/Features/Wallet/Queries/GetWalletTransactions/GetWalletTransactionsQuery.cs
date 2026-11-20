@@ -15,21 +15,33 @@ public record GetWalletTransactionsQuery(
     WalletTransactionType? Type = null) : IRequest<PagedWalletTransactionsDto>;
 
 /// <summary>
-/// Xử lý truy vấn danh sách giao dịch ví.
+/// Xử lý truy vấn danh sách giao dịch ví, đồng thời liên kết <c>PaymentId</c> cho biên lai / hóa đơn VAT.
 /// </summary>
 public class GetWalletTransactionsHandler : IRequestHandler<GetWalletTransactionsQuery, PagedWalletTransactionsDto>
 {
     private readonly IWalletRepository _walletRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IPaymentRepository? _paymentRepository;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="GetWalletTransactionsHandler"/>.
+    /// </summary>
     public GetWalletTransactionsHandler(
         IWalletRepository walletRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IPaymentRepository? paymentRepository = null)
     {
         _walletRepository = walletRepository;
         _unitOfWork = unitOfWork;
+        _paymentRepository = paymentRepository;
     }
 
+    /// <summary>
+    /// Queries paginated wallet transactions and maps associated payment transaction IDs.
+    /// </summary>
+    /// <param name="request">Pagination and type filter criteria.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Paged wallet transaction DTOs.</returns>
     public async Task<PagedWalletTransactionsDto> Handle(GetWalletTransactionsQuery request, CancellationToken cancellationToken)
     {
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
@@ -56,9 +68,16 @@ public class GetWalletTransactionsHandler : IRequestHandler<GetWalletTransaction
             request.Type,
             cancellationToken);
 
-        var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+        var paymentIdLookup = await BuildPaymentIdLookupAsync(request.UserId, items, cancellationToken);
+        var dtos = items
+            .Select(tx => WalletTransactionDto.FromEntity(
+                tx,
+                !string.IsNullOrWhiteSpace(tx.ReferenceId) && paymentIdLookup.TryGetValue(tx.ReferenceId, out var pid)
+                    ? pid
+                    : null))
+            .ToList();
 
-        var dtos = items.Select(WalletTransactionDto.FromEntity).ToList();
+        var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
         return new PagedWalletTransactionsDto(
             Items: dtos,
@@ -67,5 +86,44 @@ public class GetWalletTransactionsHandler : IRequestHandler<GetWalletTransaction
             PageSize: pageSize,
             TotalPages: totalPages);
     }
-}
 
+    private async Task<Dictionary<string, Guid>> BuildPaymentIdLookupAsync(
+        Guid userId,
+        IReadOnlyList<Domain.Entities.WalletTransaction> items,
+        CancellationToken cancellationToken)
+    {
+        var lookup = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        if (_paymentRepository == null || items.Count == 0)
+        {
+            return lookup;
+        }
+
+        var references = items
+            .Select(x => x.ReferenceId)
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Select(r => r!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (references.Length == 0)
+        {
+            return lookup;
+        }
+
+        var matchedPayments = await _paymentRepository.GetByUserIdAndReferencesAsync(userId, references, cancellationToken);
+        foreach (var payment in matchedPayments)
+        {
+            if (!string.IsNullOrWhiteSpace(payment.TransactionReference))
+            {
+                lookup.TryAdd(payment.TransactionReference, payment.Id);
+            }
+
+            if (!string.IsNullOrWhiteSpace(payment.OrderReferenceId))
+            {
+                lookup.TryAdd(payment.OrderReferenceId, payment.Id);
+            }
+        }
+
+        return lookup;
+    }
+}

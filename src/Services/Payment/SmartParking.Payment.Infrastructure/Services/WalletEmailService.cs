@@ -70,10 +70,11 @@ public class WalletEmailService : IWalletEmailService
 
             using var client = new SmtpClient();
             client.Timeout = 15000;
-            client.CheckCertificateRevocation = false;
-            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => sslPolicyErrors == System.Net.Security.SslPolicyErrors.None;
+            client.ConfigureTls();
 
-            var secureOption = _mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto;
+            var secureOption = _mailSettings.Port == 465
+                ? SecureSocketOptions.SslOnConnect
+                : (_mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto);
             await client.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
             var cleanEmail = _mailSettings.SenderEmail?.Trim() ?? string.Empty;
             var cleanPassword = _mailSettings.Password?.Replace(" ", "").Trim() ?? string.Empty;
@@ -133,10 +134,11 @@ public class WalletEmailService : IWalletEmailService
 
             using var client = new SmtpClient();
             client.Timeout = 15000;
-            client.CheckCertificateRevocation = false;
-            client.ServerCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => sslPolicyErrors == System.Net.Security.SslPolicyErrors.None;
+            client.ConfigureTls();
 
-            var secureOption = _mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto;
+            var secureOption = _mailSettings.Port == 465
+                ? SecureSocketOptions.SslOnConnect
+                : (_mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto);
             await client.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
             var cleanEmail = _mailSettings.SenderEmail?.Trim() ?? string.Empty;
             var cleanPassword = _mailSettings.Password?.Replace(" ", "").Trim() ?? string.Empty;

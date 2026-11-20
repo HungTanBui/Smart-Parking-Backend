@@ -35,11 +35,17 @@ public class VatInvoiceRepository : IVatInvoiceRepository
             .FirstOrDefaultAsync(v => v.InvoiceNumber == invoiceNumber, cancellationToken);
     }
 
-    public async Task<int> GetNextInvoiceNumberSequenceAsync(CancellationToken cancellationToken = default)
-    {
-        var count = await _context.VatInvoices.CountAsync(cancellationToken);
-        return count + 1;
-    }
+    /// <summary>
+    /// Atomically allocates the next sequential VAT invoice number using the SQL Server sequence.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Next positive sequential integer.</returns>
+    public Task<int> GetNextInvoiceNumberSequenceAsync(CancellationToken cancellationToken = default) =>
+        SequenceHelper.GetNextSequenceAsync(
+            _context,
+            "VatInvoiceNumberSeq",
+            async () => await _context.VatInvoices.CountAsync(cancellationToken) + 1,
+            cancellationToken);
 
     public async Task AddAsync(VatInvoice invoice, CancellationToken cancellationToken = default)
     {

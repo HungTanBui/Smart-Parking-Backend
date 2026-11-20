@@ -65,6 +65,14 @@ public class PaymentDbContext : DbContext
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PaymentDbContext).Assembly);
 
+        modelBuilder.HasSequence<long>("VatInvoiceNumberSeq", "dbo")
+            .StartsAt(1)
+            .IncrementsBy(1);
+
+        modelBuilder.HasSequence<long>("PaymentReceiptNumberSeq", "dbo")
+            .StartsAt(1)
+            .IncrementsBy(1);
+
         // MassTransit EF outbox/inbox: events leave with the payment row they describe, and redelivered messages are skipped.
         modelBuilder.AddInboxStateEntity();
         modelBuilder.AddOutboxMessageEntity();

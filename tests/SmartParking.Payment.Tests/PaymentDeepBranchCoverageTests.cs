@@ -1,5 +1,8 @@
 using System.Net;
+using System.Net.Security;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading.RateLimiting;
 using FluentValidation;
 using FluentValidation.Results;
@@ -43,6 +46,7 @@ using SmartParking.Payment.Application.Features.Wallet.Commands.TransferWallet;
 using SmartParking.Payment.Application.Features.Wallet.Commands.WithdrawWallet;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletQr;
 using SmartParking.Payment.Application.Features.Wallet.Queries.LookupWalletRecipient;
+using SmartParking.Payment.Domain.Common;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -642,6 +646,26 @@ public class PaymentDeepBranchCoverageTests
         invoice.Cancel();
         Assert.Equal(VatInvoiceStatus.Cancelled, invoice.Status);
 
+        // Individual VatInvoice & WalletTopup receipt guards + VatCalculator + PiiMasker
+        Assert.Throws<ArgumentException>(() => VatInvoice.Create("INV2", "1C26TML", paymentId, null, null, "Seller", "123", "Addr", "090", null, null, null, "b@test.com", "Khach", 50000m, 0.1m, "Words", InvoiceType.Individual, buyerPhone: ""));
+        Assert.Throws<ArgumentException>(() => VatInvoice.Create("INV2", "1C26TML", paymentId, null, null, "Seller", "123", "Addr", "090", null, null, null, "b@test.com", "Khach", 50000m, 0.1m, "Words", InvoiceType.Individual, buyerPhone: "0901234567", buyerCitizenId: "123"));
+        var indInv = VatInvoice.Create("INV2", "1C26TML", paymentId, null, null, "Seller", "123", "Addr", "090", "Ignored", "0312", "Addr", "b@test.com", "Khach", 50000m, 0.1m, "Words", InvoiceType.Individual, buyerPhone: "0901234567", buyerCitizenId: "079099001234");
+        Assert.Null(indInv.BuyerCompanyName);
+        Assert.Null(indInv.BuyerTaxCode);
+        Assert.Null(indInv.BuyerAddress);
+        Assert.Equal(45455m, indInv.PreTaxAmount);
+        Assert.Equal(4545m, indInv.VatAmount);
+
+        var topupReceipt = PaymentReceipt.Create("REC_TOPUP", paymentId, "REF_T", Guid.NewGuid(), null, null, 100000m, PaymentMethod.PayOs, PaymentType.WalletTopup);
+        Assert.Equal(0m, topupReceipt.VatRate);
+        Assert.Equal(0m, topupReceipt.VatAmount);
+        Assert.Equal(100000m, topupReceipt.PreTaxAmount);
+
+        Assert.Equal("********1234", PiiMasker.MaskCitizenId("079099001234"));
+        Assert.Null(PiiMasker.MaskCitizenId(null));
+        Assert.Throws<ArgumentException>(() => VatCalculator.CalculateInclusive(0m, 0.1m));
+        Assert.Throws<ArgumentException>(() => VatCalculator.CalculateInclusive(1000m, 1.5m));
+
         // WalletTransaction factories
         var wId = Guid.NewGuid();
         var uId = Guid.NewGuid();
@@ -1102,5 +1126,24 @@ public class PaymentDeepBranchCoverageTests
         ctxDisabled.Response.Body = new MemoryStream();
         await mwDisabled.InvokeAsync(ctxDisabled);
         Assert.Equal(StatusCodes.Status500InternalServerError, ctxDisabled.Response.StatusCode);
+    }
+
+    [Fact]
+    public void SmtpConnectionHelper_ValidateServerCertificate_CoversAllTlsPolicyBranches()
+    {
+        using var rsa = RSA.Create(2048);
+        var req = new CertificateRequest("CN=smtp.gmail.com", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+
+        Assert.True(SmartParking.Payment.Infrastructure.Common.SmtpConnectionHelper.ValidateServerCertificate(
+            new object(), cert, null, SslPolicyErrors.None));
+        Assert.True(SmartParking.Payment.Infrastructure.Common.SmtpConnectionHelper.ValidateServerCertificate(
+            new object(), cert, null, SslPolicyErrors.RemoteCertificateChainErrors));
+        Assert.False(SmartParking.Payment.Infrastructure.Common.SmtpConnectionHelper.ValidateServerCertificate(
+            new object(), cert, null, SslPolicyErrors.RemoteCertificateNameMismatch));
+        Assert.False(SmartParking.Payment.Infrastructure.Common.SmtpConnectionHelper.ValidateServerCertificate(
+            new object(), cert, null, SslPolicyErrors.RemoteCertificateNotAvailable));
+        Assert.False(SmartParking.Payment.Infrastructure.Common.SmtpConnectionHelper.ValidateServerCertificate(
+            new object(), null, null, SslPolicyErrors.RemoteCertificateChainErrors));
     }
 }
