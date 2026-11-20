@@ -289,6 +289,37 @@ public class BookingInfrastructureTests
     }
 
     [Fact]
+    public async Task PaymentStatusGrpcClient_SettleReservationDepositsAsync_ShouldReturnResultAndReturnNullOnError()
+    {
+        var clientMock = new Mock<PaymentGrpc.PaymentGrpcClient>();
+        var resId = Guid.NewGuid();
+
+        clientMock.Setup(c => c.SettleReservationRefundAsync(It.IsAny<SettleReservationRefundRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                  .Returns(Call(new SettleReservationRefundResponse
+                  {
+                      RefundedAmount = 80000,
+                      WalletRefundedAmount = 80000,
+                      CashRefundQueuedAmount = 0,
+                      RefundChannel = "Wallet"
+                  }));
+
+        var client = new PaymentStatusGrpcClient(clientMock.Object, NullLogger<PaymentStatusGrpcClient>.Instance);
+        var settlement = await client.SettleReservationDepositsAsync(resId, 100, "cancel");
+
+        settlement.Should().NotBeNull();
+        settlement!.RefundedAmount.Should().Be(80000);
+        settlement.WalletRefundedAmount.Should().Be(80000);
+        settlement.RefundChannel.Should().Be("Wallet");
+
+        // Unavailable logs warning and returns null (never throws)
+        clientMock.Setup(c => c.SettleReservationRefundAsync(It.IsAny<SettleReservationRefundRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                  .Returns(FaultedCall<SettleReservationRefundResponse>(StatusCode.Unavailable));
+
+        var failed = await client.SettleReservationDepositsAsync(resId, 100, "cancel");
+        failed.Should().BeNull();
+    }
+
+    [Fact]
     public async Task NotificationGrpcSender_ShouldDeliverNotification_AndCatchException()
     {
         var clientMock = new Mock<NotificationGrpc.NotificationGrpcClient>();

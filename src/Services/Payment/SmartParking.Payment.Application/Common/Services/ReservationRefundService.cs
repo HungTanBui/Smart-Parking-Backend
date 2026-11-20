@@ -7,6 +7,26 @@ using SmartParking.Payment.Domain.Interfaces;
 namespace SmartParking.Payment.Application.Common.Services;
 
 /// <summary>
+/// Detailed settlement summary broken down by refund channel.
+/// </summary>
+/// <param name="TotalRefunded">Total amount refunded across all channels.</param>
+/// <param name="WalletRefunded">Amount credited directly to the payer's SPACEIN wallet.</param>
+/// <param name="CashRefundQueued">Amount queued for counter cash payout.</param>
+public sealed record ReservationRefundResult(decimal TotalRefunded, decimal WalletRefunded, decimal CashRefundQueued)
+{
+    /// <summary>
+    /// Normalized channel identifier describing where refunded funds were routed.
+    /// </summary>
+    public string RefundChannel => (WalletRefunded > 0, CashRefundQueued > 0) switch
+    {
+        (true, true) => "WalletAndCash",
+        (true, false) => "Wallet",
+        (false, true) => "CashCounter",
+        _ => "None"
+    };
+}
+
+/// <summary>
 /// Settles the deposits of one reservation against its current Booking status.
 /// </summary>
 public interface IReservationRefundService
@@ -16,8 +36,22 @@ public interface IReservationRefundService
     /// Cancelled/Expired: refunds <paramref name="percent"/> of every deposit.
     /// Pending: does nothing; the expiry job asks again once Booking decides.
     /// </summary>
+    /// <param name="reservationId">Target reservation identifier.</param>
+    /// <param name="percent">Percentage (0-100) to refund when closed without service.</param>
+    /// <param name="reason">Short human-readable refund reason.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Total amount refunded: credited to wallets plus cash queued for payout at the counter.</returns>
     Task<decimal> SettleAsync(Guid reservationId, int percent, string reason, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Settles deposits against Booking status and returns channel breakdown details.
+    /// </summary>
+    /// <param name="reservationId">Target reservation identifier.</param>
+    /// <param name="percent">Percentage (0-100) to refund when closed without service.</param>
+    /// <param name="reason">Short human-readable refund reason.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Settlement totals broken down into wallet vs counter cash.</returns>
+    Task<ReservationRefundResult> SettleWithDetailsAsync(Guid reservationId, int percent, string reason, CancellationToken cancellationToken = default);
 }
 
 /// <inheritdoc />
@@ -28,13 +62,34 @@ public sealed class ReservationRefundService(
     IUnitOfWork unitOfWork,
     ILogger<ReservationRefundService> logger) : IReservationRefundService
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Settles all refundable deposits for the specified reservation and returns the total refunded amount.
+    /// </summary>
+    /// <param name="reservationId">Target reservation identifier.</param>
+    /// <param name="percent">Refund percentage (0-100) when closed without service.</param>
+    /// <param name="reason">Refund reason stored on wallet/cash refund entries.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Total refunded amount in VND.</returns>
     public async Task<decimal> SettleAsync(Guid reservationId, int percent, string reason, CancellationToken cancellationToken = default)
+    {
+        var result = await SettleWithDetailsAsync(reservationId, percent, reason, cancellationToken);
+        return result.TotalRefunded;
+    }
+
+    /// <summary>
+    /// Settles all refundable deposits for the specified reservation with wallet vs counter cash breakdown.
+    /// </summary>
+    /// <param name="reservationId">Target reservation identifier.</param>
+    /// <param name="percent">Refund percentage (0-100) when closed without service.</param>
+    /// <param name="reason">Refund reason stored on wallet/cash refund entries.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Detailed <see cref="ReservationRefundResult"/>.</returns>
+    public async Task<ReservationRefundResult> SettleWithDetailsAsync(Guid reservationId, int percent, string reason, CancellationToken cancellationToken = default)
     {
         var deposits = await payments.GetCompletedByOrderReferenceIdAsync(reservationId.ToString(), PaymentType.BookingDeposit, cancellationToken);
         if (deposits is not { Count: > 0 })
         {
-            return 0m;
+            return new ReservationRefundResult(0m, 0m, 0m);
         }
 
         var booking = await bookings.GetBookingDetailsAsync(reservationId, cancellationToken);
@@ -44,58 +99,74 @@ public sealed class ReservationRefundService(
             throw new InvalidOperationException($"Booking {reservationId} is unavailable; deposit settlement postponed.");
         }
 
-        IEnumerable<PaymentTransaction> toRefund;
-        int refundPercent;
+        var createdWallets = new Dictionary<Guid, Wallet>();
+        var walletRefunded = 0m;
+        var cashRefundQueued = 0m;
+
         if (BookingDepositRefunds.IsClosedWithoutService(booking.Status))
         {
-            toRefund = deposits;
-            refundPercent = percent;
             // A cancel decides one percentage for money paid before it; money paid after the cancel was never
             // for a live booking and goes back in full. Using the stored value stops a later 100% request from
             // overriding a 0% cancel (review blocker 17/11).
-            var cancelledTotal = 0m;
             foreach (var deposit in deposits)
             {
                 var paidAt = deposit.PayDate ?? deposit.CreatedAt;
                 var share = booking.CancelledAt is { } cancelledAt && paidAt <= cancelledAt
                     ? booking.CancellationRefundPercent ?? percent
                     : 100;
-                cancelledTotal += await BookingDepositRefunds.RefundAsync(payments, wallets, deposit, share, reason, logger, cancellationToken);
+                var refundedAmount = await BookingDepositRefunds.RefundAsync(
+                    payments, wallets, deposit, share, reason, logger, cancellationToken, createdWallets);
+                if (deposit.PaymentMethod == PaymentMethod.Cash)
+                {
+                    cashRefundQueued += refundedAmount;
+                }
+                else
+                {
+                    walletRefunded += refundedAmount;
+                }
             }
 
+            var cancelledTotal = walletRefunded + cashRefundQueued;
             if (cancelledTotal > 0)
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
             }
 
-            return cancelledTotal;
+            return new ReservationRefundResult(cancelledTotal, walletRefunded, cashRefundQueued);
         }
         else if (BookingDepositRefunds.HoldsDeposit(booking.Status))
         {
             // The booking owns one deposit: the oldest one not already refunded (a late one may have been
             // refunded at completion, and gateway pay dates are not a reliable order).
             var kept = await FirstNotRefundedAsync(deposits, cancellationToken);
-            toRefund = deposits.Where(d => d.Id != kept?.Id);
-            refundPercent = 100;
+            var toRefund = deposits.Where(d => d.Id != kept?.Id);
+            foreach (var deposit in toRefund)
+            {
+                var refundedAmount = await BookingDepositRefunds.RefundAsync(
+                    payments, wallets, deposit, 100, reason, logger, cancellationToken, createdWallets);
+                if (deposit.PaymentMethod == PaymentMethod.Cash)
+                {
+                    cashRefundQueued += refundedAmount;
+                }
+                else
+                {
+                    walletRefunded += refundedAmount;
+                }
+            }
+
+            var total = walletRefunded + cashRefundQueued;
+            if (total > 0)
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            return new ReservationRefundResult(total, walletRefunded, cashRefundQueued);
         }
         else
         {
             logger.LogInformation("Reservation {ReservationId} is {Status}; deposits settled when it expires or is confirmed", reservationId, booking.Status);
-            return 0m;
+            return new ReservationRefundResult(0m, 0m, 0m);
         }
-
-        var total = 0m;
-        foreach (var deposit in toRefund)
-        {
-            total += await BookingDepositRefunds.RefundAsync(payments, wallets, deposit, refundPercent, reason, logger, cancellationToken);
-        }
-
-        if (total > 0)
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-
-        return total;
     }
 
     private async Task<PaymentTransaction?> FirstNotRefundedAsync(IReadOnlyList<PaymentTransaction> deposits, CancellationToken cancellationToken)

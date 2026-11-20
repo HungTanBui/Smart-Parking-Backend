@@ -1,5 +1,6 @@
 using Grpc.Core;
 using MediatR;
+using SmartParking.Payment.Application.Features.Payments.Commands.SettleReservationRefund;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
 using SmartParking.Shared.Grpc.Payment;
@@ -82,5 +83,41 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             Status = result.Status,
             Message = result.Message
         };
+    }
+
+    /// <summary>
+    /// Synchronously settles refundable deposits for a cancelled, expired, or double-paid reservation.
+    /// </summary>
+    /// <param name="request">Settlement request containing reservation ID, refund percent, and reason.</param>
+    /// <param name="context">Server call context.</param>
+    /// <returns>Settlement outcome broken down into wallet credit and counter cash refund amounts.</returns>
+    public override async Task<SettleReservationRefundResponse> SettleReservationRefund(
+        SettleReservationRefundRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ReservationId, out var reservationId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "ReservationId must be a valid GUID."));
+        }
+
+        var clampedPercent = Math.Clamp(request.RefundPercent, 0, 100);
+        try
+        {
+            var result = await _sender.Send(
+                new SettleReservationRefundCommand(reservationId, clampedPercent, request.Reason ?? string.Empty),
+                context.CancellationToken);
+
+            return new SettleReservationRefundResponse
+            {
+                RefundedAmount = (long)Math.Round(result.TotalRefunded, 0, MidpointRounding.AwayFromZero),
+                WalletRefundedAmount = (long)Math.Round(result.WalletRefunded, 0, MidpointRounding.AwayFromZero),
+                CashRefundQueuedAmount = (long)Math.Round(result.CashRefundQueued, 0, MidpointRounding.AwayFromZero),
+                RefundChannel = result.RefundChannel
+            };
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, ex.Message));
+        }
     }
 }

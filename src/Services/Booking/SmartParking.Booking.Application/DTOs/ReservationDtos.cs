@@ -42,13 +42,36 @@ public sealed record ReservationDto(
     DateTime? ConfirmedAt = null,
     DateTime? CancelledAt = null,
     string? ParkingLotName = null,
-    string BookingType = "Hourly")
+    string BookingType = "Hourly",
+    int? CancellationRefundPercent = null,
+    DateTime? CreatedAt = null,
+    long? RefundAmount = null,
+    string? RefundChannel = null)
 {
+    /// <summary>
+    /// Resolves the canonical 5-state history lifecycle status string (<c>Pending</c>, <c>Confirmed</c>,
+    /// <c>Active</c>, <c>Expired</c>, or <c>Cancelled</c>) for a reservation at <paramref name="nowUtc"/>.
+    /// </summary>
+    /// <param name="entity">The reservation entity.</param>
+    /// <param name="nowUtc">Reference UTC timestamp.</param>
+    /// <returns>Canonical lifecycle status name.</returns>
+    public static string ResolveLifecycleStatus(Reservation entity, DateTime nowUtc) => entity.Status switch
+    {
+        ReservationStatus.Pending => entity.HoldExpiresAt > nowUtc ? "Pending" : "Cancelled",
+        ReservationStatus.Confirmed when entity.EndTime < nowUtc => "Expired",
+        ReservationStatus.Confirmed when entity.StartTime <= nowUtc => "Active",
+        ReservationStatus.Confirmed => "Confirmed",
+        ReservationStatus.Completed => "Expired",
+        ReservationStatus.Expired => "Cancelled",
+        ReservationStatus.Cancelled => "Cancelled",
+        _ => entity.Status.ToString()
+    };
+
     /// <summary>
     /// Maps a domain entity <see cref="Reservation"/> to <see cref="ReservationDto"/>.
     /// </summary>
     /// <param name="entity">The reservation entity.</param>
-    /// <param name="nowUtc">Reference UTC timestamp for remaining hold calculation.</param>
+    /// <param name="nowUtc">Reference UTC timestamp for remaining hold and lifecycle status calculation.</param>
     /// <returns>A new <see cref="ReservationDto"/>.</returns>
     public static ReservationDto FromEntity(Reservation entity, DateTime? nowUtc = null)
     {
@@ -69,14 +92,33 @@ public sealed record ReservationDto(
             entity.EndTime,
             entity.HoldExpiresAt,
             remainingSeconds,
-            entity.Status.ToString(),
+            ResolveLifecycleStatus(entity, now),
             entity.TotalAmount,
             entity.ConfirmedAt,
             entity.CancelledAt,
             entity.ParkingLotName,
-            entity.BookingType.ToString());
+            entity.BookingType.ToString(),
+            entity.CancellationRefundPercent,
+            entity.CreatedAt);
     }
 }
+
+/// <summary>
+/// Aggregated counts of a user's reservations grouped by the 5 effective UI lifecycle states.
+/// </summary>
+/// <param name="Total">Total non-failed reservations matching the filter.</param>
+/// <param name="PendingPayment">Active unpaid holds within the 15-minute window.</param>
+/// <param name="Confirmed">Paid reservations scheduled in the future.</param>
+/// <param name="Active">Paid reservations currently inside their scheduled time window.</param>
+/// <param name="Expired">Paid reservations whose scheduled end time has passed (or completed stays).</param>
+/// <param name="Cancelled">User/lot cancellations plus expired or lapsed unpaid holds.</param>
+public sealed record ReservationHistorySummaryDto(
+    int Total,
+    int PendingPayment,
+    int Confirmed,
+    int Active,
+    int Expired,
+    int Cancelled);
 
 /// <summary>
 /// Quote response DTO for previewing reservation fee before booking (Bug H8 fix).

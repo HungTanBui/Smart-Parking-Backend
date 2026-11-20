@@ -166,4 +166,136 @@ public class BookingPersistenceTests : IAsyncLifetime
         fromDb.Should().NotBeNull();
         ((DateTime)fromDb!).Kind.Should().Be(DateTimeKind.Utc);
     }
+
+    [Fact]
+    public async Task HistoryQueries_ShouldFilterAllFiveLifecycleStatesSearchAndSummarize()
+    {
+        var userId = Guid.NewGuid();
+        var lapsedUserId = Guid.NewGuid();
+        var otherUserId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+
+        var livePending = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01",
+            userId, "51H-111.11", "car4", now.AddHours(2), now.AddHours(4),
+            50_000, holdDurationMinutes: 15, parkingLotName: "Bãi xe nhiều tầng A");
+
+        var lapsedPending = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-02",
+            lapsedUserId, "51H-222.22", "car4", now.AddHours(2), now.AddHours(4),
+            50_000, holdDurationMinutes: -5, parkingLotName: "Bãi xe ngoài trời B");
+
+        var confirmedFuture = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "B-01",
+            userId, "51F-123.45", "ev", now.AddHours(3), now.AddHours(5),
+            60_000, holdDurationMinutes: 15, parkingLotName: "Bãi xe ngoài trời B");
+        confirmedFuture.MarkAsConfirmed();
+
+        var activeNow = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "EV-01",
+            userId, "51K-999.99", "ev", now.AddHours(-1), now.AddHours(1),
+            60_000, holdDurationMinutes: 15, parkingLotName: "Bãi xe ngầm C");
+        activeNow.MarkAsConfirmed();
+
+        var pastPaidExpired = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "C-01",
+            userId, "51A-333.33", "car4", now.AddHours(-5), now.AddHours(-2),
+            40_000, holdDurationMinutes: 15, parkingLotName: "Bãi xe nhiều tầng A");
+        pastPaidExpired.MarkAsConfirmed();
+
+        var completedStay = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "C-02",
+            userId, "51A-444.44", "car4", now.AddHours(-6), now.AddHours(-4),
+            40_000, holdDurationMinutes: 15, parkingLotName: "Bãi xe nhiều tầng A");
+        completedStay.MarkAsConfirmed();
+        completedStay.MarkAsCompleted();
+
+        var cancelled = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "D-01",
+            userId, "51A-555.55", "car4", now.AddHours(4), now.AddHours(6),
+            40_000, holdDurationMinutes: 15, parkingLotName: "Bãi xe ngầm C");
+        cancelled.MarkAsCancelled(100);
+
+        var unpaidExpired = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "D-02",
+            userId, "51A-666.66", "car4", now.AddHours(4), now.AddHours(6),
+            40_000, holdDurationMinutes: 15, parkingLotName: "Bãi xe ngầm C");
+        unpaidExpired.MarkAsExpired();
+
+        var failed = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "F-01",
+            userId, "51A-777.77", "car4", now.AddHours(4), now.AddHours(6),
+            40_000, holdDurationMinutes: 15, parkingLotName: "Bãi xe ngầm C");
+        failed.MarkAsFailed("concurrent");
+
+        var otherUserReservation = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Z-99",
+            otherUserId, "99Z-999.99", "car4", now.AddHours(2), now.AddHours(3),
+            30_000, holdDurationMinutes: 15, parkingLotName: "Bãi xe ngầm C");
+
+        await using (var db = NewContext())
+        {
+            var repo = new ReservationRepository(db);
+            var uow = new UnitOfWork(db);
+            foreach (var item in new[]
+            {
+                livePending, lapsedPending, confirmedFuture, activeNow,
+                pastPaidExpired, completedStay, cancelled, unpaidExpired, failed, otherUserReservation
+            })
+            {
+                await repo.AddAsync(item);
+            }
+            await uow.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new ReservationRepository(db);
+
+            var summary = await repo.GetHistorySummaryByUserAsync(userId, null, now);
+            summary.Total.Should().Be(7);
+            summary.PendingPayment.Should().Be(1);
+            summary.Confirmed.Should().Be(1);
+            summary.Active.Should().Be(1);
+            summary.Expired.Should().Be(2);
+            summary.Cancelled.Should().Be(2);
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "pending_payment", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { livePending.Id });
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "payment_pending", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { livePending.Id });
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "confirmed", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { confirmedFuture.Id });
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "parking_pending", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { confirmedFuture.Id });
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "active", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { activeNow.Id });
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "expired", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { pastPaidExpired.Id, completedStay.Id });
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "cancelled", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { cancelled.Id, unpaidExpired.Id });
+
+            // Lapsed unpaid Pending hold behaves identically to Cancelled in history & summary
+            var lapsedSummary = await repo.GetHistorySummaryByUserAsync(lapsedUserId, null, now);
+            lapsedSummary.Total.Should().Be(1);
+            lapsedSummary.PendingPayment.Should().Be(0);
+            lapsedSummary.Cancelled.Should().Be(1);
+            (await repo.GetHistoryPagedByUserAsync(lapsedUserId, "cancelled", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { lapsedPending.Id });
+
+            // Search by lot name and separator-stripped license plate
+            (await repo.GetHistoryPagedByUserAsync(userId, null, "ngoài trời B", 1, 10, now)).TotalCount.Should().Be(1);
+            (await repo.GetHistoryPagedByUserAsync(userId, null, "51F12345", 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { confirmedFuture.Id });
+
+            var emptySummary = await repo.GetHistorySummaryByUserAsync(Guid.NewGuid(), null, now);
+            emptySummary.Total.Should().Be(0);
+        }
+    }
 }

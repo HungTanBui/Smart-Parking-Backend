@@ -4,6 +4,23 @@ using SmartParking.Booking.Domain.Enums;
 namespace SmartParking.Booking.Domain.Interfaces;
 
 /// <summary>
+/// Aggregated counts of a user's non-failed reservations across the 5 UI lifecycle states.
+/// </summary>
+/// <param name="Total">Total matching reservations.</param>
+/// <param name="PendingPayment">Active unpaid payment holds.</param>
+/// <param name="Confirmed">Paid bookings scheduled in the future.</param>
+/// <param name="Active">Paid bookings currently inside their scheduled window.</param>
+/// <param name="Expired">Paid bookings whose window has ended or completed stays.</param>
+/// <param name="Cancelled">User/lot cancellations and expired unpaid holds.</param>
+public sealed record ReservationHistorySummary(
+    int Total,
+    int PendingPayment,
+    int Confirmed,
+    int Active,
+    int Expired,
+    int Cancelled);
+
+/// <summary>
 /// Interface truy xuất và quản lý lưu trữ thực thể đặt chỗ trước (Reservation).
 /// </summary>
 public interface IReservationRepository
@@ -136,6 +153,40 @@ public interface IReservationRepository
     /// <returns>The matching page and the total number of matches.</returns>
     Task<(IReadOnlyList<Reservation> Items, int TotalCount)> GetPagedByLotAsync(
         Guid lotId, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves one page of a user's reservations filtered by the 5 effective UI lifecycle states, newest first.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="lifecycleStatus">Optional lifecycle filter (<c>pending_payment</c>, <c>confirmed</c>, <c>active</c>, <c>expired</c>, <c>cancelled</c>, or null).</param>
+    /// <param name="search">Optional keyword search across reservation code, plate, slot code, or lot name.</param>
+    /// <param name="page">1-based page number.</param>
+    /// <param name="pageSize">Items per page.</param>
+    /// <param name="nowUtc">Reference UTC timestamp for time-derived lifecycle states.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Paged reservation entities and total matching count.</returns>
+    Task<(IReadOnlyList<Reservation> Items, int TotalCount)> GetHistoryPagedByUserAsync(
+        Guid userId,
+        string? lifecycleStatus,
+        string? search,
+        int page,
+        int pageSize,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Aggregates counts across all 5 effective UI lifecycle states for a user's reservation history.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="search">Optional keyword search matching history listing.</param>
+    /// <param name="nowUtc">Reference UTC timestamp for time-derived lifecycle states.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Lifecycle summary counts.</returns>
+    Task<ReservationHistorySummary> GetHistorySummaryByUserAsync(
+        Guid userId,
+        string? search,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lấy danh sách các lượt đặt chỗ Pending đã quá hạn 15 phút để Background Worker xử lý thu hồi.

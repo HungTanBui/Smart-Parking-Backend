@@ -30,6 +30,16 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
     private readonly ILogger<ExpirePendingReservationsHandler> _logger;
     private readonly IBookingEventPublisher? _events;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="ExpirePendingReservationsHandler"/>.
+    /// </summary>
+    /// <param name="reservationRepository">Reservation repository.</param>
+    /// <param name="parkingSlotGateway">Parking slot gateway.</param>
+    /// <param name="payments">Payment service client.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="sender">Notification sender.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="events">Optional booking integration event publisher.</param>
     public ExpirePendingReservationsHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
@@ -48,6 +58,12 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
         _events = events;
     }
 
+    /// <summary>
+    /// Expires lapsed pending holds, publishes refund events, commits DB changes, and triggers synchronous deposit settlement.
+    /// </summary>
+    /// <param name="request">Expiration command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Number of lapsed pending reservations inspected.</returns>
     public async Task<int> Handle(ExpirePendingReservationsCommand request, CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
@@ -64,6 +80,7 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
 
         var paymentDown = false;
         var notifications = new List<NotificationMessage>();
+        var expiredToSettle = new List<(Guid Id, string Reason)>();
 
         foreach (var reservation in expiredList)
         {
@@ -119,11 +136,14 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
             _reservationRepository.Update(reservation);
             notifications.Add(ReservationNotifications.Expired(reservation));
 
+            var reason = $"lượt giữ chỗ {reservation.ReservationCode} đã hết hạn";
+            expiredToSettle.Add((reservation.Id, reason));
+
             // Money that arrived while the booking was still Pending is only refundable once it is Expired;
             // Payment does nothing when no deposit completed. Published before SaveChanges for the outbox.
             if (_events != null)
             {
-                await _events.RequestRefundAsync(reservation.Id, 100, $"lượt giữ chỗ {reservation.ReservationCode} đã hết hạn", cancellationToken);
+                await _events.RequestRefundAsync(reservation.Id, 100, reason, cancellationToken);
             }
 
             // Release slot hold in Parking service
@@ -131,6 +151,16 @@ public sealed class ExpirePendingReservationsHandler : IRequestHandler<ExpirePen
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // Settle deposits synchronously AFTER SaveChanges so Payment sees the committed Expired state
+        // even when RabbitMQ is disabled (InMemory broker in local development).
+        if (!paymentDown && _payments != null)
+        {
+            foreach (var (id, reason) in expiredToSettle)
+            {
+                await _payments.SettleReservationDepositsAsync(id, 100, reason, cancellationToken);
+            }
+        }
 
         foreach (var message in notifications)
         {

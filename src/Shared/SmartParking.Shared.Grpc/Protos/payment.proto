@@ -7,6 +7,7 @@ package payment;
 service PaymentGrpc {
   rpc GetPaymentByBookingId (GetPaymentByBookingIdRequest) returns (GetPaymentByBookingIdResponse);
   rpc GetPaymentStatus (GetPaymentStatusRequest) returns (GetPaymentStatusResponse);
+  rpc SettleReservationRefund (SettleReservationRefundRequest) returns (SettleReservationRefundResponse);
 }
 
 message GetPaymentByBookingIdRequest {
@@ -30,4 +31,17 @@ message GetPaymentStatusResponse {
   string payment_id = 1;
   string status = 2;
   string message = 3;
+}
+
+message SettleReservationRefundRequest {
+  string reservation_id = 1;
+  int32 refund_percent = 2;
+  string reason = 3;
+}
+
+message SettleReservationRefundResponse {
+  int64 refunded_amount = 1;
+  int64 wallet_refunded_amount = 2;
+  int64 cash_refund_queued_amount = 3;
+  string refund_channel = 4;
 }

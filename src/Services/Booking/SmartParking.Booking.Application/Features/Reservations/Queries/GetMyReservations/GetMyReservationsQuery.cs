@@ -1,32 +1,51 @@
 using MediatR;
+using SmartParking.Booking.Application.Common.Constants;
+using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Models;
 using SmartParking.Booking.Application.DTOs;
-using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReservations;
 
 /// <summary>
-/// Query to retrieve paginated reservations belonging to the current user.
+/// Query to retrieve paginated reservations belonging to the current user filtered by effective lifecycle status.
 /// </summary>
 /// <param name="UserId">User identifier.</param>
 /// <param name="Page">1-based page number.</param>
 /// <param name="PageSize">Page size (capped at 50).</param>
-/// <param name="Status">Optional status filter.</param>
+/// <param name="Status">Optional lifecycle status filter (<c>pending_payment</c>, <c>confirmed</c>, <c>active</c>, <c>expired</c>, <c>cancelled</c>, <c>all</c>).</param>
 /// <param name="Search">Optional keyword search.</param>
 public record GetMyReservationsQuery(
     Guid UserId,
     int Page = 1,
     int PageSize = 10,
-    ReservationStatus? Status = null,
+    string? Status = null,
     string? Search = null
 ) : IRequest<PagedResult<ReservationDto>>;
 
 /// <summary>
-/// Handles retrieving paginated user reservations.
+/// Handles retrieving paginated user reservations aligned with the 5 UI lifecycle states.
 /// </summary>
 public class GetMyReservationsQueryHandler : IRequestHandler<GetMyReservationsQuery, PagedResult<ReservationDto>>
 {
+    private static readonly HashSet<string> AllowedStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "all",
+        "pending",
+        "pending_payment",
+        "payment_pending",
+        "pendingpayment",
+        "paymentpending",
+        "confirmed",
+        "parking_pending",
+        "parkingpending",
+        "active",
+        "expired",
+        "canceled",
+        "cancelled",
+        "completed"
+    };
+
     private readonly IReservationRepository _reservationRepository;
 
     /// <summary>
@@ -39,27 +58,47 @@ public class GetMyReservationsQueryHandler : IRequestHandler<GetMyReservationsQu
     }
 
     /// <summary>
-    /// Executes the query and returns paginated reservation DTOs.
+    /// Executes the query and returns paginated reservation DTOs filtered by effective lifecycle status.
     /// </summary>
     /// <param name="request">The query request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Paged result containing reservation DTOs.</returns>
     public async Task<PagedResult<ReservationDto>> Handle(GetMyReservationsQuery request, CancellationToken cancellationToken)
     {
+        var normalizedStatus = NormalizeStatus(request.Status);
         var page = Math.Max(1, request.Page);
         var pageSize = Math.Clamp(request.PageSize, 1, 50);
+        var now = DateTime.UtcNow;
 
-        var (items, total) = await _reservationRepository.GetPagedByUserAsync(
+        var (items, total) = await _reservationRepository.GetHistoryPagedByUserAsync(
             request.UserId,
-            request.Status,
+            normalizedStatus,
             request.Search,
             page,
             pageSize,
+            now,
             cancellationToken);
 
-        var now = DateTime.UtcNow;
         var dtos = items.Select(r => ReservationDto.FromEntity(r, now)).ToList();
 
         return new PagedResult<ReservationDto>(dtos, page, pageSize, total);
+    }
+
+    private static string? NormalizeStatus(string? rawStatus)
+    {
+        if (string.IsNullOrWhiteSpace(rawStatus))
+        {
+            return null;
+        }
+
+        var trimmed = rawStatus.Trim().ToLowerInvariant();
+        if (!AllowedStatuses.Contains(trimmed))
+        {
+            throw new BusinessRuleException(
+                $"Trạng thái lọc đặt chỗ '{rawStatus}' không hợp lệ.",
+                ErrorCodes.CODE_BAD_REQUEST);
+        }
+
+        return trimmed == "all" ? null : trimmed;
     }
 }

@@ -17,17 +17,31 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
     private readonly ISender _sender;
     private readonly ILogger<PaymentSucceededReservationConsumer> _logger;
     private readonly IBookingEventPublisher _events;
+    private readonly IPaymentStatusClient? _payments;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="PaymentSucceededReservationConsumer"/>.
+    /// </summary>
+    /// <param name="sender">MediatR sender.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="events">Booking integration event publisher.</param>
+    /// <param name="payments">Optional synchronous Payment gRPC settlement client.</param>
     public PaymentSucceededReservationConsumer(
         ISender sender,
         ILogger<PaymentSucceededReservationConsumer> logger,
-        IBookingEventPublisher events)
+        IBookingEventPublisher events,
+        IPaymentStatusClient? payments = null)
     {
         _sender = sender;
         _logger = logger;
         _events = events;
+        _payments = payments;
     }
 
+    /// <summary>
+    /// Consumes <see cref="PaymentSucceededEvent"/>, confirming pending reservations or requesting refund settlement on rejection.
+    /// </summary>
+    /// <param name="context">MassTransit consume context.</param>
     public async Task Consume(ConsumeContext<PaymentSucceededEvent> context)
     {
         var message = context.Message;
@@ -56,7 +70,12 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
             _logger.LogInformation(
                 "PaymentSucceededEvent {PaymentId} not applied to reservation {ReservationId}: {Reason}; refund requested",
                 message.PaymentId, reservationId, ex.Message);
-            await _events.RequestRefundAsync(reservationId, 100, "tiền về khi lượt đặt không còn chờ thanh toán", context.CancellationToken);
+            const string reason = "tiền về khi lượt đặt không còn chờ thanh toán";
+            await _events.RequestRefundAsync(reservationId, 100, reason, context.CancellationToken);
+            if (_payments != null)
+            {
+                await _payments.SettleReservationDepositsAsync(reservationId, 100, reason, context.CancellationToken);
+            }
         }
     }
 }
@@ -69,6 +88,11 @@ public sealed class PaymentExpiredReservationConsumer : IConsumer<PaymentExpired
     private readonly ISender _sender;
     private readonly ILogger<PaymentExpiredReservationConsumer> _logger;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="PaymentExpiredReservationConsumer"/>.
+    /// </summary>
+    /// <param name="sender">MediatR sender.</param>
+    /// <param name="logger">Logger.</param>
     public PaymentExpiredReservationConsumer(
         ISender sender,
         ILogger<PaymentExpiredReservationConsumer> logger)

@@ -3,6 +3,7 @@ using FluentValidation.TestHelper;
 using Microsoft.Extensions.Logging;
 using Moq;
 using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ExpirePendingReservations;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReservations;
@@ -178,7 +179,7 @@ public class AdditionalQueriesAndCommandsTests
         var r1 = MakeReservation(Guid.NewGuid(), "A-01", ReservationStatus.Pending);
         var r2 = MakeReservation(Guid.NewGuid(), "A-02", ReservationStatus.Confirmed);
 
-        _repoMock.Setup(r => r.GetPagedByUserAsync(userId, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _repoMock.Setup(r => r.GetHistoryPagedByUserAsync(userId, null, null, 1, 50, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                  .ReturnsAsync((new List<Reservation> { r1, r2 }, 2));
 
         var handler = new GetMyReservationsQueryHandler(_repoMock.Object);
@@ -188,6 +189,112 @@ public class AdditionalQueriesAndCommandsTests
         result.TotalCount.Should().Be(2);
         result.Page.Should().Be(1);
         result.PageSize.Should().Be(50); // Capped at 50
+        result.Items[0].CreatedAt.Should().Be(r1.CreatedAt);
+    }
+
+    [Fact]
+    public async Task GetMyReservationsQueryHandler_ShouldNormalizeLifecycleStatusAndRejectInvalidStatus()
+    {
+        var userId = Guid.NewGuid();
+        _repoMock.Setup(r => r.GetHistoryPagedByUserAsync(userId, "active", "Lot A", 2, 10, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync((new List<Reservation>(), 0));
+
+        var handler = new GetMyReservationsQueryHandler(_repoMock.Object);
+        await handler.Handle(new GetMyReservationsQuery(userId, 2, 10, "  ACTIVE ", "Lot A"), CancellationToken.None);
+
+        _repoMock.Verify(
+            r => r.GetHistoryPagedByUserAsync(userId, "active", "Lot A", 2, 10, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+
+        var act = () => handler.Handle(new GetMyReservationsQuery(userId, 1, 10, "invalid_status", null), CancellationToken.None);
+        await act.Should().ThrowAsync<BusinessRuleException>();
+    }
+
+    [Theory]
+    [InlineData("payment_pending")]
+    [InlineData("parking_pending")]
+    public async Task GetMyReservationsQueryHandler_ShouldAcceptCanonicalHistoryStatusAliases(string alias)
+    {
+        var userId = Guid.NewGuid();
+        _repoMock.Setup(r => r.GetHistoryPagedByUserAsync(userId, alias, null, 1, 10, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync((new List<Reservation>(), 0));
+
+        var handler = new GetMyReservationsQueryHandler(_repoMock.Object);
+        await handler.Handle(new GetMyReservationsQuery(userId, 1, 10, alias, null), CancellationToken.None);
+
+        _repoMock.Verify(
+            r => r.GetHistoryPagedByUserAsync(userId, alias, null, 1, 10, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public void ReservationDtoFromEntity_ShouldResolveCanonicalLifecycleStatuses()
+    {
+        var now = DateTime.UtcNow;
+
+        var livePending = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01",
+            Guid.NewGuid(), "51A-11111", "car4", now.AddHours(2), now.AddHours(4), 50_000, holdDurationMinutes: 15);
+        var lapsedPending = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-02",
+            Guid.NewGuid(), "51A-22222", "car4", now.AddHours(2), now.AddHours(4), 50_000, holdDurationMinutes: -5);
+        var confirmedFuture = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-03",
+            Guid.NewGuid(), "51A-33333", "car4", now.AddHours(1), now.AddHours(3), 50_000);
+        confirmedFuture.MarkAsConfirmed();
+
+        var activeNow = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-04",
+            Guid.NewGuid(), "51A-44444", "car4", now.AddHours(-1), now.AddHours(1), 50_000);
+        activeNow.MarkAsConfirmed();
+
+        var expiredAfterEnd = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-05",
+            Guid.NewGuid(), "51A-55555", "car4", now.AddHours(-4), now.AddHours(-1), 50_000);
+        expiredAfterEnd.MarkAsConfirmed();
+
+        var completedStay = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-06",
+            Guid.NewGuid(), "51A-66666", "car4", now.AddHours(-5), now.AddHours(-3), 50_000);
+        completedStay.MarkAsConfirmed();
+        completedStay.MarkAsCompleted();
+
+        var unpaidExpired = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-07",
+            Guid.NewGuid(), "51A-77777", "car4", now.AddHours(2), now.AddHours(4), 50_000);
+        unpaidExpired.MarkAsExpired();
+
+        var cancelled = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-08",
+            Guid.NewGuid(), "51A-88888", "car4", now.AddHours(2), now.AddHours(4), 50_000);
+        cancelled.MarkAsCancelled(100);
+
+        ReservationDto.FromEntity(livePending, now).Status.Should().Be("Pending");
+        ReservationDto.FromEntity(confirmedFuture, now).Status.Should().Be("Confirmed");
+        ReservationDto.FromEntity(activeNow, now).Status.Should().Be("Active");
+        ReservationDto.FromEntity(expiredAfterEnd, now).Status.Should().Be("Expired");
+        ReservationDto.FromEntity(completedStay, now).Status.Should().Be("Expired");
+        ReservationDto.FromEntity(cancelled, now).Status.Should().Be("Cancelled");
+        ReservationDto.FromEntity(unpaidExpired, now).Status.Should().Be("Cancelled");
+        ReservationDto.FromEntity(lapsedPending, now).Status.Should().Be("Cancelled");
+    }
+
+    [Fact]
+    public async Task GetMyReservationsSummaryQueryHandler_ShouldMapSummaryDto()
+    {
+        var userId = Guid.NewGuid();
+        _repoMock.Setup(r => r.GetHistorySummaryByUserAsync(userId, "EV", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync(new ReservationHistorySummary(12, 1, 3, 2, 4, 2));
+
+        var handler = new GetMyReservationsSummaryQueryHandler(_repoMock.Object);
+        var summary = await handler.Handle(new GetMyReservationsSummaryQuery(userId, "EV"), CancellationToken.None);
+
+        summary.Total.Should().Be(12);
+        summary.PendingPayment.Should().Be(1);
+        summary.Confirmed.Should().Be(3);
+        summary.Active.Should().Be(2);
+        summary.Expired.Should().Be(4);
+        summary.Cancelled.Should().Be(2);
     }
 
     [Fact]

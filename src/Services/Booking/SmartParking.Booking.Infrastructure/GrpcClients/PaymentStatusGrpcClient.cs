@@ -8,11 +8,12 @@ using SmartParking.Shared.Grpc.Payment;
 namespace SmartParking.Booking.Infrastructure.GrpcClients;
 
 /// <summary>
-/// Calls Payment Service over gRPC to inspect the payment status of a booking.
+/// Calls Payment Service over gRPC to inspect payment status and trigger deposit settlement.
 /// </summary>
 public class PaymentStatusGrpcClient : IPaymentStatusClient
 {
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan SettlementTimeout = TimeSpan.FromSeconds(5);
 
     private readonly PaymentGrpc.PaymentGrpcClient _client;
     private readonly ILogger<PaymentStatusGrpcClient> _logger;
@@ -52,6 +53,50 @@ public class PaymentStatusGrpcClient : IPaymentStatusClient
         {
             _logger.LogWarning(ex, "Payment gRPC GetPaymentByBookingId failed for {ReservationId} ({StatusCode})", reservationId, ex.StatusCode);
             throw new ServiceUnavailableException("Chưa kiểm tra được thanh toán vì dịch vụ thanh toán đang bận. Vui lòng thử lại sau ít phút.");
+        }
+    }
+
+    /// <summary>
+    /// Calls Payment Service over gRPC to settle refundable deposits synchronously after Booking state changes commit.
+    /// Logs and returns <c>null</c> on transient gRPC errors so asynchronous RabbitMQ/outbox retries can finish settlement.
+    /// </summary>
+    /// <param name="reservationId">Reservation identifier.</param>
+    /// <param name="refundPercent">Refund percentage (0-100).</param>
+    /// <param name="reason">Short reason recorded on wallet/cash refund entries.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Settlement totals and channel, or <c>null</c> if gRPC call failed.</returns>
+    public async Task<DepositSettlementResult?> SettleReservationDepositsAsync(
+        Guid reservationId,
+        int refundPercent,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.SettleReservationRefundAsync(
+                new SettleReservationRefundRequest
+                {
+                    ReservationId = reservationId.ToString(),
+                    RefundPercent = Math.Clamp(refundPercent, 0, 100),
+                    Reason = reason
+                },
+                deadline: DateTime.UtcNow.Add(SettlementTimeout),
+                cancellationToken: cancellationToken);
+
+            return new DepositSettlementResult(
+                response.RefundedAmount,
+                response.WalletRefundedAmount,
+                response.CashRefundQueuedAmount,
+                string.IsNullOrWhiteSpace(response.RefundChannel) ? "None" : response.RefundChannel);
+        }
+        catch (RpcException ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Payment gRPC SettleReservationRefund failed for {ReservationId} ({StatusCode}); outbox will retry if RabbitMQ is enabled",
+                reservationId,
+                ex.StatusCode);
+            return null;
         }
     }
 }
