@@ -185,4 +185,31 @@ public class PaymentRepository : IPaymentRepository
     {
         _context.PaymentTransactions.Update(transaction);
     }
+
+    /// <summary>
+    /// Finds payment transactions belonging to a user matching any reference in <paramref name="references"/>
+    /// against either <c>TransactionReference</c> or <c>OrderReferenceId</c>.
+    /// </summary>
+    /// <param name="userId">Owner user ID.</param>
+    /// <param name="references">Reference strings to match.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Matching payment transactions ordered newest first.</returns>
+    public async Task<IReadOnlyList<PaymentTransaction>> GetByUserIdAndReferencesAsync(
+        Guid userId,
+        IReadOnlyCollection<string> references,
+        CancellationToken cancellationToken = default)
+    {
+        if (references.Count == 0)
+        {
+            return Array.Empty<PaymentTransaction>();
+        }
+
+        return await _context.PaymentTransactions
+            .AsNoTracking()
+            .Where(x => x.UserId == userId
+                && (references.Contains(x.TransactionReference)
+                    || (x.OrderReferenceId != null && references.Contains(x.OrderReferenceId))))
+            .OrderByDescending(x => x.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
 }

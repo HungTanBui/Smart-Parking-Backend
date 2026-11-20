@@ -182,7 +182,11 @@ public class PaymentPersistenceTests : IAsyncLifetime
             (await repo.GetByReceiptNumberAsync("REC-NON")).Should().BeNull();
 
             var nextSeq = await repo.GetNextSequenceForDateAsync(DateTime.UtcNow);
-            nextSeq.Should().Be(2);
+            var secondSeq = await repo.GetNextSequenceForDateAsync(DateTime.UtcNow);
+            nextSeq.Should().Be(1);
+            secondSeq.Should().Be(nextSeq + 1);
+            byId.VatRate.Should().Be(0.10m);
+            (byId.PreTaxAmount + byId.VatAmount).Should().Be(byId.Amount);
 
             byId.Cancel("Thanh toan bi loi");
             repo.Update(byId);
@@ -229,7 +233,9 @@ public class PaymentPersistenceTests : IAsyncLifetime
             byNumber.Should().NotBeNull();
 
             var nextSeq = await repo.GetNextInvoiceNumberSequenceAsync();
-            nextSeq.Should().Be(2);
+            var secondSeq = await repo.GetNextInvoiceNumberSequenceAsync();
+            nextSeq.Should().Be(1);
+            secondSeq.Should().Be(nextSeq + 1);
 
             byId.Cancel();
             repo.Update(byId);
@@ -237,6 +243,37 @@ public class PaymentPersistenceTests : IAsyncLifetime
 
             var updated = await repo.GetByIdAsync(invoice.Id);
             updated!.Status.Should().Be(VatInvoiceStatus.Cancelled);
+        }
+
+        // Verify Individual VAT invoice persistence with nullable corporate fields
+        var payInd = PaymentTransaction.Create("TXN_INV_IND_01", 50000m, "Individual Parking", PaymentMethod.PayOs, PaymentType.SessionFee);
+        var indInvoice = VatInvoice.Create(
+            "INV-IND-0001", "1C26TML", payInd.Id,
+            null, Guid.NewGuid(),
+            "Cong ty SpaceIn", "0312345678", "Quan 1, HCM", "02812345678",
+            null, null, null, "ind@example.com",
+            "Khach Le", 50000m, 0.10m, "Nam muoi nghin dong",
+            InvoiceType.Individual, buyerPhone: "0901234567", buyerCitizenId: "079099001234");
+
+        await using (var db = NewContext())
+        {
+            await new PaymentRepository(db).AddAsync(payInd);
+            await new VatInvoiceRepository(db).AddAsync(indInvoice);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var stored = await new VatInvoiceRepository(db).GetByPaymentIdAsync(payInd.Id);
+            stored.Should().NotBeNull();
+            stored!.InvoiceType.Should().Be(InvoiceType.Individual);
+            stored.BuyerCompanyName.Should().BeNull();
+            stored.BuyerTaxCode.Should().BeNull();
+            stored.BuyerAddress.Should().BeNull();
+            stored.BuyerPhone.Should().Be("0901234567");
+            stored.BuyerCitizenId.Should().Be("079099001234");
+            stored.PreTaxAmount.Should().Be(45455m);
+            stored.VatAmount.Should().Be(4545m);
         }
     }
 

@@ -333,7 +333,7 @@ public class PaymentsController : ApiControllerBase
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPaymentById(Guid paymentId, CancellationToken cancellationToken)
     {
-        var result = await Sender.Send(new GetPaymentByIdQuery(paymentId, GetUserId(), IsAdmin()), cancellationToken);
+        var result = await Sender.Send(new GetPaymentByIdQuery(paymentId, GetUserId(), IsAdmin(), IsStaff(), IsManager()), cancellationToken);
         if (result == null)
         {
             throw new NotFoundException(PaymentMessages.PaymentNotFound);

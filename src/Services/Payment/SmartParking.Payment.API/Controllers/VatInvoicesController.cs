@@ -27,17 +27,18 @@ public class VatInvoicesController : ApiControllerBase
     }
 
     /// <summary>
-    /// Issues an electronic VAT invoice compliant with Circular 78 for a completed payment transaction.
-    /// Idempotent: repeated calls for the same payment return the existing VAT invoice without duplicating.
+    /// Issues an electronic VAT invoice (Corporate or Individual, 10% VAT) for a completed service payment transaction.
+    /// Idempotent: repeated calls with the same classification return the existing VAT invoice without duplicating.
     /// </summary>
     /// <param name="paymentId">Payment transaction GUID.</param>
-    /// <param name="request">Buyer organization and tax details.</param>
+    /// <param name="request">Buyer classification and billing details.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Created or existing VAT invoice details.</returns>
     [HttpPost("{paymentId:guid}/vat-invoice")]
     [ProducesResponseType(typeof(ApiResponse<VatInvoiceDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateVatInvoice(
         Guid paymentId,
         [FromBody] CreateVatInvoiceRequest request,
@@ -46,7 +47,7 @@ public class VatInvoicesController : ApiControllerBase
         await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
 
         var actorId = GetUserId();
-        var actorEmail = User.Identity?.Name;
+        var actorEmail = GetUserEmail() ?? User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
         var userAgent = Request.Headers.UserAgent.ToString();
 
@@ -57,7 +58,9 @@ public class VatInvoicesController : ApiControllerBase
             BuyerAddress: request.BuyerAddress,
             BuyerEmail: request.BuyerEmail,
             BuyerName: request.BuyerName,
-            VatRate: request.VatRate,
+            InvoiceType: request.InvoiceType,
+            BuyerPhone: request.BuyerPhone,
+            BuyerCitizenId: request.BuyerCitizenId,
             ActorId: actorId,
             ActorEmail: actorEmail,
             IpAddress: ipAddress,
@@ -101,7 +104,7 @@ public class VatInvoicesController : ApiControllerBase
         await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
 
         var actorId = GetUserId();
-        var actorEmail = User.Identity?.Name;
+        var actorEmail = GetUserEmail() ?? User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
         var userAgent = Request.Headers.UserAgent.ToString();
 
@@ -128,7 +131,7 @@ public class VatInvoicesController : ApiControllerBase
         EnsureAdmin();
 
         var actorId = GetUserId();
-        var actorEmail = User.Identity?.Name;
+        var actorEmail = GetUserEmail() ?? User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
         var userAgent = Request.Headers.UserAgent.ToString();
 

@@ -1,10 +1,12 @@
 using FluentAssertions;
+using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Features.Payments.Commands.RecordCashPayment;
+using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -285,5 +287,20 @@ public class RecordCashPaymentHandlerTests
         var cmd = new RecordCashPaymentCommand(reference, type, amount, _lot, _staff, false, false, true);
 
         new RecordCashPaymentCommandValidator().Validate(cmd).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CashPayment_WhenSenderProvided_ShouldAutoIssueReceipt()
+    {
+        var sender = new Mock<ISender>();
+        var handler = new RecordCashPaymentHandler(
+            _payments.Object, _bookings.Object, _lots.Object, _sessions.Object, _uow.Object,
+            NullLogger<RecordCashPaymentHandler>.Instance, sender.Object);
+
+        var result = await handler.Handle(SessionCommand(), default);
+
+        sender.Verify(s => s.Send(
+            It.Is<CreateReceiptCommand>(c => c.PaymentId == result.PaymentId && c.ActorId == _staff),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 }

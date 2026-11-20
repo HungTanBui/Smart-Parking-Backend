@@ -145,5 +145,10 @@ public static class PaymentMessages
     public const string BuyerAddressRequired = "Địa chỉ công ty bên mua không được để trống.";
     public const string BuyerEmailRequired = "Email nhận hóa đơn không được để trống.";
     public const string BuyerEmailInvalid = "Định dạng email nhận hóa đơn không hợp lệ.";
-    public const string VatRateInvalid = "Thuế suất VAT không hợp lệ (phải từ 0 đến 1, ví dụ 0.08 hoặc 0.10).";
+    public const string InvoiceTypeInvalid = "Loại hóa đơn không hợp lệ (chỉ hỗ trợ Khách lẻ 'Individual' hoặc Doanh nghiệp 'Corporate').";
+    public const string BuyerPhoneRequired = "Số điện thoại người mua không được để trống đối với phiếu VAT khách lẻ.";
+    public const string BuyerPhoneInvalid = "Số điện thoại Việt Nam không hợp lệ (ví dụ: 0901234567 hoặc +84901234567).";
+    public const string BuyerCitizenIdInvalid = "Số CCCD không hợp lệ (nếu nhập phải gồm đúng 12 chữ số).";
+    public const string VatNotApplicableForTopup = "Giao dịch nạp tiền vào ví không áp dụng thuế VAT và không hỗ trợ xuất hóa đơn VAT.";
+    public const string VatInvoiceTypeConflict = "Giao dịch này đã được xuất hóa đơn VAT ở phân loại khác và không thể chuyển đổi loại hóa đơn.";
 }

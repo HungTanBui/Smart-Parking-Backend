@@ -45,7 +45,7 @@ public class ReceiptsController : ApiControllerBase
         await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
 
         var actorId = GetUserId();
-        var actorEmail = User.Identity?.Name;
+        var actorEmail = GetUserEmail() ?? User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
         var userAgent = Request.Headers.UserAgent.ToString();
 
@@ -84,7 +84,7 @@ public class ReceiptsController : ApiControllerBase
         EnsureAdmin();
 
         var actorId = GetUserId();
-        var actorEmail = User.Identity?.Name;
+        var actorEmail = GetUserEmail() ?? User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
         var userAgent = Request.Headers.UserAgent.ToString();
 
@@ -134,7 +134,7 @@ public class ReceiptsController : ApiControllerBase
         await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
 
         var actorId = GetUserId();
-        var actorEmail = User.Identity?.Name;
+        var actorEmail = GetUserEmail() ?? User.Identity?.Name;
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
         var userAgent = Request.Headers.UserAgent.ToString();
 

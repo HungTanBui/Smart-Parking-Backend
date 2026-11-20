@@ -1,15 +1,18 @@
+using SmartParking.Payment.Domain.Common;
 using SmartParking.Payment.Domain.Enums;
 
 namespace SmartParking.Payment.Domain.Entities;
 
 /// <summary>
-/// Represents an electronic Value-Added Tax (VAT) invoice compliant with Vietnamese tax regulations.
+/// Represents an electronic Value-Added Tax (VAT) invoice compliant with Vietnamese tax regulations
+/// for either corporate buyers or individual/retail buyers.
 /// </summary>
 public class VatInvoice
 {
     public Guid Id { get; private set; }
     public string InvoiceNumber { get; private set; } = string.Empty;
     public string InvoiceSerial { get; private set; } = string.Empty;
+    public InvoiceType InvoiceType { get; private set; } = InvoiceType.Corporate;
     public Guid PaymentId { get; private set; }
     public Guid? ReceiptId { get; private set; }
     public Guid? UserId { get; private set; }
@@ -21,11 +24,13 @@ public class VatInvoice
     public string SellerPhone { get; private set; } = string.Empty;
 
     // Buyer information
-    public string BuyerCompanyName { get; private set; } = string.Empty;
-    public string BuyerTaxCode { get; private set; } = string.Empty;
-    public string BuyerAddress { get; private set; } = string.Empty;
+    public string? BuyerCompanyName { get; private set; }
+    public string? BuyerTaxCode { get; private set; }
+    public string? BuyerAddress { get; private set; }
     public string BuyerEmail { get; private set; } = string.Empty;
     public string? BuyerName { get; private set; }
+    public string? BuyerPhone { get; private set; }
+    public string? BuyerCitizenId { get; private set; }
 
     // Financial breakdown
     public decimal PreTaxAmount { get; private set; }
@@ -44,6 +49,30 @@ public class VatInvoice
 
     private VatInvoice() { }
 
+    /// <summary>
+    /// Creates and validates a new electronic VAT invoice entity for corporate or individual buyers.
+    /// </summary>
+    /// <param name="invoiceNumber">Zero-padded sequential invoice number.</param>
+    /// <param name="invoiceSerial">Invoice template serial code (e.g., 1C26TMM or 1C26TML).</param>
+    /// <param name="paymentId">Associated completed payment transaction ID.</param>
+    /// <param name="receiptId">Optional associated payment receipt ID.</param>
+    /// <param name="userId">Optional owner or actor user ID.</param>
+    /// <param name="sellerName">Seller legal entity name.</param>
+    /// <param name="sellerTaxCode">Seller tax code.</param>
+    /// <param name="sellerAddress">Seller business address.</param>
+    /// <param name="sellerPhone">Seller contact phone.</param>
+    /// <param name="buyerCompanyName">Corporate buyer legal name (required for Corporate; ignored for Individual).</param>
+    /// <param name="buyerTaxCode">Corporate buyer tax code (required for Corporate; ignored for Individual).</param>
+    /// <param name="buyerAddress">Corporate buyer registered address (required for Corporate; ignored for Individual).</param>
+    /// <param name="buyerEmail">Recipient email address for electronic invoice delivery.</param>
+    /// <param name="buyerName">Optional buyer or representative full name.</param>
+    /// <param name="totalAmount">Tax-inclusive payment amount in VND.</param>
+    /// <param name="vatRate">Applied VAT rate (e.g., 0.10).</param>
+    /// <param name="amountInWords">Total amount expressed in Vietnamese words.</param>
+    /// <param name="invoiceType">Buyer classification (Corporate or Individual).</param>
+    /// <param name="buyerPhone">Buyer phone number (required for Individual).</param>
+    /// <param name="buyerCitizenId">Optional 12-digit Vietnamese citizen ID (CCCD) for business travel reimbursement.</param>
+    /// <returns>A validated <see cref="VatInvoice"/> instance in <see cref="VatInvoiceStatus.Issued"/> state.</returns>
     public static VatInvoice Create(
         string invoiceNumber,
         string invoiceSerial,
@@ -54,14 +83,17 @@ public class VatInvoice
         string sellerTaxCode,
         string sellerAddress,
         string sellerPhone,
-        string buyerCompanyName,
-        string buyerTaxCode,
-        string buyerAddress,
+        string? buyerCompanyName,
+        string? buyerTaxCode,
+        string? buyerAddress,
         string buyerEmail,
         string? buyerName,
         decimal totalAmount,
         decimal vatRate,
-        string amountInWords)
+        string amountInWords,
+        InvoiceType invoiceType = InvoiceType.Corporate,
+        string? buyerPhone = null,
+        string? buyerCitizenId = null)
     {
         if (string.IsNullOrWhiteSpace(invoiceNumber))
             throw new ArgumentException("Invoice number cannot be empty.", nameof(invoiceNumber));
@@ -72,31 +104,60 @@ public class VatInvoice
         if (paymentId == Guid.Empty)
             throw new ArgumentException("PaymentId cannot be empty.", nameof(paymentId));
 
+        if (!Enum.IsDefined(invoiceType))
+            throw new ArgumentException("Invalid invoice type.", nameof(invoiceType));
+
         if (totalAmount <= 0)
             throw new ArgumentException("Total amount must be greater than zero.", nameof(totalAmount));
-
-        if (string.IsNullOrWhiteSpace(buyerCompanyName))
-            throw new ArgumentException("Buyer company name cannot be empty.", nameof(buyerCompanyName));
-
-        if (string.IsNullOrWhiteSpace(buyerTaxCode))
-            throw new ArgumentException("Buyer tax code cannot be empty.", nameof(buyerTaxCode));
-
-        if (string.IsNullOrWhiteSpace(buyerAddress))
-            throw new ArgumentException("Buyer address cannot be empty.", nameof(buyerAddress));
 
         if (string.IsNullOrWhiteSpace(buyerEmail))
             throw new ArgumentException("Buyer email cannot be empty.", nameof(buyerEmail));
 
-        // Calculate tax breakdown
-        var preTax = Math.Round(totalAmount / (1m + vatRate), 2, MidpointRounding.AwayFromZero);
-        var vatAmount = totalAmount - preTax;
+        string? normalizedCompany = null;
+        string? normalizedTaxCode = null;
+        string? normalizedAddress = null;
+        var normalizedPhone = NormalizeOptional(buyerPhone);
+        string? normalizedCitizenId = null;
 
+        if (invoiceType == InvoiceType.Corporate)
+        {
+            if (string.IsNullOrWhiteSpace(buyerCompanyName))
+                throw new ArgumentException("Buyer company name cannot be empty.", nameof(buyerCompanyName));
+
+            if (string.IsNullOrWhiteSpace(buyerTaxCode))
+                throw new ArgumentException("Buyer tax code cannot be empty.", nameof(buyerTaxCode));
+
+            if (string.IsNullOrWhiteSpace(buyerAddress))
+                throw new ArgumentException("Buyer address cannot be empty.", nameof(buyerAddress));
+
+            normalizedCompany = buyerCompanyName.Trim();
+            normalizedTaxCode = buyerTaxCode.Trim();
+            normalizedAddress = buyerAddress.Trim();
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(normalizedPhone))
+                throw new ArgumentException("Buyer phone cannot be empty for individual invoices.", nameof(buyerPhone));
+
+            var cleanCitizenId = NormalizeOptional(buyerCitizenId);
+            if (!string.IsNullOrEmpty(cleanCitizenId))
+            {
+                if (cleanCitizenId.Length != 12 || !cleanCitizenId.All(char.IsAsciiDigit))
+                    throw new ArgumentException("Buyer citizen ID (CCCD) must consist of exactly 12 digits.", nameof(buyerCitizenId));
+
+                normalizedCitizenId = cleanCitizenId;
+            }
+        }
+
+        var (preTax, effectiveVatRate, vatAmount) = VatCalculator.CalculateInclusive(totalAmount, vatRate);
         var now = DateTime.UtcNow;
+
         return new VatInvoice
         {
             Id = Guid.NewGuid(),
             InvoiceNumber = invoiceNumber.Trim(),
             InvoiceSerial = invoiceSerial.Trim(),
+            InvoiceType = invoiceType,
             PaymentId = paymentId,
             ReceiptId = receiptId,
             UserId = userId,
@@ -104,13 +165,15 @@ public class VatInvoice
             SellerTaxCode = sellerTaxCode.Trim(),
             SellerAddress = sellerAddress.Trim(),
             SellerPhone = sellerPhone.Trim(),
-            BuyerCompanyName = buyerCompanyName.Trim(),
-            BuyerTaxCode = buyerTaxCode.Trim(),
-            BuyerAddress = buyerAddress.Trim(),
+            BuyerCompanyName = normalizedCompany,
+            BuyerTaxCode = normalizedTaxCode,
+            BuyerAddress = normalizedAddress,
             BuyerEmail = buyerEmail.Trim(),
-            BuyerName = buyerName?.Trim(),
+            BuyerName = NormalizeOptional(buyerName),
+            BuyerPhone = normalizedPhone,
+            BuyerCitizenId = normalizedCitizenId,
             PreTaxAmount = preTax,
-            VatRate = vatRate,
+            VatRate = effectiveVatRate,
             VatAmount = vatAmount,
             TotalAmount = totalAmount,
             AmountInWords = amountInWords.Trim(),
@@ -120,9 +183,14 @@ public class VatInvoice
         };
     }
 
+    /// <summary>
+    /// Marks the electronic VAT invoice as cancelled.
+    /// </summary>
     public void Cancel()
     {
         Status = VatInvoiceStatus.Cancelled;
     }
-}
 
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

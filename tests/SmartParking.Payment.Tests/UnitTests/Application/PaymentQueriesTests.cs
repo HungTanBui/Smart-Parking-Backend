@@ -1,9 +1,11 @@
 using FluentAssertions;
 using Moq;
+using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentHistory;
 using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
@@ -51,6 +53,29 @@ public class PaymentQueriesTests
 
         // Assert
         result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetPaymentById_ForCashCounterTransaction_ShouldAllowOnDutyStaffAndLotManager_AndHideFromOthers()
+    {
+        var lotId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        var managerId = Guid.NewGuid();
+        var otherStaffId = Guid.NewGuid();
+        var cashTxn = PaymentTransaction.Create("CASH_TXN_1", 30000m, "Cash", PaymentMethod.Cash, PaymentType.SessionFee, lotId: lotId);
+
+        var lotGateway = new Mock<IParkingLotGateway>();
+        lotGateway.Setup(g => g.IsStaffOnDutyAsync(staffId, lotId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        lotGateway.Setup(g => g.IsStaffOnDutyAsync(otherStaffId, lotId, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        lotGateway.Setup(g => g.GetLotManagerIdAsync(lotId, It.IsAny<CancellationToken>())).ReturnsAsync(managerId);
+        _paymentRepoMock.Setup(x => x.GetByIdAsync(cashTxn.Id, It.IsAny<CancellationToken>())).ReturnsAsync(cashTxn);
+
+        var handler = new GetPaymentByIdHandler(_paymentRepoMock.Object, lotGateway.Object);
+
+        (await handler.Handle(new GetPaymentByIdQuery(cashTxn.Id, staffId, IsAdmin: false, IsStaff: true), CancellationToken.None)).Should().NotBeNull();
+        (await handler.Handle(new GetPaymentByIdQuery(cashTxn.Id, managerId, IsAdmin: false, IsManager: true), CancellationToken.None)).Should().NotBeNull();
+        (await handler.Handle(new GetPaymentByIdQuery(cashTxn.Id, otherStaffId, IsAdmin: false, IsStaff: true), CancellationToken.None)).Should().BeNull();
+        (await handler.Handle(new GetPaymentByIdQuery(cashTxn.Id, Guid.NewGuid(), IsAdmin: false), CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]

@@ -1,9 +1,11 @@
 using FluentAssertions;
+using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Models;
+using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Application.Features.Wallet.Commands.ChangeWalletPin;
 using SmartParking.Payment.Application.Features.Wallet.Commands.ForgotWalletPin;
 using SmartParking.Payment.Application.Features.Wallet.Commands.PayBookingWithWallet;
@@ -119,6 +121,37 @@ public class WalletHandlerTests
         result.Should().NotBeNull();
         result.TotalCount.Should().Be(2);
         result.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task GetWalletTransactions_WhenPaymentRepositoryProvided_ShouldPopulatePaymentIds()
+    {
+        var userId = Guid.NewGuid();
+        var wallet = Wallet.Create(userId);
+        var bookingId = Guid.NewGuid();
+        var topupRef = "PAYOS_TOPUP_123";
+
+        var txns = new List<WalletTransaction>
+        {
+            WalletTransaction.CreateTopup(wallet.Id, userId, 100000m, 0m, "Topup", topupRef),
+            WalletTransaction.CreatePayment(wallet.Id, userId, 30000m, 100000m, "Pay booking", bookingId.ToString())
+        };
+
+        var topupPayment = PaymentTransaction.Create(topupRef, 100000m, "Nap vi", PaymentMethod.PayOs, PaymentType.WalletTopup, null, userId);
+        var bookingPayment = PaymentTransaction.Create("PAY_RES_1", 30000m, "Giu cho", PaymentMethod.Wallet, PaymentType.BookingDeposit, bookingId.ToString(), userId);
+
+        _walletRepoMock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(wallet);
+        _walletRepoMock.Setup(r => r.GetTransactionsByWalletIdAsync(wallet.Id, 1, 20, null, It.IsAny<CancellationToken>())).ReturnsAsync(txns);
+        _walletRepoMock.Setup(r => r.CountTransactionsByWalletIdAsync(wallet.Id, null, It.IsAny<CancellationToken>())).ReturnsAsync(2);
+        _paymentRepoMock.Setup(r => r.GetByUserIdAndReferencesAsync(userId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { topupPayment, bookingPayment });
+
+        var handler = new GetWalletTransactionsHandler(_walletRepoMock.Object, _unitOfWorkMock.Object, _paymentRepoMock.Object);
+
+        var result = await handler.Handle(new GetWalletTransactionsQuery(userId), CancellationToken.None);
+
+        result.Items[0].PaymentId.Should().Be(topupPayment.Id);
+        result.Items[1].PaymentId.Should().Be(bookingPayment.Id);
     }
 
     // -------------------------------------------------------------
@@ -376,12 +409,14 @@ public class WalletHandlerTests
         _bookingGatewayMock.Setup(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
+        var senderMock = new Mock<ISender>();
         var handler = new PayBookingWithWalletCommandHandler(
             _walletRepoMock.Object,
             _paymentRepoMock.Object,
             _bookingGatewayMock.Object,
             _unitOfWorkMock.Object,
-            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance,
+            sender: senderMock.Object);
 
         var command = new PayBookingWithWalletCommand(userId, bookingId, "Thanh toan giu cho");
 
@@ -398,6 +433,7 @@ public class WalletHandlerTests
         _bookingGatewayMock.Verify(b => b.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Once);
         _paymentRepoMock.Verify(p => p.AddAsync(It.Is<PaymentTransaction>(t => t.PaymentMethod == PaymentMethod.Wallet && t.Status == PaymentStatus.Completed), It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        senderMock.Verify(s => s.Send(It.Is<CreateReceiptCommand>(c => c.PaymentId == result.PaymentId && c.LicensePlate == "51F-12345"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

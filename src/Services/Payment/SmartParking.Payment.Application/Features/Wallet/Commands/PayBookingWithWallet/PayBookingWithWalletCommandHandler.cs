@@ -3,7 +3,9 @@ using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Application.Common.Services;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -20,15 +22,20 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
     private readonly IBookingServiceGateway _bookingServiceGateway;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPinHasher? _pinHasher;
+    private readonly ISender? _sender;
     private readonly ILogger<PayBookingWithWalletCommandHandler> _logger;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="PayBookingWithWalletCommandHandler"/>.
+    /// </summary>
     public PayBookingWithWalletCommandHandler(
         IWalletRepository walletRepository,
         IPaymentRepository paymentRepository,
         IBookingServiceGateway bookingServiceGateway,
         IUnitOfWork unitOfWork,
         ILogger<PayBookingWithWalletCommandHandler> logger,
-        IPinHasher? pinHasher = null)
+        IPinHasher? pinHasher = null,
+        ISender? sender = null)
     {
         _walletRepository = walletRepository;
         _paymentRepository = paymentRepository;
@@ -36,6 +43,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         _unitOfWork = unitOfWork;
         _logger = logger;
         _pinHasher = pinHasher;
+        _sender = sender;
     }
 
     public async Task<PayBookingWithWalletResponseDto> Handle(PayBookingWithWalletCommand request, CancellationToken cancellationToken)
@@ -236,6 +244,16 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         _logger.LogInformation(
             "Người dùng {UserId} thanh toán thành công {Amount} VND cho đặt chỗ {BookingId} ({BookingCode}). Số dư ví còn lại: {RemainingBalance}",
             request.UserId, totalAmount, request.BookingId, booking.Code, wallet.Balance);
+
+        await ReceiptIssuanceHelper.TryIssueReceiptAsync(
+            _sender,
+            _logger,
+            new CreateReceiptCommand(
+                PaymentId: paymentTx.Id,
+                LicensePlate: booking.PlateNumber,
+                Notes: description,
+                ActorId: request.UserId),
+            cancellationToken);
 
         return new PayBookingWithWalletResponseDto(
             PaymentId: paymentTx.Id,

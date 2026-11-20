@@ -38,6 +38,18 @@ public class PaymentReceiptConfiguration : IEntityTypeConfiguration<PaymentRecei
         builder.Property(x => x.LicensePlate)
             .HasMaxLength(20);
 
+        builder.Property(x => x.PreTaxAmount)
+            .HasPrecision(18, 2)
+            .IsRequired();
+
+        builder.Property(x => x.VatRate)
+            .HasPrecision(5, 4)
+            .IsRequired();
+
+        builder.Property(x => x.VatAmount)
+            .HasPrecision(18, 2)
+            .IsRequired();
+
         builder.Property(x => x.Amount)
             .HasPrecision(18, 2)
             .IsRequired();

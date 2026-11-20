@@ -92,6 +92,8 @@ public static class ErrorCodes
     public const string CODE_VAT_INVOICE_NOT_FOUND = "VAT_INVOICE_NOT_FOUND";
     public const string CODE_VAT_INVOICE_ALREADY_ISSUED = "VAT_INVOICE_ALREADY_ISSUED";
     public const string CODE_VAT_INVOICE_TAX_CODE_INVALID = "VAT_INVOICE_TAX_CODE_INVALID";
+    public const string CODE_VAT_NOT_APPLICABLE_FOR_TOPUP = "VAT_NOT_APPLICABLE_FOR_TOPUP";
+    public const string CODE_VAT_INVOICE_TYPE_CONFLICT = "VAT_INVOICE_TYPE_CONFLICT";
 
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)

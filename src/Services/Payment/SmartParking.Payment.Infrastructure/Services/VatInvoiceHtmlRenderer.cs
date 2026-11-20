@@ -2,21 +2,29 @@ using System.Text;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Infrastructure.Common;
 
 namespace SmartParking.Payment.Infrastructure.Services;
 
 /// <summary>
-/// Renderer for official electronic VAT Invoices according to Circular 78/2021/TT-BTC and Decree 123/2020/ND-CP.
-/// Designed for both high-fidelity browser printing (A4) and rich responsive HTML email rendering.
+/// Renderer for official electronic VAT Invoices (Corporate A4 Circular 78 layout and simplified Retail/Individual layout)
+/// with 10% VAT breakdown and Vietnam timezone formatting.
 /// </summary>
 public class VatInvoiceHtmlRenderer : IVatInvoiceHtmlRenderer
 {
-
+    /// <summary>
+    /// Renders an electronic VAT invoice HTML document tailored to <see cref="VatInvoice.InvoiceType"/>.
+    /// Does not include internal <c>OrderReferenceId</c> so only <c>InvoiceNumber</c> is shown as requested.
+    /// </summary>
+    /// <param name="invoice">Issued VAT invoice entity.</param>
+    /// <param name="transaction">Underlying payment transaction.</param>
+    /// <returns>Self-contained printable HTML document.</returns>
     public string RenderVatInvoiceHtml(VatInvoice invoice, PaymentTransaction transaction)
     {
-        var invoiceDate = invoice.CreatedAtUtc.ToLocalTime();
+        var invoiceDate = VietnamTimeZone.ToVietnamTime(invoice.IssuedAtUtc);
         var dateFormatted = $"Ngày {invoiceDate.Day:00} tháng {invoiceDate.Month:00} năm {invoiceDate.Year}";
         var vatRatePercentage = (int)Math.Round(invoice.VatRate * 100);
+        var isIndividual = invoice.InvoiceType == InvoiceType.Individual;
 
         var statusBadge = invoice.Status switch
         {
@@ -28,6 +36,7 @@ public class VatInvoiceHtmlRenderer : IVatInvoiceHtmlRenderer
         var preTaxFormatted = $"{invoice.PreTaxAmount:N0}";
         var vatFormatted = $"{invoice.VatAmount:N0}";
         var totalFormatted = $"{invoice.TotalAmount:N0}";
+        var serviceTitle = ResolveServiceTitle(transaction.PaymentType);
 
         var sb = new StringBuilder();
         sb.AppendLine("<!DOCTYPE html>");
@@ -53,7 +62,7 @@ public class VatInvoiceHtmlRenderer : IVatInvoiceHtmlRenderer
         sb.AppendLine("    .section-box { border-top: 1px solid #cbd5e1; padding-top: 10px; margin-top: 12px; }");
         sb.AppendLine("    .section-title { font-weight: 700; color: #1e3a8a; text-transform: uppercase; font-size: 13px; margin-bottom: 6px; letter-spacing: 0.3px; }");
         sb.AppendLine("    .info-line { display: flex; margin-bottom: 5px; font-size: 13px; }");
-        sb.AppendLine("    .info-label { width: 190px; flex-shrink: 0; color: #475569; }");
+        sb.AppendLine("    .info-label { width: 205px; flex-shrink: 0; color: #475569; }");
         sb.AppendLine("    .info-val { flex-grow: 1; font-weight: 600; color: #0f172a; }");
         sb.AppendLine("    table.goods-table { width: 100%; border-collapse: collapse; margin-top: 16px; margin-bottom: 14px; }");
         sb.AppendLine("    table.goods-table th, table.goods-table td { border: 1px solid #475569; padding: 8px 10px; font-size: 13px; }");
@@ -89,11 +98,12 @@ public class VatInvoiceHtmlRenderer : IVatInvoiceHtmlRenderer
         sb.AppendLine("    </div>");
         sb.AppendLine("    <div class=\"serial-box\">");
         sb.AppendLine($"      <div>Mẫu số - Ký hiệu (Serial): <strong>{EscapeHtml(invoice.InvoiceSerial)}</strong></div>");
-        sb.AppendLine($"      <div>Số (Invoice No.): <strong style=\"font-size:16px;color:#dc2626;\">{EscapeHtml(invoice.InvoiceNumber)}</strong></div>");
+        sb.AppendLine($"      <div>Invoice No.: <strong style=\"font-size:16px;color:#dc2626;\">{EscapeHtml(invoice.InvoiceNumber)}</strong></div>");
+        sb.AppendLine($"      <div>Phân loại: <strong>{(isIndividual ? "Khách lẻ (Cá nhân)" : "Doanh nghiệp (Công ty)")}</strong></div>");
         sb.AppendLine($"      <div>Trạng thái: {statusBadge}</div>");
         sb.AppendLine("    </div>");
         sb.AppendLine("    <div class=\"invoice-title-block\">");
-        sb.AppendLine("      <div class=\"invoice-main-title\">HÓA ĐƠN GIÁ TRỊ GIA TĂNG</div>");
+        sb.AppendLine($"      <div class=\"invoice-main-title\">{(isIndividual ? "PHIẾU HÓA ĐƠN GIÁ TRỊ GIA TĂNG (KHÁCH LẺ)" : "HÓA ĐƠN GIÁ TRỊ GIA TĂNG")}</div>");
         sb.AppendLine("      <div class=\"invoice-sub-title\">(Bản thể hiện của hóa đơn điện tử - VAT INVOICE)</div>");
         sb.AppendLine($"      <div class=\"invoice-date\">{dateFormatted}</div>");
         sb.AppendLine("    </div>");
@@ -106,10 +116,34 @@ public class VatInvoiceHtmlRenderer : IVatInvoiceHtmlRenderer
         sb.AppendLine("    </div>");
         sb.AppendLine("    <div class=\"section-box\">");
         sb.AppendLine("      <div class=\"section-title\">NGƯỜI MUA HÀNG (BUYER)</div>");
-        sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Tên đơn vị / Người mua:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerCompanyName)}</span></div>");
-        sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Mã số thuế (Tax Code):</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerTaxCode)}</span></div>");
-        sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Địa chỉ trụ sở:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerAddress)}</span></div>");
-        sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Email nhận hóa đơn:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerEmail)}</span></div>");
+
+        if (isIndividual)
+        {
+            var buyerDisplay = string.IsNullOrWhiteSpace(invoice.BuyerName) ? "Khách lẻ" : invoice.BuyerName;
+            sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Họ tên người mua:</span><span class=\"info-val\">{EscapeHtml(buyerDisplay)}</span></div>");
+            sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Số điện thoại:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerPhone)}</span></div>");
+            sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Email nhận hóa đơn:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerEmail)}</span></div>");
+            if (!string.IsNullOrWhiteSpace(invoice.BuyerCitizenId))
+            {
+                sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Số CCCD (Công tác phí):</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerCitizenId)}</span></div>");
+            }
+        }
+        else
+        {
+            sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Tên đơn vị:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerCompanyName)}</span></div>");
+            sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Mã số thuế (Tax Code):</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerTaxCode)}</span></div>");
+            sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Địa chỉ trụ sở:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerAddress)}</span></div>");
+            sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Email nhận hóa đơn:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerEmail)}</span></div>");
+            if (!string.IsNullOrWhiteSpace(invoice.BuyerName))
+            {
+                sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Người mua / Đại diện:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerName)}</span></div>");
+            }
+            if (!string.IsNullOrWhiteSpace(invoice.BuyerPhone))
+            {
+                sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Số điện thoại:</span><span class=\"info-val\">{EscapeHtml(invoice.BuyerPhone)}</span></div>");
+            }
+        }
+
         sb.AppendLine($"      <div class=\"info-line\"><span class=\"info-label\">Hình thức thanh toán:</span><span class=\"info-val\">{EscapeHtml(transaction.PaymentMethod.ToString())} (TM/CK)</span></div>");
         sb.AppendLine("    </div>");
         sb.AppendLine("    <table class=\"goods-table\">");
@@ -126,14 +160,14 @@ public class VatInvoiceHtmlRenderer : IVatInvoiceHtmlRenderer
         sb.AppendLine("      <tbody>");
         sb.AppendLine("        <tr>");
         sb.AppendLine("          <td class=\"text-center\">1</td>");
-        sb.AppendLine($"          <td>Dịch vụ đỗ xe thông minh Smart Parking (Mã tham chiếu: {EscapeHtml(transaction.OrderReferenceId)})</td>");
+        sb.AppendLine($"          <td>{EscapeHtml(serviceTitle)} (Invoice No.: {EscapeHtml(invoice.InvoiceNumber)})</td>");
         sb.AppendLine("          <td class=\"text-center\">Lần</td>");
         sb.AppendLine("          <td class=\"text-center\">1</td>");
         sb.AppendLine($"          <td class=\"text-right\">{preTaxFormatted}</td>");
         sb.AppendLine($"          <td class=\"text-right\">{preTaxFormatted}</td>");
         sb.AppendLine("        </tr>");
         sb.AppendLine("        <tr class=\"calc-row\">");
-        sb.AppendLine("          <td colspan=\"5\" style=\"font-weight:700;\">Cộng tiền hàng (chưa có thuế GTGT):</td>");
+        sb.AppendLine("          <td colspan=\"5\" style=\"font-weight:700;\">Tiền trước thuế (Cộng tiền hàng chưa có thuế GTGT):</td>");
         sb.AppendLine($"          <td class=\"text-right\" style=\"font-weight:700;\">{preTaxFormatted} đ</td>");
         sb.AppendLine("        </tr>");
         sb.AppendLine("        <tr class=\"calc-row\">");
@@ -159,7 +193,7 @@ public class VatInvoiceHtmlRenderer : IVatInvoiceHtmlRenderer
         sb.AppendLine("        <div class=\"digital-signature-stamp\">");
         sb.AppendLine("          <div style=\"font-weight:700;margin-bottom:3px;\">&#10004; Signature Valid</div>");
         sb.AppendLine($"          <div>Ký bởi: <strong>{EscapeHtml(invoice.SellerName)}</strong></div>");
-        sb.AppendLine($"          <div>Ngày ký: {invoice.CreatedAtUtc.ToLocalTime():dd/MM/yyyy HH:mm:ss}</div>");
+        sb.AppendLine($"          <div>Ngày ký: {invoiceDate:dd/MM/yyyy HH:mm:ss}</div>");
         sb.AppendLine("          <div style=\"font-size:11px;color:#047857;margin-top:2px;\">Chứng thư số điện tử hợp chuẩn Nghị định 123/2020/NĐ-CP</div>");
         sb.AppendLine("        </div>");
         sb.AppendLine("      </div>");
@@ -174,6 +208,14 @@ public class VatInvoiceHtmlRenderer : IVatInvoiceHtmlRenderer
 
         return sb.ToString();
     }
+
+    private static string ResolveServiceTitle(PaymentType paymentType) => paymentType switch
+    {
+        PaymentType.BookingDeposit => "Dịch vụ đặt trước chỗ đỗ xe thông minh Smart Parking",
+        PaymentType.MonthlySubscription => "Dịch vụ vé tháng gửi xe Smart Parking",
+        PaymentType.DebtSettlement => "Dịch vụ thanh toán công nợ gửi xe Smart Parking",
+        _ => "Dịch vụ đỗ xe thông minh Smart Parking"
+    };
 
     private static string EscapeHtml(string? input)
     {

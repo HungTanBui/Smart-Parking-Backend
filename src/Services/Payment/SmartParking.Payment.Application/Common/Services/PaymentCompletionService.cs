@@ -166,20 +166,14 @@ public class PaymentCompletionService : IPaymentCompletionService
         await _walletRepository.AddTransactionAsync(walletTx, cancellationToken);
     }
 
-    private async Task IssueReceiptAsync(PaymentTransaction transaction, string payerName, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await _sender.Send(new CreateReceiptCommand(
+    private Task IssueReceiptAsync(PaymentTransaction transaction, string payerName, CancellationToken cancellationToken) =>
+        ReceiptIssuanceHelper.TryIssueReceiptAsync(
+            _sender,
+            _logger,
+            new CreateReceiptCommand(
                 PaymentId: transaction.Id,
                 PayerName: payerName,
                 ActorId: transaction.UserId,
-                ActorEmail: null), cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            // The payment is already committed; a receipt failure must not undo it.
-            _logger.LogWarning(ex, "Failed to auto-issue receipt for Payment {PaymentId}", transaction.Id);
-        }
-    }
+                ActorEmail: null),
+            cancellationToken);
 }

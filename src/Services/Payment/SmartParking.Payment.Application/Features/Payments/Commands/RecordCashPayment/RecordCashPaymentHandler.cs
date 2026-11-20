@@ -4,6 +4,7 @@ using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Services;
+using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -20,6 +21,7 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
     private readonly IParkingLotGateway _parkingLotGateway;
     private readonly ISessionGateway _sessionGateway;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ISender? _sender;
     private readonly ILogger<RecordCashPaymentHandler> _logger;
 
     /// <summary>
@@ -31,7 +33,8 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         IParkingLotGateway parkingLotGateway,
         ISessionGateway sessionGateway,
         IUnitOfWork unitOfWork,
-        ILogger<RecordCashPaymentHandler> logger)
+        ILogger<RecordCashPaymentHandler> logger,
+        ISender? sender = null)
     {
         _paymentRepository = paymentRepository;
         _bookingGateway = bookingGateway;
@@ -39,6 +42,7 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         _sessionGateway = sessionGateway;
         _unitOfWork = unitOfWork;
         _logger = logger;
+        _sender = sender;
     }
 
     /// <summary>
@@ -170,6 +174,16 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         _logger.LogInformation(
             "Cash payment {PaymentId} of {Amount} VND recorded for {PaymentType} {OrderReferenceId} at lot {LotId} by {StaffId}.",
             payment.Id, request.Amount, request.PaymentType, orderRef, request.LotId, request.StaffUserId);
+
+        await ReceiptIssuanceHelper.TryIssueReceiptAsync(
+            _sender,
+            _logger,
+            new CreateReceiptCommand(
+                PaymentId: payment.Id,
+                PayerName: "Khách thanh toán tiền mặt",
+                Notes: request.Note,
+                ActorId: request.StaffUserId),
+            cancellationToken);
 
         return new RecordCashPaymentResponseDto(
             payment.Id, payment.TransactionReference, orderRef, payment.PaymentType,

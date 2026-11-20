@@ -100,4 +100,17 @@ public interface IPaymentRepository
     /// </summary>
     /// <param name="transaction">The transaction entity to update.</param>
     void Update(PaymentTransaction transaction);
+
+    /// <summary>
+    /// Finds completed or existing payment transactions belonging to a user matching any reference in <paramref name="references"/>
+    /// against either <c>TransactionReference</c> or <c>OrderReferenceId</c>.
+    /// </summary>
+    /// <param name="userId">Owner user ID.</param>
+    /// <param name="references">Reference strings to match.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Matching payment transactions ordered newest first.</returns>
+    Task<IReadOnlyList<PaymentTransaction>> GetByUserIdAndReferencesAsync(
+        Guid userId,
+        IReadOnlyCollection<string> references,
+        CancellationToken cancellationToken = default);
 }

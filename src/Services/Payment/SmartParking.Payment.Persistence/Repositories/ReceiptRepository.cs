@@ -35,16 +35,24 @@ public class ReceiptRepository : IReceiptRepository
             .FirstOrDefaultAsync(r => r.ReceiptNumber == receiptNumber, cancellationToken);
     }
 
-    public async Task<int> GetNextSequenceForDateAsync(DateTime dateUtc, CancellationToken cancellationToken = default)
-    {
-        var startOfDay = dateUtc.Date;
-        var endOfDay = startOfDay.AddDays(1);
-
-        var count = await _context.PaymentReceipts
-            .CountAsync(r => r.IssuedAtUtc >= startOfDay && r.IssuedAtUtc < endOfDay, cancellationToken);
-
-        return count + 1;
-    }
+    /// <summary>
+    /// Atomically allocates the next payment receipt sequence number using the SQL Server sequence.
+    /// </summary>
+    /// <param name="dateUtc">UTC issuance date context.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Next positive sequential integer.</returns>
+    public Task<int> GetNextSequenceForDateAsync(DateTime dateUtc, CancellationToken cancellationToken = default) =>
+        SequenceHelper.GetNextSequenceAsync(
+            _context,
+            "PaymentReceiptNumberSeq",
+            async () =>
+            {
+                var startOfDay = dateUtc.Date;
+                var endOfDay = startOfDay.AddDays(1);
+                return await _context.PaymentReceipts
+                    .CountAsync(r => r.IssuedAtUtc >= startOfDay && r.IssuedAtUtc < endOfDay, cancellationToken) + 1;
+            },
+            cancellationToken);
 
     public async Task AddAsync(PaymentReceipt receipt, CancellationToken cancellationToken = default)
     {

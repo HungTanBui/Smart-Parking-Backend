@@ -1,7 +1,11 @@
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartParking.Notification.Application.Features.Email;
 using SmartParking.Notification.Domain.Entities;
 using SmartParking.Notification.Domain.Enums;
+using SmartParking.Notification.Infrastructure.Mail;
 
 namespace SmartParking.Notification.Tests.Application;
 
@@ -101,6 +105,20 @@ public class NotificationEmailTests
 
         status.Should().Be(current);
         sender.Verify(s => s.SendAsync(It.IsAny<EmailMessage>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public void SmtpConnectionHelper_ValidateServerCertificate_CoversAllTlsPolicyBranches()
+    {
+        using var rsa = RSA.Create(2048);
+        var req = new CertificateRequest("CN=smtp.gmail.com", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+
+        SmtpConnectionHelper.ValidateServerCertificate(new object(), cert, null, SslPolicyErrors.None).Should().BeTrue();
+        SmtpConnectionHelper.ValidateServerCertificate(new object(), cert, null, SslPolicyErrors.RemoteCertificateChainErrors).Should().BeTrue();
+        SmtpConnectionHelper.ValidateServerCertificate(new object(), cert, null, SslPolicyErrors.RemoteCertificateNameMismatch).Should().BeFalse();
+        SmtpConnectionHelper.ValidateServerCertificate(new object(), cert, null, SslPolicyErrors.RemoteCertificateNotAvailable).Should().BeFalse();
+        SmtpConnectionHelper.ValidateServerCertificate(new object(), null, null, SslPolicyErrors.RemoteCertificateChainErrors).Should().BeFalse();
     }
 
     private static async Task<(EmailDeliveryStatus? Status, Mock<IRecipientDirectory> Directory)> Deliver(Action<Mock<IEmailSender>> arrange)

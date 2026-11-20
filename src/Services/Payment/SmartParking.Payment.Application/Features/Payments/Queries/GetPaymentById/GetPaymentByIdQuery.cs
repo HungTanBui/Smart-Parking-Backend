@@ -5,9 +5,16 @@ namespace SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentB
 
 /// <summary>
 /// Query to retrieve a payment transaction by its primary GUID.
-/// Non-admin callers only see their own transactions.
+/// Enforces ownership for customers, admin override, and lot-scoped cash access for staff/managers.
 /// </summary>
 /// <param name="PaymentId">The transaction identifier.</param>
 /// <param name="RequesterId">The authenticated caller.</param>
 /// <param name="IsAdmin">True when the caller is an administrator.</param>
-public record GetPaymentByIdQuery(Guid PaymentId, Guid? RequesterId, bool IsAdmin) : IRequest<PaymentTransactionDto?>;
+/// <param name="IsStaff">True when the caller has the Staff role.</param>
+/// <param name="IsManager">True when the caller has the Manager role.</param>
+public record GetPaymentByIdQuery(
+    Guid PaymentId,
+    Guid? RequesterId,
+    bool IsAdmin,
+    bool IsStaff = false,
+    bool IsManager = false) : IRequest<PaymentTransactionDto?>;

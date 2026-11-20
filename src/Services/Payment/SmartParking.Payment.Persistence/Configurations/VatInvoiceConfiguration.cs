@@ -1,14 +1,19 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
 
 namespace SmartParking.Payment.Persistence.Configurations;
 
 /// <summary>
-/// Entity Framework Core mapping configuration for VatInvoice.
+/// Entity Framework Core mapping configuration for <see cref="VatInvoice"/>.
 /// </summary>
 public class VatInvoiceConfiguration : IEntityTypeConfiguration<VatInvoice>
 {
+    /// <summary>
+    /// Configures database table schema, indexes, and nullable corporate/individual buyer fields.
+    /// </summary>
+    /// <param name="builder">Entity type builder.</param>
     public void Configure(EntityTypeBuilder<VatInvoice> builder)
     {
         builder.ToTable("VatInvoices");
@@ -26,6 +31,13 @@ public class VatInvoiceConfiguration : IEntityTypeConfiguration<VatInvoice>
             .IsRequired()
             .HasMaxLength(20);
 
+        builder.Property(x => x.InvoiceType)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .HasDefaultValue(InvoiceType.Corporate)
+            .HasSentinel((InvoiceType)0)
+            .IsRequired();
+
         builder.Property(x => x.PaymentId)
             .IsRequired();
 
@@ -37,15 +49,12 @@ public class VatInvoiceConfiguration : IEntityTypeConfiguration<VatInvoice>
         builder.Property(x => x.UserId);
 
         builder.Property(x => x.BuyerCompanyName)
-            .IsRequired()
             .HasMaxLength(255);
 
         builder.Property(x => x.BuyerTaxCode)
-            .IsRequired()
             .HasMaxLength(20);
 
         builder.Property(x => x.BuyerAddress)
-            .IsRequired()
             .HasMaxLength(500);
 
         builder.Property(x => x.BuyerEmail)
@@ -54,6 +63,12 @@ public class VatInvoiceConfiguration : IEntityTypeConfiguration<VatInvoice>
 
         builder.Property(x => x.BuyerName)
             .HasMaxLength(200);
+
+        builder.Property(x => x.BuyerPhone)
+            .HasMaxLength(20);
+
+        builder.Property(x => x.BuyerCitizenId)
+            .HasMaxLength(20);
 
         builder.Property(x => x.SellerName)
             .IsRequired()

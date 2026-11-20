@@ -15,6 +15,7 @@ using SmartParking.Payment.Application.Features.Wallet.Commands.SetWalletPin;
 using SmartParking.Payment.Application.Features.Wallet.Commands.UpdateWalletSettings;
 using SmartParking.Payment.Application.Features.Wallet.Commands.WithdrawWallet;
 using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Infrastructure.BackgroundServices;
 using SmartParking.Payment.Infrastructure.Configuration;
 using SmartParking.Payment.Infrastructure.Services;
@@ -91,6 +92,7 @@ public class PaymentApplicationAndGatewayTests
         var createVatValidator = new CreateVatInvoiceCommandValidator();
         createVatValidator.Validate(new CreateVatInvoiceCommand(Guid.NewGuid(), "Company", "0312345678", "Addr", "user@test.com", "Buyer")).IsValid.Should().BeTrue();
         createVatValidator.Validate(new CreateVatInvoiceCommand(Guid.Empty, "", "", "", "invalid-email", null)).IsValid.Should().BeFalse();
+        createVatValidator.Validate(new CreateVatInvoiceCommand(Guid.NewGuid(), BuyerEmail: "retail@test.com", InvoiceType: InvoiceType.Individual, BuyerPhone: "0901234567", BuyerCitizenId: "079099001234")).IsValid.Should().BeTrue();
     }
 
     [Fact]
@@ -253,6 +255,14 @@ public class PaymentApplicationAndGatewayTests
             "client@example.com", "Buyer", 50000m, 0.10m, "Words");
 
         await vatEmailService.SendVatInvoiceEmailAsync(invoice, "<html>Test</html>");
+
+        var indInvoice = VatInvoice.Create(
+            "INV-02", "1C26TML", Guid.NewGuid(), null, Guid.NewGuid(),
+            "SpaceIn", "031234", "HCM", "028", null, null, null,
+            "retail@example.com", "Khach Le", 50000m, 0.10m, "Words",
+            InvoiceType.Individual, buyerPhone: "0901234567", buyerCitizenId: "079099001234");
+
+        await vatEmailService.SendVatInvoiceEmailAsync(indInvoice, "<html>Individual</html>");
 
         // 2. WalletEmailService
         var walletEmailService = new WalletEmailService(mailSettings, NullLogger<WalletEmailService>.Instance);
