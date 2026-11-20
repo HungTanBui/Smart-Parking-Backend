@@ -689,6 +689,31 @@ internal static class SwapViews
     /// <returns>The view, or null.</returns>
     private static SwapShiftDto? Shift(IReadOnlyDictionary<Guid, ShiftAssignment> shifts, Guid id) =>
         shifts.TryGetValue(id, out var a) ? new SwapShiftDto(a.Id, a.Shift.Name, ShiftFormat.Date(a.WorkDate), a.StartsAt, a.EndsAt) : null;
+
+    /// <summary>
+    /// Refuses a swap that would leave either person under 12 hours of rest between shifts or over 48 hours a week.
+    /// The colleague takes <paramref name="mine"/> and gives <paramref name="theirs"/>; the requester the other way round.
+    /// </summary>
+    /// <param name="assignments">Shifts.</param>
+    /// <param name="directory">Names for the message.</param>
+    /// <param name="swap">The swap.</param>
+    /// <param name="mine">The requester's shift.</param>
+    /// <param name="theirs">The colleague's shift taken in return, or null for a plain hand-over.</param>
+    /// <param name="callerId">Who is asking (named "Bạn" in the message), or null for the manager.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when the swap is allowed.</returns>
+    /// <exception cref="BusinessRuleException">The swap breaks a working-time rule (400).</exception>
+    public static async Task EnsureWorkingTimeAsync(IShiftAssignmentRepository assignments, IStaffDirectory directory, ShiftSwapRequest swap,
+        ShiftAssignment mine, ShiftAssignment? theirs, Guid? callerId, CancellationToken ct)
+    {
+        var names = await RequestSupport.NamesAsync(directory, [swap.RequesterId, swap.ColleagueId], ct);
+        string Who(Guid id) => id == callerId ? "Bạn" : names.GetValueOrDefault(id) ?? "Nhân viên được đổi ca";
+        await ScheduleGuard.EnsureAllowedAsync(assignments,
+        [
+            new ScheduleChange(swap.ColleagueId, Who(swap.ColleagueId), [mine], theirs == null ? [] : [theirs.Id]),
+            new ScheduleChange(swap.RequesterId, Who(swap.RequesterId), theirs == null ? [] : [theirs], [mine.Id])
+        ], ct);
+    }
 }
 
 /// <summary>A staff member offers one of their shifts to a colleague of the same lot.</summary>
@@ -726,12 +751,12 @@ public sealed class CreateSwapHandler(
     TimeProvider time) : IRequestHandler<CreateSwapCommand, SwapDto>
 {
     /// <summary>
-    /// Checks both shifts and the colleague, then stores the request for the colleague to answer.
+    /// Checks both shifts, the colleague and the working-time rules for both people, then stores the request for the colleague to answer.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The request.</returns>
-    /// <exception cref="BusinessRuleException">Not a valid swap, or a shift is already in another swap.</exception>
+    /// <exception cref="BusinessRuleException">Not a valid swap, a shift is already in another swap, or the swap leaves someone under 12 hours of rest or over 48 hours a week.</exception>
     public async Task<SwapDto> Handle(CreateSwapCommand request, CancellationToken cancellationToken)
     {
         var mine = await RequestSupport.OwnShiftAsync(assignments, request.AssignmentId, request.StaffUserId, cancellationToken);
@@ -759,6 +784,7 @@ public sealed class CreateSwapHandler(
             throw new BusinessRuleException(PayrollMessages.SwapInvalid, PayrollMessages.SwapInvalidCode);
         }
 
+        await SwapViews.EnsureWorkingTimeAsync(assignments, directory, swap, mine, theirs, request.StaffUserId, cancellationToken);
         requests.Add(swap);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return (await SwapViews.MapAsync([swap], assignments, directory, cancellationToken))[0];
@@ -798,12 +824,13 @@ public sealed class RespondSwapHandler(
     TimeProvider time) : IRequestHandler<RespondSwapCommand, SwapDto>
 {
     /// <summary>
-    /// Only the colleague answers and only the requester withdraws.
+    /// Only the colleague answers and only the requester withdraws. Accepting re-checks the working-time rules for both people.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The swap.</returns>
     /// <exception cref="NotFoundException">The caller has no part in the swap.</exception>
+    /// <exception cref="BusinessRuleException">Accepting would leave someone under 12 hours of rest or over 48 hours a week.</exception>
     public async Task<SwapDto> Handle(RespondSwapCommand request, CancellationToken cancellationToken)
     {
         var swap = await requests.GetSwapAsync(request.RequestId, cancellationToken);
@@ -811,6 +838,13 @@ public sealed class RespondSwapHandler(
         if (swap == null || party != request.StaffUserId)
         {
             throw new NotFoundException(PayrollMessages.SwapNotFoundCode, "requestId", PayrollMessages.SwapNotFound);
+        }
+
+        if (request.Action == SwapResponse.Accept && swap.Status == RequestStatus.Pending &&
+            await assignments.GetByIdAsync(swap.RequesterAssignmentId, cancellationToken) is { } mine)
+        {
+            var theirs = swap.ColleagueAssignmentId is { } id ? await assignments.GetByIdAsync(id, cancellationToken) : null;
+            await SwapViews.EnsureWorkingTimeAsync(assignments, directory, swap, mine, theirs, request.StaffUserId, cancellationToken);
         }
 
         var now = time.GetUtcNow();
@@ -912,7 +946,7 @@ public sealed class ReviewSwapHandler(
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The swap.</returns>
     /// <exception cref="NotFoundException">No such swap at the lot.</exception>
-    /// <exception cref="BusinessRuleException">The swap is no longer valid, would overlap, or is not waiting for the manager.</exception>
+    /// <exception cref="BusinessRuleException">The swap is no longer valid, would overlap, would break a working-time rule, or is not waiting for the manager.</exception>
     public async Task<SwapDto> Handle(ReviewSwapCommand request, CancellationToken cancellationToken)
     {
         var swap = await requests.GetSwapAsync(request.RequestId, cancellationToken);
@@ -945,6 +979,7 @@ public sealed class ReviewSwapHandler(
             throw new BusinessRuleException(PayrollMessages.SwapBusy, PayrollMessages.SwapBusyCode);
         }
 
+        await SwapViews.EnsureWorkingTimeAsync(assignments, directory, swap, mine!, theirs, callerId: null, cancellationToken);
         mine!.Reassign(swap.ColleagueId, request.ManagerId, now);
         theirs?.Reassign(swap.RequesterId, request.ManagerId, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
