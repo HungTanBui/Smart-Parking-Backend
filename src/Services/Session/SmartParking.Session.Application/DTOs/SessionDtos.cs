@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Application.Common.Interfaces;
+using SmartParking.Shared.Pricing;
 
 namespace SmartParking.Session.Application.DTOs;
 
@@ -73,7 +74,10 @@ public sealed record RecognitionResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActiveLotName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsParkedInOtherLot = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EntryBookingDto? Booking = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingMessage = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingMessage = null,
+    // Exit mode only: surcharge and lines of the whole stay's time fee, before any prepaid booking or pass is deducted
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null);
 
 /// <summary>
 /// The booking or monthly pass a vehicle enters with (US-5.1), shown to the gate staff.
@@ -123,7 +127,10 @@ public sealed record ParkingSessionDto(
     DateTime? ExitTimeUtc = null,
     // Staff screens show the booking behind a prepaid stay; omitted for walk-ins.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    // Peak surcharge recorded at exit and its lines (completed sessions only)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
@@ -153,8 +160,6 @@ public sealed record ParkingSessionDto(
             (exitDate, exitTime) = FormatVietnamDateTime(session.ExitTimeUtc.Value);
         }
 
-        var (_, _, durationStr) = session.EstimateFeeAt(session.ExitTimeUtc ?? DateTime.UtcNow);
-
         return new ParkingSessionDto(
             Id: session.Id,
             SessionCode: session.SessionCode,
@@ -183,12 +188,44 @@ public sealed record ParkingSessionDto(
                 : null,
             ExitConfidence: session.ExitConfidence,
             IsPlateMatched: session.IsPlateMatched,
-            TotalDuration: durationStr,
+            TotalDuration: DurationText(session),
             TotalFeeVnd: session.TotalFeeVnd,
             EntryTimeUtc: session.EntryTimeUtc,
             ExitTimeUtc: session.ExitTimeUtc,
             ReservationId: session.ReservationId,
-            TicketType: SessionTicketTypes.From(session.ReservationId));
+            TicketType: SessionTicketTypes.From(session.ReservationId),
+            PeakSurchargeVnd: session.PeakSurchargeVnd,
+            PeakLines: CompletedPeakLines(session));
+    }
+
+    /// <summary>
+    /// Duration text of a session (to its exit, or to now while open) without computing the fee: list screens map many
+    /// rows and the segmented fee of a long stay is not free (review L1).
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <returns>"HHh MMm", at least one minute as before.</returns>
+    internal static string DurationText(ParkingSession session)
+    {
+        var minutes = Math.Ceiling(((session.ExitTimeUtc ?? DateTime.UtcNow) - session.EntryTimeUtc).TotalMinutes);
+        return SegmentedFeeCalculator.FormatDuration((int)Math.Clamp(minutes, 1, SegmentedFeeCalculator.MaxStayMinutes));
+    }
+
+    /// <summary>
+    /// Peak lines of a completed session, recomputed from the snapshot at its exit time only when it recorded a
+    /// surcharge; null while it is open.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <returns>The lines (empty when no surcharge), or null for an open session.</returns>
+    internal static IReadOnlyList<PeakLineDto>? CompletedPeakLines(ParkingSession session)
+    {
+        if (session.Status != Domain.Enums.ParkingSessionStatus.Completed || session.ExitTimeUtc is not { } exit)
+        {
+            return null;
+        }
+
+        return session.PeakSurchargeVnd is > 0 && session.PeakWindowsJson != null
+            ? PeakLineDto.FromAll(session.CalculateFeeAt(exit).PeakLines)
+            : [];
     }
 
     public long TotalFee => TotalFeeVnd;
@@ -227,7 +264,8 @@ public sealed record SessionHistoryItemDto(
     DateTime? CheckInTimeUtc = null,
     DateTime? CheckOutTimeUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null)
 {
     /// <summary>
     /// Creates a <see cref="SessionHistoryItemDto"/> from a <see cref="ParkingSession"/> entity.
@@ -244,8 +282,6 @@ public sealed record SessionHistoryItemDto(
             (exitDate, exitTime) = ParkingSessionDto.FormatVietnamDateTime(session.ExitTimeUtc.Value);
         }
 
-        var (_, _, durationStr) = session.EstimateFeeAt(session.ExitTimeUtc ?? DateTime.UtcNow);
-
         return new SessionHistoryItemDto(
             Id: session.Id,
             SessionCode: session.SessionCode,
@@ -257,7 +293,7 @@ public sealed record SessionHistoryItemDto(
             CheckInTime: entryTime,
             CheckOutDate: exitDate,
             CheckOutTime: exitTime,
-            TotalDuration: durationStr,
+            TotalDuration: ParkingSessionDto.DurationText(session),
             TotalFee: session.TotalFeeVnd,
             Status: session.Status.ToString(),
             CheckInStaffName: session.CheckInStaffName,
@@ -280,7 +316,8 @@ public sealed record SessionHistoryItemDto(
             CheckInTimeUtc: session.EntryTimeUtc,
             CheckOutTimeUtc: session.ExitTimeUtc,
             ReservationId: session.ReservationId,
-            TicketType: SessionTicketTypes.From(session.ReservationId));
+            TicketType: SessionTicketTypes.From(session.ReservationId),
+            PeakSurchargeVnd: session.PeakSurchargeVnd);
     }
 
     public long TotalFeeVnd => TotalFee;
@@ -338,7 +375,9 @@ public sealed record ParkingSessionDetailDto(
     DateTime? EntryTimeUtc = null,
     DateTime? ExitTimeUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null)
 {
     /// <summary>
     /// Creates a <see cref="ParkingSessionDetailDto"/> from a <see cref="ParkingSession"/> entity.
@@ -354,8 +393,6 @@ public sealed record ParkingSessionDetailDto(
         {
             (exitDate, exitTime) = ParkingSessionDto.FormatVietnamDateTime(session.ExitTimeUtc.Value);
         }
-
-        var (_, _, durationStr) = session.EstimateFeeAt(session.ExitTimeUtc ?? DateTime.UtcNow);
 
         return new ParkingSessionDetailDto(
             Id: session.Id,
@@ -391,13 +428,15 @@ public sealed record ParkingSessionDetailDto(
             CheckOutStaffId: session.CheckOutStaffId,
             CheckOutStaffName: session.CheckOutStaffName,
             IsPlateMatched: session.IsPlateMatched,
-            TotalDuration: durationStr,
+            TotalDuration: ParkingSessionDto.DurationText(session),
             TotalFeeVnd: session.TotalFeeVnd,
             Notes: session.Notes,
             EntryTimeUtc: session.EntryTimeUtc,
             ExitTimeUtc: session.ExitTimeUtc,
             ReservationId: session.ReservationId,
-            TicketType: SessionTicketTypes.From(session.ReservationId));
+            TicketType: SessionTicketTypes.From(session.ReservationId),
+            PeakSurchargeVnd: session.PeakSurchargeVnd,
+            PeakLines: ParkingSessionDto.CompletedPeakLines(session));
     }
 
     public long TotalFee => TotalFeeVnd;

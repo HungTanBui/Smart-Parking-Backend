@@ -4,6 +4,7 @@ using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Pricing;
 
 namespace SmartParking.Booking.Infrastructure.GrpcClients;
 
@@ -184,7 +185,12 @@ public class ParkingSlotGateway : IParkingSlotGateway
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Retrieves the tariff in force for a lot with its weekly peak schedule.
+    /// </summary>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Pricing terms; the default tariff without peak windows when the lot is unknown or Parking cannot be reached.</returns>
     public async Task<PricingTerms> GetLotPricingAsync(Guid parkingLotId, CancellationToken cancellationToken = default)
     {
         try
@@ -206,22 +212,39 @@ public class ParkingSlotGateway : IParkingSlotGateway
                 GraceMinutes: response.GraceMinutes > 0 ? response.GraceMinutes : 15,
                 RoundingMinutes: response.RoundingMinutes > 0 ? response.RoundingMinutes : 15,
                 FirstBlockMinutes: response.FirstBlockMinutes > 0 ? response.FirstBlockMinutes : 90,
-                FirstBlockPrice: response.FirstBlockPriceVnd > 0 ? response.FirstBlockPriceVnd : 30_000,
-                HourlyPrice: response.HourlyPriceVnd > 0 ? response.HourlyPriceVnd : 10_000,
+                // A price of 0 is a free lot (Q7); only a negative price is unusable
+                FirstBlockPrice: response.FirstBlockPriceVnd >= 0 ? response.FirstBlockPriceVnd : 30_000,
+                HourlyPrice: response.HourlyPriceVnd >= 0 ? response.HourlyPriceVnd : 10_000,
                 ExtendedBlockMinutes: response.ExtendedBlockMinutes > 0 ? response.ExtendedBlockMinutes : 720,
-                ExtendedBlockPrice: response.ExtendedBlockPriceVnd > 0 ? response.ExtendedBlockPriceVnd : 75_000,
+                ExtendedBlockPrice: response.ExtendedBlockPriceVnd >= 0 ? response.ExtendedBlockPriceVnd : 75_000,
                 OvernightFee: response.OvernightFeeVnd >= 0 ? response.OvernightFeeVnd : 50_000,
                 OvernightStart: ParseTime(response.OvernightStart, new TimeOnly(22, 0)),
                 OvernightEnd: ParseTime(response.OvernightEnd, new TimeOnly(6, 0)),
-                // Dynamic pricing is decided by Parking at check-in (a booked slot keeps x1.0), so a booking needs none of it
-                MonthlyFee: 1_600_000);
+                MonthlyFee: 1_600_000)
+            {
+                PeakWindows = PeakWindowSpec.ParseAll(
+                    response.PeakWindows.Select(m => (m.Start, m.End, (IEnumerable<int>)m.IsoDays, m.Multiplier)),
+                    reason => _logger.LogWarning("Skipped a peak window of ParkingLotId {LotId}: {Reason}", parkingLotId, reason)),
+                MaxDynamicMultiplier = ParseCap(response.MaxDynamicMultiplier)
+            };
         }
         catch (RpcException ex)
         {
-            _logger.LogWarning(ex, "Failed to fetch pricing for ParkingLotId {LotId}, using default tariff", parkingLotId);
+            _logger.LogWarning(ex, "Failed to fetch pricing for ParkingLotId {LotId}, using default tariff without peak windows", parkingLotId);
             return PricingTerms.Default;
         }
     }
+
+    /// <summary>
+    /// Reads the lot cap: rounded to 2 decimals; missing (0), below 1.0 or not a number means the system-wide cap
+    /// (the calculator also cuts anything above it).
+    /// </summary>
+    /// <param name="value">max_dynamic_multiplier from Parking.</param>
+    /// <returns>The cap.</returns>
+    private static decimal ParseCap(double value) =>
+        double.IsFinite(value) && value >= 1.0 && value <= 100.0
+            ? Math.Round((decimal)value, 2, MidpointRounding.AwayFromZero)
+            : SegmentedFeeCalculator.AbsoluteMaxMultiplier;
 
     /// <inheritdoc/>
     public async Task<Guid?> GetLotManagerIdAsync(Guid parkingLotId, CancellationToken cancellationToken = default)

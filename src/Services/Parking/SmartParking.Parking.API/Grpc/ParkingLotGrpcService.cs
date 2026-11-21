@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
@@ -5,6 +6,7 @@ using SmartParking.Parking.Application.Features.Grpc;
 using SmartParking.Parking.Application.Features.ParkingPolicies.Queries.HasAcceptedLotPolicy;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Enums;
+using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
 
 namespace SmartParking.Parking.API.Grpc;
@@ -166,7 +168,11 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 OvernightStart = prep.Pricing.OvernightStart.ToString("HH:mm"),
                 OvernightEnd = prep.Pricing.OvernightEnd.ToString("HH:mm"),
                 DynamicMultiplier = (double)prep.DynamicPricing.Multiplier,
-                DynamicPricingReason = prep.DynamicPricing.Reason.ToString()
+                DynamicPricingReason = prep.DynamicPricing.Reason.ToString(),
+                OccupancyMultiplier = (double)prep.OccupancyMultiplier,
+                // Same tariff as the prices above, so Session bills by segment with the schedule locked at entry.
+                // An unresolved lot has only the default tariff: no schedule, the normal price as in Sprint5.
+                PeakWindows = { prep.LotId is { } resolvedLot && resolvedLot != Guid.Empty ? ToPeakWindowMessages(prep.Pricing) : [] }
             };
         }
         catch (Exception ex)
@@ -216,6 +222,13 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         }
     }
 
+    /// <summary>
+    /// Returns the tariff in force for a lot with its weekly peak schedule (legacy two-window tariffs converted,
+    /// multipliers capped), so Booking and Session bill peak hours by time segment.
+    /// </summary>
+    /// <param name="request">Lot id.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>The tariff, or <c>found = false</c> for an unknown or inactive lot.</returns>
     public override async Task<GetLotPricingResponse> GetLotPricing(
         GetLotPricingRequest request,
         ServerCallContext context)
@@ -246,9 +259,28 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             ExtendedBlockPriceVnd = result.Pricing.ExtendedBlockPrice,
             OvernightStart = result.Pricing.OvernightStart.ToString("HH:mm"),
             OvernightEnd = result.Pricing.OvernightEnd.ToString("HH:mm"),
-            MaxDynamicMultiplier = (double)result.Pricing.MaxDynamicMultiplier
+            MaxDynamicMultiplier = (double)result.Pricing.MaxDynamicMultiplier,
+            PeakWindows = { ToPeakWindowMessages(result.Pricing) }
         };
     }
+
+    /// <summary>
+    /// Maps the tariff's weekly peak schedule to gRPC messages ("HH:mm" invariant, ISO days, capped multiplier).
+    /// </summary>
+    /// <param name="pricing">Tariff in force.</param>
+    /// <returns>The window messages; empty when the tariff has no peak hours.</returns>
+    private static IEnumerable<PeakWindowMessage> ToPeakWindowMessages(PricingTerms pricing) =>
+        PeakWindowProjection.ToMessages(pricing).Select(w =>
+        {
+            var message = new PeakWindowMessage
+            {
+                Start = w.Start.ToString("HH:mm", CultureInfo.InvariantCulture),
+                End = w.End.ToString("HH:mm", CultureInfo.InvariantCulture),
+                Multiplier = (double)w.Multiplier
+            };
+            message.IsoDays.AddRange(w.IsoDays);
+            return message;
+        });
 
     public override async Task<CheckStaffLotAssignmentResponse> CheckStaffLotAssignment(
         CheckStaffLotAssignmentRequest request,

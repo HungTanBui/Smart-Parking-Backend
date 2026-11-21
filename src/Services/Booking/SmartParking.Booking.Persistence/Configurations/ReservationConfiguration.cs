@@ -66,6 +66,15 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
         builder.Property(x => x.TotalAmount)
             .IsRequired();
 
+        // NULL marks a booking made before time-segmented peak pricing (old rule at check-out), so no default value
+        builder.Property(x => x.PeakSurchargeVnd)
+            .IsRequired(false);
+
+        builder.Property(x => x.PeakMinutes)
+            .IsRequired(false);
+
+        builder.Ignore(x => x.IsSegmentedPriced);
+
         builder.Property(x => x.BookingType)
             .IsRequired()
             .HasConversion<byte>()

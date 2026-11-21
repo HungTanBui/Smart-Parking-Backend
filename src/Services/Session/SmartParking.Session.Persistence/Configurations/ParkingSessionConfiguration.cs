@@ -112,6 +112,18 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
             .HasDefaultValue(1.0m)
             .IsRequired();
 
+        // NULL marks a session from before time-segmented peak pricing (billed by DynamicMultiplier), so no default
+        builder.Property(x => x.PeakWindowsJson)
+            .HasColumnType("nvarchar(max)")
+            .IsRequired(false);
+
+        builder.Property(x => x.OccupancyMultiplier)
+            .HasPrecision(3, 2)
+            .IsRequired(false);
+
+        builder.Property(x => x.PeakSurchargeVnd)
+            .IsRequired(false);
+
         builder.Property(x => x.RowVersion)
             .IsRowVersion();
 

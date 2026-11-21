@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\Services\Booking\SmartParking.Booking.Persistence\SmartParking.Booking.Persistence.csproj" />
     <ProjectReference Include="..\..\src\Services\Booking\SmartParking.Booking.Infrastructure\SmartParking.Booking.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Services\Booking\SmartParking.Booking.API\SmartParking.Booking.API.csproj" />
+    <ProjectReference Include="..\..\src\Shared\SmartParking.Shared.Pricing\SmartParking.Shared.Pricing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

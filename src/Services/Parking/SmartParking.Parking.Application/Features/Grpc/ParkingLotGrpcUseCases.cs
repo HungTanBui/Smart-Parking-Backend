@@ -185,12 +185,20 @@ public sealed class CheckSlotAvailabilityForGrpcHandler
     }
 }
 
+/// <summary>Slot, tariff and dynamic pricing chosen for a check-in.</summary>
+/// <param name="FoundSlot">Whether a slot can be occupied.</param>
+/// <param name="LotId">Resolved lot, if any.</param>
+/// <param name="SlotCodeToUse">Slot to occupy.</param>
+/// <param name="Pricing">Tariff in force (prices and weekly peak schedule sent to Session).</param>
+/// <param name="DynamicPricing">Combined multiplier at check-in (meaning of <c>dynamic_multiplier</c> unchanged).</param>
+/// <param name="OccupancyMultiplier">Nearly-full multiplier at check-in, capped; 1.0 when not nearly full or booked slot.</param>
 public sealed record PrepareOccupySlotResult(
     bool FoundSlot,
     Guid? LotId,
     string? SlotCodeToUse,
     PricingTerms Pricing,
-    DynamicPricingDecision DynamicPricing);
+    DynamicPricingDecision DynamicPricing,
+    decimal OccupancyMultiplier = 1.0m);
 
 public sealed record PrepareOccupySlotQuery(
     string ParkingLotIdOrCode,
@@ -216,6 +224,12 @@ public sealed class PrepareOccupySlotHandler : IRequestHandler<PrepareOccupySlot
         _logger = logger;
     }
 
+    /// <summary>
+    /// Picks the slot to occupy and the tariff in force, and decides the dynamic pricing of the check-in.
+    /// </summary>
+    /// <param name="request">Lot, requested slot and session.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The slot, tariff (with weekly peak schedule), combined and nearly-full multipliers.</returns>
     public async Task<PrepareOccupySlotResult> Handle(PrepareOccupySlotQuery request, CancellationToken cancellationToken)
     {
         var lot = await ParkingLotGrpcHelpers.ResolveLotAsync(_lotRepository, request.ParkingLotIdOrCode, cancellationToken);
@@ -235,18 +249,30 @@ public sealed class PrepareOccupySlotHandler : IRequestHandler<PrepareOccupySlot
 
         var effectiveLotId = lot?.Id ?? Guid.Empty;
         var pricing = await ParkingLotGrpcHelpers.GetEffectivePricingAsync(_pricingRepository, effectiveLotId, cancellationToken);
-        var dynamicPricing = await EvaluateDynamicPricingAsync(
+        var (dynamicPricing, occupancyMultiplier) = await EvaluateDynamicPricingAsync(
             effectiveLotId, lot?.OccupancySurgeActive ?? false, slotCodeToUse, pricing, request.SessionId, cancellationToken);
 
-        return new PrepareOccupySlotResult(true, lotId, slotCodeToUse, pricing, dynamicPricing);
+        return new PrepareOccupySlotResult(true, lotId, slotCodeToUse, pricing, dynamicPricing, occupancyMultiplier);
     }
 
-    private async Task<DynamicPricingDecision> EvaluateDynamicPricingAsync(
+    /// <summary>
+    /// Decides the dynamic pricing of a check-in: the combined multiplier (peak at entry or nearly full, capped) kept for
+    /// Sessions that bill the whole stay with it, and the nearly-full multiplier alone for Sessions that bill peak hours
+    /// by time segment.
+    /// </summary>
+    /// <param name="lotId">Lot; empty when unknown.</param>
+    /// <param name="wasNearlyFull">Nearly-full state remembered for the lot.</param>
+    /// <param name="slotCode">Slot being occupied.</param>
+    /// <param name="pricing">Tariff in force.</param>
+    /// <param name="sessionId">Session id, for the log.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The combined decision and the capped nearly-full multiplier (1.0 when not nearly full, booked slot or error).</returns>
+    private async Task<(DynamicPricingDecision Decision, decimal OccupancyMultiplier)> EvaluateDynamicPricingAsync(
         Guid lotId, bool wasNearlyFull, string slotCode, PricingTerms pricing, string? sessionId, CancellationToken cancellationToken)
     {
         if (lotId == Guid.Empty)
         {
-            return DynamicPricingDecision.Standard;
+            return (DynamicPricingDecision.Standard, 1.0m);
         }
 
         try
@@ -257,7 +283,7 @@ public sealed class PrepareOccupySlotHandler : IRequestHandler<PrepareOccupySlot
                 _logger.LogInformation(
                     "Dynamic pricing for session {SessionId} in lot {LotId}: x1.0 (booked slot {SlotCode}, price locked at booking)",
                     sessionId, lotId, slotCode);
-                return DynamicPricingDecision.Standard;
+                return (DynamicPricingDecision.Standard, 1.0m);
             }
 
             var counts = (await _slotRepository.GetStatusCountsByLotsAsync([lotId], cancellationToken))?.GetValueOrDefault(lotId)
@@ -266,21 +292,30 @@ public sealed class PrepareOccupySlotHandler : IRequestHandler<PrepareOccupySlot
                 .RefreshAsync(lotId, wasNearlyFull, pricing, counts, cancellationToken);
 
             var decision = DynamicPricingPolicy.Evaluate(pricing, DateTime.UtcNow, nearlyFull);
+            var occupancy = nearlyFull && pricing.OccupancyMultiplier > 1.0m
+                ? Math.Max(1.0m, Math.Min(pricing.OccupancyMultiplier, pricing.MaxDynamicMultiplier))
+                : 1.0m;
             _logger.LogInformation(
-                "Dynamic pricing for session {SessionId} in lot {LotId}: x{Multiplier} ({Reason})",
-                sessionId, lotId, decision.Multiplier, decision.Reason);
-            return decision;
+                "Dynamic pricing for session {SessionId} in lot {LotId}: x{Multiplier} ({Reason}), nearly full x{Occupancy}",
+                sessionId, lotId, decision.Multiplier, decision.Reason, occupancy);
+            return (decision, occupancy);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Dynamic pricing failed for lot {LotId}; the normal price applies.", lotId);
-            return DynamicPricingDecision.Standard;
+            return (DynamicPricingDecision.Standard, 1.0m);
         }
     }
 }
 
+/// <summary>Tariff in force for a lot, returned by the GetLotPricing rpc.</summary>
+/// <param name="ParkingLotId">Lot identifier.</param>
+/// <param name="HasTariff">False when the lot has no tariff version and <paramref name="Pricing"/> is the default.</param>
+/// <param name="Pricing">Tariff in force now (prices and weekly peak schedule).</param>
 public sealed record LotPricingGrpcResult(Guid ParkingLotId, bool HasTariff, PricingTerms Pricing);
 
+/// <summary>Reads the tariff in force for a lot.</summary>
+/// <param name="ParkingLotId">Lot identifier.</param>
 public sealed record GetLotPricingForGrpcQuery(Guid ParkingLotId) : IRequest<LotPricingGrpcResult?>;
 
 public sealed class GetLotPricingForGrpcHandler : IRequestHandler<GetLotPricingForGrpcQuery, LotPricingGrpcResult?>
@@ -288,6 +323,11 @@ public sealed class GetLotPricingForGrpcHandler : IRequestHandler<GetLotPricingF
     private readonly IParkingLotRepository _lotRepository;
     private readonly ILotPricingRepository _pricingRepository;
 
+    /// <summary>
+    /// Creates the handler.
+    /// </summary>
+    /// <param name="lotRepository">Lot repository.</param>
+    /// <param name="pricingRepository">Tariff repository.</param>
     public GetLotPricingForGrpcHandler(
         IParkingLotRepository lotRepository,
         ILotPricingRepository pricingRepository)
@@ -296,6 +336,12 @@ public sealed class GetLotPricingForGrpcHandler : IRequestHandler<GetLotPricingF
         _pricingRepository = pricingRepository;
     }
 
+    /// <summary>
+    /// Returns the tariff in force for an active lot (the rpc sends its weekly peak schedule with it).
+    /// </summary>
+    /// <param name="request">Lot.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The tariff, or null when the lot does not exist or is inactive.</returns>
     public async Task<LotPricingGrpcResult?> Handle(GetLotPricingForGrpcQuery request, CancellationToken cancellationToken)
     {
         var lot = await _lotRepository.GetSummaryAsync(request.ParkingLotId, cancellationToken);

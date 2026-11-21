@@ -93,10 +93,10 @@ public class ReservationFeeCalculatorTests
         {
             RoundingMinutes = 0,
             FirstBlockMinutes = 0,
-            FirstBlockPrice = 0,
-            HourlyPrice = 0,
-            ExtendedBlockMinutes = 0,
-            ExtendedBlockPrice = 0,
+            FirstBlockPrice = -1,
+            HourlyPrice = -1,
+            ExtendedBlockMinutes = -1,
+            ExtendedBlockPrice = -1,
             OvernightStart = new TimeOnly(1, 0),
             OvernightEnd = new TimeOnly(5, 0),
             OvernightFee = -1

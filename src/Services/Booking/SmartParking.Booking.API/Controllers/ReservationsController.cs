@@ -7,6 +7,7 @@ using SmartParking.Booking.API.Controllers.Base;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Models;
 using SmartParking.Booking.Application.Common.Security;
+using SmartParking.Booking.Application.Common.Time;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CancelReservation;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
@@ -62,8 +63,8 @@ public class ReservationsController : ApiControllerBase
             SlotId: request.SlotId,
             PlateNumber: request.PlateNumber,
             VehicleType: request.VehicleType,
-            StartTime: request.StartTime,
-            EndTime: request.EndTime,
+            StartTime: ReservationTime.ToUtc(request.StartTime),
+            EndTime: ReservationTime.ToUtc(request.EndTime),
             BookingType: request.BookingType);
 
         var result = await _sender.Send(command, cancellationToken);
@@ -218,7 +219,7 @@ public class ReservationsController : ApiControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _sender.Send(
-            new GetReservationQuoteQuery(lotId, startTime.ToUniversalTime(), endTime.ToUniversalTime(), bookingType),
+            new GetReservationQuoteQuery(lotId, ReservationTime.ToUtc(startTime), ReservationTime.ToUtc(endTime), bookingType),
             cancellationToken);
 
         return Ok(ApiResponse<ReservationQuoteDto>.Ok(result));
