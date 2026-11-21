@@ -97,6 +97,7 @@ public class ChangeFloorStatusHandler : IRequestHandler<ChangeFloorStatusCommand
         {
             var available = isUnderMaintenance ? 0 : changedSlots.Count;
             await _notifier.NotifyFloorStatusChangedAsync(floor.Id, changedSlots, available, slots.Count, cancellationToken);
+            await _notifier.NotifyDashboardUpdatedAsync(floor.ParkingLotId, "floor", cancellationToken);
         }
 
         return new FloorStatusChangeResult(

@@ -32,5 +32,13 @@ public interface IBookingServiceGateway
     /// Xác nhận thanh toán thành công và kích hoạt đặt chỗ chính thức.
     /// </summary>
     Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, long amount, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy toàn bộ ID đặt chỗ, vé tháng và đơn gia hạn vé tháng thuộc một bãi đỗ để đối soát doanh thu.
+    /// </summary>
+    /// <param name="parkingLotId">ID bãi đỗ cần lấy tham chiếu.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Danh sách mã tham chiếu đơn hàng của bãi đỗ.</returns>
+    Task<IReadOnlyList<string>> GetLotOrderReferencesAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
 }
 

@@ -18,4 +18,10 @@ public interface ISessionGateway
     /// <param name="sessionId">Parking session id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<SessionFeeInfo?> GetSessionFeeInfoAsync(Guid sessionId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets all distinct session ID strings belonging to a parking lot.</summary>
+    /// <param name="parkingLotId">Target parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of session ID strings.</returns>
+    Task<IReadOnlyList<string>> GetLotSessionIdsAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
 }

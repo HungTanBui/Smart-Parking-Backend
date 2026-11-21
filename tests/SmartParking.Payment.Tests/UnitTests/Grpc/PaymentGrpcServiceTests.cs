@@ -5,6 +5,7 @@ using Moq;
 using SmartParking.Payment.API.Grpc;
 using SmartParking.Payment.Application.Common.Services;
 using SmartParking.Payment.Application.Features.Payments.Commands.SettleReservationRefund;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
 using SmartParking.Payment.Domain.Entities;
@@ -167,6 +168,37 @@ public class PaymentGrpcServiceTests
 
         var ex = await act.Should().ThrowAsync<RpcException>();
         ex.Which.StatusCode.Should().Be(StatusCode.Unavailable);
+    }
+
+    [Fact]
+    public async Task GetLotRevenue_WhenValidLot_ShouldReturnMappedProtoResponse()
+    {
+        var lotId = Guid.NewGuid();
+        var paidAt = DateTime.UtcNow;
+        var expected = new LotRevenueResult(
+            TotalRevenue: 150_000,
+            MonthlyRevenue: 150_000,
+            DailyRevenue: 50_000,
+            RangeRevenue: 150_000,
+            TotalRefunded: 10_000,
+            TotalTransactions: 2,
+            ByMethod: [new PaymentMethodRevenueItem("Wallet", 100_000, 1), new PaymentMethodRevenueItem("Cash", 50_000, 1)],
+            Payments: [new LotPaymentRecord(Guid.NewGuid(), "TXN-1", 110_000, 10_000, "Wallet", "BookingDeposit", "RES-1", paidAt, "Dat cho")]);
+
+        _senderMock
+            .Setup(x => x.Send(It.Is<GetLotRevenueQuery>(q => q.ParkingLotId == lotId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        var response = await _service.GetLotRevenue(
+            new GetLotRevenueRequest { ParkingLotId = lotId.ToString(), RecentLimit = 25 },
+            new TestServerCallContext());
+
+        response.TotalRevenue.Should().Be(150_000);
+        response.MonthlyRevenue.Should().Be(150_000);
+        response.DailyRevenue.Should().Be(50_000);
+        response.TotalRefunded.Should().Be(10_000);
+        response.ByMethod.Should().HaveCount(2);
+        response.Payments.Should().ContainSingle(p => p.TransactionReference == "TXN-1");
     }
 }
 

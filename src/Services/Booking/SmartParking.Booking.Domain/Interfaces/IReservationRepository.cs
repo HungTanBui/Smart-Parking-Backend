@@ -230,4 +230,17 @@ public interface IReservationRepository
 
     /// <summary>The user's Pending bookings whose hold already lapsed.</summary>
     Task<IReadOnlyList<Reservation>> GetLapsedPendingByUserIdAsync(Guid userId, DateTime nowUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets live Confirmed or unexpired Pending reservations for slots in a parking lot at the specified UTC time.</summary>
+    /// <param name="parkingLotId">Target parking lot ID.</param>
+    /// <param name="asOfUtc">Evaluation UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of live slot-bound reservations.</returns>
+    Task<IReadOnlyList<Reservation>> GetLiveSlotBookingsByLotAsync(Guid parkingLotId, DateTime asOfUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets all reservation IDs associated with a parking lot for payment attribution.</summary>
+    /// <param name="parkingLotId">Target parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Distinct reservation IDs for the parking lot.</returns>
+    Task<IReadOnlyList<Guid>> GetReservationIdsByLotAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
 }

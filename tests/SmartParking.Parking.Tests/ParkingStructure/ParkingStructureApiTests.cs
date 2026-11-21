@@ -240,26 +240,32 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var a = await CreateZoneOkAsync(manager, lot.Id, g.Id, "A");
         var slot = (await BulkOkAsync(manager, lot.Id, a.Id, 1)).Slots[0];
 
-        var put = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "SubscriptionOnly", isNearElevator = true, positionX = 12.5f, rotationY = 3.14f }, manager);
+        var put = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "EV", isNearElevator = true, positionX = 12.5f, rotationY = 3.14f }, manager);
         put.Status.Should().Be(HttpStatusCode.OK, put.Body);
-        put.Data!.SlotType.Should().Be("SubscriptionOnly");
+        put.Data!.SlotType.Should().Be("EV");
         put.Data.IsNearElevator.Should().BeTrue();
         ResponseShapeTests.AssertFields(JsonDocument.Parse(put.Body).RootElement.GetProperty("data"), LayoutFields, ["slotCode", "status", "pendingStatus"]);
         (await StoredPositionAsync(slot.Id)).Should().Be((12.5f, 0f), "omitted coordinates keep their value");
 
-        var again = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "Handicap", isNearElevator = false }, manager);
+        // The numeric value stays what the 3D viewer reads (EV = 3)
+        var storedEv = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == slot.Id).Select(s => s.SlotType).SingleAsync());
+        storedEv.Should().Be(SlotType.EV);
+        ((byte)storedEv).Should().Be(3);
+
+        var again = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "Standard", isNearElevator = false }, manager);
         again.Status.Should().Be(HttpStatusCode.OK, again.Body);
         (await StoredPositionAsync(slot.Id)).PositionX.Should().Be(12.5f);
-        again.Data.SlotType.Should().Be("Handicap");
+        again.Data!.SlotType.Should().Be("Standard");
 
         (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "", isNearElevator = false }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "VIP", isNearElevator = false }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "Handicap", isNearElevator = false }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
         (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "EV", positionX = 1e9f }, manager)).Errors.Should().ContainKey("positionX");
         (await PutAsync<SlotData>(Slot(lot.Id, Guid.NewGuid()), new { slotType = "EV" }, manager)).Status.Should().Be(HttpStatusCode.NotFound);
 
-        // The numeric value stays what the 3D viewer reads
         var stored = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == slot.Id).Select(s => s.SlotType).SingleAsync());
-        stored.Should().Be(SlotType.Handicap);
-        ((byte)stored).Should().Be(2);
+        stored.Should().Be(SlotType.Standard);
+        ((byte)stored).Should().Be(0);
     }
 
     [Fact]
@@ -337,7 +343,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
                     new
                     {
                         id = slots[0].Id,
-                        slotType = "VIP",
+                        slotType = "EV",
                         isNearElevator = true,
                         row = 1,
                         col = 2,
@@ -367,7 +373,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
                     new
                     {
                         id = slots[1].Id,
-                        type = "Handicap",
+                        type = "Standard",
                         row = 3,
                         col = 4,
                         orientation = "vertical",
@@ -387,7 +393,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
 
         var fetched = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.ZoneId == a.Id).ToListAsync());
         var s0 = fetched.Single(s => s.Id == slots[0].Id);
-        s0.SlotType.ToString().Should().Be("VIP");
+        s0.SlotType.ToString().Should().Be("EV");
         s0.IsNearElevator.Should().BeTrue();
         s0.Row.Should().Be(1);
         s0.Col.Should().Be(2);
@@ -397,7 +403,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         s0.PositionX.Should().BeApproximately(-10.5f, 0.01f);
 
         var s1 = fetched.Single(s => s.Id == slots[1].Id);
-        s1.SlotType.ToString().Should().Be("Handicap");
+        s1.SlotType.ToString().Should().Be("Standard");
         s1.Row.Should().Be(3);
         s1.Col.Should().Be(4);
         s1.Width.Should().BeApproximately(1.2f, 0.01f);

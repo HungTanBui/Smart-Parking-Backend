@@ -88,3 +88,24 @@ public sealed class GetActiveSessionReservationByPlateHandler(IParkingSessionRep
         return session?.ReservationId;
     }
 }
+
+/// <summary>Query to fetch all distinct parking session IDs belonging to a parking lot.</summary>
+/// <param name="ParkingLotId">Target parking lot ID.</param>
+public sealed record GetLotSessionIdsForGrpcQuery(Guid ParkingLotId) : IRequest<IReadOnlyList<string>>;
+
+/// <summary>Handles <see cref="GetLotSessionIdsForGrpcQuery"/> for payment revenue attribution.</summary>
+public sealed class GetLotSessionIdsForGrpcHandler(IParkingSessionRepository sessionRepository)
+    : IRequestHandler<GetLotSessionIdsForGrpcQuery, IReadOnlyList<string>>
+{
+    /// <summary>Returns distinct session ID strings associated with the target parking lot.</summary>
+    /// <param name="request">Query containing the parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Distinct session ID strings.</returns>
+    public async Task<IReadOnlyList<string>> Handle(
+        GetLotSessionIdsForGrpcQuery request,
+        CancellationToken cancellationToken)
+    {
+        var ids = await sessionRepository.GetSessionIdsByLotAsync(request.ParkingLotId, cancellationToken);
+        return ids.Select(id => id.ToString()).ToList();
+    }
+}

@@ -102,6 +102,14 @@ public interface IParkingSessionRepository
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     Task UpdateAsync(ParkingSession session, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets distinct session identifiers associated with a parking lot for payment attribution.
+    /// </summary>
+    /// <param name="parkingLotId">The target parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A list of distinct session IDs for the parking lot.</returns>
+    Task<IReadOnlyList<Guid>> GetSessionIdsByLotAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
 }
 
 public interface IUnitOfWork

@@ -105,4 +105,25 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
             CheckOutTime = session.ExitTimeUtc.HasValue ? session.ExitTimeUtc.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") : string.Empty,
             Fee = session.TotalFeeVnd
         };
+
+    /// <summary>
+    /// Returns all distinct session IDs belonging to a parking lot for payment revenue attribution.
+    /// </summary>
+    /// <param name="request">Lot identifier request.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>List of session IDs associated with the parking lot.</returns>
+    public override async Task<GetLotSessionIdsResponse> GetLotSessionIds(
+        GetLotSessionIdsRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            return new GetLotSessionIdsResponse();
+        }
+
+        var sessionIds = await _sender.Send(new GetLotSessionIdsForGrpcQuery(lotId), context.CancellationToken);
+        var response = new GetLotSessionIdsResponse();
+        response.SessionIds.AddRange(sessionIds);
+        return response;
+    }
 }

@@ -41,6 +41,11 @@ public class MarkCashRefundPaidOutHandler(IPaymentRepository payments, IParkingL
         payments.Update(refund);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
+        if (refund.LotId is { } refundLotId && refundLotId != Guid.Empty)
+        {
+            await parkingLots.NotifyLotRevenueChangedAsync(refundLotId, "cash_refund", cancellationToken);
+        }
+
         return new MarkCashRefundPaidOutResult(refund.Id, refund.Amount, "Completed", refund.PayDate ?? DateTime.UtcNow);
     }
 }

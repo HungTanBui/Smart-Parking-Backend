@@ -6,7 +6,7 @@ public static class VehicleMessages
     public const string PlateRequired = "Biển số xe không được để trống.";
     public const string PlateInvalid = "Biển số không hợp lệ (ví dụ đúng: 51H-123.45).";
     public const string VehicleTypeUnsupported = "Hiện hệ thống chỉ hỗ trợ ô tô.";
-    public const string EngineTypeInvalid = "Loại động cơ không hợp lệ (ev, gas/oil, hybrid, diesel).";
+    public const string EngineTypeInvalid = "Loại động cơ không hợp lệ (ev, gas/oil, hybrid).";
     public const string BrandMaxLength = "Hãng xe không được vượt quá 50 ký tự.";
     public const string ModelMaxLength = "Dòng xe không được vượt quá 50 ký tự.";
     public const string CustomNameMaxLength = "Tên gợi nhớ không được vượt quá 100 ký tự.";

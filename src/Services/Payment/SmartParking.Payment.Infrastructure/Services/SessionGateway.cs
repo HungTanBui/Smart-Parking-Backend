@@ -46,4 +46,23 @@ public class SessionGateway : ISessionGateway
             return null;
         }
     }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<string>> GetLotSessionIdsAsync(Guid parkingLotId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.GetLotSessionIdsAsync(
+                new GetLotSessionIdsRequest { ParkingLotId = parkingLotId.ToString() },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+
+            return response.SessionIds.ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to fetch lot session IDs for {ParkingLotId}", parkingLotId);
+            return Array.Empty<string>();
+        }
+    }
 }

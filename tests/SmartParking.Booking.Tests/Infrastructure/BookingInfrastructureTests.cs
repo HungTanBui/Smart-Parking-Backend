@@ -13,6 +13,7 @@ using SmartParking.Booking.Infrastructure.Notifications;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Payment;
+using SmartParking.Shared.Grpc.Vehicle;
 
 namespace SmartParking.Booking.Tests.Infrastructure;
 
@@ -338,5 +339,43 @@ public class BookingInfrastructureTests
                   .Returns(FaultedCall<SendNotificationResponse>(StatusCode.Unavailable));
         var act = async () => await sender.SendAsync(msg);
         await act.Should().NotThrowAsync();
+    }
+
+    /// <summary>
+    /// Verifies <see cref="VehicleOwnershipGrpcClient.GetEngineTypeByPlateAsync"/> normalizes active results,
+    /// treats NotFound or inactive vehicles as null, and fails closed on gRPC outages.
+    /// </summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task VehicleOwnershipGrpcClient_GetEngineTypeByPlateAsync_ShouldHandleSuccessNotFoundAndUnavailable()
+    {
+        var clientMock = new Mock<VehicleGrpc.VehicleGrpcClient>();
+        var ownershipClient = new VehicleOwnershipGrpcClient(clientMock.Object, NullLogger<VehicleOwnershipGrpcClient>.Instance);
+
+        clientMock.Setup(c => c.GetVehicleByPlateAsync(
+                It.IsAny<GetVehicleByPlateRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Returns(Call(new GetVehicleByIdResponse { IsActive = true, EngineType = "HYBRID" }));
+        (await ownershipClient.GetEngineTypeByPlateAsync("51A-123.45")).Should().Be("hybrid");
+
+        clientMock.Setup(c => c.GetVehicleByPlateAsync(
+                It.IsAny<GetVehicleByPlateRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Returns(Call(new GetVehicleByIdResponse { IsActive = true, EngineType = "" }));
+        (await ownershipClient.GetEngineTypeByPlateAsync("51A-123.45")).Should().Be("gas/oil");
+
+        clientMock.Setup(c => c.GetVehicleByPlateAsync(
+                It.IsAny<GetVehicleByPlateRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Returns(Call(new GetVehicleByIdResponse { IsActive = false, EngineType = "ev" }));
+        (await ownershipClient.GetEngineTypeByPlateAsync("51A-123.45")).Should().BeNull();
+
+        clientMock.Setup(c => c.GetVehicleByPlateAsync(
+                It.IsAny<GetVehicleByPlateRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Returns(FaultedCall<GetVehicleByIdResponse>(StatusCode.NotFound));
+        (await ownershipClient.GetEngineTypeByPlateAsync("51A-123.45")).Should().BeNull();
+
+        clientMock.Setup(c => c.GetVehicleByPlateAsync(
+                It.IsAny<GetVehicleByPlateRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Returns(FaultedCall<GetVehicleByIdResponse>(StatusCode.Unavailable));
+        var act = async () => await ownershipClient.GetEngineTypeByPlateAsync("51A-123.45");
+        await act.Should().ThrowAsync<ServiceUnavailableException>();
     }
 }

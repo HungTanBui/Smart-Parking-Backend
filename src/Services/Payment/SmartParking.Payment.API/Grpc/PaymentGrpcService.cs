@@ -1,6 +1,7 @@
 using Grpc.Core;
 using MediatR;
 using SmartParking.Payment.Application.Features.Payments.Commands.SettleReservationRefund;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
 using SmartParking.Shared.Grpc.Payment;
@@ -119,5 +120,84 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
         {
             throw new RpcException(new Status(StatusCode.Unavailable, ex.Message));
         }
+    }
+
+    /// <summary>
+    /// Computes net lot revenue metrics, payment method breakdown, and recent payments for a parking lot.
+    /// </summary>
+    /// <param name="request">Lot revenue request containing lot ID, optional UTC bounds, and recent row limit.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Aggregated <see cref="GetLotRevenueResponse"/> for the parking lot.</returns>
+    public override async Task<GetLotRevenueResponse> GetLotRevenue(
+        GetLotRevenueRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "ParkingLotId must be a valid GUID."));
+        }
+
+        DateTime? fromUtc = DateTime.TryParse(
+            request.FromUtc,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var parsedFrom)
+            ? parsedFrom
+            : null;
+
+        DateTime? toUtc = DateTime.TryParse(
+            request.ToUtc,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var parsedTo)
+            ? parsedTo
+            : null;
+
+        var result = await _sender.Send(
+            new GetLotRevenueQuery(
+                lotId,
+                fromUtc,
+                toUtc,
+                request.RecentLimit,
+                request.ReferenceIds.Count > 0 ? request.ReferenceIds.ToList() : null),
+            context.CancellationToken);
+
+        var response = new GetLotRevenueResponse
+        {
+            TotalRevenue = result.TotalRevenue,
+            MonthlyRevenue = result.MonthlyRevenue,
+            DailyRevenue = result.DailyRevenue,
+            RangeRevenue = result.RangeRevenue,
+            TotalRefunded = result.TotalRefunded,
+            TotalTransactions = result.TotalTransactions
+        };
+
+        foreach (var item in result.ByMethod)
+        {
+            response.ByMethod.Add(new PaymentMethodBreakdownItem
+            {
+                Method = item.Method,
+                Amount = item.Amount,
+                Count = item.Count
+            });
+        }
+
+        foreach (var p in result.Payments)
+        {
+            response.Payments.Add(new LotPaymentItem
+            {
+                Id = p.Id.ToString(),
+                TransactionReference = p.TransactionReference,
+                Amount = p.Amount,
+                RefundedAmount = p.RefundedAmount,
+                PaymentMethod = p.PaymentMethod,
+                PaymentType = p.PaymentType,
+                OrderReferenceId = p.OrderReferenceId,
+                PaidAtUtc = p.PaidAtUtc.ToString("O"),
+                OrderInfo = p.OrderInfo
+            });
+        }
+
+        return response;
     }
 }

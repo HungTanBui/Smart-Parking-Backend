@@ -8,6 +8,7 @@ service SessionGrpc {
   rpc GetSessionById (GetSessionByIdRequest) returns (GetSessionByIdResponse);
   rpc GetActiveSessionByUser (GetActiveSessionByUserRequest) returns (GetSessionByIdResponse);
   rpc HasActiveSessionByPlate (HasActiveSessionByPlateRequest) returns (HasActiveSessionByPlateResponse);
+  rpc GetLotSessionIds (GetLotSessionIdsRequest) returns (GetLotSessionIdsResponse);
 }
 
 message HasActiveSessionByPlateRequest {
@@ -38,4 +39,12 @@ message GetSessionByIdResponse {
   string check_in_time = 7;
   string check_out_time = 8;
   double fee = 9;
+}
+
+message GetLotSessionIdsRequest {
+  string parking_lot_id = 1;
+}
+
+message GetLotSessionIdsResponse {
+  repeated string session_ids = 1;
 }

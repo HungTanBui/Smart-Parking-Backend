@@ -67,4 +67,30 @@ public class ParkingLotGateway : IParkingLotGateway
             return false;
         }
     }
+
+    /// <inheritdoc/>
+    public async Task NotifyLotRevenueChangedAsync(Guid parkingLotId, string reason, CancellationToken cancellationToken = default)
+    {
+        if (parkingLotId == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            await _client.NotifyLotRevenueChangedAsync(
+                new NotifyLotRevenueChangedRequest
+                {
+                    ParkingLotId = parkingLotId.ToString(),
+                    Reason = string.IsNullOrWhiteSpace(reason) ? "revenue" : reason.Trim()
+                },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Best-effort real-time hint: dashboard polling covers transient Parking outages.
+            _logger.LogWarning(ex, "Best-effort NotifyLotRevenueChanged failed for ParkingLotId {LotId}", parkingLotId);
+        }
+    }
 }

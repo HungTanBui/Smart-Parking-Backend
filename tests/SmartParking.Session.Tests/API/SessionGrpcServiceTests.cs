@@ -28,6 +28,7 @@ public class SessionGrpcServiceTests
     {
         var getSessionHandler = new GetSessionForGrpcHandler(_sessionRepositoryMock.Object);
         var getActiveByUserHandler = new GetActiveSessionByUserHandler(_sessionRepositoryMock.Object);
+        var getLotSessionsHandler = new GetLotSessionIdsForGrpcHandler(_sessionRepositoryMock.Object);
 
         _senderMock
             .Setup(s => s.Send(It.IsAny<GetSessionForGrpcQuery>(), It.IsAny<CancellationToken>()))
@@ -35,6 +36,9 @@ public class SessionGrpcServiceTests
         _senderMock
             .Setup(s => s.Send(It.IsAny<GetActiveSessionByUserQuery>(), It.IsAny<CancellationToken>()))
             .Returns((GetActiveSessionByUserQuery q, CancellationToken ct) => getActiveByUserHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetLotSessionIdsForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetLotSessionIdsForGrpcQuery q, CancellationToken ct) => getLotSessionsHandler.Handle(q, ct));
 
         _service = new SessionGrpcService(_senderMock.Object);
     }
@@ -176,6 +180,26 @@ public class SessionGrpcServiceTests
         // Act & Assert
         var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetActiveSessionByUser(request, context));
         ex.StatusCode.Should().Be(StatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// Tests that GetLotSessionIds returns all session IDs belonging to the requested parking lot.
+    /// </summary>
+    [Fact]
+    public async Task GetLotSessionIds_WhenValidLotId_ReturnsSessionIds()
+    {
+        var lotId = Guid.NewGuid();
+        var s1 = Guid.NewGuid();
+        var s2 = Guid.NewGuid();
+        _sessionRepositoryMock
+            .Setup(r => r.GetSessionIdsByLotAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([s1, s2]);
+
+        var response = await _service.GetLotSessionIds(
+            new GetLotSessionIdsRequest { ParkingLotId = lotId.ToString() },
+            new TestServerCallContext());
+
+        response.SessionIds.Should().BeEquivalentTo([s1.ToString(), s2.ToString()]);
     }
 }
 

@@ -184,4 +184,10 @@ public interface IMonthlySubscriptionRepository
     /// </summary>
     /// <param name="order">Order entity.</param>
     void UpdateOrder(SubscriptionOrder order);
+
+    /// <summary>Gets distinct subscription and subscription-order IDs belonging to a parking lot for payment attribution.</summary>
+    /// <param name="parkingLotId">Target parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Distinct subscription and order IDs.</returns>
+    Task<IReadOnlyList<Guid>> GetLotOrderReferenceIdsAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
 }

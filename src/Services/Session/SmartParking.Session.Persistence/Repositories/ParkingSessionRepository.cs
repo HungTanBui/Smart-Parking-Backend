@@ -251,4 +251,22 @@ public class ParkingSessionRepository : IParkingSessionRepository
         _context.ParkingSessions.Update(session);
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Gets distinct session identifiers associated with a parking lot for payment attribution.
+    /// </summary>
+    /// <param name="parkingLotId">The target parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A list of distinct session IDs for the parking lot.</returns>
+    public async Task<IReadOnlyList<Guid>> GetSessionIdsByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(s => s.ParkingLotId == parkingLotId)
+            .Select(s => s.Id)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
 }

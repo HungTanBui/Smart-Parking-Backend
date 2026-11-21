@@ -79,5 +79,23 @@ public class BookingServiceGateway : IBookingServiceGateway
             return false;
         }
     }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<string>> GetLotOrderReferencesAsync(Guid parkingLotId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _bookingClient.GetLotOrderReferencesAsync(
+                new GetLotOrderReferencesRequest { ParkingLotId = parkingLotId.ToString() },
+                cancellationToken: cancellationToken);
+
+            return response.ReferenceIds.ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Lỗi khi gọi Booking Service gRPC GetLotOrderReferences cho {ParkingLotId}.", parkingLotId);
+            return Array.Empty<string>();
+        }
+    }
 }
 

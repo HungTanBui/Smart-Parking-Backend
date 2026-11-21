@@ -32,6 +32,14 @@ public interface ILotStatusChangedNotifier
 
     Task NotifyStaffAssignmentChangedAsync(StaffAssignmentChangedNotice notice, bool broadcastToAll = true, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
+
+    /// <summary>Broadcasts that non-pricing dashboard metrics changed for a parking lot.</summary>
+    /// <param name="lotId">The parking lot identifier.</param>
+    /// <param name="reason">Short change category (e.g., "revenue", "floor", "slot").</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous notification.</returns>
+    Task NotifyDashboardUpdatedAsync(Guid lotId, string reason, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 }
 
 public sealed record LotStatusChange(

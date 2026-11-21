@@ -10,7 +10,7 @@ public static class VehicleRuleExtensions
 {
     private static readonly HashSet<string> SupportedEngineTypes = new(StringComparer.Ordinal)
     {
-        EngineTypes.EV, EngineTypes.GasOil, EngineTypes.Hybrid, EngineTypes.Diesel
+        EngineTypes.EV, EngineTypes.GasOil, EngineTypes.Hybrid
     };
 
     public static IRuleBuilderOptions<T, string?> ValidLicensePlate<T>(this IRuleBuilderInitial<T, string?> rule) =>
