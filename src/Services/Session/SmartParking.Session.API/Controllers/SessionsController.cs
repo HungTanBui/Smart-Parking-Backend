@@ -15,6 +15,7 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessio
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionTicket;
 using SmartParking.Session.Application.Features.Sessions.Queries.LookupBookingForCheckIn;
 using SmartParking.Shared.Contracts.Errors;
 
@@ -76,12 +77,13 @@ public class SessionsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Looks up an active parking session by license plate or slot code.
+    /// Looks up an active parking session by walk-in ticket number, license plate or slot code.
     /// </summary>
     /// <param name="plate">The vehicle license plate string.</param>
     /// <param name="slotCode">Optional slot code identifier.</param>
     /// <param name="lotId">Parking lot ID; required for Staff and Manager, optional for Admin.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <param name="ticket">Walk-in ticket number (whole session code or its last six characters); when given, only the ticket is used. Last so existing positional callers keep compiling.</param>
     /// <returns>An action result containing the active parking session if found.</returns>
     [HttpGet("active-lookup")]
     [Authorize(Roles = SessionRoles.LotOperators)]
@@ -91,14 +93,15 @@ public class SessionsController : ApiControllerBase
         [FromQuery] string? plate,
         [FromQuery] string? slotCode = null,
         [FromQuery] Guid? lotId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] string? ticket = null)
     {
         await Sender.Send(
             new EnsureLotAccessCommand(GetUserId(), GetUserRole(), lotId, LotIdRequired: true),
             cancellationToken);
 
         var session = await Sender.Send(
-            new GetActiveSessionByPlateQuery(plate, slotCode, lotId),
+            new GetActiveSessionByPlateQuery(plate, slotCode, lotId, ticket),
             cancellationToken);
 
         if (session == null)
@@ -286,6 +289,29 @@ public class SessionsController : ApiControllerBase
             cancellationToken);
 
         return Ok(ApiResponse<PagedSessionHistoryDto>.Ok(result));
+    }
+
+    /// <summary>
+    /// Gets the parking ticket of a session, to show or print for a walk-in driver (US-5.5). Same access rule as the
+    /// session detail.
+    /// </summary>
+    /// <param name="sessionId">The session.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The ticket: number, plate, slot, entry time, ticket type and the prices locked at entry.</returns>
+    [HttpGet("{sessionId:guid}/ticket")]
+    [Authorize(Roles = SessionRoles.LotOperators)]
+    [ProducesResponseType(typeof(ApiResponse<SessionTicketDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetSessionTicket(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(
+            new EnsureSessionAccessCommand(GetUserId(), GetUserRole(), sessionId),
+            cancellationToken);
+
+        var ticket = await Sender.Send(new GetSessionTicketQuery(sessionId), cancellationToken);
+        return Ok(ApiResponse<SessionTicketDto>.Ok(ticket, SessionMessages.TicketSuccess));
     }
 
     /// <summary>

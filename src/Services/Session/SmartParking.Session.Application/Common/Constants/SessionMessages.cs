@@ -9,6 +9,8 @@ public static class SessionMessages
     public const string InvalidInputValue = "Giá trị nhập không hợp lệ.";
     public const string ValidationFailed = "Dữ liệu đầu vào không hợp lệ.";
     public const string SessionNotFound = "Không tìm thấy phiên đỗ xe đang hoạt động.";
+    public const string TicketNotFound = "Không tìm thấy vé gửi xe.";
+    public const string TicketSuccess = "Lấy vé gửi xe thành công.";
     public const string SessionDetailNotFound = "Không tìm thấy thông tin chi tiết phiên đỗ xe.";
     public const string SessionImageNotFound = "Không tìm thấy hình ảnh của phiên đỗ xe.";
     public const string InvalidImageUpload = "Vui lòng tải lên tệp ảnh hợp lệ.";

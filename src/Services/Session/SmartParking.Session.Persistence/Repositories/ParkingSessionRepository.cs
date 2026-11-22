@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Enums;
 using SmartParking.Session.Domain.Interfaces;
+using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Session.Persistence.Context;
 
 namespace SmartParking.Session.Persistence.Repositories;
@@ -70,6 +71,35 @@ public class ParkingSessionRepository : IParkingSessionRepository
     /// <param name="parkingLotId">Optional parking lot ID.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>The active parking session, or null if slot is vacant.</returns>
+    /// <inheritdoc />
+    public async Task<ParkingSession?> GetActiveByTicketNumberAsync(
+        string ticketNumber,
+        Guid? parkingLotId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var number = SessionTicketNumber.Normalize(ticketNumber);
+        var isShort = SessionTicketNumber.IsShort(number);
+        if (!isShort && !SessionTicketNumber.IsFull(number))
+        {
+            return null;
+        }
+
+        var query = _context.ParkingSessions.Where(x => x.Status == ParkingSessionStatus.Active);
+        if (parkingLotId.HasValue && parkingLotId.Value != Guid.Empty)
+        {
+            query = query.Where(x => x.ParkingLotId == parkingLotId.Value);
+        }
+
+        if (!isShort)
+        {
+            return await query.FirstOrDefaultAsync(x => x.SessionCode == number, cancellationToken);
+        }
+
+        // The short form must point to a single car; two active tickets ending the same way need the whole number.
+        var matches = await query.Where(x => x.SessionCode.EndsWith("-" + number)).Take(2).ToListAsync(cancellationToken);
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
     public async Task<ParkingSession?> GetActiveBySlotCodeAsync(
         string slotCode,
         Guid? parkingLotId = null,
