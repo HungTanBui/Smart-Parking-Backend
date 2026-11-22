@@ -23,6 +23,8 @@ namespace SmartParking.Session.Application.Features.Sessions.Commands.ConfirmChe
 /// <param name="CallerRole">The operator role from the token.</param>
 /// <param name="FeeOverrideReason">Why the fee is overridden; required for an override.</param>
 /// <param name="ConfirmPlateMismatch">True when the operator confirms closing a session whose exit plate differs from the entry plate.</param>
+/// <param name="ExitTicketCode">The walk-in ticket number or monthly pass code shown at the exit (whole code or last 6 characters).</param>
+/// <param name="LostTicketReason">Why a walk-in or pass holder leaves without the code; required instead of the code, stored on the session.</param>
 public sealed record ConfirmCheckOutCommand(
     Guid? SessionId,
     string EntryLicensePlate,
@@ -38,4 +40,6 @@ public sealed record ConfirmCheckOutCommand(
     string? StaffName = null,
     string? CallerRole = null,
     string? FeeOverrideReason = null,
-    bool ConfirmPlateMismatch = false) : IRequest<ParkingSessionDto>;
+    bool ConfirmPlateMismatch = false,
+    string? ExitTicketCode = null,
+    string? LostTicketReason = null) : IRequest<ParkingSessionDto>;

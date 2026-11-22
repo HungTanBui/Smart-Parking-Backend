@@ -93,7 +93,7 @@ public class ConfirmCheckOutCommandHandlerTests
             StaffName: "Staff User");
 
         // Act
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(command with { ExitTicketCode = session.SessionCode }, CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();
@@ -128,7 +128,7 @@ public class ConfirmCheckOutCommandHandlerTests
             CroppedPlateDataUrl: null, ParkingLotId: null, StaffUserId: Guid.NewGuid(), StaffName: "Staff");
 
         // Act
-        await _handler.Handle(command, CancellationToken.None);
+        await _handler.Handle(command with { ExitTicketCode = session.SessionCode }, CancellationToken.None);
 
         // Assert
         _notificationsMock.Verify(n => n.SendAsync(
@@ -163,7 +163,7 @@ public class ConfirmCheckOutCommandHandlerTests
             CroppedPlateDataUrl: null, ParkingLotId: null, StaffUserId: Guid.NewGuid(), StaffName: "Staff");
 
         // Act
-        await _handler.Handle(command, CancellationToken.None);
+        await _handler.Handle(command with { ExitTicketCode = session.SessionCode }, CancellationToken.None);
 
         // Assert
         calls.Should().Equal("commit", "release", "notify");
@@ -196,7 +196,7 @@ public class ConfirmCheckOutCommandHandlerTests
             ParkingLotId: lotId);
 
         // Act
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(command with { ExitTicketCode = session.SessionCode }, CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();
@@ -230,7 +230,7 @@ public class ConfirmCheckOutCommandHandlerTests
             ParkingLotId: lotId);
 
         // Act
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(command with { ExitTicketCode = session.SessionCode }, CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();
@@ -266,7 +266,7 @@ public class ConfirmCheckOutCommandHandlerTests
             ConfirmPlateMismatch: true);
 
         // Act
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(command with { ExitTicketCode = session.SessionCode }, CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();
@@ -323,7 +323,7 @@ public class ConfirmCheckOutCommandHandlerTests
             ParkingLotId: differentLotId);
 
         // Act & Assert
-        await Assert.ThrowsAsync<ConflictException>(() => _handler.Handle(command, CancellationToken.None));
+        await Assert.ThrowsAsync<ConflictException>(() => _handler.Handle(command with { ExitTicketCode = session.SessionCode }, CancellationToken.None));
     }
 
     /// <summary>
@@ -354,7 +354,7 @@ public class ConfirmCheckOutCommandHandlerTests
             ParkingLotId: lotId);
 
         // Act & Assert
-        await Assert.ThrowsAsync<ConflictException>(() => _handler.Handle(command, CancellationToken.None));
+        await Assert.ThrowsAsync<ConflictException>(() => _handler.Handle(command with { ExitTicketCode = session.SessionCode }, CancellationToken.None));
     }
 
     /// <summary>
@@ -391,7 +391,7 @@ public class ConfirmCheckOutCommandHandlerTests
             ParkingLotId: lotId);
 
         // Act
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(command with { ExitTicketCode = session.SessionCode }, CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();

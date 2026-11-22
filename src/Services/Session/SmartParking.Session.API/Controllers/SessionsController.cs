@@ -250,7 +250,9 @@ public class SessionsController : ApiControllerBase
                 StaffName: request.StaffName ?? GetUserName(),
                 CallerRole: GetUserRole(),
                 FeeOverrideReason: request.FeeOverrideReason,
-                ConfirmPlateMismatch: request.ConfirmPlateMismatch),
+                ConfirmPlateMismatch: request.ConfirmPlateMismatch,
+                ExitTicketCode: request.ExitTicketCode,
+                LostTicketReason: request.LostTicketReason),
             cancellationToken);
 
         return Ok(ApiResponse<ParkingSessionDto>.Ok(
