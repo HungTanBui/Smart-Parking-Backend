@@ -35,11 +35,11 @@ public class GetLotRevenueHandlerTests
         var sessionId = Guid.NewGuid().ToString();
 
         _bookingGatewayMock
-            .Setup(g => g.GetLotOrderReferencesAsync(lotId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([bookingId]);
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BookingOrderReferenceMetadata(bookingId, "51A-111.11", "ev", "HourlyBooking")]);
         _sessionGatewayMock
-            .Setup(g => g.GetLotSessionIdsAsync(lotId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([sessionId]);
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SessionReferenceMetadata(sessionId, "51G-222.22", "Car", "gas/oil", EntryAutoAccepted: false, HasReservation: false)]);
 
         var vnOffset = TimeSpan.FromHours(7);
         var vnNow = DateTime.UtcNow.Add(vnOffset);
@@ -108,6 +108,12 @@ public class GetLotRevenueHandlerTests
 
         result.Payments.Should().HaveCount(2);
         result.Payments[0].PaidAtUtc.Should().BeOnOrAfter(result.Payments[1].PaidAtUtc);
+        result.Payments[0].VehiclePlate.Should().Be("51A-111.11");
+        result.Payments[0].VehicleType.Should().Be("ev");
+        result.Payments[0].TransactionType.Should().Be("HourlyBooking");
+        result.Payments[1].VehiclePlate.Should().Be("51G-222.22");
+        result.Payments[1].VehicleType.Should().Be("gas/oil");
+        result.Payments[1].TransactionType.Should().Be("ManualHourly");
     }
 
     [Fact]
@@ -117,11 +123,11 @@ public class GetLotRevenueHandlerTests
         var sessionId = Guid.NewGuid().ToString();
 
         _bookingGatewayMock
-            .Setup(g => g.GetLotOrderReferencesAsync(lotId, It.IsAny<CancellationToken>()))
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Booking gRPC down"));
         _sessionGatewayMock
-            .Setup(g => g.GetLotSessionIdsAsync(lotId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([sessionId]);
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SessionReferenceMetadata(sessionId, "51K-333.44", "Car", "hybrid", EntryAutoAccepted: true, HasReservation: false)]);
 
         var txCash = PaymentTransaction.Create("CASH-SESSION-1", 60_000m, "Session cash", PaymentMethod.Cash, PaymentType.SessionFee, sessionId, lotId: lotId);
         txCash.MarkAsCompleted(null, null, null, null, null, DateTime.UtcNow);
@@ -151,14 +157,56 @@ public class GetLotRevenueHandlerTests
     {
         var lotId = Guid.NewGuid();
         _bookingGatewayMock
-            .Setup(g => g.GetLotOrderReferencesAsync(lotId, It.IsAny<CancellationToken>()))
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
         _sessionGatewayMock
-            .Setup(g => g.GetLotSessionIdsAsync(lotId, It.IsAny<CancellationToken>()))
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var act = async () => await _handler.Handle(new GetLotRevenueQuery(lotId), CancellationToken.None);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task Handle_ExtractsPlateVehicleTypeAndTransactionTypeFromOrderInfoFallback()
+    {
+        var lotId = Guid.NewGuid();
+        _bookingGatewayMock
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _sessionGatewayMock
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var now = DateTime.UtcNow;
+        var txEv = PaymentTransaction.Create("DEMO-1", 60_000m, "Đặt chỗ theo giờ Ô EV03 · 51K-701.25 · Ô tô (Điện)", PaymentMethod.PayOs, PaymentType.BookingDeposit, "DEMO-ORD-1", lotId: lotId);
+        txEv.MarkAsCompleted(null, null, null, null, null, now);
+
+        var txManual = PaymentTransaction.Create("DEMO-2", 35_000m, "Thu thủ công tại cổng ra 51G-661.20 · Ô tô (Xăng)", PaymentMethod.Cash, PaymentType.SessionFee, "DEMO-ORD-2", lotId: lotId);
+        txManual.MarkAsCompleted(null, null, null, null, null, now.AddMinutes(-5));
+
+        var txRenewal = PaymentTransaction.Create("DEMO-3", 1_500_000m, "Gia hạn vé tháng 61A-245.90 · Ô tô (Hybrid)", PaymentMethod.Vnpay, PaymentType.MonthlySubscription, "DEMO-ORD-3", lotId: lotId);
+        txRenewal.MarkAsCompleted(null, null, null, null, null, now.AddMinutes(-10));
+
+        _paymentRepoMock
+            .Setup(r => r.GetCompletedRevenuePaymentsForLotAsync(lotId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([txEv, txManual, txRenewal]);
+        _walletRepoMock
+            .Setup(r => r.GetRefundedAmountsByReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+        _paymentRepoMock
+            .Setup(r => r.GetRefundedAmountsByTransactionReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+
+        var result = await _handler.Handle(new GetLotRevenueQuery(lotId), CancellationToken.None);
+
+        result.Payments.Should().HaveCount(3);
+        result.Payments[0].Should().Match<LotPaymentRecord>(p =>
+            p.VehiclePlate == "51K-701.25" && p.VehicleType == "ev" && p.TransactionType == "HourlyBooking");
+        result.Payments[1].Should().Match<LotPaymentRecord>(p =>
+            p.VehiclePlate == "51G-661.20" && p.VehicleType == "gas/oil" && p.TransactionType == "ManualHourly");
+        result.Payments[2].Should().Match<LotPaymentRecord>(p =>
+            p.VehiclePlate == "61A-245.90" && p.VehicleType == "hybrid" && p.TransactionType == "MonthlyRenewal");
     }
 }

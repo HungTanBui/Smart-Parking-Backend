@@ -499,6 +499,33 @@ public class ReservationRepository : IReservationRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<LotReservationReferenceMetadata>> GetReservationReferenceMetadataByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.ParkingLotId == parkingLotId)
+            .Select(r => new
+            {
+                r.Id,
+                r.PlateNumber,
+                r.VehicleType,
+                r.BookingType,
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(r => r.Id)
+            .Select(g =>
+            {
+                var first = g.First();
+                return new LotReservationReferenceMetadata(first.Id, first.PlateNumber, first.VehicleType, first.BookingType);
+            })
+            .ToList();
+    }
+
     private static string StripPlateSeparators(string plate) =>
         plate.Replace("-", string.Empty).Replace(".", string.Empty).Replace(" ", string.Empty);
 }

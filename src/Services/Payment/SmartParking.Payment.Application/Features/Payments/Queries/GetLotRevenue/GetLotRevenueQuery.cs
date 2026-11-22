@@ -58,6 +58,9 @@ public sealed record PaymentMethodRevenueItem(string Method, long Amount, int Co
 /// <param name="OrderReferenceId">Linked booking, subscription, or session ID.</param>
 /// <param name="PaidAtUtc">Payment settlement timestamp in UTC.</param>
 /// <param name="OrderInfo">Payment description or note.</param>
+/// <param name="VehiclePlate">Resolved vehicle license plate associated with the transaction.</param>
+/// <param name="VehicleType">Resolved vehicle category or engine type code.</param>
+/// <param name="TransactionType">Detailed transaction classification (hourly session, manual input, hourly/monthly booking, monthly subscription/renewal, debt settlement).</param>
 public sealed record LotPaymentRecord(
     Guid Id,
     string TransactionReference,
@@ -67,4 +70,7 @@ public sealed record LotPaymentRecord(
     string PaymentType,
     string OrderReferenceId,
     DateTime PaidAtUtc,
-    string OrderInfo);
+    string OrderInfo,
+    string VehiclePlate = "",
+    string VehicleType = "",
+    string TransactionType = "");

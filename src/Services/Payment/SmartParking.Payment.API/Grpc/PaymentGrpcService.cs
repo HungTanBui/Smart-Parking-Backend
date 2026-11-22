@@ -194,7 +194,10 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
                 PaymentType = p.PaymentType,
                 OrderReferenceId = p.OrderReferenceId,
                 PaidAtUtc = p.PaidAtUtc.ToString("O"),
-                OrderInfo = p.OrderInfo
+                OrderInfo = p.OrderInfo,
+                VehiclePlate = p.VehiclePlate,
+                VehicleType = p.VehicleType,
+                TransactionType = p.TransactionType
             });
         }
 

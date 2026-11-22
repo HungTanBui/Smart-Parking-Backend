@@ -82,4 +82,7 @@ message LotPaymentItem {
   string order_reference_id = 7;
   string paid_at_utc = 8;
   string order_info = 9;
+  string vehicle_plate = 10;
+  string vehicle_type = 11;
+  string transaction_type = 12;
 }

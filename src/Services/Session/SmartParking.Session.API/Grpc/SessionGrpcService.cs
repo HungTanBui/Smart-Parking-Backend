@@ -107,11 +107,11 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
         };
 
     /// <summary>
-    /// Returns all distinct session IDs belonging to a parking lot for payment revenue attribution.
+    /// Returns all distinct session IDs and vehicle/entry metadata belonging to a parking lot for payment revenue attribution.
     /// </summary>
     /// <param name="request">Lot identifier request.</param>
     /// <param name="context">gRPC server call context.</param>
-    /// <returns>List of session IDs associated with the parking lot.</returns>
+    /// <returns>Session IDs and enriched metadata associated with the parking lot.</returns>
     public override async Task<GetLotSessionIdsResponse> GetLotSessionIds(
         GetLotSessionIdsRequest request,
         ServerCallContext context)
@@ -121,9 +121,22 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
             return new GetLotSessionIdsResponse();
         }
 
-        var sessionIds = await _sender.Send(new GetLotSessionIdsForGrpcQuery(lotId), context.CancellationToken);
+        var items = await _sender.Send(new GetLotSessionIdsForGrpcQuery(lotId), context.CancellationToken);
         var response = new GetLotSessionIdsResponse();
-        response.SessionIds.AddRange(sessionIds);
+        foreach (var item in items)
+        {
+            response.SessionIds.Add(item.SessionId);
+            response.Items.Add(new LotSessionDetail
+            {
+                SessionId = item.SessionId,
+                LicensePlate = item.LicensePlate,
+                VehicleType = item.VehicleType,
+                BodyType = item.BodyType,
+                EntryAutoAccepted = item.EntryAutoAccepted,
+                HasReservation = item.HasReservation
+            });
+        }
+
         return response;
     }
 }

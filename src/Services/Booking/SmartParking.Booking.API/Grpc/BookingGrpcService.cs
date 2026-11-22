@@ -300,11 +300,11 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
     }
 
     /// <summary>
-    /// Returns all reservation, subscription, and subscription-order IDs belonging to a parking lot for payment revenue attribution.
+    /// Returns all reservation, subscription, and subscription-order references belonging to a parking lot for payment revenue attribution.
     /// </summary>
     /// <param name="request">Lot identifier request.</param>
     /// <param name="context">gRPC server call context.</param>
-    /// <returns>List of distinct order reference IDs associated with the parking lot.</returns>
+    /// <returns>Reference IDs and enriched metadata associated with the parking lot.</returns>
     public override async Task<GetLotOrderReferencesResponse> GetLotOrderReferences(
         GetLotOrderReferencesRequest request,
         ServerCallContext context)
@@ -314,9 +314,20 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new GetLotOrderReferencesResponse();
         }
 
-        var referenceIds = await _sender.Send(new GetLotOrderReferencesForGrpcQuery(lotId), context.CancellationToken);
+        var items = await _sender.Send(new GetLotOrderReferencesForGrpcQuery(lotId), context.CancellationToken);
         var response = new GetLotOrderReferencesResponse();
-        response.ReferenceIds.AddRange(referenceIds);
+        foreach (var item in items)
+        {
+            response.ReferenceIds.Add(item.ReferenceId);
+            response.Items.Add(new LotOrderReferenceDetail
+            {
+                ReferenceId = item.ReferenceId,
+                PlateNumber = item.PlateNumber,
+                VehicleType = item.VehicleType,
+                TransactionType = item.TransactionType
+            });
+        }
+
         return response;
     }
 }

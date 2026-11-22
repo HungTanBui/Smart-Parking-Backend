@@ -65,4 +65,40 @@ public class SessionGateway : ISessionGateway
             return Array.Empty<string>();
         }
     }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<SessionReferenceMetadata>> GetLotSessionDetailsAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.GetLotSessionIdsAsync(
+                new GetLotSessionIdsRequest { ParkingLotId = parkingLotId.ToString() },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+
+            if (response.Items.Count > 0)
+            {
+                return response.Items
+                    .Select(i => new SessionReferenceMetadata(
+                        i.SessionId,
+                        i.LicensePlate,
+                        i.VehicleType,
+                        string.IsNullOrWhiteSpace(i.BodyType) ? null : i.BodyType,
+                        i.EntryAutoAccepted,
+                        i.HasReservation))
+                    .ToList();
+            }
+
+            return response.SessionIds
+                .Select(id => new SessionReferenceMetadata(id, string.Empty, string.Empty, null, true, false))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to fetch lot session details for {ParkingLotId}", parkingLotId);
+            return Array.Empty<SessionReferenceMetadata>();
+        }
+    }
 }

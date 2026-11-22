@@ -2,6 +2,23 @@ using SmartParking.Session.Domain.Entities;
 
 namespace SmartParking.Session.Domain.Interfaces;
 
+/// <summary>
+/// Minimal parking session metadata returned for payment revenue attribution and dashboard display.
+/// </summary>
+/// <param name="Id">Session identifier.</param>
+/// <param name="LicensePlate">Exit license plate when recorded, otherwise entry license plate.</param>
+/// <param name="VehicleType">Vehicle category (e.g. Car).</param>
+/// <param name="BodyType">Optional vehicle body or engine type.</param>
+/// <param name="EntryAutoAccepted">True if recognized automatically at entry; false when manually entered by staff.</param>
+/// <param name="HasReservation">True if the session was linked to a prepaid reservation.</param>
+public sealed record LotSessionReferenceMetadata(
+    Guid Id,
+    string LicensePlate,
+    string VehicleType,
+    string? BodyType,
+    bool EntryAutoAccepted,
+    bool HasReservation);
+
 public interface IParkingSessionRepository
 {
     /// <summary>Checks an exact slot identifier within one lot.</summary>
@@ -110,6 +127,16 @@ public interface IParkingSessionRepository
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>A list of distinct session IDs for the parking lot.</returns>
     Task<IReadOnlyList<Guid>> GetSessionIdsByLotAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets session identifiers with license plate, vehicle type, and manual/auto entry flags for a parking lot.
+    /// </summary>
+    /// <param name="parkingLotId">The target parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>List of distinct <see cref="LotSessionReferenceMetadata"/> items for the parking lot.</returns>
+    Task<IReadOnlyList<LotSessionReferenceMetadata>> GetSessionReferenceMetadataByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IUnitOfWork

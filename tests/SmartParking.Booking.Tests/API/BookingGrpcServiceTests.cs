@@ -142,18 +142,51 @@ public class BookingGrpcServiceTests
     }
 
     [Fact]
-    public async Task GetLotOrderReferences_ShouldReturnReservationIds()
+    public async Task GetLotOrderReferences_ShouldReturnReservationAndSubscriptionMetadata()
     {
         var lotId = Guid.NewGuid();
-        var resId = Guid.NewGuid();
-        _repoMock.Setup(r => r.GetReservationIdsByLotAsync(lotId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([resId]);
+        var hourlyResId = Guid.NewGuid();
+        var monthlyResId = Guid.NewGuid();
+        var renewalOrderId = Guid.NewGuid();
+
+        var subRepoMock = new Mock<IMonthlySubscriptionRepository>();
+        var handlerWithSub = new GetLotOrderReferencesForGrpcHandler(_repoMock.Object, subRepoMock.Object);
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetLotOrderReferencesForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetLotOrderReferencesForGrpcQuery q, CancellationToken ct) => handlerWithSub.Handle(q, ct));
+
+        _repoMock.Setup(r => r.GetReservationReferenceMetadataByLotAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new LotReservationReferenceMetadata(hourlyResId, "51A-123.45", "ev", BookingType.Hourly),
+                new LotReservationReferenceMetadata(monthlyResId, "51H-999.00", "hybrid", BookingType.Monthly),
+            ]);
+
+        subRepoMock.Setup(s => s.GetLotOrderReferenceMetadataAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new LotSubscriptionReferenceMetadata(renewalOrderId, "30K-555.11", "gas/oil", SubscriptionOrderType.Renewal),
+            ]);
 
         var response = await _service.GetLotOrderReferences(
             new GetLotOrderReferencesRequest { ParkingLotId = lotId.ToString() },
             TestServerCallContext.Create());
 
-        response.ReferenceIds.Should().ContainSingle().Which.Should().Be(resId.ToString());
+        response.ReferenceIds.Should().BeEquivalentTo([hourlyResId.ToString(), monthlyResId.ToString(), renewalOrderId.ToString()]);
+        response.Items.Should().HaveCount(3);
+        response.Items.Should().Contain(i =>
+            i.ReferenceId == hourlyResId.ToString()
+            && i.PlateNumber == "51A-123.45"
+            && i.VehicleType == "ev"
+            && i.TransactionType == "HourlyBooking");
+        response.Items.Should().Contain(i =>
+            i.ReferenceId == monthlyResId.ToString()
+            && i.PlateNumber == "51H-999.00"
+            && i.VehicleType == "hybrid"
+            && i.TransactionType == "MonthlyBooking");
+        response.Items.Should().Contain(i =>
+            i.ReferenceId == renewalOrderId.ToString()
+            && i.PlateNumber == "30K-555.11"
+            && i.VehicleType == "gas/oil"
+            && i.TransactionType == "MonthlyRenewal");
     }
 }
 

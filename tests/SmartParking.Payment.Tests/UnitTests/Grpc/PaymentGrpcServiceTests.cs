@@ -183,7 +183,7 @@ public class PaymentGrpcServiceTests
             TotalRefunded: 10_000,
             TotalTransactions: 2,
             ByMethod: [new PaymentMethodRevenueItem("Wallet", 100_000, 1), new PaymentMethodRevenueItem("Cash", 50_000, 1)],
-            Payments: [new LotPaymentRecord(Guid.NewGuid(), "TXN-1", 110_000, 10_000, "Wallet", "BookingDeposit", "RES-1", paidAt, "Dat cho")]);
+            Payments: [new LotPaymentRecord(Guid.NewGuid(), "TXN-1", 110_000, 10_000, "Wallet", "BookingDeposit", "RES-1", paidAt, "Dat cho", "51A-123.45", "ev", "HourlyBooking")]);
 
         _senderMock
             .Setup(x => x.Send(It.Is<GetLotRevenueQuery>(q => q.ParkingLotId == lotId), It.IsAny<CancellationToken>()))
@@ -198,7 +198,11 @@ public class PaymentGrpcServiceTests
         response.DailyRevenue.Should().Be(50_000);
         response.TotalRefunded.Should().Be(10_000);
         response.ByMethod.Should().HaveCount(2);
-        response.Payments.Should().ContainSingle(p => p.TransactionReference == "TXN-1");
+        response.Payments.Should().ContainSingle(p =>
+            p.TransactionReference == "TXN-1"
+            && p.VehiclePlate == "51A-123.45"
+            && p.VehicleType == "ev"
+            && p.TransactionType == "HourlyBooking");
     }
 }
 

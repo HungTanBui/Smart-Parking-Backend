@@ -269,4 +269,43 @@ public class ParkingSessionRepository : IParkingSessionRepository
             .Distinct()
             .ToListAsync(cancellationToken);
     }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<LotSessionReferenceMetadata>> GetSessionReferenceMetadataByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(s => s.ParkingLotId == parkingLotId)
+            .Select(s => new
+            {
+                s.Id,
+                s.EntryLicensePlate,
+                s.ExitLicensePlate,
+                s.VehicleType,
+                s.BodyType,
+                s.EntryAutoAccepted,
+                HasReservation = s.ReservationId != null,
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(s => s.Id)
+            .Select(g =>
+            {
+                var first = g.First();
+                var plate = string.IsNullOrWhiteSpace(first.ExitLicensePlate)
+                    ? first.EntryLicensePlate
+                    : first.ExitLicensePlate;
+                return new LotSessionReferenceMetadata(
+                    first.Id,
+                    plate ?? string.Empty,
+                    first.VehicleType ?? string.Empty,
+                    first.BodyType,
+                    first.EntryAutoAccepted,
+                    first.HasReservation);
+            })
+            .ToList();
+    }
 }

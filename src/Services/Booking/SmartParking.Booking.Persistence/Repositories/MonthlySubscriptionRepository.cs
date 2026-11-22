@@ -256,4 +256,49 @@ public class MonthlySubscriptionRepository : IMonthlySubscriptionRepository
 
         return subscriptionIds.Concat(orderIds).Distinct().ToList();
     }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<LotSubscriptionReferenceMetadata>> GetLotOrderReferenceMetadataAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        var subscriptions = await _context.MonthlySubscriptions
+            .AsNoTracking()
+            .Where(s => s.ParkingLotId == parkingLotId)
+            .Select(s => new { s.Id, s.PlateNumber, s.VehicleType })
+            .ToListAsync(cancellationToken);
+
+        if (subscriptions.Count == 0)
+            return [];
+
+        var subIds = subscriptions.Select(s => s.Id).ToList();
+        var orders = await _context.SubscriptionOrders
+            .AsNoTracking()
+            .Where(o => subIds.Contains(o.MonthlySubscriptionId))
+            .Select(o => new
+            {
+                o.Id,
+                o.MonthlySubscriptionId,
+                o.OrderType,
+            })
+            .ToListAsync(cancellationToken);
+
+        var subById = subscriptions.ToDictionary(s => s.Id);
+        var items = new Dictionary<Guid, LotSubscriptionReferenceMetadata>();
+
+        foreach (var sub in subscriptions)
+        {
+            items[sub.Id] = new LotSubscriptionReferenceMetadata(sub.Id, sub.PlateNumber, sub.VehicleType, null);
+        }
+
+        foreach (var order in orders)
+        {
+            if (subById.TryGetValue(order.MonthlySubscriptionId, out var parent))
+            {
+                items[order.Id] = new LotSubscriptionReferenceMetadata(order.Id, parent.PlateNumber, parent.VehicleType, order.OrderType);
+            }
+        }
+
+        return items.Values.ToList();
+    }
 }

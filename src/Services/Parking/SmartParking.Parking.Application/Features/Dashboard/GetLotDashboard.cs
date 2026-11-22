@@ -111,7 +111,7 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
             ? _bookingSnapshots.GetLiveSlotBookingsAsync(lot.Id, nowUtc, cancellationToken)
             : Task.FromResult<IReadOnlyList<LiveSlotBookingSnapshot>>([]);
         var revenueTask = _revenueGateway != null
-            ? _revenueGateway.GetLotRevenueAsync(lot.Id, fromUtc, toUtc, 25, cancellationToken)
+            ? _revenueGateway.GetLotRevenueAsync(lot.Id, fromUtc, toUtc, 200, cancellationToken)
             : Task.FromResult<DashboardRevenueDto?>(null);
 
         await Task.WhenAll(bookingsTask, revenueTask);

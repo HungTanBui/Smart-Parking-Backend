@@ -23,7 +23,8 @@ public record SlotTypeUsageData(string SlotType, int Total, int InUse);
 public record RevenueByMethodData(string Method, long Amount, int Count);
 
 public record DashboardPaymentItemData(Guid Id, string TransactionReference, long Amount, long RefundedAmount,
-    string PaymentMethod, string PaymentType, string OrderReferenceId, DateTime PaidAtUtc, string OrderInfo);
+    string PaymentMethod, string PaymentType, string OrderReferenceId, DateTime PaidAtUtc, string OrderInfo,
+    string VehiclePlate = "", string VehicleType = "", string TransactionType = "");
 
 public record DashboardRevenueData(long TotalRevenue, long MonthlyRevenue, long DailyRevenue, long RangeRevenue,
     long TotalRefunded, int TotalTransactions, List<RevenueByMethodData> ByMethod, List<DashboardPaymentItemData> RecentPayments);
@@ -274,7 +275,7 @@ public class ManagerRoleApiTests : ParkingApiTestBase
                     TotalRefunded: 20_000,
                     TotalTransactions: 3,
                     ByMethod: [new RevenueByMethodDto("Wallet", 160_000, 2), new RevenueByMethodDto("Cash", 80_000, 1)],
-                    RecentPayments: [new DashboardPaymentItemDto(Guid.NewGuid(), "TXN-LIVE-1", 100_000, 0, "Wallet", "BookingDeposit", "RES-1", now, "Thanh toán giữ chỗ")]));
+                    RecentPayments: [new DashboardPaymentItemDto(Guid.NewGuid(), "TXN-LIVE-1", 100_000, 0, "Wallet", "BookingDeposit", "RES-1", now, "Thanh toán giữ chỗ", "51A-842.19", "ev", "HourlyBooking")]));
 
             var result = await GetAsync<DashboardData>(Dashboard(lot.Id), manager);
             result.Status.Should().Be(HttpStatusCode.OK, result.Body);
@@ -291,7 +292,11 @@ public class ManagerRoleApiTests : ParkingApiTestBase
             d.Revenue!.TotalRevenue.Should().Be(240_000);
             d.Revenue.DailyRevenue.Should().Be(80_000);
             d.Revenue.ByMethod.Should().HaveCount(2);
-            d.Revenue.RecentPayments.Should().ContainSingle(p => p.TransactionReference == "TXN-LIVE-1");
+            d.Revenue.RecentPayments.Should().ContainSingle(p =>
+                p.TransactionReference == "TXN-LIVE-1"
+                && p.VehiclePlate == "51A-842.19"
+                && p.VehicleType == "ev"
+                && p.TransactionType == "HourlyBooking");
             d.RevenueNote.Should().Be(ParkingLotMessages.RevenueSynced);
         }
         finally

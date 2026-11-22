@@ -89,23 +89,46 @@ public sealed class GetActiveSessionReservationByPlateHandler(IParkingSessionRep
     }
 }
 
-/// <summary>Query to fetch all distinct parking session IDs belonging to a parking lot.</summary>
+/// <summary>Session item owned by a parking lot with vehicle and entry classification metadata.</summary>
+/// <param name="SessionId">Session ID string.</param>
+/// <param name="LicensePlate">Vehicle license plate recorded on the session.</param>
+/// <param name="VehicleType">Vehicle category.</param>
+/// <param name="BodyType">Optional vehicle body or engine type.</param>
+/// <param name="EntryAutoAccepted">True if recognized automatically; false if staff entered manually.</param>
+/// <param name="HasReservation">True if checked in under a reservation.</param>
+public sealed record LotSessionGrpcDto(
+    string SessionId,
+    string LicensePlate,
+    string VehicleType,
+    string BodyType,
+    bool EntryAutoAccepted,
+    bool HasReservation);
+
+/// <summary>Query to fetch all distinct parking sessions belonging to a parking lot.</summary>
 /// <param name="ParkingLotId">Target parking lot ID.</param>
-public sealed record GetLotSessionIdsForGrpcQuery(Guid ParkingLotId) : IRequest<IReadOnlyList<string>>;
+public sealed record GetLotSessionIdsForGrpcQuery(Guid ParkingLotId) : IRequest<IReadOnlyList<LotSessionGrpcDto>>;
 
 /// <summary>Handles <see cref="GetLotSessionIdsForGrpcQuery"/> for payment revenue attribution.</summary>
 public sealed class GetLotSessionIdsForGrpcHandler(IParkingSessionRepository sessionRepository)
-    : IRequestHandler<GetLotSessionIdsForGrpcQuery, IReadOnlyList<string>>
+    : IRequestHandler<GetLotSessionIdsForGrpcQuery, IReadOnlyList<LotSessionGrpcDto>>
 {
-    /// <summary>Returns distinct session ID strings associated with the target parking lot.</summary>
+    /// <summary>Returns distinct session metadata items associated with the target parking lot.</summary>
     /// <param name="request">Query containing the parking lot ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Distinct session ID strings.</returns>
-    public async Task<IReadOnlyList<string>> Handle(
+    /// <returns>Distinct <see cref="LotSessionGrpcDto"/> items.</returns>
+    public async Task<IReadOnlyList<LotSessionGrpcDto>> Handle(
         GetLotSessionIdsForGrpcQuery request,
         CancellationToken cancellationToken)
     {
-        var ids = await sessionRepository.GetSessionIdsByLotAsync(request.ParkingLotId, cancellationToken);
-        return ids.Select(id => id.ToString()).ToList();
+        var items = await sessionRepository.GetSessionReferenceMetadataByLotAsync(request.ParkingLotId, cancellationToken);
+        return items
+            .Select(s => new LotSessionGrpcDto(
+                s.Id.ToString(),
+                s.LicensePlate ?? string.Empty,
+                s.VehicleType ?? string.Empty,
+                s.BodyType ?? string.Empty,
+                s.EntryAutoAccepted,
+                s.HasReservation))
+            .ToList();
     }
 }

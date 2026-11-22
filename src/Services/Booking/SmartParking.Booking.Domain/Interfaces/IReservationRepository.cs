@@ -21,6 +21,19 @@ public sealed record ReservationHistorySummary(
     int Cancelled);
 
 /// <summary>
+/// Minimal reservation metadata returned for a lot's payment revenue attribution and dashboard display.
+/// </summary>
+/// <param name="Id">Reservation identifier.</param>
+/// <param name="PlateNumber">Registered vehicle license plate.</param>
+/// <param name="VehicleType">Vehicle category or engine type code.</param>
+/// <param name="BookingType">Reservation pricing type (Hourly or Monthly).</param>
+public sealed record LotReservationReferenceMetadata(
+    Guid Id,
+    string PlateNumber,
+    string VehicleType,
+    BookingType BookingType);
+
+/// <summary>
 /// Interface truy xuất và quản lý lưu trữ thực thể đặt chỗ trước (Reservation).
 /// </summary>
 public interface IReservationRepository
@@ -243,4 +256,12 @@ public interface IReservationRepository
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Distinct reservation IDs for the parking lot.</returns>
     Task<IReadOnlyList<Guid>> GetReservationIdsByLotAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets reservation IDs with vehicle plate, vehicle type, and booking type metadata for a lot.</summary>
+    /// <param name="parkingLotId">Target parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of <see cref="LotReservationReferenceMetadata"/> items for the lot.</returns>
+    Task<IReadOnlyList<LotReservationReferenceMetadata>> GetReservationReferenceMetadataByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default);
 }

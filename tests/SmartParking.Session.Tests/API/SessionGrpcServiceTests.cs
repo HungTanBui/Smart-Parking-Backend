@@ -183,23 +183,40 @@ public class SessionGrpcServiceTests
     }
 
     /// <summary>
-    /// Tests that GetLotSessionIds returns all session IDs belonging to the requested parking lot.
+    /// Tests that GetLotSessionIds returns session IDs and enriched vehicle/entry metadata belonging to the requested parking lot.
     /// </summary>
     [Fact]
-    public async Task GetLotSessionIds_WhenValidLotId_ReturnsSessionIds()
+    public async Task GetLotSessionIds_WhenValidLotId_ReturnsSessionIdsAndMetadata()
     {
         var lotId = Guid.NewGuid();
         var s1 = Guid.NewGuid();
         var s2 = Guid.NewGuid();
         _sessionRepositoryMock
-            .Setup(r => r.GetSessionIdsByLotAsync(lotId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([s1, s2]);
+            .Setup(r => r.GetSessionReferenceMetadataByLotAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new LotSessionReferenceMetadata(s1, "51A-111.22", "Car", "ev", EntryAutoAccepted: true, HasReservation: false),
+                new LotSessionReferenceMetadata(s2, "51G-333.44", "Car", "gas/oil", EntryAutoAccepted: false, HasReservation: true),
+            ]);
 
         var response = await _service.GetLotSessionIds(
             new GetLotSessionIdsRequest { ParkingLotId = lotId.ToString() },
             new TestServerCallContext());
 
         response.SessionIds.Should().BeEquivalentTo([s1.ToString(), s2.ToString()]);
+        response.Items.Should().HaveCount(2);
+        response.Items.Should().Contain(i =>
+            i.SessionId == s1.ToString()
+            && i.LicensePlate == "51A-111.22"
+            && i.VehicleType == "Car"
+            && i.BodyType == "ev"
+            && i.EntryAutoAccepted
+            && !i.HasReservation);
+        response.Items.Should().Contain(i =>
+            i.SessionId == s2.ToString()
+            && i.LicensePlate == "51G-333.44"
+            && i.BodyType == "gas/oil"
+            && !i.EntryAutoAccepted
+            && i.HasReservation);
     }
 }
 

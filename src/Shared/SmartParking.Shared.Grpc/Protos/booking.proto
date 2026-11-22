@@ -128,4 +128,12 @@ message GetLotOrderReferencesRequest {
 
 message GetLotOrderReferencesResponse {
   repeated string reference_ids = 1;
+  repeated LotOrderReferenceDetail items = 2;
+}
+
+message LotOrderReferenceDetail {
+  string reference_id = 1;
+  string plate_number = 2;
+  string vehicle_type = 3;
+  string transaction_type = 4;
 }

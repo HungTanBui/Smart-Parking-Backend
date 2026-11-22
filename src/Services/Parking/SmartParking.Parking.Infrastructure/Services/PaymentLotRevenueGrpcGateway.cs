@@ -74,7 +74,10 @@ public sealed class PaymentLotRevenueGrpcGateway : ILotRevenueGateway
                         PaymentType: p.PaymentType,
                         OrderReferenceId: p.OrderReferenceId,
                         PaidAtUtc: paidAt,
-                        OrderInfo: p.OrderInfo);
+                        OrderInfo: p.OrderInfo,
+                        VehiclePlate: p.VehiclePlate,
+                        VehicleType: p.VehicleType,
+                        TransactionType: p.TransactionType);
                 })
                 .ToList();
 

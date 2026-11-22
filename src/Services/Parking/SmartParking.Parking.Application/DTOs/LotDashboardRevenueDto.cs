@@ -44,6 +44,9 @@ public sealed record RevenueByMethodDto(
 /// <param name="OrderReferenceId">Linked booking, subscription, or session ID.</param>
 /// <param name="PaidAtUtc">Payment settlement timestamp in UTC.</param>
 /// <param name="OrderInfo">Human-readable payment note.</param>
+/// <param name="VehiclePlate">Resolved vehicle license plate associated with the transaction.</param>
+/// <param name="VehicleType">Resolved vehicle category or engine type code.</param>
+/// <param name="TransactionType">Detailed transaction classification (hourly session, manual input, hourly/monthly booking, monthly subscription/renewal, debt settlement).</param>
 public sealed record DashboardPaymentItemDto(
     Guid Id,
     string TransactionReference,
@@ -53,4 +56,7 @@ public sealed record DashboardPaymentItemDto(
     string PaymentType,
     string OrderReferenceId,
     DateTime PaidAtUtc,
-    string OrderInfo);
+    string OrderInfo,
+    string VehiclePlate = "",
+    string VehicleType = "",
+    string TransactionType = "");
