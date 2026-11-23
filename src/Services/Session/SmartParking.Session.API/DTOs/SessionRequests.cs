@@ -43,6 +43,10 @@ public class CheckOutFormRequest
     public string? FeeOverrideReason { get; set; }
     /// <summary>Set to true to close a session whose exit plate differs from the entry plate.</summary>
     public bool ConfirmPlateMismatch { get; set; }
+    /// <summary>Walk-in ticket number or monthly pass code shown at the exit (whole code or last 6 characters).</summary>
+    public string? ExitTicketCode { get; set; }
+    /// <summary>Why a walk-in or pass holder leaves without the code (max 200 characters); used instead of the code.</summary>
+    public string? LostTicketReason { get; set; }
     public IFormFile? FullImage { get; set; }
     public string? FullImageDataUrl { get; set; }
     public string? CroppedPlateDataUrl { get; set; }

@@ -55,6 +55,16 @@ public interface IParkingSessionRepository
     Task<ParkingSession?> GetActiveBySlotCodeAsync(string slotCode, Guid? parkingLotId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Finds the active session of a walk-in ticket number: the whole session code, or only its last six characters
+    /// when exactly one active session of the lot ends with them.
+    /// </summary>
+    /// <param name="ticketNumber">The ticket number cleaned by SessionTicketNumber.Normalize.</param>
+    /// <param name="parkingLotId">Optional parking lot ID to search in.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The active session, or null when none (or several, for the short form) match.</returns>
+    Task<ParkingSession?> GetActiveByTicketNumberAsync(string ticketNumber, Guid? parkingLotId = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Retrieves the most recent active parking session in a parking lot.
     /// </summary>
     /// <param name="parkingLotId">Optional parking lot ID.</param>
