@@ -204,17 +204,6 @@ public class ParkingSession
         SessionFeeCalculator.CalculateDetailed(EntryTimeUtc, checkOutTimeUtc, GetPricingSnapshot());
 
     /// <summary>
-    /// Fee of the stay if the vehicle left at <paramref name="checkOutTimeUtc"/>.
-    /// </summary>
-    /// <param name="checkOutTimeUtc">Exit time, UTC.</param>
-    /// <returns>Minutes, fee in VND and duration text.</returns>
-    public (int TotalMinutes, long FeeVnd, string FormattedDuration) EstimateFeeAt(DateTime checkOutTimeUtc)
-    {
-        var fee = CalculateFeeAt(checkOutTimeUtc);
-        return (fee.TotalMinutes, fee.FeeVnd, fee.FormattedDuration);
-    }
-
-    /// <summary>
     /// Closes the session: records the exit and the fee (computed from the snapshot unless overridden) and the peak
     /// surcharge of the computed fee (none when a manager set the fee by hand).
     /// </summary>

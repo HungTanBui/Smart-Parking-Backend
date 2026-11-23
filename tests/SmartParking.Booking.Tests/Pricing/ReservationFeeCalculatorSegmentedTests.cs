@@ -49,28 +49,15 @@ public class ReservationFeeCalculatorSegmentedTests
         fee.GraceApplied.Should().BeFalse();
     }
 
-    /// <summary>The tuple form returns raw minutes, the total and the duration text.</summary>
-    [Fact]
-    public void Calculate_ReturnsMinutesTotalAndDuration()
-    {
-        var c = Get("3");
-
-        var (minutes, total, duration) = ReservationFeeCalculator.Calculate(c.EntryUtc, c.ExitUtc, TermsOf(c));
-
-        minutes.Should().Be(165);
-        total.Should().Be(57_000);
-        duration.Should().Be("02h 45m");
-    }
-
     /// <summary>A booking never gets the grace: ten minutes cost the first block.</summary>
     [Fact]
     public void Calculate_ShortBooking_HasNoGrace()
     {
         var start = Vn(23, 10, 0);
 
-        var (_, total, _) = ReservationFeeCalculator.Calculate(start, start.AddMinutes(10), PricingTerms.Default);
+        var fee = ReservationFeeCalculator.CalculateDetailed(start, start.AddMinutes(10), PricingTerms.Default);
 
-        total.Should().Be(30_000);
+        fee.Total.Should().Be(30_000);
     }
 
     /// <summary>An end that is not after the start costs nothing (contract 1.3).</summary>
@@ -79,9 +66,9 @@ public class ReservationFeeCalculatorSegmentedTests
     {
         var start = Vn(23, 10, 0);
 
-        var (minutes, total, duration) = ReservationFeeCalculator.Calculate(start, start.AddHours(-1), PricingTerms.Default);
+        var fee = ReservationFeeCalculator.CalculateDetailed(start, start.AddHours(-1), PricingTerms.Default);
 
-        (minutes, total, duration).Should().Be((0, 0L, "00h 00m"));
+        (fee.RawMinutes, fee.Total).Should().Be((0, 0L));
     }
 
     /// <summary>Q7: a free lot stays free for bookings, prices of 0 are not replaced by the defaults.</summary>
@@ -90,18 +77,9 @@ public class ReservationFeeCalculatorSegmentedTests
     {
         var c = Get("9");
 
-        var (_, total, _) = ReservationFeeCalculator.Calculate(c.EntryUtc, c.ExitUtc, TermsOf(c));
+        var fee = ReservationFeeCalculator.CalculateDetailed(c.EntryUtc, c.ExitUtc, TermsOf(c));
 
-        total.Should().Be(0);
-    }
-
-    /// <summary>The overnight counter delegates to the shared algorithm.</summary>
-    [Fact]
-    public void CountOvernightPeriods_MatchesShared()
-    {
-        var start = Vn(23, 21, 0);
-
-        ReservationFeeCalculator.CountOvernightPeriods(start, start.AddHours(2), new TimeOnly(22, 0), new TimeOnly(6, 0)).Should().Be(1);
+        fee.Total.Should().Be(0);
     }
 
     /// <summary>The default terms have no windows and the absolute cap.</summary>

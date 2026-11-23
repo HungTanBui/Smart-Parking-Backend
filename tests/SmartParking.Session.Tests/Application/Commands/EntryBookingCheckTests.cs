@@ -226,7 +226,7 @@ public class EntryBookingCheckTests
         var fee = await CheckOutAsync(session, Pass(endedAt));
 
         fee.Should().Be(SessionFeeCalculator.Calculate(endedAt, FixedTimeProvider.DaytimeUtc, SessionPricingSnapshot.Default).FeeVnd);
-        fee.Should().BeLessThan(session.EstimateFeeAt(FixedTimeProvider.DaytimeUtc).FeeVnd);
+        fee.Should().BeLessThan(session.CalculateFeeAt(FixedTimeProvider.DaytimeUtc).FeeVnd);
         session.Notes.Should().Contain("hết hạn");
         _bookings.Verify(p => p.CompleteReservationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }

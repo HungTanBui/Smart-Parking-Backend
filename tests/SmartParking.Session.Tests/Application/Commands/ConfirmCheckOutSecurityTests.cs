@@ -105,7 +105,7 @@ public class ConfirmCheckOutSecurityTests
             entryConfidence: 95.0, entryAutoAccepted: true, pricing: SessionPricingSnapshot.Default,
             entryTimeUtc: exitUtc.AddMinutes(-60));
         _repoMock.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
-        var expected = session.EstimateFeeAt(exitUtc).FeeVnd;
+        var expected = session.CalculateFeeAt(exitUtc).FeeVnd;
         var handler = new ConfirmCheckOutCommandHandler(
             _repoMock.Object, _uowMock.Object, _storageMock.Object, _gatewayMock.Object, _notificationsMock.Object, _loggerMock.Object,
             new FixedTimeProvider(exitUtc));

@@ -158,19 +158,17 @@ public class SessionSegmentedFeeTests
         session.GetPricingSnapshot().PeakWindows.Should().NotBeNull().And.BeEmpty();
     }
 
-    /// <summary>The estimate and the detailed result agree, and a booked slot (occupancy 1.0) has no nearly-full surcharge.</summary>
+    /// <summary>A booked slot (occupancy 1.0) pays the segmented peak fee and has no nearly-full surcharge.</summary>
     [Fact]
-    public void CalculateFeeAt_AgreesWithEstimate_BookedSlotHasNoOccupancy()
+    public void CalculateFeeAt_BookedSlotHasNoOccupancy()
     {
         var entry = Vn(23, 17, 0);
         var session = NewSession(Snap([K1], 1.0m), entry);
 
         var detail = session.CalculateFeeAt(Vn(23, 19, 0));
-        var estimate = session.EstimateFeeAt(Vn(23, 19, 0));
 
         detail.FeeVnd.Should().Be(48_000);
-        estimate.FeeVnd.Should().Be(detail.FeeVnd);
-        estimate.TotalMinutes.Should().Be(detail.TotalMinutes);
+        detail.TotalMinutes.Should().Be(120);
         detail.PeakLines!.Should().NotContain(l => l.Kind == PeakLineKind.Occupancy);
     }
 

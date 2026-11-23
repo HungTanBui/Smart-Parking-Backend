@@ -1,5 +1,6 @@
 using FluentAssertions;
 using SmartParking.Booking.Domain.ValueObjects;
+using SmartParking.Shared.Pricing;
 
 namespace SmartParking.Booking.Tests.Domain;
 
@@ -10,6 +11,19 @@ public class ReservationFeeCalculatorTests
 {
     private readonly PricingTerms _defaultPricing = PricingTerms.Default;
 
+    /// <summary>
+    /// Prices a booking and returns raw minutes, total and duration text, the shape these tests assert on.
+    /// </summary>
+    /// <param name="start">Start, UTC.</param>
+    /// <param name="end">End, UTC.</param>
+    /// <param name="pricing">Pricing terms.</param>
+    /// <returns>Raw minutes, total in VND and "HHh MMm".</returns>
+    private static (int Minutes, long Amount, string Duration) Calc(DateTime start, DateTime end, PricingTerms pricing)
+    {
+        var fee = ReservationFeeCalculator.CalculateDetailed(start, end, pricing);
+        return (fee.RawMinutes, fee.Total, SegmentedFeeCalculator.FormatDuration(fee.RawMinutes));
+    }
+
     [Fact]
     public void Calculate_WhenEndTimeBeforeOrEqualStartTime_ShouldReturnZero()
     {
@@ -18,7 +32,7 @@ public class ReservationFeeCalculatorTests
         var end = start.AddHours(-1);
 
         // Act
-        var (minutes, amount, duration) = ReservationFeeCalculator.Calculate(start, end, _defaultPricing);
+        var (minutes, amount, duration) = Calc(start, end, _defaultPricing);
 
         // Assert
         minutes.Should().Be(0);
@@ -34,7 +48,7 @@ public class ReservationFeeCalculatorTests
         var end = start.AddMinutes(90);
 
         // Act
-        var (minutes, amount, duration) = ReservationFeeCalculator.Calculate(start, end, _defaultPricing);
+        var (minutes, amount, duration) = Calc(start, end, _defaultPricing);
 
         // Assert
         minutes.Should().Be(90);
@@ -50,7 +64,7 @@ public class ReservationFeeCalculatorTests
         var end = start.AddMinutes(150);
 
         // Act
-        var (minutes, amount, duration) = ReservationFeeCalculator.Calculate(start, end, _defaultPricing);
+        var (minutes, amount, duration) = Calc(start, end, _defaultPricing);
 
         // Assert
         minutes.Should().Be(150);
@@ -65,7 +79,7 @@ public class ReservationFeeCalculatorTests
         var start = new DateTime(2026, 11, 4, 14, 0, 0, DateTimeKind.Utc);
         var end = new DateTime(2026, 11, 5, 0, 0, 0, DateTimeKind.Utc);
 
-        var (minutes, amount, duration) = ReservationFeeCalculator.Calculate(start, end, _defaultPricing);
+        var (minutes, amount, duration) = Calc(start, end, _defaultPricing);
 
         minutes.Should().Be(600);
         // Base duration: 90 min (30k) + 9 hrs (90k) = 120k + overnight fee 50k = 170k
@@ -79,7 +93,7 @@ public class ReservationFeeCalculatorTests
         var start = new DateTime(2026, 11, 4, 8, 0, 0, DateTimeKind.Utc);
         var end = start.AddHours(36); // 2160 minutes
 
-        var (minutes, amount, duration) = ReservationFeeCalculator.Calculate(start, end, _defaultPricing);
+        var (minutes, amount, duration) = Calc(start, end, _defaultPricing);
 
         minutes.Should().Be(2160);
         amount.Should().BeGreaterThan(0);
@@ -105,7 +119,7 @@ public class ReservationFeeCalculatorTests
         var start = new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc);
         var end = start.AddHours(2);
 
-        var (minutes, amount, _) = ReservationFeeCalculator.Calculate(start, end, zeroPricing);
+        var (minutes, amount, _) = Calc(start, end, zeroPricing);
 
         minutes.Should().Be(120);
         amount.Should().BeGreaterThan(0);
@@ -117,7 +131,7 @@ public class ReservationFeeCalculatorTests
         var start = new DateTime(2026, 11, 4, 8, 0, 0, DateTimeKind.Utc);
         var end = start.AddHours(-1);
 
-        var count = ReservationFeeCalculator.CountOvernightPeriods(start, end, new TimeOnly(21, 0), new TimeOnly(7, 0));
+        var count = SegmentedFeeCalculator.CountOvernightPeriods(start, end, new TimeOnly(21, 0), new TimeOnly(7, 0));
         count.Should().Be(0);
     }
 }
