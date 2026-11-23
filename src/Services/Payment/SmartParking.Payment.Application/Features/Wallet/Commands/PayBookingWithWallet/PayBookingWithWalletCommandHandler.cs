@@ -52,6 +52,13 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         _parkingLotGateway = parkingLotGateway;
     }
 
+    /// <summary>
+    /// Pays a pending reservation or monthly subscription order from the user's SPACEIN wallet,
+    /// enforcing daily limits, PIN checks, double-payment guards, and compensating refunds on confirmation failure.
+    /// </summary>
+    /// <param name="request">The wallet payment command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Wallet transaction and payment confirmation details.</returns>
     public async Task<PayBookingWithWalletResponseDto> Handle(PayBookingWithWalletCommand request, CancellationToken cancellationToken)
     {
         // 1. Kiểm tra ví người dùng
@@ -92,9 +99,11 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         }
 
         // A gateway payment may already have completed while Booking still shows Pending (F3).
-        var alreadyPaid = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+        var alreadyPaidBooking = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
             request.BookingId.ToString(), PaymentType.BookingDeposit, cancellationToken);
-        if (alreadyPaid is { Count: > 0 })
+        var alreadyPaidSubscription = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            request.BookingId.ToString(), PaymentType.MonthlySubscription, cancellationToken);
+        if ((alreadyPaidBooking is { Count: > 0 }) || (alreadyPaidSubscription is { Count: > 0 }))
         {
             throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
         }

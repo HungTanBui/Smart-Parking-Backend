@@ -79,7 +79,7 @@ public class PaymentCompletionService : IPaymentCompletionService
 
         _paymentRepository.Update(transaction);
 
-        var refunded = transaction.PaymentType == PaymentType.BookingDeposit
+        var refunded = transaction.PaymentType is PaymentType.BookingDeposit or PaymentType.MonthlySubscription
             && await RefundIfBookingNotPayableAsync(transaction, cancellationToken);
 
         if (_loyaltyAwardService != null && !refunded)
@@ -138,7 +138,7 @@ public class PaymentCompletionService : IPaymentCompletionService
             var lotId = transaction.LotId ?? Guid.Empty;
             if (lotId == Guid.Empty && Guid.TryParse(transaction.OrderReferenceId, out var orderRefId) && orderRefId != Guid.Empty)
             {
-                if (transaction.PaymentType == PaymentType.BookingDeposit && _bookingGateway != null)
+                if (transaction.PaymentType is PaymentType.BookingDeposit or PaymentType.MonthlySubscription && _bookingGateway != null)
                 {
                     var booking = await _bookingGateway.GetBookingDetailsAsync(orderRefId, cancellationToken);
                     lotId = booking?.ParkingLotId ?? Guid.Empty;
@@ -166,6 +166,9 @@ public class PaymentCompletionService : IPaymentCompletionService
     /// The gateway can take the money after the booking was cancelled, expired or paid another way (F4, BUG-02, F3).
     /// The Owner's rule is that such money goes back to the wallet immediately, exactly once.
     /// </summary>
+    /// <param name="transaction">Completed payment transaction to inspect.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if an automatic refund was issued; otherwise <c>false</c>.</returns>
     private async Task<bool> RefundIfBookingNotPayableAsync(PaymentTransaction transaction, CancellationToken cancellationToken)
     {
         if (_bookingGateway == null || !Guid.TryParse(transaction.OrderReferenceId, out var bookingId))
@@ -180,9 +183,10 @@ public class PaymentCompletionService : IPaymentCompletionService
             return false;
         }
 
+        var subject = transaction.PaymentType == PaymentType.MonthlySubscription ? "đơn vé tháng" : "lượt đặt";
         var reason = BookingDepositRefunds.HoldsDeposit(booking.Status)
-            ? $"lượt đặt {booking.Code} đã được thanh toán trước đó"
-            : $"lượt đặt {booking.Code} đã {(booking.Status.Equals("Expired", StringComparison.OrdinalIgnoreCase) ? "hết hạn" : "bị huỷ")} khi tiền về";
+            ? $"{subject} {booking.Code} đã được thanh toán trước đó"
+            : $"{subject} {booking.Code} đã {(booking.Status.Equals("Expired", StringComparison.OrdinalIgnoreCase) ? "hết hạn" : "bị huỷ")} khi tiền về";
         await BookingDepositRefunds.RefundAsync(_paymentRepository, _walletRepository, transaction, 100, reason, _logger, cancellationToken);
         return true;
     }

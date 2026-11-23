@@ -1,8 +1,12 @@
 using FluentAssertions;
+using MassTransit;
+using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Options;
+using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
 using SmartParking.Booking.Application.Features.Subscriptions.Commands.CancelSubscription;
 using SmartParking.Booking.Application.Features.Subscriptions.Commands.ConfirmSubscriptionOrder;
@@ -15,6 +19,8 @@ using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 using SmartParking.Booking.Domain.ValueObjects;
+using SmartParking.Booking.Infrastructure.Consumers;
+using SmartParking.Shared.Contracts.Events.Payment;
 
 namespace SmartParking.Booking.Tests.Application;
 
@@ -168,7 +174,9 @@ public class MonthlySubscriptionTests
         _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
 
         var cancelHandler = new CancelSubscriptionCommandHandler(_subRepo.Object, _parking.Object, _uow.Object);
-        var cancelled = await cancelHandler.Handle(new CancelSubscriptionCommand(sub.Id, UserId), CancellationToken.None);
+        var cancelled = await cancelHandler.Handle(
+            new CancelSubscriptionCommand(sub.Id, new LotCaller(UserId, false, false, false)),
+            CancellationToken.None);
 
         cancelled.Status.Should().Be("Cancelled");
         _parking.Verify(p => p.ReleaseSlotHoldAsync(SlotId, sub.Id, It.IsAny<CancellationToken>()), Times.Once);
@@ -235,6 +243,322 @@ public class MonthlySubscriptionTests
 
         quote.RemainingRandomQuota.Should().Be(1);
         quote.TotalAmount.Should().Be(PricingTerms.Default.MonthlyFee * 2);
+    }
+
+    private static (MonthlySubscription Sub, SubscriptionOrder InitialOrder) CreateActivatedSubscription(
+        DateTime startDateUtc,
+        SubscriptionPlanType planType = SubscriptionPlanType.Fixed)
+    {
+        var now = DateTime.UtcNow;
+        var (sub, order) = MonthlySubscription.CreatePending(
+            UserId, LotId, "Central Lot", planType,
+            planType == SubscriptionPlanType.Fixed ? Guid.NewGuid() : null,
+            planType == SubscriptionPlanType.Fixed ? Guid.NewGuid() : null,
+            planType == SubscriptionPlanType.Fixed ? SlotId : null,
+            planType == SubscriptionPlanType.Fixed ? "A-01" : null,
+            "51A-12345", "car4",
+            startDateUtc, 1, PricingTerms.Default.MonthlyFee);
+        order.MarkAsPaid(Guid.NewGuid(), now.AddHours(-2));
+        sub.Activate(now.AddHours(-2));
+        return (sub, order);
+    }
+
+    [Fact]
+    public async Task CancelActiveSubscription_MoreThanOneHourBeforeStart_ShouldRefund100AndReleaseSlotAndSettle()
+    {
+        var (sub, order) = CreateActivatedSubscription(DateTime.UtcNow.AddHours(3));
+        _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
+
+        var events = new Mock<IBookingEventPublisher>();
+        var paymentClient = new Mock<IPaymentStatusClient>();
+        paymentClient.Setup(p => p.SettleReservationDepositsAsync(order.Id, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DepositSettlementResult(order.Amount, order.Amount, 0, "Wallet"));
+        var notifications = new Mock<INotificationSender>();
+
+        var handler = new CancelSubscriptionCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object,
+            new LotAccess(_parking.Object), events.Object, paymentClient.Object, notifications.Object);
+
+        var dto = await handler.Handle(
+            new CancelSubscriptionCommand(sub.Id, new LotCaller(UserId, false, false, false)),
+            CancellationToken.None);
+
+        dto.Status.Should().Be("Cancelled");
+        dto.CancellationRefundPercent.Should().Be(100);
+        dto.RefundAmount.Should().Be(order.Amount);
+        dto.RefundChannel.Should().Be("Wallet");
+        sub.CancellationRefundPercent.Should().Be(100);
+        _parking.Verify(p => p.ReleaseSlotHoldAsync(SlotId, sub.Id, It.IsAny<CancellationToken>()), Times.Once);
+        events.Verify(e => e.RequestRefundAsync(order.Id, 100, It.Is<string>(s => s.Contains(sub.SubscriptionCode)), It.IsAny<CancellationToken>()), Times.Once);
+        paymentClient.Verify(p => p.SettleReservationDepositsAsync(order.Id, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        notifications.Verify(n => n.SendAsync(It.Is<NotificationMessage>(m => m.UserId == UserId), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(59)]
+    public async Task CancelActiveSubscription_WithinLastHourOutsideCheckInWindow_ShouldRefundZero(int minutesUntilStart)
+    {
+        var (sub, order) = CreateActivatedSubscription(DateTime.UtcNow.AddMinutes(minutesUntilStart), SubscriptionPlanType.Random);
+        _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
+
+        var events = new Mock<IBookingEventPublisher>();
+        var paymentClient = new Mock<IPaymentStatusClient>();
+        paymentClient.Setup(p => p.SettleReservationDepositsAsync(order.Id, 0, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DepositSettlementResult(0, 0, 0, "None"));
+
+        var handler = new CancelSubscriptionCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object,
+            new LotAccess(_parking.Object), events.Object, paymentClient.Object);
+
+        var dto = await handler.Handle(
+            new CancelSubscriptionCommand(sub.Id, new LotCaller(UserId, false, false, false)),
+            CancellationToken.None);
+
+        dto.Status.Should().Be("Cancelled");
+        dto.CancellationRefundPercent.Should().Be(0);
+        dto.RefundAmount.Should().Be(0);
+        dto.RefundChannel.Should().Be("None");
+        events.Verify(e => e.RequestRefundAsync(order.Id, 0, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CancelActiveSubscription_AtExactSixtyMinutesBoundary_ShouldRefundZero()
+    {
+        var (sub, order) = CreateActivatedSubscription(DateTime.UtcNow.AddMinutes(60), SubscriptionPlanType.Random);
+        _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
+
+        var paymentClient = new Mock<IPaymentStatusClient>();
+        paymentClient.Setup(p => p.SettleReservationDepositsAsync(order.Id, 0, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DepositSettlementResult(0, 0, 0, "None"));
+
+        var handler = new CancelSubscriptionCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object,
+            new LotAccess(_parking.Object), null, paymentClient.Object);
+
+        var dto = await handler.Handle(
+            new CancelSubscriptionCommand(sub.Id, new LotCaller(UserId, false, false, false)),
+            CancellationToken.None);
+
+        dto.CancellationRefundPercent.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(10)]
+    public async Task CancelActiveSubscription_InsideCheckInWindow_ShouldThrowBadRequest(int minutesUntilStart)
+    {
+        var (sub, _) = CreateActivatedSubscription(DateTime.UtcNow.AddMinutes(minutesUntilStart));
+        _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
+
+        var handler = new CancelSubscriptionCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object, new LotAccess(_parking.Object));
+
+        var act = () => handler.Handle(
+            new CancelSubscriptionCommand(sub.Id, new LotCaller(UserId, false, false, false)),
+            CancellationToken.None);
+
+        var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
+        ex.ErrorCode.Should().Be(ErrorCodes.CODE_RESERVATION_ALREADY_STARTED);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelActiveSubscription_AlreadyStarted_ShouldThrowForOwnerAndManager(bool asManager)
+    {
+        var managerId = Guid.NewGuid();
+        var (sub, _) = CreateActivatedSubscription(DateTime.UtcNow.AddMinutes(-5));
+        _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
+        _parking.Setup(p => p.GetLotManagerIdAsync(LotId, It.IsAny<CancellationToken>())).ReturnsAsync(managerId);
+
+        var caller = asManager
+            ? new LotCaller(managerId, false, true, false)
+            : new LotCaller(UserId, false, false, false);
+
+        var handler = new CancelSubscriptionCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object, new LotAccess(_parking.Object));
+
+        var act = () => handler.Handle(new CancelSubscriptionCommand(sub.Id, caller), CancellationToken.None);
+
+        var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
+        ex.ErrorCode.Should().Be(ErrorCodes.CODE_RESERVATION_ALREADY_STARTED);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task CancelActiveSubscription_ByAdminOrLotManagerInsideLastHour_ShouldRefund100(bool isAdmin, bool isManager)
+    {
+        var actorId = Guid.NewGuid();
+        var (sub, order) = CreateActivatedSubscription(DateTime.UtcNow.AddMinutes(10));
+        _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
+        _parking.Setup(p => p.GetLotManagerIdAsync(LotId, It.IsAny<CancellationToken>())).ReturnsAsync(actorId);
+
+        var paymentClient = new Mock<IPaymentStatusClient>();
+        paymentClient.Setup(p => p.SettleReservationDepositsAsync(order.Id, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DepositSettlementResult(order.Amount, order.Amount, 0, "Wallet"));
+
+        var handler = new CancelSubscriptionCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object,
+            new LotAccess(_parking.Object), null, paymentClient.Object);
+
+        var dto = await handler.Handle(
+            new CancelSubscriptionCommand(sub.Id, new LotCaller(actorId, isAdmin, isManager, false)),
+            CancellationToken.None);
+
+        dto.CancellationRefundPercent.Should().Be(100);
+        dto.RefundAmount.Should().Be(order.Amount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancelSubscription_ByStaffOrStranger_ShouldThrowNotFound(bool isStaff)
+    {
+        var (sub, _) = CreateActivatedSubscription(DateTime.UtcNow.AddHours(3));
+        _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
+        _parking.Setup(p => p.IsStaffOnDutyAsync(It.IsAny<Guid>(), LotId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var handler = new CancelSubscriptionCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object, new LotAccess(_parking.Object));
+
+        var act = () => handler.Handle(
+            new CancelSubscriptionCommand(sub.Id, new LotCaller(Guid.NewGuid(), false, false, isStaff)),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<NotFoundException>();
+    }
+
+    [Fact]
+    public async Task CancelActiveSubscription_WithPaidRenewalOrder_ShouldSettleAllPaidOrdersAndAggregateChannels()
+    {
+        var (sub, initialOrder) = CreateActivatedSubscription(DateTime.UtcNow.AddHours(4));
+        var renewalOrder = sub.CreateRenewalOrder(2, PricingTerms.Default.MonthlyFee, DateTime.UtcNow);
+        renewalOrder.MarkAsPaid(Guid.NewGuid(), DateTime.UtcNow);
+        sub.ApplyRenewal(renewalOrder.Months, renewalOrder.NewEndDate, renewalOrder.Amount, DateTime.UtcNow);
+
+        _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
+
+        var paymentClient = new Mock<IPaymentStatusClient>();
+        paymentClient.Setup(p => p.SettleReservationDepositsAsync(initialOrder.Id, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DepositSettlementResult(initialOrder.Amount, initialOrder.Amount, 0, "Wallet"));
+        paymentClient.Setup(p => p.SettleReservationDepositsAsync(renewalOrder.Id, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DepositSettlementResult(renewalOrder.Amount, 0, renewalOrder.Amount, "CashCounter"));
+
+        var handler = new CancelSubscriptionCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object,
+            new LotAccess(_parking.Object), null, paymentClient.Object);
+
+        var dto = await handler.Handle(
+            new CancelSubscriptionCommand(sub.Id, new LotCaller(UserId, false, false, false)),
+            CancellationToken.None);
+
+        dto.RefundAmount.Should().Be(initialOrder.Amount + renewalOrder.Amount);
+        dto.RefundChannel.Should().Be("WalletAndCash");
+    }
+
+    [Fact]
+    public async Task CancelPendingSubscription_ShouldAlwaysRequest100PercentRefundForConcurrentPayment()
+    {
+        var (sub, order) = MonthlySubscription.CreatePending(
+            UserId, LotId, "Central Lot", SubscriptionPlanType.Random,
+            null, null, null, null, "51A-55555", "car4",
+            DateTime.UtcNow.AddMinutes(5), 1, PricingTerms.Default.MonthlyFee);
+        _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
+
+        var events = new Mock<IBookingEventPublisher>();
+        var paymentClient = new Mock<IPaymentStatusClient>();
+        paymentClient.Setup(p => p.SettleReservationDepositsAsync(order.Id, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DepositSettlementResult(order.Amount, order.Amount, 0, "Wallet"));
+
+        var handler = new CancelSubscriptionCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object,
+            new LotAccess(_parking.Object), events.Object, paymentClient.Object);
+
+        var dto = await handler.Handle(
+            new CancelSubscriptionCommand(sub.Id, new LotCaller(UserId, false, false, false)),
+            CancellationToken.None);
+
+        dto.CancellationRefundPercent.Should().Be(100);
+        dto.RefundAmount.Should().Be(order.Amount);
+        dto.RefundChannel.Should().Be("Wallet");
+        events.Verify(e => e.RequestRefundAsync(order.Id, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetBookingForGrpc_ShouldMapPaidAndCancelledSubscriptionOrdersCorrectly()
+    {
+        var now = DateTime.UtcNow;
+        var (sub, order) = CreateActivatedSubscription(now.AddHours(3));
+        _subRepo.Setup(r => r.GetOrderByIdAsync(order.Id, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+
+        var handler = new GetBookingForGrpcHandler(_resRepo.Object, _subRepo.Object);
+        var activeGrpc = await handler.Handle(new GetBookingForGrpcQuery(order.Id), CancellationToken.None);
+
+        activeGrpc.Should().NotBeNull();
+        activeGrpc!.Status.Should().Be("Confirmed");
+
+        sub.Cancel(now, "Late cancel", 0);
+        var cancelledGrpc = await handler.Handle(new GetBookingForGrpcQuery(order.Id), CancellationToken.None);
+
+        cancelledGrpc.Should().NotBeNull();
+        cancelledGrpc!.Status.Should().Be("Cancelled");
+        cancelledGrpc.CancelledAt.Should().Be(sub.CancelledAt);
+        cancelledGrpc.CancellationRefundPercent.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ExpirePendingSubscriptions_ShouldRequestRefundAndSettleExpiredOrders()
+    {
+        var (_, order) = MonthlySubscription.CreatePending(
+            UserId, LotId, "Central Lot", SubscriptionPlanType.Random,
+            null, null, null, null, "51A-44444", "car4",
+            DateTime.UtcNow.AddMinutes(-20), 1, PricingTerms.Default.MonthlyFee);
+        _subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SubscriptionOrder> { order });
+        _subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<MonthlySubscription>());
+
+        var events = new Mock<IBookingEventPublisher>();
+        var paymentClient = new Mock<IPaymentStatusClient>();
+        var handler = new ExpirePendingSubscriptionsCommandHandler(
+            _subRepo.Object, _parking.Object, _uow.Object, events.Object, paymentClient.Object);
+
+        await handler.Handle(new ExpirePendingSubscriptionsCommand(), CancellationToken.None);
+
+        events.Verify(e => e.RequestRefundAsync(order.Id, 100, It.Is<string>(r => r.Contains(order.OrderCode)), It.IsAny<CancellationToken>()), Times.Once);
+        paymentClient.Verify(p => p.SettleReservationDepositsAsync(order.Id, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task PaymentSucceededConsumer_WhenMonthlySubscriptionConfirmAndReject_ShouldDispatchConfirmOrRefund()
+    {
+        var orderId = Guid.NewGuid();
+        var sender = new Mock<ISender>();
+        var events = new Mock<IBookingEventPublisher>();
+        var payments = new Mock<IPaymentStatusClient>();
+        var consumer = new PaymentSucceededReservationConsumer(
+            sender.Object, NullLogger<PaymentSucceededReservationConsumer>.Instance, events.Object, payments.Object);
+
+        var confirmCtx = new Mock<ConsumeContext<PaymentSucceededEvent>>();
+        confirmCtx.SetupGet(c => c.Message).Returns(new PaymentSucceededEvent(
+            Guid.NewGuid(), "TXN-SUB-1", orderId.ToString(), UserId, 1_500_000m, "PayOs", "MonthlySubscription", DateTime.UtcNow));
+        confirmCtx.SetupGet(c => c.CancellationToken).Returns(CancellationToken.None);
+
+        await consumer.Consume(confirmCtx.Object);
+
+        sender.Verify(s => s.Send(
+            It.Is<ConfirmSubscriptionOrderCommand>(c => c.OrderId == orderId && c.PaidAmount == 1_500_000),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        sender.Setup(s => s.Send(It.IsAny<ConfirmSubscriptionOrderCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new BusinessRuleException(ErrorCodes.MSG_RESERVATION_NOT_PENDING, ErrorCodes.CODE_RESERVATION_NOT_PENDING));
+
+        await consumer.Consume(confirmCtx.Object);
+
+        events.Verify(e => e.RequestRefundAsync(orderId, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        payments.Verify(p => p.SettleReservationDepositsAsync(orderId, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
