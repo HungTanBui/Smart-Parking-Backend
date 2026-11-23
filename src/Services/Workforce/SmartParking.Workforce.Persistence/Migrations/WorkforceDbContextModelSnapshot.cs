@@ -992,6 +992,44 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.ToTable("ShiftAssignments", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.ShiftReplacementLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ChangedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("FromStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("ToStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId", "ChangedAt");
+
+                    b.HasIndex("ParkingLotId", "ChangedAt");
+
+                    b.ToTable("ShiftReplacementLogs", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.ShiftSwapRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1046,6 +1084,78 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.HasIndex("ParkingLotId", "Status");
 
                     b.ToTable("ShiftSwapRequests", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.ShiftVacancy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("FilledAssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("FormerStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("LeaveRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PositionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PositionName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("ShiftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ShiftName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateOnly>("WorkDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParkingLotId", "Status", "WorkDate");
+
+                    b.ToTable("ShiftVacancies", (string)null);
                 });
 
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Attendance", b =>

@@ -89,4 +89,15 @@ public class ShiftAssignmentRepository : IShiftAssignmentRepository
     {
         _context.ShiftAssignments.Remove(assignment);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ShiftAssignment>> GetStartedInWindowAsync(
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct = default) =>
+        await _context.ShiftAssignments
+            .Include(x => x.Shift)
+            .Where(x => x.StartsAt > from && x.StartsAt <= to)
+            .OrderBy(x => x.StartsAt)
+            .ToListAsync(ct);
 }

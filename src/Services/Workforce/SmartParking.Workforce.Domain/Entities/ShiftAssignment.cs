@@ -120,4 +120,86 @@ public class ShiftAssignment
         StaffUserId = staffUserId;
         AssignedBy = by;
     }
+
+    /// <summary>
+    /// Creates a new shift assignment to fill an open <see cref="ShiftVacancy"/>, preserving the vacancy's time window and position.
+    /// </summary>
+    /// <param name="shift">The shift template.</param>
+    /// <param name="vacancy">The vacancy being filled.</param>
+    /// <param name="staffUserId">The newly assigned staff member identifier.</param>
+    /// <param name="assignedBy">The manager filling the vacancy.</param>
+    /// <param name="createdAt">The UTC creation timestamp.</param>
+    /// <returns>A new shift assignment.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="shift"/> or <paramref name="vacancy"/> is null.</exception>
+    /// <exception cref="ArgumentException">The shift does not match the vacancy or an identifier is empty.</exception>
+    public static ShiftAssignment CreateFromVacancy(
+        Shift shift,
+        ShiftVacancy vacancy,
+        Guid staffUserId,
+        Guid assignedBy,
+        DateTimeOffset createdAt)
+    {
+        ArgumentNullException.ThrowIfNull(shift);
+        ArgumentNullException.ThrowIfNull(vacancy);
+        if (shift.Id != vacancy.ShiftId || shift.ParkingLotId != vacancy.ParkingLotId)
+        {
+            throw new ArgumentException("The shift does not match the vacancy.", nameof(shift));
+        }
+
+        if (staffUserId == Guid.Empty)
+        {
+            throw new ArgumentException("Staff user ID is required.", nameof(staffUserId));
+        }
+
+        if (assignedBy == Guid.Empty)
+        {
+            throw new ArgumentException("Assigning user ID is required.", nameof(assignedBy));
+        }
+
+        return new ShiftAssignment
+        {
+            Id = Guid.NewGuid(),
+            ShiftId = vacancy.ShiftId,
+            ParkingLotId = vacancy.ParkingLotId,
+            StaffUserId = staffUserId,
+            WorkDate = vacancy.WorkDate,
+            PositionId = vacancy.PositionId,
+            PositionName = vacancy.PositionName,
+            Note = null,
+            StartsAt = vacancy.StartsAt,
+            EndsAt = vacancy.EndsAt,
+            BreakMinutes = shift.BreakMinutes,
+            BreakStartsAt = shift.BreakOffsetMinutes is { } offset ? vacancy.StartsAt.AddMinutes(offset) : null,
+            AssignedBy = assignedBy,
+            CreatedAt = createdAt.ToUniversalTime()
+        };
+    }
+
+    /// <summary>
+    /// Creates an in-memory probe assignment for evaluating candidate schedule rules on a vacancy without persisting it.
+    /// </summary>
+    /// <param name="vacancy">The vacancy.</param>
+    /// <param name="shift">The shift template, if still present, for break deduction.</param>
+    /// <param name="staffUserId">The staff user identifier to probe.</param>
+    /// <returns>An unsaved probe assignment.</returns>
+    public static ShiftAssignment CreateCandidateProbe(ShiftVacancy vacancy, Shift? shift, Guid staffUserId)
+    {
+        ArgumentNullException.ThrowIfNull(vacancy);
+        return new ShiftAssignment
+        {
+            Id = Guid.NewGuid(),
+            ShiftId = vacancy.ShiftId,
+            ParkingLotId = vacancy.ParkingLotId,
+            StaffUserId = staffUserId,
+            WorkDate = vacancy.WorkDate,
+            PositionId = vacancy.PositionId,
+            PositionName = vacancy.PositionName,
+            StartsAt = vacancy.StartsAt,
+            EndsAt = vacancy.EndsAt,
+            BreakMinutes = shift?.BreakMinutes ?? 0,
+            BreakStartsAt = shift?.BreakOffsetMinutes is { } offset ? vacancy.StartsAt.AddMinutes(offset) : null,
+            AssignedBy = vacancy.CreatedBy,
+            CreatedAt = vacancy.CreatedAt
+        };
+    }
 }

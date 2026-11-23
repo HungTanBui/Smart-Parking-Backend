@@ -51,6 +51,9 @@ public class WorkforceApiFactory : WebApplicationFactory<Program>, IAsyncLifetim
     /// <summary>Vision service stand-in.</summary>
     public FakeVisionFaceClient VisionFace { get; } = new();
 
+    /// <summary>Notification service stand-in.</summary>
+    public FakeNotificationSender Notifications { get; } = new();
+
     /// <summary>Attendance settings; the geofence is on in tests (off by default) and a test may switch it off.</summary>
     public AttendanceSettings Attendance { get; set; } = new(GeofenceEnabled: true);
 
@@ -84,6 +87,9 @@ public class WorkforceApiFactory : WebApplicationFactory<Program>, IAsyncLifetim
 
             RemoveAll(services, typeof(IStaffDirectory));
             services.AddSingleton<IStaffDirectory>(StaffDirectory);
+
+            RemoveAll(services, typeof(INotificationSender));
+            services.AddSingleton<INotificationSender>(Notifications);
 
             RemoveAll(services, typeof(TimeProvider));
             services.AddSingleton<TimeProvider>(Clock);

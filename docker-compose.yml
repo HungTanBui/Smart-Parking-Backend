@@ -307,6 +307,7 @@ services:
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__IdentityUrl=http://identity-service:5101
+      - GrpcServices__NotificationUrl=http://notification-service:5109
       - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
       - VisionService__ApiKey=${VISION_API_KEY:-}
       - FaceTemplate__EncryptionKey=${FACE_TEMPLATE_KEY:-}

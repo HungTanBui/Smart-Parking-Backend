@@ -30,6 +30,8 @@ public static class DependencyInjection
         services.AddScoped<IShiftRepository, ShiftRepository>();
         services.AddScoped<ILotPositionRepository, LotPositionRepository>();
         services.AddScoped<IShiftAssignmentRepository, ShiftAssignmentRepository>();
+        services.AddScoped<IShiftVacancyRepository, ShiftVacancyRepository>();
+        services.AddScoped<IShiftReplacementLogRepository, ShiftReplacementLogRepository>();
         services.AddScoped<IAttendanceRepository, AttendanceRepository>();
         services.AddScoped<IAttendanceCorrectionRepository, AttendanceCorrectionRepository>();
         services.AddScoped<IAttendanceChangeLogRepository, AttendanceChangeLogRepository>();

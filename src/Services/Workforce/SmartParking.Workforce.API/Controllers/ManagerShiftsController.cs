@@ -184,9 +184,10 @@ public sealed class ManagerShiftsController : ApiControllerBase
             ApiResponse<IReadOnlyList<AssignmentDto>>.Ok(result, ShiftMessages.AssignmentCreated));
     }
 
-    /// <summary>Xóa một phân công ca chưa bắt đầu chấm công.</summary>
+    /// <summary>Xóa một phân công ca chưa bắt đầu chấm công, tùy chọn giữ lại ca trống để xếp người thay.</summary>
     /// <param name="lotId">The managed parking lot identifier.</param>
     /// <param name="assignmentId">The shift-assignment identifier.</param>
+    /// <param name="keepVacancy">When true, leaves an open vacancy on the schedule.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A success response.</returns>
     [HttpDelete("schedule/{assignmentId:guid}")]
@@ -199,9 +200,122 @@ public sealed class ManagerShiftsController : ApiControllerBase
     public async Task<IActionResult> RemoveAssignment(
         Guid lotId,
         Guid assignmentId,
+        [FromQuery] bool keepVacancy = false,
+        CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(new RemoveShiftAssignmentCommand(lotId, assignmentId, keepVacancy, GetUserId()), cancellationToken);
+        return Ok(ApiResponse.SuccessResult(ShiftMessages.AssignmentRemoved));
+    }
+
+    /// <summary>Lấy danh sách nhân viên trực tại bãi và khả năng thay thế cho một phân công ca.</summary>
+    /// <param name="lotId">The managed parking lot identifier.</param>
+    /// <param name="assignmentId">The shift-assignment identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The replacement candidates ordered by availability and name.</returns>
+    [HttpGet("schedule/{assignmentId:guid}/replacements")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ReplacementCandidateDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetReplacementCandidates(
+        Guid lotId,
+        Guid assignmentId,
         CancellationToken cancellationToken)
     {
-        await Sender.Send(new RemoveShiftAssignmentCommand(lotId, assignmentId), cancellationToken);
-        return Ok(ApiResponse.SuccessResult(ShiftMessages.AssignmentRemoved));
+        var result = await Sender.Send(new GetReplacementCandidatesQuery(lotId, assignmentId), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<ReplacementCandidateDto>>.Ok(result));
+    }
+
+    /// <summary>Đổi nhân viên cho một phân công ca chưa bắt đầu.</summary>
+    /// <param name="lotId">The managed parking lot identifier.</param>
+    /// <param name="assignmentId">The shift-assignment identifier.</param>
+    /// <param name="request">The replacement staff and reason.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The updated shift assignment.</returns>
+    [HttpPost("schedule/{assignmentId:guid}/replace")]
+    [ProducesResponseType(typeof(ApiResponse<AssignmentDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> ReplaceAssignmentStaff(
+        Guid lotId,
+        Guid assignmentId,
+        [FromBody] ReplaceShiftStaffRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(
+            new ReplaceShiftStaffCommand(lotId, assignmentId, request.StaffUserId, request.Reason, GetUserId()),
+            cancellationToken);
+        return Ok(ApiResponse<AssignmentDto>.Ok(result, ShiftMessages.ShiftReplaced));
+    }
+
+    /// <summary>Lấy danh sách nhân viên trực tại bãi và khả năng xếp vào một ca trống.</summary>
+    /// <param name="lotId">The managed parking lot identifier.</param>
+    /// <param name="vacancyId">The vacancy identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The replacement candidates ordered by availability and name.</returns>
+    [HttpGet("schedule/vacancies/{vacancyId:guid}/candidates")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ReplacementCandidateDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetVacancyCandidates(
+        Guid lotId,
+        Guid vacancyId,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetVacancyCandidatesQuery(lotId, vacancyId), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<ReplacementCandidateDto>>.Ok(result));
+    }
+
+    /// <summary>Xếp một nhân viên vào ca trống.</summary>
+    /// <param name="lotId">The managed parking lot identifier.</param>
+    /// <param name="vacancyId">The vacancy identifier.</param>
+    /// <param name="request">The selected staff member.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The created shift assignment.</returns>
+    [HttpPost("schedule/vacancies/{vacancyId:guid}/fill")]
+    [ProducesResponseType(typeof(ApiResponse<AssignmentDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> FillVacancy(
+        Guid lotId,
+        Guid vacancyId,
+        [FromBody] FillVacancyRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(
+            new FillVacancyCommand(lotId, vacancyId, request.StaffUserId, GetUserId()),
+            cancellationToken);
+        return Ok(ApiResponse<AssignmentDto>.Ok(result, ShiftMessages.VacancyFilled));
+    }
+
+    /// <summary>Bỏ qua một ca trống khi không cần xếp người thay.</summary>
+    /// <param name="lotId">The managed parking lot identifier.</param>
+    /// <param name="vacancyId">The vacancy identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("schedule/vacancies/{vacancyId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> DismissVacancy(
+        Guid lotId,
+        Guid vacancyId,
+        CancellationToken cancellationToken)
+    {
+        await Sender.Send(new DismissVacancyCommand(lotId, vacancyId, GetUserId()), cancellationToken);
+        return NoContent();
     }
 }
