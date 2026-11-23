@@ -28,9 +28,9 @@ public static class SessionMessages
     public const string PlateMismatch = "Biển số xe ra không khớp với biển số lúc vào. Kiểm tra lại xe hoặc xác nhận cho xe ra nếu chắc chắn đúng phiên.";
     public const string InvalidImageFormat = "Ảnh phải là tệp JPEG hoặc PNG hợp lệ.";
     public const string FeeOverrideNegative = "Phí gửi xe không được nhỏ hơn 0.";
-    public const string ExitTicketRequired = "Xe vãng lai: nhập số vé gửi xe (6 ký tự cuối) hoặc chọn Khách mất vé.";
+    public const string ExitTicketRequired = "Xe vãng lai: nhập 6 ký tự cuối của vé gửi xe (SES-...) hoặc chọn Khách mất vé.";
     public const string ExitTicketMismatch = "Số vé không khớp với xe này. Kiểm tra lại vé của khách.";
-    public const string MonthlyPassCodeRequired = "Xe vé tháng: nhập mã vé tháng của khách (6 số cuối) hoặc chọn Khách mất vé.";
+    public const string MonthlyPassCodeRequired = "Xe vé tháng: nhập 6 số cuối của mã vé tháng (SUB-...) hoặc chọn Khách mất vé.";
     public const string MonthlyPassCodeMismatch = "Mã vé tháng không khớp với xe này. Kiểm tra lại mã trong app của khách.";
     public const string ExitCodeTooLong = "Số vé tối đa 32 ký tự.";
     public const string LostTicketReasonTooLong = "Lý do mất vé tối đa 200 ký tự.";
