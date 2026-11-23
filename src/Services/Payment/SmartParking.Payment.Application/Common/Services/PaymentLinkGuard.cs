@@ -16,6 +16,15 @@ public static class PaymentLinkGuard
     /// a top-up pointing at a reservation (F1), or a deposit for a booking that is not Pending, expired,
     /// already paid or priced differently (F3, BUG-02, underpay).
     /// </summary>
+    /// <param name="walletRepository">Wallet repository for validating wallet top-up targets.</param>
+    /// <param name="bookingGateway">Gateway to Booking Service for verifying booking/subscription order status and amount.</param>
+    /// <param name="paymentRepository">Payment repository for checking whether the order was already paid.</param>
+    /// <param name="paymentType">Requested payment category.</param>
+    /// <param name="orderReferenceId">Target wallet, reservation, or subscription order identifier.</param>
+    /// <param name="userId">Authenticated payer user ID.</param>
+    /// <param name="amount">Requested payment amount in VND.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when all payability checks pass.</returns>
     public static async Task EnsurePayableAsync(
         IWalletRepository walletRepository,
         IBookingServiceGateway bookingGateway,

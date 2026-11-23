@@ -13,6 +13,8 @@ namespace SmartParking.Payment.Application.Common.Services;
 public static class BookingDepositRefunds
 {
     /// <summary>Booking statuses in which a reservation or paid subscription order still owns one deposit.</summary>
+    /// <param name="bookingStatus">Current Booking status name returned by Booking Service.</param>
+    /// <returns><c>true</c> if the booking currently holds a deposit; otherwise <c>false</c>.</returns>
     public static bool HoldsDeposit(string? bookingStatus) =>
         bookingStatus is not null &&
         (bookingStatus.Equals("Confirmed", StringComparison.OrdinalIgnoreCase)

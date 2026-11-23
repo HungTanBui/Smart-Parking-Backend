@@ -46,6 +46,7 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
     /// or requesting refund settlement on rejection.
     /// </summary>
     /// <param name="context">MassTransit consume context.</param>
+    /// <returns>A task representing the asynchronous consume operation.</returns>
     public async Task Consume(ConsumeContext<PaymentSucceededEvent> context)
     {
         var message = context.Message;
@@ -130,6 +131,13 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
         }
     }
 
+    /// <summary>
+    /// Publishes an outbox refund event and triggers synchronous deposit settlement when Payment Service rejects a payment.
+    /// </summary>
+    /// <param name="targetId">Target reservation or subscription order identifier.</param>
+    /// <param name="reason">Human-readable refund reason.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous refund dispatch operation.</returns>
     private async Task RequestRefundAndSettleAsync(Guid targetId, string reason, CancellationToken cancellationToken)
     {
         await _events.RequestRefundAsync(targetId, 100, reason, cancellationToken);
@@ -165,6 +173,7 @@ public sealed class PaymentExpiredReservationConsumer : IConsumer<PaymentExpired
     /// Processes expired pending payments by sweeping lapsed reservations and subscription holds.
     /// </summary>
     /// <param name="context">MassTransit consume context.</param>
+    /// <returns>A task representing the asynchronous consume operation.</returns>
     public async Task Consume(ConsumeContext<PaymentExpiredEvent> context)
     {
         var expiredCount = await _sender.Send(new ExpirePendingReservationsCommand(), context.CancellationToken);

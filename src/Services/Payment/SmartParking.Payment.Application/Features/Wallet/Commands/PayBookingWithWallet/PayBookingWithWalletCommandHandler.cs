@@ -49,6 +49,13 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         _loyaltyAwardService = loyaltyAwardService;
     }
 
+    /// <summary>
+    /// Pays a pending reservation or monthly subscription order from the user's SPACEIN wallet,
+    /// enforcing daily limits, PIN checks, double-payment guards, and compensating refunds on confirmation failure.
+    /// </summary>
+    /// <param name="request">The wallet payment command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Wallet transaction and payment confirmation details.</returns>
     public async Task<PayBookingWithWalletResponseDto> Handle(PayBookingWithWalletCommand request, CancellationToken cancellationToken)
     {
         // 1. Kiểm tra ví người dùng
