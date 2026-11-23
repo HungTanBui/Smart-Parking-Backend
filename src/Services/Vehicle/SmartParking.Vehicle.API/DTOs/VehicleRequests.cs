@@ -2,7 +2,7 @@ namespace SmartParking.Vehicle.API.DTOs;
 
 /// <summary>
 /// POST /api/vehicles. vehicleType: "Car" (default when omitted); other types are rejected for now.
-/// engineType: ev | gas/oil (default) | hybrid | diesel.
+/// engineType: ev | gas/oil (default) | hybrid.
 /// </summary>
 public record CreateVehicleRequest(
     string? LicensePlate,

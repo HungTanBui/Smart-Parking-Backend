@@ -258,4 +258,43 @@ public class MonthlySubscriptionTests
         quote.RemainingRandomQuota.Should().Be(1);
         quote.TotalAmount.Should().Be(PricingTerms.Default.MonthlyFee * 2);
     }
+
+    [Theory]
+    [InlineData("gas/oil", false)]
+    [InlineData("ev", true)]
+    [InlineData("hybrid", true)]
+    public async Task CreateFixedEvSubscription_RejectsGasAndAllowsEvOrHybrid(string engineType, bool expectedAllowed)
+    {
+        var evSlot = new BookableSlotInfo(
+            SlotId, "EV-01", Guid.NewGuid(), 0, Guid.NewGuid(), "Zone EV", "EV", "Available",
+            LotId, "Central Lot", IsActive: true, IsBookable: true, Reason: string.Empty);
+
+        var vehicleClient = new Mock<IVehicleOwnershipClient>();
+        vehicleClient.Setup(v => v.GetEngineTypeByPlateAsync("51A-12345", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(engineType);
+
+        _parking.Setup(p => p.GetBookableSlotAsync(SlotId, LotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(evSlot);
+        _parking.Setup(p => p.HoldSlotAsync(SlotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), UserId, "51A-12345", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SlotHoldResult(true, "Held", "EV-01", evSlot.FloorId, evSlot.ZoneId));
+
+        var handler = new CreateSubscriptionCommandHandler(
+            _subRepo.Object, _resRepo.Object, _parking.Object, _uow.Object,
+            NullLogger<CreateSubscriptionCommandHandler>.Instance, _options, vehicleClient.Object);
+
+        var start = DateTime.UtcNow.AddMinutes(5);
+        var cmd = new CreateSubscriptionCommand(UserId, LotId, "Fixed", SlotId, "51A-12345", engineType, start, 1);
+
+        if (expectedAllowed)
+        {
+            var dto = await handler.Handle(cmd, CancellationToken.None);
+            dto.SlotCode.Should().Be("EV-01");
+        }
+        else
+        {
+            var act = () => handler.Handle(cmd, CancellationToken.None);
+            var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
+            ex.ErrorCode.Should().Be(SmartParking.Booking.Application.Common.Constants.ErrorCodes.CODE_VEHICLE_SLOT_TYPE_MISMATCH);
+        }
+    }
 }

@@ -22,6 +22,8 @@ public class PaymentCompletionService : IPaymentCompletionService
     private readonly IPaymentEventPublisher? _eventPublisher;
     private readonly IBookingServiceGateway? _bookingGateway;
     private readonly ILoyaltyAwardService? _loyaltyAwardService;
+    private readonly IParkingLotGateway? _parkingLotGateway;
+    private readonly ISessionGateway? _sessionGateway;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PaymentCompletionService"/> class.
@@ -34,7 +36,9 @@ public class PaymentCompletionService : IPaymentCompletionService
         ILogger<PaymentCompletionService> logger,
         IPaymentEventPublisher? eventPublisher = null,
         IBookingServiceGateway? bookingGateway = null,
-        ILoyaltyAwardService? loyaltyAwardService = null)
+        ILoyaltyAwardService? loyaltyAwardService = null,
+        IParkingLotGateway? parkingLotGateway = null,
+        ISessionGateway? sessionGateway = null)
     {
         _paymentRepository = paymentRepository;
         _walletRepository = walletRepository;
@@ -44,6 +48,8 @@ public class PaymentCompletionService : IPaymentCompletionService
         _eventPublisher = eventPublisher;
         _bookingGateway = bookingGateway;
         _loyaltyAwardService = loyaltyAwardService;
+        _parkingLotGateway = parkingLotGateway;
+        _sessionGateway = sessionGateway;
     }
 
     /// <inheritdoc />
@@ -106,7 +112,54 @@ public class PaymentCompletionService : IPaymentCompletionService
             transaction.Id, transaction.TransactionReference, transaction.Amount);
 
         await IssueReceiptAsync(transaction, details.PayerName, cancellationToken);
+        await TryNotifyLotRevenueChangedAsync(transaction, refunded, cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// Best-effort notifies Parking Service that a non-topup payment completed or triggered an automatic refund.
+    /// </summary>
+    /// <param name="transaction">Completed payment transaction.</param>
+    /// <param name="refunded">Whether the booking deposit was automatically refunded to wallet.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous notification attempt.</returns>
+    private async Task TryNotifyLotRevenueChangedAsync(
+        PaymentTransaction transaction,
+        bool refunded,
+        CancellationToken cancellationToken)
+    {
+        if (_parkingLotGateway == null || transaction.PaymentType == PaymentType.WalletTopup)
+        {
+            return;
+        }
+
+        try
+        {
+            var lotId = transaction.LotId ?? Guid.Empty;
+            if (lotId == Guid.Empty && Guid.TryParse(transaction.OrderReferenceId, out var orderRefId) && orderRefId != Guid.Empty)
+            {
+                if (transaction.PaymentType == PaymentType.BookingDeposit && _bookingGateway != null)
+                {
+                    var booking = await _bookingGateway.GetBookingDetailsAsync(orderRefId, cancellationToken);
+                    lotId = booking?.ParkingLotId ?? Guid.Empty;
+                }
+                else if (transaction.PaymentType == PaymentType.SessionFee && _sessionGateway != null)
+                {
+                    var session = await _sessionGateway.GetSessionFeeInfoAsync(orderRefId, cancellationToken);
+                    lotId = session?.ParkingLotId ?? Guid.Empty;
+                }
+            }
+
+            if (lotId != Guid.Empty)
+            {
+                var reason = refunded ? "payment_refunded" : "payment_completed";
+                await _parkingLotGateway.NotifyLotRevenueChangedAsync(lotId, reason, cancellationToken);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Best-effort lot revenue notification failed for payment {PaymentId}.", transaction.Id);
+        }
     }
 
     /// <summary>

@@ -74,5 +74,15 @@ public interface IWalletRepository
     /// Whether a refund for this reference (a payment's transaction reference) was already credited.
     /// </summary>
     Task<bool> HasRefundForReferenceAsync(Guid walletId, string referenceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets total completed wallet refund amounts keyed by original payment transaction reference.
+    /// </summary>
+    /// <param name="referenceIds">Original payment transaction reference IDs.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Dictionary mapping transaction reference to total completed wallet refund amount.</returns>
+    Task<IReadOnlyDictionary<string, long>> GetRefundedAmountsByReferencesAsync(
+        IReadOnlyCollection<string> referenceIds,
+        CancellationToken cancellationToken = default);
 }
 

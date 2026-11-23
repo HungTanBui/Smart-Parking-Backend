@@ -531,7 +531,7 @@ public sealed class GetBookableSlotForGrpcHandler : IRequestHandler<GetBookableS
             slot.FloorId,
             slot.Floor?.FloorNumber ?? 0,
             slot.ZoneId,
-            slot.SlotType.ToString(),
+            slot.SlotType.Normalize().ToString(),
             slot.Status.ToString(),
             slot.ParkingLotId,
             lotName);
@@ -566,6 +566,12 @@ public sealed class GetSlotsOfLotForGrpcHandler : IRequestHandler<GetSlotsOfLotF
         _slotRepository = slotRepository;
     }
 
+    /// <summary>
+    /// Returns all active slots of a lot (optionally filtered by floor) with normalized slot types for gRPC consumers.
+    /// </summary>
+    /// <param name="request">Lot and optional floor query parameters.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The lot slots result or <c>null</c> if the lot is not found.</returns>
     public async Task<SlotsOfLotGrpcResult?> Handle(GetSlotsOfLotForGrpcQuery request, CancellationToken cancellationToken)
     {
         var lot = await _lotRepository.GetByIdAsync(request.ParkingLotId, cancellationToken);
@@ -582,7 +588,7 @@ public sealed class GetSlotsOfLotForGrpcHandler : IRequestHandler<GetSlotsOfLotF
             s.Floor?.FloorNumber ?? 0,
             s.ZoneId,
             s.Zone?.ZoneName ?? string.Empty,
-            s.SlotType.ToString(),
+            s.SlotType.Normalize().ToString(),
             s.Status.ToString(),
             s.IsActive)).ToList();
 

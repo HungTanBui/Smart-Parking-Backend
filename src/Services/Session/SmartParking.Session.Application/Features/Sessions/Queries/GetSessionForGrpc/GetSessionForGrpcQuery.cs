@@ -88,3 +88,47 @@ public sealed class GetActiveSessionReservationByPlateHandler(IParkingSessionRep
         return session?.ReservationId;
     }
 }
+
+/// <summary>Session item owned by a parking lot with vehicle and entry classification metadata.</summary>
+/// <param name="SessionId">Session ID string.</param>
+/// <param name="LicensePlate">Vehicle license plate recorded on the session.</param>
+/// <param name="VehicleType">Vehicle category.</param>
+/// <param name="BodyType">Optional vehicle body or engine type.</param>
+/// <param name="EntryAutoAccepted">True if recognized automatically; false if staff entered manually.</param>
+/// <param name="HasReservation">True if checked in under a reservation.</param>
+public sealed record LotSessionGrpcDto(
+    string SessionId,
+    string LicensePlate,
+    string VehicleType,
+    string BodyType,
+    bool EntryAutoAccepted,
+    bool HasReservation);
+
+/// <summary>Query to fetch all distinct parking sessions belonging to a parking lot.</summary>
+/// <param name="ParkingLotId">Target parking lot ID.</param>
+public sealed record GetLotSessionIdsForGrpcQuery(Guid ParkingLotId) : IRequest<IReadOnlyList<LotSessionGrpcDto>>;
+
+/// <summary>Handles <see cref="GetLotSessionIdsForGrpcQuery"/> for payment revenue attribution.</summary>
+public sealed class GetLotSessionIdsForGrpcHandler(IParkingSessionRepository sessionRepository)
+    : IRequestHandler<GetLotSessionIdsForGrpcQuery, IReadOnlyList<LotSessionGrpcDto>>
+{
+    /// <summary>Returns distinct session metadata items associated with the target parking lot.</summary>
+    /// <param name="request">Query containing the parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Distinct <see cref="LotSessionGrpcDto"/> items.</returns>
+    public async Task<IReadOnlyList<LotSessionGrpcDto>> Handle(
+        GetLotSessionIdsForGrpcQuery request,
+        CancellationToken cancellationToken)
+    {
+        var items = await sessionRepository.GetSessionReferenceMetadataByLotAsync(request.ParkingLotId, cancellationToken);
+        return items
+            .Select(s => new LotSessionGrpcDto(
+                s.Id.ToString(),
+                s.LicensePlate ?? string.Empty,
+                s.VehicleType ?? string.Empty,
+                s.BodyType ?? string.Empty,
+                s.EntryAutoAccepted,
+                s.HasReservation))
+            .ToList();
+    }
+}

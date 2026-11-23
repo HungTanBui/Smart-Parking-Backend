@@ -82,7 +82,7 @@ public class BulkCreateSlotsRequest
     /// <summary>Optional (1–999); by default numbering continues after the highest number used in the zone.</summary>
     public int? StartNumber { get; init; }
 
-    /// <summary>Standard (default), VIP, Handicap, EV or SubscriptionOnly.</summary>
+    /// <summary>Standard (default) or EV.</summary>
     public string? SlotType { get; init; }
 }
 

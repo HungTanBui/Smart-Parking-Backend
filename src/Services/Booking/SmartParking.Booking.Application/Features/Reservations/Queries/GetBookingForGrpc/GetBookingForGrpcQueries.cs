@@ -1,5 +1,6 @@
 using MediatR;
 using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
@@ -250,6 +251,135 @@ public sealed class HasActiveBookingByPlateHandler : IRequestHandler<HasActiveBo
 
         return _subscriptionRepository != null &&
                await _subscriptionRepository.HasActiveSubscriptionForPlateAsync(request.PlateNumber, now, cancellationToken);
+    }
+}
+
+/// <summary>Snapshot item of a live reservation bound to a slot in a parking lot.</summary>
+/// <param name="SlotId">The parking slot ID.</param>
+/// <param name="Status">Reservation status name (e.g. Confirmed or Pending).</param>
+/// <param name="StartTimeUtc">Reservation start time in UTC.</param>
+/// <param name="EndTimeUtc">Reservation end time in UTC.</param>
+/// <param name="HoldExpiresAtUtc">Hold expiration timestamp in UTC.</param>
+public sealed record LiveSlotBookingGrpcDto(
+    Guid SlotId,
+    string Status,
+    DateTime StartTimeUtc,
+    DateTime EndTimeUtc,
+    DateTime HoldExpiresAtUtc);
+
+/// <summary>Query to fetch live Confirmed and unexpired Pending slot bookings for a parking lot.</summary>
+/// <param name="ParkingLotId">Target parking lot ID.</param>
+/// <param name="AsOfUtc">Evaluation UTC timestamp.</param>
+public sealed record GetLotLiveSlotBookingsForGrpcQuery(
+    Guid ParkingLotId,
+    DateTime AsOfUtc) : IRequest<IReadOnlyList<LiveSlotBookingGrpcDto>>;
+
+/// <summary>Handles <see cref="GetLotLiveSlotBookingsForGrpcQuery"/> for gRPC dashboard reconciliation.</summary>
+public sealed class GetLotLiveSlotBookingsForGrpcHandler
+    : IRequestHandler<GetLotLiveSlotBookingsForGrpcQuery, IReadOnlyList<LiveSlotBookingGrpcDto>>
+{
+    private readonly IReservationRepository _reservationRepository;
+
+    /// <summary>Initializes a new instance of <see cref="GetLotLiveSlotBookingsForGrpcHandler"/>.</summary>
+    /// <param name="reservationRepository">Reservation repository.</param>
+    public GetLotLiveSlotBookingsForGrpcHandler(IReservationRepository reservationRepository)
+    {
+        _reservationRepository = reservationRepository;
+    }
+
+    /// <summary>Returns live slot-bound bookings for the specified parking lot.</summary>
+    /// <param name="request">Query containing lot ID and evaluation UTC time.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of live slot booking snapshots.</returns>
+    public async Task<IReadOnlyList<LiveSlotBookingGrpcDto>> Handle(
+        GetLotLiveSlotBookingsForGrpcQuery request,
+        CancellationToken cancellationToken)
+    {
+        var bookings = await _reservationRepository.GetLiveSlotBookingsByLotAsync(
+            request.ParkingLotId,
+            request.AsOfUtc,
+            cancellationToken);
+
+        return bookings
+            .Select(r => new LiveSlotBookingGrpcDto(
+                r.SlotId,
+                r.Status.ToString(),
+                DateTime.SpecifyKind(r.StartTime, DateTimeKind.Utc),
+                DateTime.SpecifyKind(r.EndTime, DateTimeKind.Utc),
+                DateTime.SpecifyKind(r.HoldExpiresAt, DateTimeKind.Utc)))
+            .ToList();
+    }
+}
+
+/// <summary>Order reference item owned by a parking lot with vehicle and transaction classification metadata.</summary>
+/// <param name="ReferenceId">Reservation, subscription, or subscription-order ID.</param>
+/// <param name="PlateNumber">Registered vehicle license plate.</param>
+/// <param name="VehicleType">Vehicle category or engine type code.</param>
+/// <param name="TransactionType">Classified transaction type (e.g. HourlyBooking, MonthlyBooking, MonthlySubscription, MonthlyRenewal).</param>
+public sealed record LotOrderReferenceGrpcDto(
+    string ReferenceId,
+    string PlateNumber,
+    string VehicleType,
+    string TransactionType);
+
+/// <summary>Query to fetch all booking, subscription, and order references owned by a parking lot.</summary>
+/// <param name="ParkingLotId">Target parking lot ID.</param>
+public sealed record GetLotOrderReferencesForGrpcQuery(Guid ParkingLotId) : IRequest<IReadOnlyList<LotOrderReferenceGrpcDto>>;
+
+/// <summary>Handles <see cref="GetLotOrderReferencesForGrpcQuery"/> for payment revenue attribution.</summary>
+public sealed class GetLotOrderReferencesForGrpcHandler
+    : IRequestHandler<GetLotOrderReferencesForGrpcQuery, IReadOnlyList<LotOrderReferenceGrpcDto>>
+{
+    private readonly IReservationRepository _reservationRepository;
+    private readonly IMonthlySubscriptionRepository? _subscriptionRepository;
+
+    /// <summary>Initializes a new instance of <see cref="GetLotOrderReferencesForGrpcHandler"/>.</summary>
+    /// <param name="reservationRepository">Reservation repository.</param>
+    /// <param name="subscriptionRepository">Optional monthly subscription repository.</param>
+    public GetLotOrderReferencesForGrpcHandler(
+        IReservationRepository reservationRepository,
+        IMonthlySubscriptionRepository? subscriptionRepository = null)
+    {
+        _reservationRepository = reservationRepository;
+        _subscriptionRepository = subscriptionRepository;
+    }
+
+    /// <summary>Collects distinct order reference items (reservations, subscriptions, subscription orders) for a lot.</summary>
+    /// <param name="request">Query containing the target parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Distinct <see cref="LotOrderReferenceGrpcDto"/> items.</returns>
+    public async Task<IReadOnlyList<LotOrderReferenceGrpcDto>> Handle(
+        GetLotOrderReferencesForGrpcQuery request,
+        CancellationToken cancellationToken)
+    {
+        var reservations = await _reservationRepository.GetReservationReferenceMetadataByLotAsync(
+            request.ParkingLotId,
+            cancellationToken);
+
+        var itemsById = new Dictionary<string, LotOrderReferenceGrpcDto>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var r in reservations)
+        {
+            var id = r.Id.ToString();
+            var txType = r.BookingType == BookingType.Monthly ? "MonthlyBooking" : "HourlyBooking";
+            itemsById[id] = new LotOrderReferenceGrpcDto(id, r.PlateNumber ?? string.Empty, r.VehicleType ?? string.Empty, txType);
+        }
+
+        if (_subscriptionRepository != null)
+        {
+            var subscriptionRefs = await _subscriptionRepository.GetLotOrderReferenceMetadataAsync(
+                request.ParkingLotId,
+                cancellationToken);
+
+            foreach (var s in subscriptionRefs)
+            {
+                var id = s.ReferenceId.ToString();
+                var txType = s.OrderType == SubscriptionOrderType.Renewal ? "MonthlyRenewal" : "MonthlySubscription";
+                itemsById[id] = new LotOrderReferenceGrpcDto(id, s.PlateNumber ?? string.Empty, s.VehicleType ?? string.Empty, txType);
+            }
+        }
+
+        return itemsById.Values.ToList();
     }
 }
 

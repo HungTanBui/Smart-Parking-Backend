@@ -145,5 +145,42 @@ public class WalletRepository : IWalletRepository
                            t.TransactionType == WalletTransactionType.Refund &&
                            t.ReferenceId == referenceId, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, long>> GetRefundedAmountsByReferencesAsync(
+        IReadOnlyCollection<string> referenceIds,
+        CancellationToken cancellationToken = default)
+    {
+        var refs = referenceIds
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (refs.Count == 0)
+        {
+            return new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var result = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var chunk in refs.Chunk(500))
+        {
+            var rows = await _context.WalletTransactions
+                .AsNoTracking()
+                .Where(t => t.TransactionType == WalletTransactionType.Refund
+                    && t.Status == WalletTransactionStatus.Completed
+                    && t.ReferenceId != null
+                    && chunk.Contains(t.ReferenceId))
+                .Select(t => new { ReferenceId = t.ReferenceId!, t.Amount })
+                .ToListAsync(cancellationToken);
+
+            foreach (var row in rows)
+            {
+                var rounded = (long)Math.Round(row.Amount, 0, MidpointRounding.AwayFromZero);
+                result[row.ReferenceId] = result.GetValueOrDefault(row.ReferenceId) + rounded;
+            }
+        }
+
+        return result;
+    }
 }
 

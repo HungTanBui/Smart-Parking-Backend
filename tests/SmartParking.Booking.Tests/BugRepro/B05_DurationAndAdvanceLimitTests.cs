@@ -8,6 +8,7 @@ using SmartParking.Booking.Tests.Application;
 //          sensible limit (90 days long, 2 years ahead) so the test stays valid for any limit the owner picks.
 using FluentAssertions;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
 using Xunit;
 
 namespace SmartParking.Booking.Tests.BugRepro;
@@ -28,6 +29,39 @@ public class B05_DurationAndAdvanceLimitTests
 
         // Assert
         result.IsValid.Should().BeFalse("B-05: a 90-day hourly reservation passes validation (no maximum duration)");
+    }
+
+    [Theory]
+    [InlineData(51 * 60, true)]           // the 51-hour booking the Owner was refused on 23/11
+    [InlineData(7 * 24 * 60, true)]       // exactly one week
+    [InlineData(7 * 24 * 60 + 1, false)]  // one minute past a week
+    public async Task Validate_HourlyDuration_ShouldAllowUpToOneWeek(int minutes, bool expectedValid)
+    {
+        // Arrange
+        var start = DateTime.UtcNow.AddHours(1);
+
+        // Act
+        var result = await new CreatePendingReservationCommandValidator(new OwnsEveryPlate()).ValidateAsync(Command(start, start.AddMinutes(minutes)));
+
+        // Assert
+        result.IsValid.Should().Be(expectedValid);
+    }
+
+    [Theory]
+    [InlineData(7 * 24 * 60, "Hourly", true)]
+    [InlineData(7 * 24 * 60 + 1, "Hourly", false)]  // QA-02: the quote used to price stays the booking refuses
+    [InlineData(60 * 24 * 60, "Monthly", true)]     // monthly ignores the requested end time
+    public void Quote_Duration_ShouldMatchTheBookingLimit(int minutes, string bookingType, bool expectedValid)
+    {
+        // Arrange
+        var start = DateTime.UtcNow.AddHours(1);
+
+        // Act
+        var result = new GetReservationQuoteQueryValidator().Validate(
+            new GetReservationQuoteQuery(Guid.NewGuid(), start, start.AddMinutes(minutes), bookingType));
+
+        // Assert
+        result.IsValid.Should().Be(expectedValid);
     }
 
     [Fact]

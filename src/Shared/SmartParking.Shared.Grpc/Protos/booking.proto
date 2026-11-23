@@ -14,6 +14,10 @@ service BookingGrpc {
   rpc CompleteReservation (CompleteReservationRequest) returns (CompleteReservationResponse);
   // Why a plate has no booking to enter a lot with now (another lot, too early, ended, not paid), for the gate staff.
   rpc ExplainNoBookingForEntry (CheckActiveBookingRequest) returns (ExplainNoBookingResponse);
+  // Active and upcoming bookings tied to slots in a parking lot for live dashboard status reconciliation.
+  rpc GetLotLiveSlotBookings (GetLotLiveSlotBookingsRequest) returns (GetLotLiveSlotBookingsResponse);
+  // All booking, subscription, and subscription-order IDs belonging to a parking lot for revenue attribution.
+  rpc GetLotOrderReferences (GetLotOrderReferencesRequest) returns (GetLotOrderReferencesResponse);
 }
 
 message HasActiveBookingByPlateRequest {
@@ -101,4 +105,37 @@ message ExplainNoBookingResponse {
   string reason = 1;
   // Vietnamese sentence for the gate staff; empty with the reason.
   string message = 2;
+}
+
+message GetLotLiveSlotBookingsRequest {
+  string parking_lot_id = 1;
+  string as_of_utc = 2;
+}
+
+message GetLotLiveSlotBookingsResponse {
+  repeated LiveSlotBookingItem bookings = 1;
+}
+
+message LiveSlotBookingItem {
+  string slot_id = 1;
+  string status = 2;
+  string start_time_utc = 3;
+  string end_time_utc = 4;
+  string hold_expires_at_utc = 5;
+}
+
+message GetLotOrderReferencesRequest {
+  string parking_lot_id = 1;
+}
+
+message GetLotOrderReferencesResponse {
+  repeated string reference_ids = 1;
+  repeated LotOrderReferenceDetail items = 2;
+}
+
+message LotOrderReferenceDetail {
+  string reference_id = 1;
+  string plate_number = 2;
+  string vehicle_type = 3;
+  string transaction_type = 4;
 }

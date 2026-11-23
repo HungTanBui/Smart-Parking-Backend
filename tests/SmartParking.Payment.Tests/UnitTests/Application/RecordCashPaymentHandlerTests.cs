@@ -100,6 +100,7 @@ public class RecordCashPaymentHandlerTests
     {
         await Handler().Handle(Deposit(staff: false, admin: true), default);
 
+        _lots.Verify(l => l.NotifyLotRevenueChangedAsync(_lot, "cash_payment", It.IsAny<CancellationToken>()), Times.Once);
         _lots.VerifyNoOtherCalls();
     }
 

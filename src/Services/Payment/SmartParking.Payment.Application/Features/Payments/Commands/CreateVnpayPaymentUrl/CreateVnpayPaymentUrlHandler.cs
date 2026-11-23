@@ -54,7 +54,7 @@ public class CreateVnpayPaymentUrlHandler : IRequestHandler<CreateVnpayPaymentUr
         CreateVnpayPaymentUrlCommand request,
         CancellationToken cancellationToken)
     {
-        await PaymentLinkGuard.EnsurePayableAsync(_walletRepository, _bookingGateway, _paymentRepository,
+        var lotId = await PaymentLinkGuard.EnsurePayableAsync(_walletRepository, _bookingGateway, _paymentRepository,
             request.PaymentType, request.OrderReferenceId, request.UserId, request.Amount, cancellationToken);
 
         var now = DateTime.UtcNow;
@@ -68,7 +68,8 @@ public class CreateVnpayPaymentUrlHandler : IRequestHandler<CreateVnpayPaymentUr
             paymentMethod: PaymentMethod.Vnpay,
             paymentType: request.PaymentType,
             orderReferenceId: request.OrderReferenceId,
-            userId: request.UserId);
+            userId: request.UserId,
+            lotId: lotId);
 
         await _paymentRepository.AddAsync(transaction, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

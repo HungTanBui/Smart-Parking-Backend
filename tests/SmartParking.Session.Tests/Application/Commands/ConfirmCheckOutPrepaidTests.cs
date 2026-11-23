@@ -75,7 +75,8 @@ public class ConfirmCheckOutPrepaidTests
             CroppedPlateDataUrl: null,
             ParkingLotId: _lotId,
             CallerRole: role,
-            FeeOverrideReason: reason);
+            FeeOverrideReason: reason,
+            ExitTicketCode: session.SessionCode);
 
     [Fact]
     public async Task OnTime_PrepaidCoversFee_ChargesNothingAndExplainsWhy()
@@ -140,7 +141,7 @@ public class ConfirmCheckOutPrepaidTests
     }
 
     [Fact]
-    public async Task ManagerOverride_IsKeptAndBookingIsNotLookedUp()
+    public async Task ManagerOverride_IsKeptAndBookingIsNotDeducted()
     {
         var session = ArrangeSession(60);
         ArrangeBooking(session, 30_000);
@@ -149,13 +150,15 @@ public class ConfirmCheckOutPrepaidTests
             .Handle(CheckOut(session, fee: 15_000, role: "Manager", reason: "Khách khiếu nại"), CancellationToken.None);
 
         result.TotalFeeVnd.Should().Be(15_000);
+        // Looked up once at the exit only to tell a monthly pass from a walk-in; nothing is deducted or completed.
         _prepaid.Verify(
-            p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+            p => p.FindForStayAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _prepaid.Verify(p => p.CompleteReservationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task WithinGracePeriod_NothingToDeduct_NoLookupAndNoNote()
+    public async Task WithinGracePeriod_NothingToDeduct_AndNoNote()
     {
         var session = ArrangeSession(5);
         ArrangeBooking(session, 30_000);
@@ -164,9 +167,11 @@ public class ConfirmCheckOutPrepaidTests
 
         result.TotalFeeVnd.Should().Be(0);
         session.Notes.Should().BeNull();
+        // Looked up once at the exit only to tell a monthly pass from a walk-in; nothing is deducted or completed.
         _prepaid.Verify(
-            p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+            p => p.FindForStayAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _prepaid.Verify(p => p.CompleteReservationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Common;
 using SmartParking.Booking.Application.Common.Exceptions;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -100,7 +101,7 @@ public class HoldUpcomingReservationsHandler(
         var free = slots
             .Where(s => s.SlotId != reservation.SlotId && !busy.Contains(s.SlotId) && s.IsActive
                         && string.Equals(s.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(s.VehicleType, reservation.VehicleType, StringComparison.OrdinalIgnoreCase))
+                        && IsSlotCompatibleForMove(s.VehicleType, reservation.VehicleType))
             .OrderBy(s => s.FloorNumber)
             .ThenBy(s => s.SlotCode, StringComparer.Ordinal);
 
@@ -124,5 +125,23 @@ public class HoldUpcomingReservationsHandler(
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Checks whether a candidate replacement slot is compatible with the reservation's stored vehicle/engine type.
+    /// EV slots require EV or Hybrid vehicles; Standard slots accept all engine types.
+    /// </summary>
+    /// <param name="slotType">Candidate slot type string (<c>Standard</c> or <c>EV</c>).</param>
+    /// <param name="reservationVehicleType">Vehicle or engine type recorded on the reservation.</param>
+    /// <returns><c>true</c> if the slot can host the reservation; otherwise <c>false</c>.</returns>
+    private static bool IsSlotCompatibleForMove(string? slotType, string? reservationVehicleType)
+    {
+        if (SlotCompatibility.IsEvSlot(slotType))
+        {
+            return SlotCompatibility.CanUseEvSlot(reservationVehicleType);
+        }
+
+        return string.Equals(slotType, "Standard", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(slotType, reservationVehicleType, StringComparison.OrdinalIgnoreCase);
     }
 }

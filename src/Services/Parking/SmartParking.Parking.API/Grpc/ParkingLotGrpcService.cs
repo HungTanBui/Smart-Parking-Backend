@@ -4,6 +4,7 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Features.Grpc;
 using SmartParking.Parking.Application.Features.ParkingPolicies.Queries.HasAcceptedLotPolicy;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Shared.Grpc.ParkingLot;
 
@@ -13,13 +14,22 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
 {
     private readonly ISender _sender;
     private readonly ILogger<ParkingLotGrpcService> _logger;
+    private readonly ILotStatusChangedNotifier? _notifier;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="ParkingLotGrpcService"/>.
+    /// </summary>
+    /// <param name="sender">MediatR command/query sender.</param>
+    /// <param name="logger">Service logger.</param>
+    /// <param name="notifier">Optional SignalR notifier for real-time lot dashboard updates.</param>
     public ParkingLotGrpcService(
         ISender sender,
-        ILogger<ParkingLotGrpcService> logger)
+        ILogger<ParkingLotGrpcService> logger,
+        ILotStatusChangedNotifier? notifier = null)
     {
         _sender = sender;
         _logger = logger;
+        _notifier = notifier;
     }
 
     public override async Task<GetParkingLotByIdResponse> GetParkingLotById(
@@ -477,5 +487,25 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             Accepted = result.Accepted,
             PolicyVersionId = result.PolicyVersionId.ToString()
         };
+    }
+
+    /// <summary>
+    /// Receives a best-effort revenue mutation notice from Payment Service and broadcasts a dashboard refresh signal via SignalR.
+    /// </summary>
+    /// <param name="request">Notification request containing parking lot ID and mutation reason.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns><see cref="NotifyLotRevenueChangedResponse"/> indicating whether a valid notification was dispatched.</returns>
+    public override async Task<NotifyLotRevenueChangedResponse> NotifyLotRevenueChanged(
+        NotifyLotRevenueChangedRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) || lotId == Guid.Empty || _notifier == null)
+        {
+            return new NotifyLotRevenueChangedResponse { Notified = false };
+        }
+
+        var reason = string.IsNullOrWhiteSpace(request.Reason) ? "revenue" : request.Reason.Trim();
+        await _notifier.NotifyDashboardUpdatedAsync(lotId, reason, context.CancellationToken);
+        return new NotifyLotRevenueChangedResponse { Notified = true };
     }
 }

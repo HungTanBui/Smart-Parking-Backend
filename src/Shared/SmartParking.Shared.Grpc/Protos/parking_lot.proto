@@ -23,6 +23,8 @@ service ParkingLotGrpc {
   rpc ReleaseSlotHold (ReleaseSlotHoldRequest) returns (ReleaseSlotHoldResponse);
   // Parking policy: whether the customer accepted the policy in force at the lot (Booking checks it before a reservation).
   rpc HasAcceptedLotPolicy (HasAcceptedLotPolicyRequest) returns (HasAcceptedLotPolicyResponse);
+  // Real-time dashboard refresh signal when lot revenue or payments change.
+  rpc NotifyLotRevenueChanged (NotifyLotRevenueChangedRequest) returns (NotifyLotRevenueChangedResponse);
 }
 
 message GetParkingLotByIdRequest {
@@ -288,4 +290,13 @@ message HasAcceptedLotPolicyResponse {
   // The policy in force is the lot's own published version, otherwise the SPACEIN default.
   bool accepted = 1;
   string policy_version_id = 2;
+}
+
+message NotifyLotRevenueChangedRequest {
+  string parking_lot_id = 1;
+  string reason = 2;
+}
+
+message NotifyLotRevenueChangedResponse {
+  bool notified = 1;
 }

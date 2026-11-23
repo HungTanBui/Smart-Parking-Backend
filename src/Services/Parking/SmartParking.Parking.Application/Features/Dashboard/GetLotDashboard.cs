@@ -3,6 +3,7 @@ using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.ParkingLots.Common;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
@@ -15,10 +16,16 @@ namespace SmartParking.Parking.Application.Features.Dashboard;
 /// </summary>
 public record GetLotDashboardQuery(Guid LotId, DateOnly? From, DateOnly? To) : IRequest<LotDashboardDto>;
 
+/// <summary>
+/// Validates <see cref="GetLotDashboardQuery"/> date ordering and maximum 92-day span.
+/// </summary>
 public class GetLotDashboardQueryValidator : AbstractValidator<GetLotDashboardQuery>
 {
     public const int MaxDays = 92;
 
+    /// <summary>
+    /// Initializes validation rules for <see cref="GetLotDashboardQuery"/>.
+    /// </summary>
     public GetLotDashboardQueryValidator()
     {
         RuleFor(x => x)
@@ -33,6 +40,10 @@ public class GetLotDashboardQueryValidator : AbstractValidator<GetLotDashboardQu
     }
 }
 
+/// <summary>
+/// Handles <see cref="GetLotDashboardQuery"/> by aggregating slot statuses, live Booking holds,
+/// status-history traffic metrics, effective pricing, and Payment Service revenue for a parking lot.
+/// </summary>
 public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotDashboardDto>
 {
     /// <summary>Vietnam has no daylight saving time: local = UTC + 7 h.</summary>
@@ -44,19 +55,40 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
     private readonly IParkingFloorRepository _floors;
     private readonly IParkingSlotRepository _slots;
     private readonly ILotPricingRepository _pricing;
+    private readonly ILotBookingSnapshotGateway? _bookingSnapshots;
+    private readonly ILotRevenueGateway? _revenueGateway;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="GetLotDashboardHandler"/>.
+    /// </summary>
+    /// <param name="lots">Parking lot repository.</param>
+    /// <param name="floors">Parking floor repository.</param>
+    /// <param name="slots">Parking slot repository.</param>
+    /// <param name="pricing">Lot pricing repository.</param>
+    /// <param name="bookingSnapshots">Optional gateway fetching live booking snapshots for slot status reconciliation.</param>
+    /// <param name="revenueGateway">Optional gateway fetching lot revenue metrics and recent payments from Payment Service.</param>
     public GetLotDashboardHandler(
         IParkingLotRepository lots,
         IParkingFloorRepository floors,
         IParkingSlotRepository slots,
-        ILotPricingRepository pricing)
+        ILotPricingRepository pricing,
+        ILotBookingSnapshotGateway? bookingSnapshots = null,
+        ILotRevenueGateway? revenueGateway = null)
     {
         _lots = lots;
         _floors = floors;
         _slots = slots;
         _pricing = pricing;
+        _bookingSnapshots = bookingSnapshots;
+        _revenueGateway = revenueGateway;
     }
 
+    /// <summary>
+    /// Computes the manager dashboard snapshot for a parking lot across the requested Vietnam-time date range.
+    /// </summary>
+    /// <param name="request">Query containing lot identifier and optional inclusive Vietnam start/end dates.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Complete <see cref="LotDashboardDto"/> including live reconciled slot statuses and revenue.</returns>
     public async Task<LotDashboardDto> Handle(GetLotDashboardQuery request, CancellationToken cancellationToken)
     {
         var lot = await _lots.GetSummaryAsync(request.LotId, cancellationToken) ?? throw ParkingLotErrors.NotFound();
@@ -72,11 +104,33 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
 
         var slots = (await _slots.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
         var floors = await _floors.GetByLotAsync(lot.Id, cancellationToken);
-        var counts = await _slots.GetStatusCountsByLotsAsync([lot.Id], cancellationToken);
         var history = await _slots.GetStatusHistoryOfLotAsync(lot.Id, fromUtc, toUtc, cancellationToken);
         var policy = await _pricing.GetEffectiveAsync(lot.Id, nowUtc, cancellationToken);
 
+        var bookingsTask = _bookingSnapshots != null
+            ? _bookingSnapshots.GetLiveSlotBookingsAsync(lot.Id, nowUtc, cancellationToken)
+            : Task.FromResult<IReadOnlyList<LiveSlotBookingSnapshot>>([]);
+        var revenueTask = _revenueGateway != null
+            ? _revenueGateway.GetLotRevenueAsync(lot.Id, fromUtc, toUtc, 200, cancellationToken)
+            : Task.FromResult<DashboardRevenueDto?>(null);
+
+        await Task.WhenAll(bookingsTask, revenueTask);
+
+        var bookingStatusBySlotId = BuildLiveBookingStatusMap(bookingsTask.Result, nowUtc);
+        var floorStatusById = floors.ToDictionary(f => f.Id, f => f.Status);
+        var resolvedSlots = slots
+            .Select(s => (
+                Slot: s,
+                Status: ResolveSlotStatus(
+                    s,
+                    floorStatusById.GetValueOrDefault(s.FloorId, FloorStatus.Open),
+                    bookingStatusBySlotId,
+                    nowUtc)))
+            .ToList();
+
+        var reconciledCounts = ComputeLotCounts(resolvedSlots);
         var traffic = TrafficStats.From(history, from, to);
+        var revenue = revenueTask.Result;
 
         return new LotDashboardDto(
             lot.Id,
@@ -84,7 +138,7 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
             lot.Status.ToString(),
             from.ToString("yyyy-MM-dd"),
             to.ToString("yyyy-MM-dd"),
-            LotSlotStatsDto.From(counts.GetValueOrDefault(lot.Id) ?? LotSlotCounts.Empty),
+            LotSlotStatsDto.From(reconciledCounts),
             traffic.CheckIns,
             traffic.CheckOuts,
             traffic.PeakHour,
@@ -92,8 +146,8 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
             traffic.AverageParkingMinutes,
             traffic.Hourly,
             traffic.Daily,
-            floors.Select(f => FloorOccupancy(f, slots)).ToList(),
-            SlotTypeUsage(slots),
+            floors.Select(f => FloorOccupancy(f, resolvedSlots)).ToList(),
+            SlotTypeUsage(resolvedSlots),
             policy == null
                 ? null
                 : new DashboardPricingDto(
@@ -104,15 +158,119 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
                     policy.OvernightFee,
                     policy.MonthlyFee,
                     policy.MaxDynamicMultiplier),
-            Revenue: null,
-            RevenueNote: ParkingLotMessages.RevenuePending);
+            Revenue: revenue,
+            RevenueNote: revenue != null ? ParkingLotMessages.RevenueSynced : ParkingLotMessages.RevenuePending);
     }
 
-    private static FloorOccupancyDto FloorOccupancy(ParkingFloor floor, IReadOnlyList<ParkingSlot> slots)
+    /// <summary>
+    /// Maps live slot-bound reservations to desired dashboard statuses (Confirmed in window -&gt; Occupied;
+    /// upcoming Confirmed or unexpired Pending -&gt; Reserved), letting Occupied take precedence per slot.
+    /// </summary>
+    /// <param name="bookings">Live booking snapshots returned by Booking Service.</param>
+    /// <param name="nowUtc">Evaluation UTC timestamp.</param>
+    /// <returns>Dictionary mapping slot ID to reconciled booking <see cref="SlotStatus"/>.</returns>
+    private static IReadOnlyDictionary<Guid, SlotStatus> BuildLiveBookingStatusMap(
+        IReadOnlyList<LiveSlotBookingSnapshot> bookings,
+        DateTime nowUtc)
     {
-        var statuses = slots
-            .Where(s => s.FloorId == floor.Id)
-            .Select(s => ParkingSlot.EffectiveStatus(s.Status, floor.Status))
+        var map = new Dictionary<Guid, SlotStatus>();
+        foreach (var booking in bookings)
+        {
+            if (booking.SlotId == Guid.Empty || booking.EndTimeUtc <= nowUtc)
+                continue;
+
+            SlotStatus? desired = null;
+            if (booking.Status.Equals("Confirmed", StringComparison.OrdinalIgnoreCase))
+            {
+                desired = booking.StartTimeUtc <= nowUtc ? SlotStatus.Occupied : SlotStatus.Reserved;
+            }
+            else if (booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase) && booking.HoldExpiresAtUtc > nowUtc)
+            {
+                desired = SlotStatus.Reserved;
+            }
+
+            if (!desired.HasValue)
+                continue;
+
+            if (!map.ContainsKey(booking.SlotId) || desired.Value == SlotStatus.Occupied)
+            {
+                map[booking.SlotId] = desired.Value;
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// Resolves a slot's effective status by combining floor status, expired-hold cleanup, and live booking overrides.
+    /// </summary>
+    /// <param name="slot">Persisted parking slot entity.</param>
+    /// <param name="floorStatus">Status of the slot's floor.</param>
+    /// <param name="bookingStatusBySlotId">Live booking status overrides keyed by slot ID.</param>
+    /// <param name="nowUtc">Evaluation UTC timestamp.</param>
+    /// <returns>Unified effective <see cref="SlotStatus"/>.</returns>
+    private static SlotStatus ResolveSlotStatus(
+        ParkingSlot slot,
+        FloorStatus floorStatus,
+        IReadOnlyDictionary<Guid, SlotStatus> bookingStatusBySlotId,
+        DateTime nowUtc)
+    {
+        var effective = ParkingSlot.EffectiveStatus(slot.Status, floorStatus, slot.ReservedUntil, nowUtc);
+        if (effective is SlotStatus.Maintenance or SlotStatus.Unavailable or SlotStatus.Occupied)
+        {
+            return effective;
+        }
+
+        if (bookingStatusBySlotId.TryGetValue(slot.Id, out var bookingStatus))
+        {
+            if (bookingStatus == SlotStatus.Occupied)
+                return SlotStatus.Occupied;
+            if (bookingStatus == SlotStatus.Reserved && effective == SlotStatus.Available)
+                return SlotStatus.Reserved;
+        }
+
+        return effective;
+    }
+
+    /// <summary>
+    /// Aggregates total and per-status slot counts from reconciled dashboard slot statuses.
+    /// </summary>
+    /// <param name="resolvedSlots">Slots paired with their resolved effective statuses.</param>
+    /// <returns>Aggregated <see cref="LotSlotCounts"/>.</returns>
+    private static LotSlotCounts ComputeLotCounts(IReadOnlyList<(ParkingSlot Slot, SlotStatus Status)> resolvedSlots)
+    {
+        if (resolvedSlots.Count == 0)
+            return LotSlotCounts.Empty;
+
+        int available = 0, reserved = 0, occupied = 0, maintenance = 0, unavailable = 0;
+        foreach (var (_, status) in resolvedSlots)
+        {
+            switch (status)
+            {
+                case SlotStatus.Available: available++; break;
+                case SlotStatus.Reserved: reserved++; break;
+                case SlotStatus.Occupied: occupied++; break;
+                case SlotStatus.Maintenance: maintenance++; break;
+                case SlotStatus.Unavailable: unavailable++; break;
+            }
+        }
+
+        return new LotSlotCounts(resolvedSlots.Count, available, reserved, occupied, maintenance, unavailable);
+    }
+
+    /// <summary>
+    /// Builds per-floor occupancy breakdown from reconciled slot statuses.
+    /// </summary>
+    /// <param name="floor">Target floor entity.</param>
+    /// <param name="resolvedSlots">Reconciled lot slots.</param>
+    /// <returns><see cref="FloorOccupancyDto"/> for the floor.</returns>
+    private static FloorOccupancyDto FloorOccupancy(
+        ParkingFloor floor,
+        IReadOnlyList<(ParkingSlot Slot, SlotStatus Status)> resolvedSlots)
+    {
+        var statuses = resolvedSlots
+            .Where(x => x.Slot.FloorId == floor.Id)
+            .Select(x => x.Status)
             .ToList();
         int Count(SlotStatus status) => statuses.Count(s => s == status);
 
@@ -132,12 +290,19 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
             statuses.Count == 0 ? 0 : Math.Round((occupied + reserved) * 100.0 / statuses.Count, 1));
     }
 
-    private static IReadOnlyList<SlotTypeUsageDto> SlotTypeUsage(IReadOnlyList<ParkingSlot> slots) =>
+    /// <summary>
+    /// Summarizes total and currently in-use (Occupied or Reserved) slot counts grouped by <see cref="SlotType"/>.
+    /// </summary>
+    /// <param name="resolvedSlots">Reconciled lot slots.</param>
+    /// <returns>Read-only list of <see cref="SlotTypeUsageDto"/> entries.</returns>
+    private static IReadOnlyList<SlotTypeUsageDto> SlotTypeUsage(
+        IReadOnlyList<(ParkingSlot Slot, SlotStatus Status)> resolvedSlots) =>
         Enum.GetValues<SlotType>()
             .Select(type =>
             {
-                var ofType = slots.Where(s => s.SlotType == type).ToList();
-                return new SlotTypeUsageDto(type.ToString(), ofType.Count, ofType.Count(s => s.IsInUse));
+                var ofType = resolvedSlots.Where(x => x.Slot.SlotType.Normalize() == type).ToList();
+                var inUse = ofType.Count(x => x.Status is SlotStatus.Occupied or SlotStatus.Reserved);
+                return new SlotTypeUsageDto(type.ToString(), ofType.Count, inUse);
             })
             .ToList();
 
@@ -151,6 +316,13 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
         IReadOnlyList<HourlyTrafficDto> Hourly,
         IReadOnlyList<DailyTrafficDto> Daily)
     {
+        /// <summary>
+        /// Computes Vietnam-time hourly/daily check-in and check-out series, peak hour, and mean stay duration from slot status transitions.
+        /// </summary>
+        /// <param name="history">Ordered slot status history entries within [<paramref name="from"/>, <paramref name="to"/>].</param>
+        /// <param name="from">Inclusive Vietnam start date.</param>
+        /// <param name="to">Inclusive Vietnam end date.</param>
+        /// <returns>Aggregated <see cref="TrafficStats"/>.</returns>
         public static TrafficStats From(IReadOnlyList<SlotStatusHistory> history, DateOnly from, DateOnly to)
         {
             var hourlyIn = new int[24];

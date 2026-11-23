@@ -16,7 +16,7 @@ public static class PaymentLinkGuard
     /// a top-up pointing at a reservation (F1), or a deposit for a booking that is not Pending, expired,
     /// already paid or priced differently (F3, BUG-02, underpay).
     /// </summary>
-    public static async Task EnsurePayableAsync(
+    public static async Task<Guid?> EnsurePayableAsync(
         IWalletRepository walletRepository,
         IBookingServiceGateway bookingGateway,
         IPaymentRepository paymentRepository,
@@ -39,12 +39,12 @@ public static class PaymentLinkGuard
                 throw new BadRequestException(PaymentMessages.TopupReferenceInvalid, ErrorCodes.CODE_TOPUP_REFERENCE_INVALID);
             }
 
-            return;
+            return null;
         }
 
         if (paymentType != PaymentType.BookingDeposit)
         {
-            return;
+            return null;
         }
 
         if (!Guid.TryParse(orderReferenceId, out var bookingId))
@@ -85,5 +85,7 @@ public static class PaymentLinkGuard
         {
             throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
         }
+
+        return booking.ParkingLotId != Guid.Empty ? booking.ParkingLotId : null;
     }
 }

@@ -23,6 +23,8 @@ public class BookingGrpcServiceTests
     {
         var getBookingHandler = new GetBookingForGrpcHandler(_repoMock.Object);
         var checkActiveHandler = new CheckActiveBookingForCheckInHandler(_repoMock.Object);
+        var liveSlotsHandler = new GetLotLiveSlotBookingsForGrpcHandler(_repoMock.Object);
+        var orderRefsHandler = new GetLotOrderReferencesForGrpcHandler(_repoMock.Object);
 
         _senderMock
             .Setup(s => s.Send(It.IsAny<GetBookingForGrpcQuery>(), It.IsAny<CancellationToken>()))
@@ -30,6 +32,12 @@ public class BookingGrpcServiceTests
         _senderMock
             .Setup(s => s.Send(It.IsAny<CheckActiveBookingForCheckInQuery>(), It.IsAny<CancellationToken>()))
             .Returns((CheckActiveBookingForCheckInQuery q, CancellationToken ct) => checkActiveHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetLotLiveSlotBookingsForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetLotLiveSlotBookingsForGrpcQuery q, CancellationToken ct) => liveSlotsHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetLotOrderReferencesForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetLotOrderReferencesForGrpcQuery q, CancellationToken ct) => orderRefsHandler.Handle(q, ct));
 
         _service = new BookingGrpcService(
             _senderMock.Object,
@@ -107,6 +115,78 @@ public class BookingGrpcServiceTests
         response.HasActiveBooking.Should().BeTrue();
         response.BookingType.Should().Be("Monthly");
         response.SlotCode.Should().Be("M-01");
+    }
+
+    [Fact]
+    public async Task GetLotLiveSlotBookings_ShouldReturnMappedSnapshots()
+    {
+        var lotId = Guid.NewGuid();
+        var slotId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        var entity = Reservation.CreatePending(
+            lotId, Guid.NewGuid(), Guid.NewGuid(), slotId, "A-02",
+            Guid.NewGuid(), "51A-99999", "car4",
+            now.AddHours(2), now.AddHours(4), 60_000);
+        entity.MarkAsConfirmed();
+
+        _repoMock.Setup(r => r.GetLiveSlotBookingsByLotAsync(lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([entity]);
+
+        var response = await _service.GetLotLiveSlotBookings(
+            new GetLotLiveSlotBookingsRequest { ParkingLotId = lotId.ToString(), AsOfUtc = now.ToString("O") },
+            TestServerCallContext.Create());
+
+        response.Bookings.Should().HaveCount(1);
+        response.Bookings[0].SlotId.Should().Be(slotId.ToString());
+        response.Bookings[0].Status.Should().Be("Confirmed");
+    }
+
+    [Fact]
+    public async Task GetLotOrderReferences_ShouldReturnReservationAndSubscriptionMetadata()
+    {
+        var lotId = Guid.NewGuid();
+        var hourlyResId = Guid.NewGuid();
+        var monthlyResId = Guid.NewGuid();
+        var renewalOrderId = Guid.NewGuid();
+
+        var subRepoMock = new Mock<IMonthlySubscriptionRepository>();
+        var handlerWithSub = new GetLotOrderReferencesForGrpcHandler(_repoMock.Object, subRepoMock.Object);
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetLotOrderReferencesForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetLotOrderReferencesForGrpcQuery q, CancellationToken ct) => handlerWithSub.Handle(q, ct));
+
+        _repoMock.Setup(r => r.GetReservationReferenceMetadataByLotAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new LotReservationReferenceMetadata(hourlyResId, "51A-123.45", "ev", BookingType.Hourly),
+                new LotReservationReferenceMetadata(monthlyResId, "51H-999.00", "hybrid", BookingType.Monthly),
+            ]);
+
+        subRepoMock.Setup(s => s.GetLotOrderReferenceMetadataAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new LotSubscriptionReferenceMetadata(renewalOrderId, "30K-555.11", "gas/oil", SubscriptionOrderType.Renewal),
+            ]);
+
+        var response = await _service.GetLotOrderReferences(
+            new GetLotOrderReferencesRequest { ParkingLotId = lotId.ToString() },
+            TestServerCallContext.Create());
+
+        response.ReferenceIds.Should().BeEquivalentTo([hourlyResId.ToString(), monthlyResId.ToString(), renewalOrderId.ToString()]);
+        response.Items.Should().HaveCount(3);
+        response.Items.Should().Contain(i =>
+            i.ReferenceId == hourlyResId.ToString()
+            && i.PlateNumber == "51A-123.45"
+            && i.VehicleType == "ev"
+            && i.TransactionType == "HourlyBooking");
+        response.Items.Should().Contain(i =>
+            i.ReferenceId == monthlyResId.ToString()
+            && i.PlateNumber == "51H-999.00"
+            && i.VehicleType == "hybrid"
+            && i.TransactionType == "MonthlyBooking");
+        response.Items.Should().Contain(i =>
+            i.ReferenceId == renewalOrderId.ToString()
+            && i.PlateNumber == "30K-555.11"
+            && i.VehicleType == "gas/oil"
+            && i.TransactionType == "MonthlyRenewal");
     }
 }
 

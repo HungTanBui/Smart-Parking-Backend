@@ -10,6 +10,7 @@ public interface IParkingHubClient
     Task FloorCapacityChanged(Guid floorId, int availableCount, int totalCount);
     Task FloorLayoutUpdated(Guid lotId, Guid floorId);
     Task StaffAssignmentChanged(StaffAssignmentNotificationDto notification);
+    Task DashboardUpdated(Guid lotId, string reason);
 }
 
 public class StaffAssignmentNotificationDto

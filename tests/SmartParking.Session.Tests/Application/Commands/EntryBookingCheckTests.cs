@@ -199,7 +199,7 @@ public class EntryBookingCheckTests
         var result = await handler.Handle(new ConfirmCheckOutCommand(
             SessionId: session.Id, EntryLicensePlate: "51K-882.99", ExitLicensePlate: "51K-882.99", AssignedSlot: "B-07",
             Confidence: 95, TotalFeeVnd: null, FullImageBytes: null, FullImageContentType: null, CroppedPlateDataUrl: null,
-            ParkingLotId: _lotId, CallerRole: "Staff", FeeOverrideReason: null), default);
+            ParkingLotId: _lotId, CallerRole: "Staff", FeeOverrideReason: null, ExitTicketCode: pass.ReservationCode), default);
         return result.TotalFeeVnd;
     }
 

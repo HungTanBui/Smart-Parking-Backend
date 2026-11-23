@@ -1,6 +1,7 @@
 using SmartParking.Booking.Application.Features.Reservations.Commands.ExpirePendingReservations;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using SmartParking.Booking.Application.Common;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Options;
@@ -27,6 +28,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     private readonly ISessionActivityClient _sessionActivity;
     private readonly ISender? _sender;
     private readonly BookingOptions _options;
+    private readonly IVehicleOwnershipClient? _vehicleClient;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CreatePendingReservationCommandHandler"/>.
@@ -39,6 +41,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     /// <param name="sessionActivity">Active parking session lookup.</param>
     /// <param name="sender">Mediator used to expire a lapsed pending booking inline (optional).</param>
     /// <param name="options">Booking switches (policy consent check on or off); defaults to the check on.</param>
+    /// <param name="vehicleClient">Optional vehicle client used to verify EV/Hybrid engine compatibility with EV bays.</param>
     public CreatePendingReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
@@ -47,7 +50,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         ILogger<CreatePendingReservationCommandHandler> logger,
         ISessionActivityClient sessionActivity,
         ISender? sender = null,
-        BookingOptions? options = null)
+        BookingOptions? options = null,
+        IVehicleOwnershipClient? vehicleClient = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -58,6 +62,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         _sender = sender;
         // Optional so existing call sites keep compiling; DI injects the registered BookingOptions.
         _options = options ?? new BookingOptions();
+        _vehicleClient = vehicleClient;
     }
 
     /// <summary>
@@ -150,6 +155,17 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
                 throw new BusinessRuleException(
                     string.IsNullOrWhiteSpace(slotInfo.Reason) ? ErrorCodes.MSG_SLOT_NOT_AVAILABLE : slotInfo.Reason,
                     ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
+            }
+
+            if (_vehicleClient != null && SlotCompatibility.IsEvSlot(slotInfo.VehicleType))
+            {
+                var engineType = await _vehicleClient.GetEngineTypeByPlateAsync(request.PlateNumber, cancellationToken);
+                if (!SlotCompatibility.IsCompatible(slotInfo.VehicleType, engineType))
+                {
+                    throw new BusinessRuleException(
+                        ErrorCodes.MSG_EV_SLOT_REQUIRES_EV_OR_HYBRID,
+                        ErrorCodes.CODE_VEHICLE_SLOT_TYPE_MISMATCH);
+                }
             }
 
             slot = slotInfo;
@@ -253,10 +269,20 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         return ReservationDto.FromEntity(reservation, now);
     }
 
+    /// <summary>
+    /// Selects the first available slot compatible with the vehicle's engine type when no explicit slot was requested.
+    /// Gas vehicles never get auto-assigned to EV charging bays; EV and Hybrid vehicles may receive Standard or EV bays.
+    /// </summary>
+    /// <param name="request">The reservation creation command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The chosen <see cref="BookableSlotInfo"/>.</returns>
     private async Task<BookableSlotInfo> PickFreeSlotAsync(CreatePendingReservationCommand request, CancellationToken cancellationToken)
     {
         var allSlots = await _parkingSlotGateway.GetSlotsOfLotAsync(request.ParkingLotId, null, cancellationToken);
         var busySlotIds = await _reservationRepository.GetBusySlotIdsAsync(request.ParkingLotId, request.StartTime, request.EndTime, cancellationToken);
+        var engineType = _vehicleClient != null
+            ? await _vehicleClient.GetEngineTypeByPlateAsync(request.PlateNumber, cancellationToken)
+            : null;
 
         var now = DateTime.UtcNow;
         var startsSoon = request.StartTime <= now.AddMinutes(15);
@@ -266,7 +292,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
                         s.IsActive &&
                         !string.Equals(s.CurrentStatus, "Maintenance", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(s.CurrentStatus, "Unavailable", StringComparison.OrdinalIgnoreCase) &&
-                        (!startsSoon || string.Equals(s.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase)))
+                        (!startsSoon || string.Equals(s.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase)) &&
+                        (_vehicleClient == null || SlotCompatibility.IsCompatible(s.VehicleType, engineType)))
             .OrderBy(s => s.FloorNumber)
             .ThenBy(s => s.SlotCode, StringComparer.Ordinal)
             .ToList();

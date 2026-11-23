@@ -49,6 +49,16 @@ public static class DependencyInjection
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
         services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
         services.AddScoped<INotificationSender, NotificationGrpcSender>();
+
+        // Booking live slot snapshots for dashboard reconciliation (:5108).
+        var bookingGrpcUrl = configuration["GrpcServices:BookingUrl"] ?? "http://localhost:5108";
+        services.AddSingleton(_ => new SmartParking.Shared.Grpc.Booking.BookingGrpc.BookingGrpcClient(GrpcChannel.ForAddress(bookingGrpcUrl)));
+        services.AddScoped<ILotBookingSnapshotGateway, Services.BookingLotSnapshotGrpcGateway>();
+
+        // Payment revenue aggregation for lot dashboards (:5107).
+        var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
+        services.AddSingleton(_ => new SmartParking.Shared.Grpc.Payment.PaymentGrpc.PaymentGrpcClient(GrpcChannel.ForAddress(paymentGrpcUrl)));
+        services.AddScoped<ILotRevenueGateway, Services.PaymentLotRevenueGrpcGateway>();
         // Memory Cache cho ETA Geo-bucket
         services.AddMemoryCache();
 

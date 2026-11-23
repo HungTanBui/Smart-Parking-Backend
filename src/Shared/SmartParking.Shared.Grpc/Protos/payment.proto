@@ -8,6 +8,7 @@ service PaymentGrpc {
   rpc GetPaymentByBookingId (GetPaymentByBookingIdRequest) returns (GetPaymentByBookingIdResponse);
   rpc GetPaymentStatus (GetPaymentStatusRequest) returns (GetPaymentStatusResponse);
   rpc SettleReservationRefund (SettleReservationRefundRequest) returns (SettleReservationRefundResponse);
+  rpc GetLotRevenue (GetLotRevenueRequest) returns (GetLotRevenueResponse);
 }
 
 message GetPaymentByBookingIdRequest {
@@ -44,4 +45,44 @@ message SettleReservationRefundResponse {
   int64 wallet_refunded_amount = 2;
   int64 cash_refund_queued_amount = 3;
   string refund_channel = 4;
+}
+
+message GetLotRevenueRequest {
+  string parking_lot_id = 1;
+  string from_utc = 2;
+  string to_utc = 3;
+  int32 recent_limit = 4;
+  repeated string reference_ids = 5;
+}
+
+message GetLotRevenueResponse {
+  int64 total_revenue = 1;
+  int64 monthly_revenue = 2;
+  int64 daily_revenue = 3;
+  int64 range_revenue = 4;
+  int64 total_refunded = 5;
+  int32 total_transactions = 6;
+  repeated PaymentMethodBreakdownItem by_method = 7;
+  repeated LotPaymentItem payments = 8;
+}
+
+message PaymentMethodBreakdownItem {
+  string method = 1;
+  int64 amount = 2;
+  int32 count = 3;
+}
+
+message LotPaymentItem {
+  string id = 1;
+  string transaction_reference = 2;
+  int64 amount = 3;
+  int64 refunded_amount = 4;
+  string payment_method = 5;
+  string payment_type = 6;
+  string order_reference_id = 7;
+  string paid_at_utc = 8;
+  string order_info = 9;
+  string vehicle_plate = 10;
+  string vehicle_type = 11;
+  string transaction_type = 12;
 }

@@ -31,7 +31,7 @@ public class VneidMockVehiclesTests
         VneidMockVehicles.Generate(IdNumbers, seed).Values.Should().Contain(v => v.Count == 0);
         vehicles.Select(v => v.LicensePlate).Should().OnlyHaveUniqueItems();
         vehicles.Should().OnlyContain(v => v.VehicleType == "Car" ? CarPlate.IsMatch(v.LicensePlate) : MotorbikePlate.IsMatch(v.LicensePlate));
-        vehicles.Select(v => v.EngineType).Should().OnlyContain(e => new[] { "gas/oil", "hybrid", "diesel", "ev" }.Contains(e));
+        vehicles.Select(v => v.EngineType).Should().OnlyContain(e => new[] { "gas/oil", "hybrid", "ev" }.Contains(e));
     }
 
     [Fact]

@@ -266,4 +266,76 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new CompleteReservationResponse { Success = false, Message = ex.Message };
         }
     }
+
+    /// <summary>
+    /// Returns live Confirmed and unexpired Pending slot bookings for a parking lot so the Parking dashboard can reconcile slot statuses.
+    /// </summary>
+    /// <param name="request">Lot identifier and optional evaluation timestamp in UTC ISO-8601 format.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Snapshot of live slot bookings for the requested parking lot.</returns>
+    public override async Task<GetLotLiveSlotBookingsResponse> GetLotLiveSlotBookings(
+        GetLotLiveSlotBookingsRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            return new GetLotLiveSlotBookingsResponse();
+        }
+
+        var asOfUtc = DateTime.TryParse(
+                request.AsOfUtc,
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+                out var parsedUtc)
+            ? parsedUtc
+            : DateTime.UtcNow;
+
+        var items = await _sender.Send(new GetLotLiveSlotBookingsForGrpcQuery(lotId, asOfUtc), context.CancellationToken);
+        var response = new GetLotLiveSlotBookingsResponse();
+        foreach (var item in items)
+        {
+            response.Bookings.Add(new LiveSlotBookingItem
+            {
+                SlotId = item.SlotId.ToString(),
+                Status = item.Status,
+                StartTimeUtc = item.StartTimeUtc.ToString("O"),
+                EndTimeUtc = item.EndTimeUtc.ToString("O"),
+                HoldExpiresAtUtc = item.HoldExpiresAtUtc.ToString("O")
+            });
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Returns all reservation, subscription, and subscription-order references belonging to a parking lot for payment revenue attribution.
+    /// </summary>
+    /// <param name="request">Lot identifier request.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Reference IDs and enriched metadata associated with the parking lot.</returns>
+    public override async Task<GetLotOrderReferencesResponse> GetLotOrderReferences(
+        GetLotOrderReferencesRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            return new GetLotOrderReferencesResponse();
+        }
+
+        var items = await _sender.Send(new GetLotOrderReferencesForGrpcQuery(lotId), context.CancellationToken);
+        var response = new GetLotOrderReferencesResponse();
+        foreach (var item in items)
+        {
+            response.ReferenceIds.Add(item.ReferenceId);
+            response.Items.Add(new LotOrderReferenceDetail
+            {
+                ReferenceId = item.ReferenceId,
+                PlateNumber = item.PlateNumber,
+                VehicleType = item.VehicleType,
+                TransactionType = item.TransactionType
+            });
+        }
+
+        return response;
+    }
 }
