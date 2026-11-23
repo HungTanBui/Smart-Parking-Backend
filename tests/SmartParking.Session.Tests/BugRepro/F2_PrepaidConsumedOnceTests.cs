@@ -49,7 +49,7 @@ public class F2_PrepaidConsumedOnceTests
     {
         // Arrange
         var first = ArrangeSession(60);
-        _lookup.Setup(l => l.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _lookup.Setup(l => l.FindForStayAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_booking);
         var (handler, autoMocks) = CreateHandler();
 
@@ -71,7 +71,7 @@ public class F2_PrepaidConsumedOnceTests
         var second = ArrangeSession(60);
         var (handler, autoMocks) = CreateHandler();
         // Models Booking after it was told to complete: the lookup stops returning a booking that was already consumed.
-        _lookup.Setup(l => l.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _lookup.Setup(l => l.FindForStayAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() =>
                 SessionReservationId(first) == _booking.ReservationId || BugReproFactory.AnyCallCarries(autoMocks.Append(_lookup), _booking.ReservationId)
                     ? null

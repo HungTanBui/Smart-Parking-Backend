@@ -64,6 +64,15 @@ public interface IReservationRepository
 
     Task<Reservation?> GetActiveConfirmedForPlateAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default);
 
+    /// <summary>Finds the earliest confirmed reservation overlapping a stay.</summary>
+    /// <param name="plateNumber">Vehicle plate.</param>
+    /// <param name="lotId">Parking lot.</param>
+    /// <param name="fromUtc">Stay start in UTC.</param>
+    /// <param name="toUtc">Stay end in UTC.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The reservation, or null.</returns>
+    Task<Reservation?> GetConfirmedOverlappingForPlateAsync(string plateNumber, Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken ct = default);
+
     /// <summary>
     /// Every booking of a plate, at any lot, that overlaps a time range and was not cancelled or failed, soonest first.
     /// Lets the gate explain why a plate cannot enter with a booking (another lot, too early, used, ended, not paid).

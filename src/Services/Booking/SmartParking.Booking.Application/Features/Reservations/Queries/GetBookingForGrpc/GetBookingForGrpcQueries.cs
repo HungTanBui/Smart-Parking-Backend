@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Interfaces;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
@@ -47,7 +48,7 @@ public sealed record GetBookingForGrpcQuery(Guid ReservationId) : IRequest<Booki
 /// Looks up the confirmed booking of a plate in a lot around <paramref name="AtUtc"/> (now when null).
 /// Session passes the vehicle's entry time at check-out so an overstay still finds the booking.
 /// </summary>
-public sealed record CheckActiveBookingForCheckInQuery(string PlateNumber, Guid ParkingLotId, DateTime? AtUtc = null) : IRequest<ActiveBookingForCheckInDto?>;
+public sealed record CheckActiveBookingForCheckInQuery(string PlateNumber, Guid ParkingLotId, DateTime? AtUtc = null, DateTime? UntilUtc = null) : IRequest<ActiveBookingForCheckInDto?>;
 
 public sealed record HasActiveBookingByPlateQuery(string PlateNumber) : IRequest<bool>;
 
@@ -163,31 +164,27 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
 
         if (booking != null)
         {
-            return new ActiveBookingForCheckInDto(
-                booking.Id,
-                booking.SlotId,
-                booking.SlotCode,
-                booking.UserId,
-                booking.StartTime,
-                booking.EndTime,
-                booking.TotalAmount,
-                booking.ReservationCode,
-                booking.BookingType.ToString());
+            return ToDto(booking);
         }
 
-        if (_subscriptionRepository == null)
-        {
-            return null;
-        }
-
-        var subscription = await _subscriptionRepository.GetActiveForPlateAtLotAsync(
-            request.PlateNumber,
-            request.ParkingLotId,
-            atUtc,
-            cancellationToken);
+        var subscription = _subscriptionRepository == null
+            ? null
+            : await _subscriptionRepository.GetActiveForPlateAtLotAsync(
+                request.PlateNumber,
+                request.ParkingLotId,
+                atUtc,
+                cancellationToken);
 
         if (subscription == null)
         {
+            // Asked only after the monthly pass: a pass in force keeps the stay free, so a later hourly booking must not be charged against it.
+            if (request.UntilUtc is { } untilUtc && untilUtc > atUtc &&
+                await _reservationRepository.GetConfirmedOverlappingForPlateAsync(
+                    request.PlateNumber, request.ParkingLotId, atUtc, untilUtc, cancellationToken) is { } overlapping)
+            {
+                return ToDto(overlapping);
+            }
+
             return null;
         }
 
@@ -202,6 +199,21 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
             subscription.SubscriptionCode,
             "Monthly");
     }
+
+    /// <summary>Maps a reservation to the check-in lookup result.</summary>
+    /// <param name="booking">The confirmed reservation.</param>
+    /// <returns>The lookup result.</returns>
+    private static ActiveBookingForCheckInDto ToDto(Reservation booking) =>
+        new(
+            booking.Id,
+            booking.SlotId,
+            booking.SlotCode,
+            booking.UserId,
+            booking.StartTime,
+            booking.EndTime,
+            booking.TotalAmount,
+            booking.ReservationCode,
+            booking.BookingType.ToString());
 }
 
 public sealed class HasActiveBookingByPlateHandler : IRequestHandler<HasActiveBookingByPlateQuery, bool>

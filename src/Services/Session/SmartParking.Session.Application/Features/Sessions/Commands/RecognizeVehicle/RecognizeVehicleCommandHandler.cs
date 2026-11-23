@@ -361,7 +361,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         {
             var (entryDateStr, entryTimeStr) = ParkingSessionDto.FormatVietnamDateTime(activeSession.EntryTimeUtc);
             var (_, estimatedFeeVnd, formattedDuration) = activeSession.EstimateFeeAt(nowUtc);
-            var prepaid = await _prepaidBookings.FindMatchingAsync(activeSession, cancellationToken);
+            var prepaid = await _prepaidBookings.FindMatchingAsync(activeSession, cancellationToken, untilUtc: nowUtc);
             estimatedFeeVnd = prepaid is { IsMonthly: true }
                 ? MonthlyPassFee.Owed(activeSession.EntryTimeUtc, nowUtc, prepaid, activeSession.GetPricingSnapshot())
                 : PrepaidBookingFee.Remaining(estimatedFeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc);

@@ -161,8 +161,16 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             ? parsedAt
             : null;
 
+        DateTime? untilUtc = DateTime.TryParse(
+            request.UntilUtc,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var parsedUntil)
+            ? parsedUntil
+            : null;
+
         var booking = await _sender.Send(
-            new CheckActiveBookingForCheckInQuery(request.PlateNumber, lotId, atUtc),
+            new CheckActiveBookingForCheckInQuery(request.PlateNumber, lotId, atUtc, untilUtc),
             context.CancellationToken);
 
         if (booking == null)

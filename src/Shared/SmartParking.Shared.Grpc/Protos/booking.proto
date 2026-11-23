@@ -77,6 +77,8 @@ message CheckActiveBookingRequest {
   string parking_lot_id = 2;
   // Optional ISO-8601 UTC time to match against (e.g. the session's entry time); empty means now.
   string at_utc = 3;
+  // Optional ISO-8601 UTC end of a stay; when set and no booking is open at at_utc, a confirmed booking whose window overlaps [at_utc, until_utc] matches.
+  string until_utc = 4;
 }
 
 message CheckActiveBookingResponse {

@@ -426,4 +426,25 @@ public class SessionQueriesHandlerTests
             p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
+    [Fact]
+    public async Task LookupBooking_NoMatch_ReturnsReason()
+    {
+        var lookup = new Mock<IPrepaidBookingLookup>();
+        var lot = Guid.NewGuid();
+        lookup.Setup(x => x.ExplainNoBookingAsync(It.IsAny<string>(), lot, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync("Too early");
+        var result = await new LookupBookingForCheckInQueryHandler(lookup.Object).Handle(new LookupBookingForCheckInQuery("51K-882.99", lot), default);
+        result.BookingMessage.Should().Be("Too early");
+    }
+
+    [Fact]
+    public async Task ActiveSession_OverlappingBooking_ShowsPrepaidTicket()
+    {
+        var session = CreateTestSession();
+        var lookup = new Mock<IPrepaidBookingLookup>();
+        _sessionRepositoryMock.Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>())).ReturnsAsync(session);
+        lookup.Setup(x => x.FindForStayAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(new PrepaidBookingInfo(Guid.NewGuid(), "RSV", 30000));
+        var handler = new GetActiveSessionByPlateQueryHandler(_sessionRepositoryMock.Object, _imageStorageMock.Object, lookup.Object);
+        var result = await handler.Handle(new GetActiveSessionByPlateQuery("51K-882.99"), default);
+        result!.TicketType.Should().Be("\u0110\u1eb7t tr\u01b0\u1edbc");
+    }
 }

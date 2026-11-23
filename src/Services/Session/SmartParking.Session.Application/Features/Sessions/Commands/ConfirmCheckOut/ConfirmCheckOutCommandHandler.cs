@@ -150,14 +150,28 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         PrepaidBookingInfo? prepaid = null;
         if (!overrideFeeVnd.HasValue && computedFeeVnd > 0 && _prepaidBookings != null)
         {
-            prepaid = await _prepaidBookings.FindAsync(
-                session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+            prepaid = session.ReservationId == null
+                ? await _prepaidBookings.FindForStayAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, exitTimeUtc, cancellationToken)
+                : await _prepaidBookings.FindAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
             if (prepaid != null && session.ReservationId is { } linkedId && linkedId != prepaid.ReservationId)
             {
                 _logger.LogWarning(
                     "Booking found by plate differs from the one linked at check-in; not deducting. SessionId={SessionId} Linked={Linked} Found={Found}",
                     session.Id, linkedId, prepaid.ReservationId);
                 prepaid = null;
+            }
+
+            if (prepaid is { IsMonthly: false } && session.ReservationId == null)
+            {
+                if (await _sessionRepository.ExistsByReservationIdAsync(prepaid.ReservationId, cancellationToken))
+                {
+                    _logger.LogWarning("Reservation {ReservationId} is already linked to a session; not deducting.", prepaid.ReservationId);
+                    prepaid = null;
+                }
+                else
+                {
+                    session.LinkReservation(prepaid.ReservationId);
+                }
             }
 
             if (prepaid is { IsMonthly: true })
