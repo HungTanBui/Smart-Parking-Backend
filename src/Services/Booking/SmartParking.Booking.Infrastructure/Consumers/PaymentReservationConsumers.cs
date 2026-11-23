@@ -5,12 +5,15 @@ using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ExpirePendingReservations;
+using SmartParking.Booking.Application.Features.Subscriptions.Commands.ConfirmSubscriptionOrder;
+using SmartParking.Booking.Application.Features.Subscriptions.Commands.ExpirePendingSubscriptions;
 using SmartParking.Shared.Contracts.Events.Payment;
 
 namespace SmartParking.Booking.Infrastructure.Consumers;
 
 /// <summary>
-/// Consumes <see cref="PaymentSucceededEvent"/> and idempotently confirms matching pending reservations.
+/// Consumes <see cref="PaymentSucceededEvent"/> and idempotently confirms matching pending reservations
+/// or monthly subscription orders.
 /// </summary>
 public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucceededEvent>
 {
@@ -39,49 +42,106 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
     }
 
     /// <summary>
-    /// Consumes <see cref="PaymentSucceededEvent"/>, confirming pending reservations or requesting refund settlement on rejection.
+    /// Consumes <see cref="PaymentSucceededEvent"/>, confirming pending reservations or subscription orders,
+    /// or requesting refund settlement on rejection.
     /// </summary>
     /// <param name="context">MassTransit consume context.</param>
     public async Task Consume(ConsumeContext<PaymentSucceededEvent> context)
     {
         var message = context.Message;
-        // Only a booking deposit pays for a reservation; a top-up or session fee carrying a reservation id must not (F1).
-        if (!string.Equals(message.PaymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase)
-            || !Guid.TryParse(message.OrderReferenceId, out var reservationId))
+        var isBookingDeposit = string.Equals(message.PaymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase);
+        var isSubscription = string.Equals(message.PaymentType, "MonthlySubscription", StringComparison.OrdinalIgnoreCase);
+
+        // Only a booking deposit or monthly subscription payment confirms Booking entities; a top-up or session fee must not (F1).
+        if ((!isBookingDeposit && !isSubscription) || !Guid.TryParse(message.OrderReferenceId, out var targetId))
         {
+            return;
+        }
+
+        var roundedAmount = (long)Math.Round(message.Amount, 0, MidpointRounding.AwayFromZero);
+
+        if (isSubscription)
+        {
+            try
+            {
+                await _sender.Send(
+                    new ConfirmSubscriptionOrderCommand(targetId, roundedAmount, message.PaymentId),
+                    context.CancellationToken);
+                _logger.LogInformation(
+                    "Confirmed subscription order {OrderId} via PaymentSucceededEvent ({PaymentId})",
+                    targetId, message.PaymentId);
+            }
+            catch (NotFoundException)
+            {
+                // OrderReferenceId may belong to another domain
+            }
+            catch (BusinessRuleException ex)
+            {
+                _logger.LogInformation(
+                    "PaymentSucceededEvent {PaymentId} not applied to subscription order {OrderId}: {Reason}; refund requested",
+                    message.PaymentId, targetId, ex.Message);
+                await RequestRefundAndSettleAsync(
+                    targetId,
+                    "tiền về khi đơn vé tháng không còn chờ thanh toán",
+                    context.CancellationToken);
+            }
+
             return;
         }
 
         try
         {
-            await _sender.Send(new ConfirmReservationCommand(reservationId, message.Amount), context.CancellationToken);
-            _logger.LogInformation(
-                "Confirmed reservation {ReservationId} via PaymentSucceededEvent ({PaymentId})",
-                reservationId, message.PaymentId);
-        }
-        catch (NotFoundException)
-        {
-            // OrderReferenceId may belong to another domain (e.g. session fee or top-up)
+            try
+            {
+                await _sender.Send(new ConfirmReservationCommand(targetId, message.Amount), context.CancellationToken);
+                _logger.LogInformation(
+                    "Confirmed reservation {ReservationId} via PaymentSucceededEvent ({PaymentId})",
+                    targetId, message.PaymentId);
+            }
+            catch (NotFoundException)
+            {
+                // Wallet payments store PaymentType = BookingDeposit even when paying for a SubscriptionOrder.Id.
+                try
+                {
+                    await _sender.Send(
+                        new ConfirmSubscriptionOrderCommand(targetId, roundedAmount, message.PaymentId),
+                        context.CancellationToken);
+                    _logger.LogInformation(
+                        "Confirmed subscription order {OrderId} via BookingDeposit PaymentSucceededEvent ({PaymentId})",
+                        targetId, message.PaymentId);
+                }
+                catch (NotFoundException)
+                {
+                    // OrderReferenceId may belong to another domain (e.g. session fee or top-up)
+                }
+            }
         }
         catch (BusinessRuleException ex)
         {
-            // The money arrived for a booking that is cancelled, expired, mispriced or already paid (BUG-02, F3, F4).
-            // Payment keeps the one deposit a confirmed booking owns and refunds the rest, so asking is always safe.
+            // The money arrived for a booking or subscription order that is cancelled, expired, mispriced or already paid (BUG-02, F3, F4).
+            // Payment keeps the one deposit owned and refunds the rest, so asking is always safe.
             _logger.LogInformation(
-                "PaymentSucceededEvent {PaymentId} not applied to reservation {ReservationId}: {Reason}; refund requested",
-                message.PaymentId, reservationId, ex.Message);
-            const string reason = "tiền về khi lượt đặt không còn chờ thanh toán";
-            await _events.RequestRefundAsync(reservationId, 100, reason, context.CancellationToken);
-            if (_payments != null)
-            {
-                await _payments.SettleReservationDepositsAsync(reservationId, 100, reason, context.CancellationToken);
-            }
+                "PaymentSucceededEvent {PaymentId} not applied to target {TargetId}: {Reason}; refund requested",
+                message.PaymentId, targetId, ex.Message);
+            await RequestRefundAndSettleAsync(
+                targetId,
+                "tiền về khi lượt đặt không còn chờ thanh toán",
+                context.CancellationToken);
+        }
+    }
+
+    private async Task RequestRefundAndSettleAsync(Guid targetId, string reason, CancellationToken cancellationToken)
+    {
+        await _events.RequestRefundAsync(targetId, 100, reason, cancellationToken);
+        if (_payments != null)
+        {
+            await _payments.SettleReservationDepositsAsync(targetId, 100, reason, cancellationToken);
         }
     }
 }
 
 /// <summary>
-/// Consumes <see cref="PaymentExpiredEvent"/> and triggers reservation expiration sweep.
+/// Consumes <see cref="PaymentExpiredEvent"/> and triggers reservation and subscription expiration sweeps.
 /// </summary>
 public sealed class PaymentExpiredReservationConsumer : IConsumer<PaymentExpiredEvent>
 {
@@ -101,12 +161,17 @@ public sealed class PaymentExpiredReservationConsumer : IConsumer<PaymentExpired
         _logger = logger;
     }
 
+    /// <summary>
+    /// Processes expired pending payments by sweeping lapsed reservations and subscription holds.
+    /// </summary>
+    /// <param name="context">MassTransit consume context.</param>
     public async Task Consume(ConsumeContext<PaymentExpiredEvent> context)
     {
         var expiredCount = await _sender.Send(new ExpirePendingReservationsCommand(), context.CancellationToken);
+        var expiredSubscriptions = await _sender.Send(new ExpirePendingSubscriptionsCommand(), context.CancellationToken);
         _logger.LogInformation(
-            "Processed PaymentExpiredEvent ({PaymentId}); expired {Count} pending reservations.",
-            context.Message.PaymentId, expiredCount);
+            "Processed PaymentExpiredEvent ({PaymentId}); expired {Count} pending reservations and {SubCount} subscription items.",
+            context.Message.PaymentId, expiredCount, expiredSubscriptions);
     }
 }
 

@@ -85,6 +85,8 @@ public static class ErrorCodes
     public const string MSG_SUBSCRIPTION_PLATE_CONFLICT = "Biển số xe này đã có vé tháng đang hoạt động hoặc chờ thanh toán tại bãi đỗ trong khoảng thời gian đã chọn.";
     public const string MSG_SUBSCRIPTION_NOT_RENEWABLE = "Vé tháng này không thể gia hạn (chưa kích hoạt hoặc đã bị hủy).";
     public const string MSG_SUBSCRIPTION_CANNOT_BE_CANCELLED = "Chỉ có thể hủy vé tháng đang chờ thanh toán hoặc chưa đến ngày hiệu lực.";
+    public const string MSG_SUBSCRIPTION_ALREADY_STARTED = "Vé tháng đã đến thời gian hiệu lực nên không thể huỷ.";
+    public const string MSG_SUBSCRIPTION_IN_CHECKIN_WINDOW = "Vé tháng sắp đến thời gian hiệu lực (còn dưới 15 phút) nên không thể huỷ.";
     public const string MSG_RANDOM_QUOTA_EXCEEDED = "Bãi đỗ đã hết hạn mức vé tháng ngẫu nhiên trong khoảng thời gian này.";
     public const string MSG_FIXED_SLOT_REQUIRED = "Gói vé tháng chỗ cố định bắt buộc phải chọn ô đỗ (SlotId).";
 }

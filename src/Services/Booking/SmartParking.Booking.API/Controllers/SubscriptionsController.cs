@@ -186,11 +186,12 @@ public class SubscriptionsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Cancels a pending monthly subscription and releases any held slot.
+    /// Cancels a pending or not-yet-started active monthly subscription, releases any held fixed slot,
+    /// and settles refundable payments according to the cancellation window rules.
     /// </summary>
     /// <param name="id">Subscription identifier.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Cancelled subscription DTO.</returns>
+    /// <returns>Cancelled subscription DTO including refund outcome when settled.</returns>
     [HttpPost("{id:guid}/cancel")]
     [ProducesResponseType(typeof(ApiResponse<SubscriptionDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
@@ -199,8 +200,7 @@ public class SubscriptionsController : ApiControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var userId = GetUserId();
-        var result = await _sender.Send(new CancelSubscriptionCommand(id, userId), cancellationToken);
+        var result = await _sender.Send(new CancelSubscriptionCommand(id, GetLotCaller()), cancellationToken);
         return Ok(ApiResponse<SubscriptionDto>.Ok(result, ErrorCodes.MSG_SUBSCRIPTION_CANCELLED));
     }
 }

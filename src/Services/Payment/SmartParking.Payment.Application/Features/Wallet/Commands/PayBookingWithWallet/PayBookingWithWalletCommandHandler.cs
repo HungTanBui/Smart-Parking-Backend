@@ -89,9 +89,11 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         }
 
         // A gateway payment may already have completed while Booking still shows Pending (F3).
-        var alreadyPaid = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+        var alreadyPaidBooking = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
             request.BookingId.ToString(), PaymentType.BookingDeposit, cancellationToken);
-        if (alreadyPaid is { Count: > 0 })
+        var alreadyPaidSubscription = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            request.BookingId.ToString(), PaymentType.MonthlySubscription, cancellationToken);
+        if ((alreadyPaidBooking is { Count: > 0 }) || (alreadyPaidSubscription is { Count: > 0 }))
         {
             throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
         }

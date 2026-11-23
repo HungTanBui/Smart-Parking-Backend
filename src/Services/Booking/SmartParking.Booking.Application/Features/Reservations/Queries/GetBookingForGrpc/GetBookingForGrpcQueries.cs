@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
@@ -111,6 +112,43 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
         }
 
         var sub = order.MonthlySubscription;
+        string effectiveStatus;
+        DateTime? cancelledAt = null;
+        int? cancellationRefundPercent = null;
+
+        if (sub.Status == SubscriptionStatus.Cancelled)
+        {
+            effectiveStatus = "Cancelled";
+            cancelledAt = sub.CancelledAt;
+            cancellationRefundPercent = order.Status == SubscriptionOrderStatus.Paid
+                ? sub.CancellationRefundPercent
+                : 100;
+        }
+        else if (order.Status == SubscriptionOrderStatus.Paid)
+        {
+            effectiveStatus = "Confirmed";
+        }
+        else if (order.Status == SubscriptionOrderStatus.Cancelled)
+        {
+            effectiveStatus = "Cancelled";
+            cancelledAt = order.UpdatedAt ?? sub.CancelledAt;
+            cancellationRefundPercent = 100;
+        }
+        else if (order.Status == SubscriptionOrderStatus.Expired)
+        {
+            effectiveStatus = "Expired";
+        }
+        else if (order.Status == SubscriptionOrderStatus.Failed)
+        {
+            effectiveStatus = "Cancelled";
+            cancelledAt = order.UpdatedAt;
+            cancellationRefundPercent = 100;
+        }
+        else
+        {
+            effectiveStatus = order.Status.ToString();
+        }
+
         return new BookingForGrpcDto(
             order.Id,
             order.OrderCode,
@@ -119,12 +157,14 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
             sub.SlotId ?? Guid.Empty,
             sub.SlotCode ?? string.Empty,
             sub.PlateNumber,
-            order.Status.ToString(),
+            effectiveStatus,
             order.Amount,
             order.IsHoldExpired(now),
             order.HoldExpiresAt,
             sub.StartDate,
-            order.NewEndDate);
+            order.NewEndDate,
+            cancelledAt,
+            cancellationRefundPercent);
     }
 }
 

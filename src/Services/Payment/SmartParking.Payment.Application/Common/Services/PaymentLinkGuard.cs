@@ -42,7 +42,7 @@ public static class PaymentLinkGuard
             return;
         }
 
-        if (paymentType != PaymentType.BookingDeposit)
+        if (paymentType is not (PaymentType.BookingDeposit or PaymentType.MonthlySubscription))
         {
             return;
         }
@@ -80,8 +80,11 @@ public static class PaymentLinkGuard
             throw new BadRequestException(PaymentMessages.BookingAmountMismatch, ErrorCodes.CODE_PAYMENT_AMOUNT_INVALID);
         }
 
-        var paid = await paymentRepository.GetCompletedByOrderReferenceIdAsync(orderReferenceId!, PaymentType.BookingDeposit, cancellationToken);
-        if (paid is { Count: > 0 })
+        var paidBookingDeposit = await paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            orderReferenceId!, PaymentType.BookingDeposit, cancellationToken);
+        var paidSubscriptionDeposit = await paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            orderReferenceId!, PaymentType.MonthlySubscription, cancellationToken);
+        if ((paidBookingDeposit is { Count: > 0 }) || (paidSubscriptionDeposit is { Count: > 0 }))
         {
             throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
         }

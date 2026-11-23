@@ -73,7 +73,7 @@ public class PaymentCompletionService : IPaymentCompletionService
 
         _paymentRepository.Update(transaction);
 
-        var refunded = transaction.PaymentType == PaymentType.BookingDeposit
+        var refunded = transaction.PaymentType is PaymentType.BookingDeposit or PaymentType.MonthlySubscription
             && await RefundIfBookingNotPayableAsync(transaction, cancellationToken);
 
         if (_loyaltyAwardService != null && !refunded)
@@ -127,9 +127,10 @@ public class PaymentCompletionService : IPaymentCompletionService
             return false;
         }
 
+        var subject = transaction.PaymentType == PaymentType.MonthlySubscription ? "đơn vé tháng" : "lượt đặt";
         var reason = BookingDepositRefunds.HoldsDeposit(booking.Status)
-            ? $"lượt đặt {booking.Code} đã được thanh toán trước đó"
-            : $"lượt đặt {booking.Code} đã {(booking.Status.Equals("Expired", StringComparison.OrdinalIgnoreCase) ? "hết hạn" : "bị huỷ")} khi tiền về";
+            ? $"{subject} {booking.Code} đã được thanh toán trước đó"
+            : $"{subject} {booking.Code} đã {(booking.Status.Equals("Expired", StringComparison.OrdinalIgnoreCase) ? "hết hạn" : "bị huỷ")} khi tiền về";
         await BookingDepositRefunds.RefundAsync(_paymentRepository, _walletRepository, transaction, 100, reason, _logger, cancellationToken);
         return true;
     }

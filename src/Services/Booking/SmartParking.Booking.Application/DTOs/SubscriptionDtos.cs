@@ -119,7 +119,10 @@ public sealed record SubscriptionDto(
     DateTime? ActivatedAt = null,
     DateTime? CancelledAt = null,
     Guid? PendingOrderId = null,
-    IReadOnlyList<SubscriptionOrderDto>? Orders = null)
+    IReadOnlyList<SubscriptionOrderDto>? Orders = null,
+    int? CancellationRefundPercent = null,
+    long? RefundAmount = null,
+    string? RefundChannel = null)
 {
     /// <summary>
     /// Maps a <see cref="MonthlySubscription"/> entity to <see cref="SubscriptionDto"/>.
@@ -167,6 +170,7 @@ public sealed record SubscriptionDto(
             entity.ActivatedAt,
             entity.CancelledAt,
             pendingOrder?.Id,
-            orderDtos);
+            orderDtos,
+            entity.CancellationRefundPercent);
     }
 }

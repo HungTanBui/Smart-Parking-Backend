@@ -12,11 +12,12 @@ namespace SmartParking.Payment.Application.Common.Services;
 /// </summary>
 public static class BookingDepositRefunds
 {
-    /// <summary>Booking statuses in which a reservation still owns one deposit.</summary>
+    /// <summary>Booking statuses in which a reservation or paid subscription order still owns one deposit.</summary>
     public static bool HoldsDeposit(string? bookingStatus) =>
         bookingStatus is not null &&
         (bookingStatus.Equals("Confirmed", StringComparison.OrdinalIgnoreCase)
-         || bookingStatus.Equals("Completed", StringComparison.OrdinalIgnoreCase));
+         || bookingStatus.Equals("Completed", StringComparison.OrdinalIgnoreCase)
+         || bookingStatus.Equals("Paid", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Booking statuses in which the reservation will never be honoured.</summary>
     public static bool IsClosedWithoutService(string? bookingStatus) =>
@@ -102,7 +103,10 @@ public static class BookingDepositRefunds
         }
 
         var balanceBefore = wallet.Balance;
-        var description = $"Hoàn tiền đặt chỗ: {reason}";
+        var description = payment.PaymentType == PaymentType.MonthlySubscription
+            || reason.Contains("vé tháng", StringComparison.OrdinalIgnoreCase)
+            ? $"Hoàn tiền vé tháng: {reason}"
+            : $"Hoàn tiền đặt chỗ: {reason}";
         wallet.Refund(amount);
         if (!isNewWallet)
         {
