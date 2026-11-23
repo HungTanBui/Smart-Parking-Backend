@@ -1,4 +1,11 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Interfaces;
+using SmartParking.Parking.Domain.Enums;
+using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Tests.Infrastructure;
 using SmartParking.Parking.Tests.ParkingStructure;
 
@@ -13,13 +20,22 @@ public record FloorOccupancyData(Guid FloorId, int FloorNumber, string Name, str
 
 public record SlotTypeUsageData(string SlotType, int Total, int InUse);
 
+public record RevenueByMethodData(string Method, long Amount, int Count);
+
+public record DashboardPaymentItemData(Guid Id, string TransactionReference, long Amount, long RefundedAmount,
+    string PaymentMethod, string PaymentType, string OrderReferenceId, DateTime PaidAtUtc, string OrderInfo,
+    string VehiclePlate = "", string VehicleType = "", string TransactionType = "");
+
+public record DashboardRevenueData(long TotalRevenue, long MonthlyRevenue, long DailyRevenue, long RangeRevenue,
+    long TotalRefunded, int TotalTransactions, List<RevenueByMethodData> ByMethod, List<DashboardPaymentItemData> RecentPayments);
+
 public record DashboardPricingData(int Version, int FirstBlockMinutes, long FirstBlockPrice, long HourlyPrice, long OvernightFee,
     long MonthlyFee, decimal MaxDynamicMultiplier);
 
 public record DashboardData(Guid LotId, string LotName, string LotStatus, string FromDate, string ToDate, SlotStatsData Occupancy,
     int CheckIns, int CheckOuts, int? PeakHour, int PeakHourCheckIns, double? AverageParkingMinutes,
     List<HourlyTrafficData> Hourly, List<DailyTrafficData> Daily, List<FloorOccupancyData> Floors,
-    List<SlotTypeUsageData> SlotTypes, DashboardPricingData? Pricing, object? Revenue, string RevenueNote);
+    List<SlotTypeUsageData> SlotTypes, DashboardPricingData? Pricing, DashboardRevenueData? Revenue, string RevenueNote);
 
 /// <summary>
 /// TASK_MANAGER_ROLE: the admin creates lots and assigns them to managers; a manager (lot owner) only sees and runs
@@ -177,7 +193,10 @@ public class ManagerRoleApiTests : ParkingApiTestBase
         d.AverageParkingMinutes.Should().NotBeNull().And.BeLessThan(1);
 
         d.Floors.Select(f => (f.Name, f.Total, f.Occupied, f.Reserved)).Should().Equal(("Tầng trệt", 4, 2, 0), ("Tầng 1", 2, 0, 1));
-        d.SlotTypes.Should().Contain(new SlotTypeUsageData("Standard", 4, 2)).And.Contain(new SlotTypeUsageData("EV", 2, 1));
+        d.SlotTypes.Should().HaveCount(2)
+            .And.Contain(new SlotTypeUsageData("Standard", 4, 2))
+            .And.Contain(new SlotTypeUsageData("EV", 2, 1));
+        d.SlotTypes.Select(s => s.SlotType).Should().NotContain(new[] { "VIP", "Handicap", "SubscriptionOnly" });
         d.Pricing!.HourlyPrice.Should().Be(10_000);
         d.Revenue.Should().BeNull();
         d.RevenueNote.Should().NotBeNullOrWhiteSpace();
@@ -201,5 +220,89 @@ public class ManagerRoleApiTests : ParkingApiTestBase
         reversed.Errors.Should().ContainKey("from");
 
         (await GetAsync<DashboardData>(Dashboard(lot.Id, "?from=2026-01-01&to=2026-06-01"), manager)).Errors.Should().ContainKey("to");
+    }
+
+    [Fact]
+    public async Task Dashboard_ReconcilesExpiredHolds_LiveBookings_AndRevenue()
+    {
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        var ground = (await PostAsync<FloorData>($"{ManagerBase}/{lot.Id}/floors", new { floorNumber = 0, name = "Tầng trệt" }, manager)).Data!;
+        var zoneA = (await PostAsync<ZoneData>($"{ManagerBase}/{lot.Id}/floors/{ground.Id}/zones", new { zoneCode = "A", zoneName = "Khu A" }, manager)).Data!;
+        var zoneE = (await PostAsync<ZoneData>($"{ManagerBase}/{lot.Id}/floors/{ground.Id}/zones", new { zoneCode = "E", zoneName = "Khu E" }, manager)).Data!;
+        (await PostAsync<BulkData>($"{ManagerBase}/{lot.Id}/zones/{zoneA.Id}/slots/bulk", new { count = 2 }, manager)).Status.Should().Be(HttpStatusCode.Created);
+        (await PostAsync<BulkData>($"{ManagerBase}/{lot.Id}/zones/{zoneE.Id}/slots/bulk", new { count = 2, slotType = "EV" }, manager)).Status.Should().Be(HttpStatusCode.Created);
+
+        Guid slot1Id, slot2Id, slot3Id, slot4Id;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ParkingDbContext>();
+            var lotSlots = await db.ParkingSlots
+                .Where(x => x.ParkingLotId == lot.Id)
+                .OrderBy(x => x.SlotCode)
+                .ToListAsync();
+
+            var s1 = lotSlots.Single(s => s.SlotCode == "G-A01"); // Will have expired ReservedUntil hold -> must revert to Available
+            var s2 = lotSlots.Single(s => s.SlotCode == "G-A02"); // Will have live Confirmed booking in [Start, End] -> must become Occupied (Active)
+            var s3 = lotSlots.Single(s => s.SlotCode == "G-E01"); // Will have upcoming Confirmed booking -> must become Reserved (Booked)
+            var s4 = lotSlots.Single(s => s.SlotCode == "G-E02"); // Will have unexpired Pending hold -> must become Reserved (Booked)
+
+            s1.UpdateStatus(SlotStatus.Reserved, "51A-00001", Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-15));
+            await db.SaveChangesAsync();
+
+            slot1Id = s1.Id;
+            slot2Id = s2.Id;
+            slot3Id = s3.Id;
+            slot4Id = s4.Id;
+        }
+
+        try
+        {
+            var now = DateTime.UtcNow;
+            Factory.BookingSnapshots.SetBookings(
+                lot.Id,
+                new LiveSlotBookingSnapshot(slot2Id, "Confirmed", now.AddMinutes(-10), now.AddHours(1), now.AddMinutes(-20)),
+                new LiveSlotBookingSnapshot(slot3Id, "Confirmed", now.AddHours(2), now.AddHours(4), now.AddMinutes(-5)),
+                new LiveSlotBookingSnapshot(slot4Id, "Pending", now.AddMinutes(5), now.AddHours(2), now.AddMinutes(10)));
+
+            Factory.RevenueGateway.SetRevenue(
+                lot.Id,
+                new DashboardRevenueDto(
+                    TotalRevenue: 240_000,
+                    MonthlyRevenue: 140_000,
+                    DailyRevenue: 80_000,
+                    RangeRevenue: 140_000,
+                    TotalRefunded: 20_000,
+                    TotalTransactions: 3,
+                    ByMethod: [new RevenueByMethodDto("Wallet", 160_000, 2), new RevenueByMethodDto("Cash", 80_000, 1)],
+                    RecentPayments: [new DashboardPaymentItemDto(Guid.NewGuid(), "TXN-LIVE-1", 100_000, 0, "Wallet", "BookingDeposit", "RES-1", now, "Thanh toán giữ chỗ", "51A-842.19", "ev", "HourlyBooking")]));
+
+            var result = await GetAsync<DashboardData>(Dashboard(lot.Id), manager);
+            result.Status.Should().Be(HttpStatusCode.OK, result.Body);
+            var d = result.Data!;
+
+            // Slot 1 expired hold -> Available (1), Slot 2 live Confirmed -> Occupied (1), Slots 3 & 4 -> Reserved (2)
+            d.Occupancy.Should().Be(new SlotStatsData(4, 1, 2, 1, 0, 75.0));
+            d.Floors.Should().ContainSingle(f => f.Available == 1 && f.Occupied == 1 && f.Reserved == 2);
+            d.SlotTypes.Should().HaveCount(2)
+                .And.Contain(new SlotTypeUsageData("Standard", 2, 1))
+                .And.Contain(new SlotTypeUsageData("EV", 2, 2));
+
+            d.Revenue.Should().NotBeNull();
+            d.Revenue!.TotalRevenue.Should().Be(240_000);
+            d.Revenue.DailyRevenue.Should().Be(80_000);
+            d.Revenue.ByMethod.Should().HaveCount(2);
+            d.Revenue.RecentPayments.Should().ContainSingle(p =>
+                p.TransactionReference == "TXN-LIVE-1"
+                && p.VehiclePlate == "51A-842.19"
+                && p.VehicleType == "ev"
+                && p.TransactionType == "HourlyBooking");
+            d.RevenueNote.Should().Be(ParkingLotMessages.RevenueSynced);
+        }
+        finally
+        {
+            Factory.BookingSnapshots.Clear();
+            Factory.RevenueGateway.Clear();
+        }
     }
 }

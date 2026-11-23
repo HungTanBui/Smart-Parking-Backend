@@ -35,7 +35,7 @@ public class F2_PrepaidConsumedOnceTests
     private ConfirmCheckOutCommand CheckOut(ParkingSession s) =>
         new(SessionId: s.Id, EntryLicensePlate: Plate, ExitLicensePlate: Plate, AssignedSlot: "A01", Confidence: 95,
             TotalFeeVnd: null, FullImageBytes: null, FullImageContentType: null, CroppedPlateDataUrl: null,
-            ParkingLotId: _lotId, CallerRole: "Staff", FeeOverrideReason: null);
+            ParkingLotId: _lotId, CallerRole: "Staff", FeeOverrideReason: null, ExitTicketCode: s.SessionCode);
 
     private (ConfirmCheckOutCommandHandler Handler, List<Mock> AutoMocks) CreateHandler() =>
         BugReproFactory.Create<ConfirmCheckOutCommandHandler>(

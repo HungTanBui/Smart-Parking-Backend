@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.ValueObjects;
 
@@ -38,6 +39,12 @@ public class GetReservationQuoteQueryValidator : AbstractValidator<GetReservatio
         RuleFor(x => x.ParkingLotId).NotEmpty().WithMessage("ID bãi đỗ xe không được để trống.");
         RuleFor(x => x.EndTime).GreaterThan(x => x.StartTime).WithMessage("Thời gian kết thúc phải lớn hơn thời gian bắt đầu.")
             .When(x => !x.IsMonthly);
+        // Same cap as booking: an unbounded range overflows the minute count and loops the overnight counter (QA-02 / SEC-03).
+        RuleFor(x => x)
+            .Must(x => x.EndTime - x.StartTime <= TimeSpan.FromHours(CreatePendingReservationCommandValidator.MaxHourlyDurationHours))
+            .When(x => !x.IsMonthly && x.EndTime > x.StartTime)
+            .WithName(nameof(GetReservationQuoteQuery.EndTime))
+            .WithMessage($"Mỗi lượt đặt theo giờ tối đa {CreatePendingReservationCommandValidator.MaxHourlyDurationHours / 24} ngày; đặt dài hơn hãy chọn gói tháng.");
     }
 }
 

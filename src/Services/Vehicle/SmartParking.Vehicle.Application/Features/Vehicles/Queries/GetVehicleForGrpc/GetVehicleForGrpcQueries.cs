@@ -1,5 +1,6 @@
 using MediatR;
 using SmartParking.Vehicle.Application.Helpers;
+using SmartParking.Vehicle.Domain.Constants;
 using SmartParking.Vehicle.Domain.Interfaces;
 
 namespace SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetVehicleForGrpc;
@@ -11,8 +12,14 @@ public sealed record VehicleGrpcDto(
     string Brand,
     string Model,
     string VehicleType,
-    bool IsActive)
+    bool IsActive,
+    string EngineType = EngineTypes.GasOil)
 {
+    /// <summary>
+    /// Creates a <see cref="VehicleGrpcDto"/> from a domain <see cref="Domain.Entities.Vehicle"/> entity.
+    /// </summary>
+    /// <param name="v">The vehicle entity.</param>
+    /// <returns>The mapped gRPC vehicle DTO with normalized engine type.</returns>
     public static VehicleGrpcDto FromEntity(Domain.Entities.Vehicle v) => new(
         v.VehicleCode,
         v.UserId,
@@ -20,7 +27,8 @@ public sealed record VehicleGrpcDto(
         v.VehicleBrand ?? string.Empty,
         v.VehicleModel ?? string.Empty,
         v.VehicleType.ToString(),
-        v.IsActive);
+        v.IsActive,
+        EngineTypes.Normalize(v.EngineType));
 }
 
 public sealed record GetVehicleForGrpcByIdQuery(string VehicleId) : IRequest<VehicleGrpcDto?>;

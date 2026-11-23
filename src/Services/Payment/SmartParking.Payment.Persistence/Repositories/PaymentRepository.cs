@@ -212,4 +212,93 @@ public class PaymentRepository : IPaymentRepository
             .OrderByDescending(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
     }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<PaymentTransaction>> GetCompletedRevenuePaymentsForLotAsync(
+        Guid lotId,
+        IReadOnlyCollection<string> orderReferenceIds,
+        CancellationToken cancellationToken = default)
+    {
+        var byId = new Dictionary<Guid, PaymentTransaction>();
+
+        var directLotPayments = await _context.PaymentTransactions
+            .AsNoTracking()
+            .Where(x => x.Status == PaymentStatus.Completed
+                && x.PaymentType != PaymentType.WalletTopup
+                && x.PaymentType != PaymentType.CashRefund
+                && x.LotId == lotId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var tx in directLotPayments)
+        {
+            byId[tx.Id] = tx;
+        }
+
+        var distinctRefs = orderReferenceIds
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var chunk in distinctRefs.Chunk(500))
+        {
+            var matched = await _context.PaymentTransactions
+                .AsNoTracking()
+                .Where(x => x.Status == PaymentStatus.Completed
+                    && x.PaymentType != PaymentType.WalletTopup
+                    && x.PaymentType != PaymentType.CashRefund
+                    && x.OrderReferenceId != null
+                    && chunk.Contains(x.OrderReferenceId))
+                .ToListAsync(cancellationToken);
+
+            foreach (var tx in matched)
+            {
+                byId[tx.Id] = tx;
+            }
+        }
+
+        return byId.Values
+            .OrderByDescending(x => x.PayDate ?? x.CreatedAt)
+            .ToList();
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyDictionary<string, long>> GetRefundedAmountsByTransactionReferencesAsync(
+        IReadOnlyCollection<string> transactionReferences,
+        CancellationToken cancellationToken = default)
+    {
+        var prefixed = transactionReferences
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(r => PaymentTransaction.CashRefundReferencePrefix + r)
+            .ToList();
+
+        if (prefixed.Count == 0)
+        {
+            return new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var result = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var chunk in prefixed.Chunk(500))
+        {
+            var rows = await _context.PaymentTransactions
+                .AsNoTracking()
+                .Where(x => x.PaymentType == PaymentType.CashRefund
+                    && x.Status == PaymentStatus.Completed
+                    && chunk.Contains(x.TransactionReference))
+                .Select(x => new { x.TransactionReference, x.Amount })
+                .ToListAsync(cancellationToken);
+
+            foreach (var row in rows)
+            {
+                if (!row.TransactionReference.StartsWith(PaymentTransaction.CashRefundReferencePrefix, StringComparison.Ordinal))
+                    continue;
+
+                var originalRef = row.TransactionReference[PaymentTransaction.CashRefundReferencePrefix.Length..];
+                var rounded = (long)Math.Round(row.Amount, 0, MidpointRounding.AwayFromZero);
+                result[originalRef] = result.GetValueOrDefault(originalRef) + rounded;
+            }
+        }
+
+        return result;
+    }
 }

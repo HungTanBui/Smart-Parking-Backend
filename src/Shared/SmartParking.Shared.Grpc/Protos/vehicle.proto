@@ -29,6 +29,7 @@ message GetVehicleByIdResponse {
   string model = 5;
   string vehicle_type = 6;
   bool is_active = 7;
+  string engine_type = 8;
 }
 
 message ValidateVehicleOwnershipRequest {

@@ -20,7 +20,7 @@ public static class VneidMockVehicles
         new("Car", "gas/oil", "Honda", "City"),
         new("Car", "gas/oil", "Hyundai", "Accent"),
         new("Car", "gas/oil", "Mazda", "CX-5"),
-        new("Car", "diesel", "Ford", "Ranger"),
+        new("Car", "gas/oil", "Ford", "Ranger"),
         new("Car", "gas/oil", "Mitsubishi", "Xpander"),
         new("Car", "ev", "VinFast", "VF 8"),
         new("Car", "ev", "VinFast", "VF 5"),

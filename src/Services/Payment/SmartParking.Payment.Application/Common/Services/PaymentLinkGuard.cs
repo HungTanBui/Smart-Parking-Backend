@@ -24,8 +24,8 @@ public static class PaymentLinkGuard
     /// <param name="userId">Authenticated payer user ID.</param>
     /// <param name="amount">Requested payment amount in VND.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A task that completes when all payability checks pass.</returns>
-    public static async Task EnsurePayableAsync(
+    /// <returns>The associated parking lot ID when applicable; otherwise <c>null</c>.</returns>
+    public static async Task<Guid?> EnsurePayableAsync(
         IWalletRepository walletRepository,
         IBookingServiceGateway bookingGateway,
         IPaymentRepository paymentRepository,
@@ -48,12 +48,12 @@ public static class PaymentLinkGuard
                 throw new BadRequestException(PaymentMessages.TopupReferenceInvalid, ErrorCodes.CODE_TOPUP_REFERENCE_INVALID);
             }
 
-            return;
+            return null;
         }
 
         if (paymentType is not (PaymentType.BookingDeposit or PaymentType.MonthlySubscription))
         {
-            return;
+            return null;
         }
 
         if (!Guid.TryParse(orderReferenceId, out var bookingId))
@@ -97,5 +97,7 @@ public static class PaymentLinkGuard
         {
             throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
         }
+
+        return booking.ParkingLotId != Guid.Empty ? booking.ParkingLotId : null;
     }
 }

@@ -19,4 +19,14 @@ public interface IParkingLotGateway
     /// <param name="parkingLotId">Lot id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<bool> IsStaffOnDutyAsync(Guid staffUserId, Guid parkingLotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Notifies Parking Service best-effort that a lot's revenue or payments changed so live dashboards refresh.
+    /// </summary>
+    /// <param name="parkingLotId">Affected parking lot identifier.</param>
+    /// <param name="reason">Short category describing the mutation.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous notification.</returns>
+    Task NotifyLotRevenueChangedAsync(Guid parkingLotId, string reason, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 }

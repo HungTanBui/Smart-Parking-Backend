@@ -60,7 +60,8 @@ public sealed class ReservationRefundService(
     IWalletRepository wallets,
     IBookingServiceGateway bookings,
     IUnitOfWork unitOfWork,
-    ILogger<ReservationRefundService> logger) : IReservationRefundService
+    ILogger<ReservationRefundService> logger,
+    IParkingLotGateway? parkingLotGateway = null) : IReservationRefundService
 {
     /// <summary>
     /// Settles all refundable deposits for the specified reservation and returns the total refunded amount.
@@ -137,6 +138,7 @@ public sealed class ReservationRefundService(
             if (cancelledTotal > 0)
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
+                await NotifyRevenueChangedSafelyAsync(booking.ParkingLotId, reservationId, cancellationToken);
             }
 
             return new ReservationRefundResult(cancelledTotal, walletRefunded, cashRefundQueued);
@@ -165,6 +167,7 @@ public sealed class ReservationRefundService(
             if (total > 0)
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
+                await NotifyRevenueChangedSafelyAsync(booking.ParkingLotId, reservationId, cancellationToken);
             }
 
             return new ReservationRefundResult(total, walletRefunded, cashRefundQueued);
@@ -173,6 +176,30 @@ public sealed class ReservationRefundService(
         {
             logger.LogInformation("Reservation {ReservationId} is {Status}; deposits settled when it expires or is confirmed", reservationId, booking.Status);
             return new ReservationRefundResult(0m, 0m, 0m);
+        }
+    }
+
+    /// <summary>
+    /// Best-effort notifies Parking Service that a reservation refund changed lot revenue metrics.
+    /// </summary>
+    /// <param name="parkingLotId">Target parking lot identifier.</param>
+    /// <param name="reservationId">Settled reservation identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous notification attempt.</returns>
+    private async Task NotifyRevenueChangedSafelyAsync(Guid parkingLotId, Guid reservationId, CancellationToken cancellationToken)
+    {
+        if (parkingLotGateway == null || parkingLotId == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            await parkingLotGateway.NotifyLotRevenueChangedAsync(parkingLotId, "refund", cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Best-effort lot revenue notification failed after refunding reservation {ReservationId}.", reservationId);
         }
     }
 

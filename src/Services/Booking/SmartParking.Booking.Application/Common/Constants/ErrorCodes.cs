@@ -43,6 +43,7 @@ public static class ErrorCodes
     public const string CODE_SUBSCRIPTION_CANNOT_BE_CANCELLED = "SUBSCRIPTION_CANNOT_BE_CANCELLED";
     public const string CODE_RANDOM_QUOTA_EXCEEDED = "RANDOM_QUOTA_EXCEEDED";
     public const string CODE_FIXED_SLOT_REQUIRED = "FIXED_SLOT_REQUIRED";
+    public const string CODE_VEHICLE_SLOT_TYPE_MISMATCH = "VEHICLE_SLOT_TYPE_MISMATCH";
 
     // ==========================================
     // 2. USER-FACING MESSAGES
@@ -89,4 +90,5 @@ public static class ErrorCodes
     public const string MSG_SUBSCRIPTION_IN_CHECKIN_WINDOW = "Vé tháng sắp đến thời gian hiệu lực (còn dưới 15 phút) nên không thể huỷ.";
     public const string MSG_RANDOM_QUOTA_EXCEEDED = "Bãi đỗ đã hết hạn mức vé tháng ngẫu nhiên trong khoảng thời gian này.";
     public const string MSG_FIXED_SLOT_REQUIRED = "Gói vé tháng chỗ cố định bắt buộc phải chọn ô đỗ (SlotId).";
+    public const string MSG_EV_SLOT_REQUIRES_EV_OR_HYBRID = "Ô đỗ sạc điện (EV) chỉ dành cho xe điện (EV) hoặc xe Hybrid. Vui lòng chọn xe phù hợp hoặc đổi sang ô tiêu chuẩn.";
 }

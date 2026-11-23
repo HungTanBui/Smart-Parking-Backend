@@ -93,5 +93,20 @@ public sealed class SignalRLotStatusChangedNotifier(
             await hubContext.Clients.All.StaffAssignmentChanged(dto);
         }
     }
+
+    /// <summary>
+    /// Broadcasts a lightweight dashboard-refresh signal to subscribers listening on a specific parking lot.
+    /// </summary>
+    /// <param name="lotId">Parking lot identifier.</param>
+    /// <param name="reason">Short change category (e.g., "revenue", "floor", "slot").</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous SignalR broadcast.</returns>
+    public async Task NotifyDashboardUpdatedAsync(
+        Guid lotId,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        await hubContext.Clients.Group($"lot_{lotId}").DashboardUpdated(lotId, reason);
+    }
 }
 

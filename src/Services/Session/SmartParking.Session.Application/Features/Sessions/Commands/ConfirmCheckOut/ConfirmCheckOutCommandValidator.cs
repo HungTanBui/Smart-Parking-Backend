@@ -9,7 +9,7 @@ namespace SmartParking.Session.Application.Features.Sessions.Commands.ConfirmChe
 public class ConfirmCheckOutCommandValidator : AbstractValidator<ConfirmCheckOutCommand>
 {
     /// <summary>
-    /// Declares the rules: exit plate required, fee override not negative, override reason at most 200 characters.
+    /// Declares the rules: exit plate required, fee override not negative, override reason at most 200 characters, exit code at most 32 and lost-ticket reason at most 200.
     /// </summary>
     public ConfirmCheckOutCommandValidator()
     {
@@ -24,5 +24,13 @@ public class ConfirmCheckOutCommandValidator : AbstractValidator<ConfirmCheckOut
         RuleFor(x => x.FeeOverrideReason)
             .MaximumLength(200).WithMessage(SessionMessages.FeeOverrideReasonTooLong)
             .When(x => x.FeeOverrideReason != null);
+
+        RuleFor(x => x.ExitTicketCode)
+            .MaximumLength(ExitTicketCheck.MaxCodeLength).WithMessage(SessionMessages.ExitCodeTooLong)
+            .When(x => x.ExitTicketCode != null);
+
+        RuleFor(x => x.LostTicketReason)
+            .MaximumLength(ExitTicketCheck.MaxLostTicketReasonLength).WithMessage(SessionMessages.LostTicketReasonTooLong)
+            .When(x => x.LostTicketReason != null);
     }
 }

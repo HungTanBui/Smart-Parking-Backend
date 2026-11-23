@@ -32,6 +32,7 @@ public static class ParkingLotMessages
     public const string DashboardRangeInvalid = "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.";
     public const string DashboardRangeTooLong = "Khoảng thống kê tối đa 92 ngày.";
     public const string RevenuePending = "Doanh thu và kênh thanh toán sẽ có khi module thanh toán hoàn thành.";
+    public const string RevenueSynced = "Doanh thu được tổng hợp trực tiếp từ Payment Service (đã trừ hoàn tiền).";
 
     // Field validation
     public const string CodeInvalid = "Mã bãi đỗ chỉ gồm chữ thường không dấu, số và dấu gạch nối, dài 3–50 ký tự (ví dụ: bai-xe-nguyen-hue).";

@@ -100,6 +100,12 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .CountAsync(x => x.ParkingLotId == lotId && x.Status == status, cancellationToken);
     }
 
+    /// <summary>
+    /// Computes aggregated slot status counts grouped by parking lot ID, adjusting for floor maintenance and expired holds.
+    /// </summary>
+    /// <param name="lotIds">Collection of parking lot IDs to summarize.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Dictionary mapping each parking lot ID to its <see cref="LotSlotCounts"/>.</returns>
     public async Task<IReadOnlyDictionary<Guid, LotSlotCounts>> GetStatusCountsByLotsAsync(
         IReadOnlyCollection<Guid> lotIds, CancellationToken cancellationToken = default)
     {
@@ -108,18 +114,26 @@ public class ParkingSlotRepository : IParkingSlotRepository
             return new Dictionary<Guid, LotSlotCounts>();
         }
 
+        var nowUtc = DateTime.UtcNow;
         var grouped = await _context.ParkingSlots
             .AsNoTracking()
             .Where(x => lotIds.Contains(x.ParkingLotId))
-            .GroupBy(x => new { x.ParkingLotId, x.Status, FloorStatus = x.Floor.Status })
-            .Select(g => new { g.Key.ParkingLotId, g.Key.Status, g.Key.FloorStatus, Count = g.Count() })
+            .GroupBy(x => new
+            {
+                x.ParkingLotId,
+                x.Status,
+                FloorStatus = x.Floor.Status,
+                IsExpiredHold = x.Status == SlotStatus.Reserved && x.ReservedUntil != null && x.ReservedUntil <= nowUtc
+            })
+            .Select(g => new { g.Key.ParkingLotId, g.Key.Status, g.Key.FloorStatus, g.Key.IsExpiredHold, Count = g.Count() })
             .ToListAsync(cancellationToken);
 
-        // Free slots of a floor under maintenance count as Maintenance (same status as the maps show)
+        // Free slots of a floor under maintenance count as Maintenance (same status as the maps show);
+        // expired holds revert to Available so lot cards stay accurate.
         var rows = grouped.Select(r => new
         {
             r.ParkingLotId,
-            Status = ParkingSlot.EffectiveStatus(r.Status, r.FloorStatus),
+            Status = ParkingSlot.EffectiveStatus(r.Status, r.FloorStatus, r.IsExpiredHold ? nowUtc : null, nowUtc),
             r.Count
         });
 
@@ -156,6 +170,14 @@ public class ParkingSlotRepository : IParkingSlotRepository
         return await query.OrderBy(x => x.SlotCode).ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Returns ordered slot status transition history records for a parking lot within a UTC time window.
+    /// </summary>
+    /// <param name="lotId">Target parking lot ID.</param>
+    /// <param name="fromUtc">Inclusive lower UTC timestamp bound.</param>
+    /// <param name="toUtc">Exclusive upper UTC timestamp bound.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Chronologically ordered list of <see cref="SlotStatusHistory"/> entries.</returns>
     public async Task<IReadOnlyList<SlotStatusHistory>> GetStatusHistoryOfLotAsync(
         Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
     {

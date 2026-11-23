@@ -204,6 +204,42 @@ public class SessionPersistenceTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Finds a walk-in car by its ticket number at the exit: the whole code, or its last six characters when only one
+    /// active ticket of the lot ends with them; finished sessions and other lots are ignored.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Fact]
+    public async Task TicketNumber_FindsTheActiveSession_ByWholeCodeOrUniqueShortForm()
+    {
+        var lotId = Guid.NewGuid();
+        var day1 = new DateTime(2026, 11, 21, 2, 0, 0, DateTimeKind.Utc);
+        var day2 = day1.AddDays(1);
+        ParkingSession Make(string id, DateTime entry, string slot, string plate, Guid? lot = null) =>
+            ParkingSession.CreateCheckIn(Guid.Parse(id), lot ?? lotId, Guid.NewGuid(), slot, plate,
+                "/entry.jpg", null, 99, true, SessionPricingSnapshot.Default, entryTimeUtc: entry);
+        var unique = Make("a1b2c3d4-0000-0000-0000-000000000001", day1, "T01", "51A11111");
+        var twinA = Make("dddddd00-0000-0000-0000-000000000002", day1, "T02", "51A22222");
+        var twinB = Make("dddddd11-0000-0000-0000-000000000003", day2, "T03", "51A33333");
+        var finished = Make("eeeeee00-0000-0000-0000-000000000004", day1, "T04", "51A44444");
+        var otherLot = Make("ffffff00-0000-0000-0000-000000000005", day1, "T05", "51A55555", Guid.NewGuid());
+        finished.CompleteCheckOut("51A44444", null, null, 99, exitTimeUtc: day2);
+        await using var context = new SessionDbContext(_options);
+        context.ParkingSessions.AddRange(unique, twinA, twinB, finished, otherLot);
+        await context.SaveChangesAsync();
+        var repo = new ParkingSessionRepository(context);
+
+        Assert.Equal(unique.Id, (await repo.GetActiveByTicketNumberAsync("SES-20261121-A1B2C3", lotId))?.Id);
+        Assert.Equal(unique.Id, (await repo.GetActiveByTicketNumberAsync(" a1b2c3 ", lotId))?.Id);
+        Assert.Equal(twinB.Id, (await repo.GetActiveByTicketNumberAsync(twinB.SessionCode.ToLowerInvariant(), lotId))?.Id);
+        Assert.Null(await repo.GetActiveByTicketNumberAsync("DDDDDD", lotId)); // two active tickets end with it
+        Assert.Null(await repo.GetActiveByTicketNumberAsync("EEEEEE", lotId)); // already left
+        Assert.Null(await repo.GetActiveByTicketNumberAsync("FFFFFF", lotId)); // another lot
+        Assert.Equal(otherLot.Id, (await repo.GetActiveByTicketNumberAsync("FFFFFF"))?.Id); // admin: any lot
+        Assert.Null(await repo.GetActiveByTicketNumberAsync("A1B2", lotId));
+        Assert.Null(await repo.GetActiveByTicketNumberAsync("51A11111", lotId)); // a plate is not a ticket number
+    }
+
     /// <summary>Moves a newly checked-out older session ahead of newer entries before taking the requested page.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Fact]

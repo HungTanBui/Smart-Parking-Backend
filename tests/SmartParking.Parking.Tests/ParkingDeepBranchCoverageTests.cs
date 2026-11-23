@@ -67,7 +67,7 @@ public class ParkingDeepBranchCoverageTests
         slot.IsActive.Should().BeFalse();
 
         // UpdateLayout with nulls vs non-nulls
-        slot.UpdateLayout(SlotType.VIP, true, null, null, null, null, null, null, null, null, null);
+        slot.UpdateLayout(SlotType.EV, true, null, null, null, null, null, null, null, null, null);
         slot.UpdateLayout(SlotType.EV, false, 1f, 2f, 3f, 90f, 1, 2, "horizontal", 3.0f, 6.0f);
         slot.UpdateLayout(SlotType.Standard, false, 1f, 2f, 3f, 90f, 1, 2, "", -1f, -1f);
 
@@ -357,8 +357,10 @@ public class ParkingDeepBranchCoverageTests
         StructureRules.TryParseSlotType(null, out _).Should().BeFalse();
         StructureRules.TryParseSlotType("123", out _).Should().BeFalse();
         StructureRules.TryParseSlotType("invalid", out _).Should().BeFalse();
-        StructureRules.TryParseSlotType("VIP", out var st).Should().BeTrue();
-        st.Should().Be(SlotType.VIP);
+        StructureRules.TryParseSlotType("VIP", out _).Should().BeFalse();
+        StructureRules.TryParseSlotType("Handicap", out _).Should().BeFalse();
+        StructureRules.TryParseSlotType("EV", out var st).Should().BeTrue();
+        st.Should().Be(SlotType.EV);
 
         StructureRules.TryParseFloorStatus(null, out _).Should().BeFalse();
         StructureRules.TryParseFloorStatus("123", out _).Should().BeFalse();
