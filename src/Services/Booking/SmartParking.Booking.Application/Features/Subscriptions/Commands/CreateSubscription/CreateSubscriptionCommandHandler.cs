@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
+using SmartParking.Booking.Application.Common;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Options;
@@ -23,6 +24,7 @@ public class CreateSubscriptionCommandHandler : IRequestHandler<CreateSubscripti
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<CreateSubscriptionCommandHandler> _logger;
     private readonly BookingOptions _options;
+    private readonly IVehicleOwnershipClient? _vehicleClient;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CreateSubscriptionCommandHandler"/>.
@@ -33,13 +35,15 @@ public class CreateSubscriptionCommandHandler : IRequestHandler<CreateSubscripti
     /// <param name="unitOfWork">Unit of work.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="options">Booking feature options.</param>
+    /// <param name="vehicleClient">Optional vehicle client used to enforce EV/Hybrid compatibility for fixed EV bays.</param>
     public CreateSubscriptionCommandHandler(
         IMonthlySubscriptionRepository subscriptionRepository,
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
         IUnitOfWork unitOfWork,
         ILogger<CreateSubscriptionCommandHandler> logger,
-        BookingOptions? options = null)
+        BookingOptions? options = null,
+        IVehicleOwnershipClient? vehicleClient = null)
     {
         _subscriptionRepository = subscriptionRepository;
         _reservationRepository = reservationRepository;
@@ -47,6 +51,7 @@ public class CreateSubscriptionCommandHandler : IRequestHandler<CreateSubscripti
         _unitOfWork = unitOfWork;
         _logger = logger;
         _options = options ?? new BookingOptions();
+        _vehicleClient = vehicleClient;
     }
 
     /// <summary>
@@ -116,6 +121,17 @@ public class CreateSubscriptionCommandHandler : IRequestHandler<CreateSubscripti
                 throw new BusinessRuleException(
                     string.IsNullOrWhiteSpace(slotInfo.Reason) ? ErrorCodes.MSG_SLOT_NOT_AVAILABLE : slotInfo.Reason,
                     ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
+            }
+
+            if (_vehicleClient != null && SlotCompatibility.IsEvSlot(slotInfo.VehicleType))
+            {
+                var engineType = await _vehicleClient.GetEngineTypeByPlateAsync(request.PlateNumber, cancellationToken);
+                if (!SlotCompatibility.IsCompatible(slotInfo.VehicleType, engineType))
+                {
+                    throw new BusinessRuleException(
+                        ErrorCodes.MSG_EV_SLOT_REQUIRES_EV_OR_HYBRID,
+                        ErrorCodes.CODE_VEHICLE_SLOT_TYPE_MISMATCH);
+                }
             }
 
             if (await _reservationRepository.HasOverlappingReservationAsync(slotInfo.SlotId, startUtc, endUtc, cancellationToken) ||

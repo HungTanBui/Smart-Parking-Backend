@@ -213,7 +213,7 @@ public class VehicleGrpcAndApplicationTests
         var contextMock = new Mock<ServerCallContext>();
 
         var ownerId = Guid.NewGuid();
-        var dto = new VehicleGrpcDto("veh-51h-12345", ownerId, "51H-123.45", "Honda", "Civic", "Car", true);
+        var dto = new VehicleGrpcDto("veh-51h-12345", ownerId, "51H-123.45", "Honda", "Civic", "Car", true, EngineTypes.Hybrid);
 
         // 1. GetVehicleById
         mockSender.Setup(s => s.Send(It.Is<GetVehicleForGrpcByIdQuery>(q => q.VehicleId == "veh-51h-12345"), It.IsAny<CancellationToken>()))
@@ -223,6 +223,7 @@ public class VehicleGrpcAndApplicationTests
 
         var respId = await service.GetVehicleById(new GetVehicleByIdRequest { VehicleId = "veh-51h-12345" }, contextMock.Object);
         respId.VehicleId.Should().Be("veh-51h-12345");
+        respId.EngineType.Should().Be(EngineTypes.Hybrid);
 
         await Assert.ThrowsAsync<RpcException>(() =>
             service.GetVehicleById(new GetVehicleByIdRequest { VehicleId = "missing" }, contextMock.Object));
@@ -235,6 +236,7 @@ public class VehicleGrpcAndApplicationTests
 
         var respPlate = await service.GetVehicleByPlate(new GetVehicleByPlateRequest { LicensePlate = "51H-123.45" }, contextMock.Object);
         respPlate.LicensePlate.Should().Be("51H-123.45");
+        respPlate.EngineType.Should().Be(EngineTypes.Hybrid);
 
         await Assert.ThrowsAsync<RpcException>(() =>
             service.GetVehicleByPlate(new GetVehicleByPlateRequest { LicensePlate = "missing" }, contextMock.Object));

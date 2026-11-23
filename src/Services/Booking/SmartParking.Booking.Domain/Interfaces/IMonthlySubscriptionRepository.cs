@@ -4,6 +4,19 @@ using SmartParking.Booking.Domain.Enums;
 namespace SmartParking.Booking.Domain.Interfaces;
 
 /// <summary>
+/// Minimal subscription or subscription-order metadata returned for payment revenue attribution.
+/// </summary>
+/// <param name="ReferenceId">Subscription ID or SubscriptionOrder ID.</param>
+/// <param name="PlateNumber">Registered vehicle license plate.</param>
+/// <param name="VehicleType">Vehicle category or engine type code.</param>
+/// <param name="OrderType">Order type (<c>Registration</c> or <c>Renewal</c>) when referencing a <see cref="SubscriptionOrder"/>.</param>
+public sealed record LotSubscriptionReferenceMetadata(
+    Guid ReferenceId,
+    string PlateNumber,
+    string VehicleType,
+    SubscriptionOrderType? OrderType);
+
+/// <summary>
 /// Repository contract for managing <see cref="MonthlySubscription"/> and <see cref="SubscriptionOrder"/> aggregates.
 /// </summary>
 public interface IMonthlySubscriptionRepository
@@ -184,4 +197,18 @@ public interface IMonthlySubscriptionRepository
     /// </summary>
     /// <param name="order">Order entity.</param>
     void UpdateOrder(SubscriptionOrder order);
+
+    /// <summary>Gets distinct subscription and subscription-order IDs belonging to a parking lot for payment attribution.</summary>
+    /// <param name="parkingLotId">Target parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Distinct subscription and order IDs.</returns>
+    Task<IReadOnlyList<Guid>> GetLotOrderReferenceIdsAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets subscription and order reference metadata (plate, vehicle type, order type) for a lot.</summary>
+    /// <param name="parkingLotId">Target parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Distinct <see cref="LotSubscriptionReferenceMetadata"/> items for the lot.</returns>
+    Task<IReadOnlyList<LotSubscriptionReferenceMetadata>> GetLotOrderReferenceMetadataAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default);
 }

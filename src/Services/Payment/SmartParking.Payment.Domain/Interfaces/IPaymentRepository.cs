@@ -113,4 +113,26 @@ public interface IPaymentRepository
         Guid userId,
         IReadOnlyCollection<string> references,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets completed revenue transactions matching a parking lot ID or any of its order references.
+    /// </summary>
+    /// <param name="lotId">Target parking lot ID.</param>
+    /// <param name="orderReferenceIds">Known reservation, subscription, order, or session reference IDs owned by the lot.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completed revenue transactions ordered newest first.</returns>
+    Task<IReadOnlyList<PaymentTransaction>> GetCompletedRevenuePaymentsForLotAsync(
+        Guid lotId,
+        IReadOnlyCollection<string> orderReferenceIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets total settled cash refund amounts grouped by original transaction reference.
+    /// </summary>
+    /// <param name="transactionReferences">Original payment transaction references.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Dictionary mapping original transaction reference to total settled cash refund amount.</returns>
+    Task<IReadOnlyDictionary<string, long>> GetRefundedAmountsByTransactionReferencesAsync(
+        IReadOnlyCollection<string> transactionReferences,
+        CancellationToken cancellationToken = default);
 }

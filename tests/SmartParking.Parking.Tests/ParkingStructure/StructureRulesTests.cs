@@ -39,8 +39,8 @@ public class StructureRulesTests
 
     [Theory]
     [InlineData("Standard", SlotType.Standard)]
-    [InlineData("handicap", SlotType.Handicap)]
-    [InlineData("SubscriptionOnly", SlotType.SubscriptionOnly)]
+    [InlineData("ev", SlotType.EV)]
+    [InlineData("EV", SlotType.EV)]
     public void TryParseSlotType_ByName(string value, SlotType expected)
     {
         StructureRules.TryParseSlotType(value, out var type).Should().BeTrue();
@@ -49,6 +49,9 @@ public class StructureRulesTests
 
     [Theory]
     [InlineData("2")]
+    [InlineData("VIP")]
+    [InlineData("Handicap")]
+    [InlineData("SubscriptionOnly")]
     [InlineData("Truck")]
     [InlineData("Motorbike")]
     [InlineData("")]

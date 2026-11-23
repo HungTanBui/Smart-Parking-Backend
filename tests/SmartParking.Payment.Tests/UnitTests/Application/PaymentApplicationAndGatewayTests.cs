@@ -22,6 +22,7 @@ using SmartParking.Payment.Infrastructure.Services;
 using SmartParking.Shared.Contracts.Events.Payment;
 using SmartParking.Shared.Grpc.Booking;
 using SmartParking.Shared.Grpc.Identity;
+using SmartParking.Shared.Grpc.ParkingLot;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -284,5 +285,54 @@ public class PaymentApplicationAndGatewayTests
 
         await worker.StartAsync(cts.Token);
         await worker.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ParkingLotGateway_NotifyLotRevenueChangedAsync_ShouldCallGrpcAndSwallowRpcException()
+    {
+        var clientMock = new Mock<ParkingLotGrpc.ParkingLotGrpcClient>();
+        var gateway = new ParkingLotGateway(clientMock.Object, NullLogger<ParkingLotGateway>.Instance);
+        var lotId = Guid.NewGuid();
+
+        clientMock
+            .Setup(c => c.NotifyLotRevenueChangedAsync(
+                It.IsAny<NotifyLotRevenueChangedRequest>(),
+                It.IsAny<Metadata>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(new AsyncUnaryCall<NotifyLotRevenueChangedResponse>(
+                Task.FromResult(new NotifyLotRevenueChangedResponse { Notified = true }),
+                Task.FromResult(new Metadata()),
+                () => Status.DefaultSuccess,
+                () => new Metadata(),
+                () => { }));
+
+        await gateway.NotifyLotRevenueChangedAsync(lotId, "payment_completed");
+
+        clientMock.Verify(c => c.NotifyLotRevenueChangedAsync(
+            It.Is<NotifyLotRevenueChangedRequest>(r => r.ParkingLotId == lotId.ToString() && r.Reason == "payment_completed"),
+            It.IsAny<Metadata>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        // Empty lot ID must not invoke gRPC
+        await gateway.NotifyLotRevenueChangedAsync(Guid.Empty, "ignored");
+        clientMock.Verify(c => c.NotifyLotRevenueChangedAsync(
+            It.IsAny<NotifyLotRevenueChangedRequest>(),
+            It.IsAny<Metadata>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        // Transient Parking outage (RpcException) must be swallowed cleanly
+        clientMock
+            .Setup(c => c.NotifyLotRevenueChangedAsync(
+                It.IsAny<NotifyLotRevenueChangedRequest>(),
+                It.IsAny<Metadata>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .Throws(new RpcException(new Status(StatusCode.Unavailable, "Parking down")));
+
+        var act = () => gateway.NotifyLotRevenueChangedAsync(lotId, "refund");
+        await act.Should().NotThrowAsync();
     }
 }

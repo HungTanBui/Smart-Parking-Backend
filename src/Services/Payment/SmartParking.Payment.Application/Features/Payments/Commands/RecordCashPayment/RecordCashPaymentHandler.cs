@@ -194,6 +194,15 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
                 ActorId: request.StaffUserId),
             cancellationToken);
 
+        try
+        {
+            await _parkingLotGateway.NotifyLotRevenueChangedAsync(request.LotId, "cash_payment", cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Best-effort lot revenue notification failed for cash payment {PaymentId}.", payment.Id);
+        }
+
         return new RecordCashPaymentResponseDto(
             payment.Id, payment.TransactionReference, orderRef, payment.PaymentType,
             payment.Amount, "Completed", now, request.StaffUserId);

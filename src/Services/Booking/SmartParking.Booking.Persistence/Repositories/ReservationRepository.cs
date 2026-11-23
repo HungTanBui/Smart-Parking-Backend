@@ -469,6 +469,63 @@ public class ReservationRepository : IReservationRepository
         _context.Reservations.Update(reservation);
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Reservation>> GetLiveSlotBookingsByLotAsync(
+        Guid parkingLotId,
+        DateTime asOfUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.ParkingLotId == parkingLotId
+                && r.SlotId != Guid.Empty
+                && r.EndTime > asOfUtc
+                && (r.Status == ReservationStatus.Confirmed
+                    || (r.Status == ReservationStatus.Pending && r.HoldExpiresAt > asOfUtc)))
+            .OrderBy(r => r.StartTime)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Guid>> GetReservationIdsByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.ParkingLotId == parkingLotId)
+            .Select(r => r.Id)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<LotReservationReferenceMetadata>> GetReservationReferenceMetadataByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await _context.Reservations
+            .AsNoTracking()
+            .Where(r => r.ParkingLotId == parkingLotId)
+            .Select(r => new
+            {
+                r.Id,
+                r.PlateNumber,
+                r.VehicleType,
+                r.BookingType,
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(r => r.Id)
+            .Select(g =>
+            {
+                var first = g.First();
+                return new LotReservationReferenceMetadata(first.Id, first.PlateNumber, first.VehicleType, first.BookingType);
+            })
+            .ToList();
+    }
+
     private static string StripPlateSeparators(string plate) =>
         plate.Replace("-", string.Empty).Replace(".", string.Empty).Replace(" ", string.Empty);
 }

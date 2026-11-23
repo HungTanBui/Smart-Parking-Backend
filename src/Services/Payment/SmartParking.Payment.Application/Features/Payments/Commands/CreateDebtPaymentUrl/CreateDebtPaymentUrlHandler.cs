@@ -19,25 +19,53 @@ public class CreateDebtPaymentUrlHandler : IRequestHandler<CreateDebtPaymentUrlC
     private readonly IPayosService _payosService;
     private readonly IVnpayService _vnpayService;
     private readonly ILogger<CreateDebtPaymentUrlHandler> _logger;
+    private readonly ISessionGateway? _sessionGateway;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="CreateDebtPaymentUrlHandler"/>.
+    /// </summary>
+    /// <param name="paymentRepository">Payment repository.</param>
+    /// <param name="unitOfWork">Payment unit of work.</param>
+    /// <param name="payosService">PayOS payment service.</param>
+    /// <param name="vnpayService">VNPay payment service.</param>
+    /// <param name="logger">Logger instance.</param>
+    /// <param name="sessionGateway">Optional Session gRPC gateway used to populate parking lot attribution.</param>
     public CreateDebtPaymentUrlHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
         IPayosService payosService,
         IVnpayService vnpayService,
-        ILogger<CreateDebtPaymentUrlHandler> logger)
+        ILogger<CreateDebtPaymentUrlHandler> logger,
+        ISessionGateway? sessionGateway = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _payosService = payosService;
         _vnpayService = vnpayService;
         _logger = logger;
+        _sessionGateway = sessionGateway;
     }
 
+    /// <summary>
+    /// Creates a PayOS or VNPay payment URL to settle an outstanding parking session debt.
+    /// </summary>
+    /// <param name="request">Debt settlement URL command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Payment link details.</returns>
     public async Task<CreateDebtPaymentUrlResponseDto> Handle(
         CreateDebtPaymentUrlCommand request,
         CancellationToken cancellationToken)
     {
+        Guid? lotId = null;
+        if (_sessionGateway != null && Guid.TryParse(request.SessionId, out var parsedSessionId))
+        {
+            var sessionInfo = await _sessionGateway.GetSessionFeeInfoAsync(parsedSessionId, cancellationToken);
+            if (sessionInfo != null && sessionInfo.ParkingLotId != Guid.Empty)
+            {
+                lotId = sessionInfo.ParkingLotId;
+            }
+        }
+
         var orderInfo = string.IsNullOrWhiteSpace(request.OrderInfo)
             ? $"Thanh toan no phi phien {request.SessionId} - Xe {request.LicensePlate}"
             : request.OrderInfo.Trim();
@@ -54,7 +82,8 @@ public class CreateDebtPaymentUrlHandler : IRequestHandler<CreateDebtPaymentUrlC
                 paymentMethod: PaymentMethod.PayOs,
                 paymentType: PaymentType.DebtSettlement,
                 orderReferenceId: request.SessionId,
-                userId: request.UserId);
+                userId: request.UserId,
+                lotId: lotId);
 
             await _paymentRepository.AddAsync(transaction, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -96,7 +125,8 @@ public class CreateDebtPaymentUrlHandler : IRequestHandler<CreateDebtPaymentUrlC
                 paymentMethod: PaymentMethod.Vnpay,
                 paymentType: PaymentType.DebtSettlement,
                 orderReferenceId: request.SessionId,
-                userId: request.UserId);
+                userId: request.UserId,
+                lotId: lotId);
 
             await _paymentRepository.AddAsync(transaction, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);

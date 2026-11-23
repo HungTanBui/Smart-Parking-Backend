@@ -24,6 +24,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
     private readonly IPinHasher? _pinHasher;
     private readonly ISender? _sender;
     private readonly ILoyaltyAwardService? _loyaltyAwardService;
+    private readonly IParkingLotGateway? _parkingLotGateway;
     private readonly ILogger<PayBookingWithWalletCommandHandler> _logger;
 
     /// <summary>
@@ -37,7 +38,8 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         ILogger<PayBookingWithWalletCommandHandler> logger,
         IPinHasher? pinHasher = null,
         ISender? sender = null,
-        ILoyaltyAwardService? loyaltyAwardService = null)
+        ILoyaltyAwardService? loyaltyAwardService = null,
+        IParkingLotGateway? parkingLotGateway = null)
     {
         _walletRepository = walletRepository;
         _paymentRepository = paymentRepository;
@@ -47,6 +49,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         _pinHasher = pinHasher;
         _sender = sender;
         _loyaltyAwardService = loyaltyAwardService;
+        _parkingLotGateway = parkingLotGateway;
     }
 
     public async Task<PayBookingWithWalletResponseDto> Handle(PayBookingWithWalletCommand request, CancellationToken cancellationToken)
@@ -183,7 +186,8 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             paymentMethod: PaymentMethod.Wallet,
             paymentType: PaymentType.BookingDeposit,
             orderReferenceId: request.BookingId.ToString(),
-            userId: request.UserId);
+            userId: request.UserId,
+            lotId: booking.ParkingLotId != Guid.Empty ? booking.ParkingLotId : null);
 
         paymentTx.MarkAsCompleted(
             vnpayTransactionNo: txnRef,
@@ -263,6 +267,18 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
                 Notes: description,
                 ActorId: request.UserId),
             cancellationToken);
+
+        if (_parkingLotGateway != null && booking.ParkingLotId != Guid.Empty)
+        {
+            try
+            {
+                await _parkingLotGateway.NotifyLotRevenueChangedAsync(booking.ParkingLotId, "wallet_payment", cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Best-effort lot revenue notification failed for wallet payment {PaymentId}.", paymentTx.Id);
+            }
+        }
 
         return new PayBookingWithWalletResponseDto(
             PaymentId: paymentTx.Id,

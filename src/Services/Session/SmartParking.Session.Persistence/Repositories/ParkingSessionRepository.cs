@@ -251,4 +251,61 @@ public class ParkingSessionRepository : IParkingSessionRepository
         _context.ParkingSessions.Update(session);
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Gets distinct session identifiers associated with a parking lot for payment attribution.
+    /// </summary>
+    /// <param name="parkingLotId">The target parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A list of distinct session IDs for the parking lot.</returns>
+    public async Task<IReadOnlyList<Guid>> GetSessionIdsByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(s => s.ParkingLotId == parkingLotId)
+            .Select(s => s.Id)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<LotSessionReferenceMetadata>> GetSessionReferenceMetadataByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(s => s.ParkingLotId == parkingLotId)
+            .Select(s => new
+            {
+                s.Id,
+                s.EntryLicensePlate,
+                s.ExitLicensePlate,
+                s.VehicleType,
+                s.BodyType,
+                s.EntryAutoAccepted,
+                HasReservation = s.ReservationId != null,
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(s => s.Id)
+            .Select(g =>
+            {
+                var first = g.First();
+                var plate = string.IsNullOrWhiteSpace(first.ExitLicensePlate)
+                    ? first.EntryLicensePlate
+                    : first.ExitLicensePlate;
+                return new LotSessionReferenceMetadata(
+                    first.Id,
+                    plate ?? string.Empty,
+                    first.VehicleType ?? string.Empty,
+                    first.BodyType,
+                    first.EntryAutoAccepted,
+                    first.HasReservation);
+            })
+            .ToList();
+    }
 }

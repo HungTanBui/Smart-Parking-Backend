@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Enums;
 
 namespace SmartParking.Parking.Application.DTOs;
 
@@ -83,6 +84,12 @@ public sealed record ManagedSlotDto(
     string? CurrentPlateNumber,
     DateTime LastStatusChangedAt)
 {
+    /// <summary>
+    /// Creates a <see cref="ManagedSlotDto"/> from a domain <see cref="ParkingSlot"/> entity.
+    /// </summary>
+    /// <param name="s">The slot entity.</param>
+    /// <param name="zoneCode">The parent zone code.</param>
+    /// <returns>The mapped <see cref="ManagedSlotDto"/>.</returns>
     public static ManagedSlotDto From(ParkingSlot s, string zoneCode) => new(
         s.Id,
         s.ParkingLotId,
@@ -93,7 +100,7 @@ public sealed record ManagedSlotDto(
         s.SlotNumber,
         s.Status.ToString(),
         s.PendingStatus?.ToString(),
-        s.SlotType.ToString(),
+        s.SlotType.Normalize().ToString(),
         s.IsNearElevator,
         s.Row,
         s.Col,
@@ -121,8 +128,13 @@ public sealed record ZoneSlotDto(
     string SlotType,
     bool IsNearElevator)
 {
+    /// <summary>
+    /// Creates a <see cref="ZoneSlotDto"/> from a domain <see cref="ParkingSlot"/> entity.
+    /// </summary>
+    /// <param name="s">The slot entity.</param>
+    /// <returns>The mapped <see cref="ZoneSlotDto"/>.</returns>
     public static ZoneSlotDto From(ParkingSlot s) => new(
-        s.Id, s.ZoneId, s.SlotCode, s.SlotNumber, s.Status.ToString(), s.SlotType.ToString(), s.IsNearElevator);
+        s.Id, s.ZoneId, s.SlotCode, s.SlotNumber, s.Status.ToString(), s.SlotType.Normalize().ToString(), s.IsNearElevator);
 }
 
 /// <summary>Result of a bulk slot creation: the new slots and the lot capacity afterwards.</summary>
