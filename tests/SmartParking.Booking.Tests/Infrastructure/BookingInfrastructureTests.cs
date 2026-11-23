@@ -199,12 +199,17 @@ public class BookingInfrastructureTests
         await gateway.ReleaseSlotHoldAsync(Guid.NewGuid(), Guid.NewGuid());
     }
 
+    /// <summary>
+    /// Verifies that <see cref="ParkingSlotGateway.GetLotPricingAsync"/> reads real lot pricing terms including
+    /// monthly fee from Parking gRPC and throws <see cref="ServiceUnavailableException"/> when pricing is missing or unreachable.
+    /// </summary>
     [Fact]
     public async Task ParkingSlotGateway_GetLotPricingAsync_ShouldReturnTerms()
     {
         var clientMock = new Mock<ParkingLotGrpc.ParkingLotGrpcClient>();
         var pricingResp = new GetLotPricingResponse
         {
+            Found = true,
             FirstBlockMinutes = 90,
             FirstBlockPriceVnd = 30000,
             HourlyPriceVnd = 10000,
@@ -213,7 +218,8 @@ public class BookingInfrastructureTests
             ExtendedBlockPriceVnd = 75000,
             OvernightFeeVnd = 50000,
             OvernightStart = "22:00",
-            OvernightEnd = "06:00"
+            OvernightEnd = "06:00",
+            MonthlyFeeVnd = 1850000
         };
 
         clientMock.Setup(c => c.GetLotPricingAsync(It.IsAny<GetLotPricingRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
@@ -224,6 +230,17 @@ public class BookingInfrastructureTests
 
         terms.FirstBlockMinutes.Should().Be(90);
         terms.HourlyPrice.Should().Be(10000);
+        terms.MonthlyFee.Should().Be(1850000);
+
+        clientMock.Setup(c => c.GetLotPricingAsync(It.IsAny<GetLotPricingRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                  .Returns(Call(new GetLotPricingResponse { Found = false }));
+        await FluentActions.Invoking(() => gateway.GetLotPricingAsync(Guid.NewGuid()))
+            .Should().ThrowAsync<ServiceUnavailableException>();
+
+        clientMock.Setup(c => c.GetLotPricingAsync(It.IsAny<GetLotPricingRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                  .Returns(FaultedCall<GetLotPricingResponse>(StatusCode.Unavailable));
+        await FluentActions.Invoking(() => gateway.GetLotPricingAsync(Guid.NewGuid()))
+            .Should().ThrowAsync<ServiceUnavailableException>();
     }
 
     [Fact]

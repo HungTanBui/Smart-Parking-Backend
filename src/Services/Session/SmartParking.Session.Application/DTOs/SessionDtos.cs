@@ -73,7 +73,9 @@ public sealed record RecognitionResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActiveLotName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsParkedInOtherLot = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EntryBookingDto? Booking = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingMessage = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingMessage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FeePendingReconciliation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingWarningCode = null);
 
 /// <summary>
 /// The booking or monthly pass a vehicle enters with (US-5.1), shown to the gate staff.
@@ -123,7 +125,10 @@ public sealed record ParkingSessionDto(
     DateTime? ExitTimeUtc = null,
     // Staff screens show the booking behind a prepaid stay; omitted for walk-ins.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FeePendingReconciliation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SlotReleased = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
@@ -188,7 +193,10 @@ public sealed record ParkingSessionDto(
             EntryTimeUtc: session.EntryTimeUtc,
             ExitTimeUtc: session.ExitTimeUtc,
             ReservationId: session.ReservationId,
-            TicketType: SessionTicketTypes.From(session.ReservationId));
+            TicketType: SessionTicketTypes.From(session.ReservationId),
+            FeePendingReconciliation: session.FeePendingReconciliation ? true : null,
+            SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
+            BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null);
     }
 
     public long TotalFee => TotalFeeVnd;
@@ -227,7 +235,10 @@ public sealed record SessionHistoryItemDto(
     DateTime? CheckInTimeUtc = null,
     DateTime? CheckOutTimeUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FeePendingReconciliation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SlotReleased = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null)
 {
     /// <summary>
     /// Creates a <see cref="SessionHistoryItemDto"/> from a <see cref="ParkingSession"/> entity.
@@ -280,7 +291,10 @@ public sealed record SessionHistoryItemDto(
             CheckInTimeUtc: session.EntryTimeUtc,
             CheckOutTimeUtc: session.ExitTimeUtc,
             ReservationId: session.ReservationId,
-            TicketType: SessionTicketTypes.From(session.ReservationId));
+            TicketType: SessionTicketTypes.From(session.ReservationId),
+            FeePendingReconciliation: session.FeePendingReconciliation ? true : null,
+            SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
+            BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null);
     }
 
     public long TotalFeeVnd => TotalFee;
@@ -338,7 +352,10 @@ public sealed record ParkingSessionDetailDto(
     DateTime? EntryTimeUtc = null,
     DateTime? ExitTimeUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FeePendingReconciliation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SlotReleased = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null)
 {
     /// <summary>
     /// Creates a <see cref="ParkingSessionDetailDto"/> from a <see cref="ParkingSession"/> entity.
@@ -397,7 +414,10 @@ public sealed record ParkingSessionDetailDto(
             EntryTimeUtc: session.EntryTimeUtc,
             ExitTimeUtc: session.ExitTimeUtc,
             ReservationId: session.ReservationId,
-            TicketType: SessionTicketTypes.From(session.ReservationId));
+            TicketType: SessionTicketTypes.From(session.ReservationId),
+            FeePendingReconciliation: session.FeePendingReconciliation ? true : null,
+            SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
+            BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null);
     }
 
     public long TotalFee => TotalFeeVnd;

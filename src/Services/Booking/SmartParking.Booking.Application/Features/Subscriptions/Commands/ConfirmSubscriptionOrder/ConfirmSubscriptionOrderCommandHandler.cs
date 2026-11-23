@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.Common.Services;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Enums;
@@ -10,7 +11,7 @@ using SmartParking.Booking.Domain.Interfaces;
 namespace SmartParking.Booking.Application.Features.Subscriptions.Commands.ConfirmSubscriptionOrder;
 
 /// <summary>
-/// Handles confirming a subscription registration or renewal order once payment succeeds.
+/// Handles confirming a subscription registration or renewal order once verified payment evidence exists.
 /// </summary>
 public class ConfirmSubscriptionOrderCommandHandler : IRequestHandler<ConfirmSubscriptionOrderCommand, SubscriptionDto>
 {
@@ -18,6 +19,7 @@ public class ConfirmSubscriptionOrderCommandHandler : IRequestHandler<ConfirmSub
     private readonly IParkingSlotGateway _parkingSlotGateway;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<ConfirmSubscriptionOrderCommandHandler> _logger;
+    private readonly IPaymentStatusClient? _payments;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ConfirmSubscriptionOrderCommandHandler"/>.
@@ -26,20 +28,24 @@ public class ConfirmSubscriptionOrderCommandHandler : IRequestHandler<ConfirmSub
     /// <param name="parkingSlotGateway">Gateway to Parking microservice.</param>
     /// <param name="unitOfWork">Unit of work.</param>
     /// <param name="logger">Logger.</param>
+    /// <param name="payments">Optional Payment service client for verifying recorded payment evidence.</param>
     public ConfirmSubscriptionOrderCommandHandler(
         IMonthlySubscriptionRepository subscriptionRepository,
         IParkingSlotGateway parkingSlotGateway,
         IUnitOfWork unitOfWork,
-        ILogger<ConfirmSubscriptionOrderCommandHandler> logger)
+        ILogger<ConfirmSubscriptionOrderCommandHandler> logger,
+        IPaymentStatusClient? payments = null)
     {
         _subscriptionRepository = subscriptionRepository;
         _parkingSlotGateway = parkingSlotGateway;
         _unitOfWork = unitOfWork;
         _logger = logger;
+        _payments = payments;
     }
 
     /// <summary>
-    /// Marks the order as paid and activates or extends the parent monthly subscription.
+    /// Verifies payment evidence from Payment service, marks the order as paid, and activates or extends
+    /// the parent monthly subscription idempotently.
     /// </summary>
     /// <param name="request">The confirmation command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -62,6 +68,13 @@ public class ConfirmSubscriptionOrderCommandHandler : IRequestHandler<ConfirmSub
 
         if (order.Status == SubscriptionOrderStatus.Paid)
         {
+            if (request.PaymentTransactionId.HasValue &&
+                order.PaymentTransactionId.HasValue &&
+                order.PaymentTransactionId.Value != request.PaymentTransactionId.Value)
+            {
+                throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_NOT_PENDING, ErrorCodes.CODE_RESERVATION_NOT_PENDING);
+            }
+
             return SubscriptionDto.FromEntity(subscription, now);
         }
 
@@ -75,7 +88,29 @@ public class ConfirmSubscriptionOrderCommandHandler : IRequestHandler<ConfirmSub
             throw new BusinessRuleException(ErrorCodes.MSG_PAYMENT_AMOUNT_MISMATCH, ErrorCodes.CODE_PAYMENT_AMOUNT_MISMATCH);
         }
 
-        order.MarkAsPaid(request.PaymentTransactionId, now);
+        // Public REST calls must never activate a monthly subscription without Payment Service confirmation.
+        if (request.UserId.HasValue && _payments == null)
+        {
+            throw new BusinessRuleException(ErrorCodes.MSG_PAYMENT_NOT_COMPLETED, ErrorCodes.CODE_PAYMENT_NOT_COMPLETED);
+        }
+
+        var verifiedPaymentId = request.PaymentTransactionId;
+        if (_payments != null)
+        {
+            var evidence = await _payments.GetPaymentEvidenceAsync(
+                order.Id,
+                "MonthlySubscription",
+                request.PaymentTransactionId,
+                cancellationToken);
+
+            verifiedPaymentId = PaymentEvidenceVerifier.VerifyCompletedPayment(
+                evidence,
+                order.Amount,
+                "MonthlySubscription",
+                request.PaymentTransactionId);
+        }
+
+        order.MarkAsPaid(verifiedPaymentId, now);
 
         if (order.OrderType == SubscriptionOrderType.Registration)
         {

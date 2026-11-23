@@ -23,7 +23,9 @@ public sealed record BookingCheckInLookupDto(
     string? TicketType,
     bool IsParkedInOtherLot = false,
     string? ActiveLotName = null,
-    string? ActiveSlotCode = null);
+    string? ActiveSlotCode = null,
+    string? BookingWarningCode = null,
+    string? BookingMessage = null);
 
 /// <summary>
 /// Query to check whether a typed or recognized plate has an active booking at the parking lot.
@@ -96,15 +98,31 @@ public sealed class LookupBookingForCheckInQueryHandler(
         }
 
         var formattedPlate = LicensePlateNormalizer.FormatDisplay(request.Plate);
+        var nowUtc = DateTime.UtcNow;
         var booking = await prepaidBookings.FindAsync(
             formattedPlate,
             lotId,
-            DateTime.UtcNow,
+            nowUtc,
             cancellationToken);
 
         if (booking == null)
         {
-            return new BookingCheckInLookupDto(false, null, null, null);
+            var explanation = await prepaidBookings.ExplainNoBookingDetailAsync(
+                formattedPlate,
+                lotId,
+                nowUtc,
+                cancellationToken);
+            var isTooEarly = PrepaidBookingLookupExtensions.IsTooEarlyReason(explanation?.Reason, explanation?.Message);
+            var warningCode = isTooEarly
+                ? "TOO_EARLY"
+                : explanation?.Reason;
+            return new BookingCheckInLookupDto(
+                HasActiveBooking: false,
+                ReservationId: isTooEarly ? explanation?.ReservationId : null,
+                SlotCode: isTooEarly && !string.IsNullOrWhiteSpace(explanation?.SlotCode) ? explanation.SlotCode : null,
+                TicketType: isTooEarly ? explanation.ResolveEarlyTicketType() : null,
+                BookingWarningCode: string.IsNullOrWhiteSpace(warningCode) ? null : warningCode,
+                BookingMessage: string.IsNullOrWhiteSpace(explanation?.Message) ? null : explanation.Message);
         }
 
         return new BookingCheckInLookupDto(

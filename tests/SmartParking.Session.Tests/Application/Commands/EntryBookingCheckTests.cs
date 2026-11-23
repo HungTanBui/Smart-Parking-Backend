@@ -7,6 +7,7 @@ using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
 using SmartParking.Session.Application.Features.Sessions.Commands.RecognizeVehicle;
+using SmartParking.Session.Application.Features.Sessions.Queries.LookupBookingForCheckIn;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
@@ -124,14 +125,68 @@ public class EntryBookingCheckTests
     {
         ArrangeEntry();
         _bookings.Setup(b => b.FindAsync("51K-882.99", _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync((PrepaidBookingInfo?)null);
-        _bookings.Setup(b => b.ExplainNoBookingAsync("51K-882.99", _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(reason);
+        _bookings.Setup(b => b.ExplainNoBookingDetailAsync("51K-882.99", _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(string.IsNullOrEmpty(reason) ? null : new NoBookingExplanation("", reason));
 
         var result = await Recognizer().Handle(new RecognizeVehicleCommand(Image, "image/jpeg", "checkin", _lotId, null), default);
 
         result.Booking.Should().BeNull();
         result.BookingMessage.Should().Be(expected);
+        result.BookingWarningCode.Should().BeNull();
         result.AssignedSlot.Should().Be("G-A01");
         result.Status.Should().Be("valid", "a confident walk-in may still enter");
+    }
+
+    [Fact]
+    public async Task Entry_WithTooEarlyBooking_FlagsWarning_AndDoesNotAutoOpenBarrierOrCreateGuestSession()
+    {
+        ArrangeEntry();
+        const string earlyMsg = "Đặt chỗ RES-EARLY bắt đầu lúc 18:00 23/11/2026; xe chỉ được vào sớm tối đa 15 phút.";
+        var earlyResId = Guid.NewGuid();
+        var earlySlotId = Guid.NewGuid();
+        _bookings.Setup(b => b.FindAsync("51K-882.99", _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync((PrepaidBookingInfo?)null);
+        _bookings.Setup(b => b.ExplainNoBookingDetailAsync("51K-882.99", _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NoBookingExplanation("TOO_EARLY", earlyMsg, earlyResId, "RES-EARLY", earlySlotId, "B-03", "Hourly"));
+
+        var barrier = new Mock<IBarrierGateway>();
+        var handler = new RecognizeVehicleCommandHandler(
+            _vision.Object, _sessions.Object, _parkingLot.Object, _images.Object,
+            _bookings.Object, barrier.Object, _notifications.Object, _unitOfWork.Object, _vehicles.Object);
+
+        var result = await handler.Handle(new RecognizeVehicleCommand(Image, "image/jpeg", "checkin", _lotId, Guid.NewGuid()), default);
+
+        result.BookingWarningCode.Should().Be("TOO_EARLY");
+        result.BookingMessage.Should().Be(earlyMsg);
+        result.TicketType.Should().Be("Đặt trước");
+        result.AssignedSlot.Should().Be("B-03");
+        result.ReservationId.Should().Be(earlyResId);
+        result.Booking.Should().NotBeNull();
+        result.Booking!.ReservedSlot.Should().Be("B-03");
+        result.Status.Should().Be("needs_review");
+        result.BarrierOpened.Should().BeFalse();
+        result.SessionId.Should().BeNull();
+        barrier.Verify(b => b.OpenEntryBarrierAsync(It.IsAny<BarrierOpenCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _parkingLot.Verify(p => p.OccupySlotAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LookupBookingForCheckIn_WithTooEarlyBooking_ReturnsWarningAndMessage()
+    {
+        const string earlyMsg = "Đặt chỗ RES-EARLY bắt đầu lúc 18:00 23/11/2026; xe chỉ được vào sớm tối đa 15 phút.";
+        var earlyResId = Guid.NewGuid();
+        _bookings.Setup(b => b.FindAsync("51K-882.99", _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync((PrepaidBookingInfo?)null);
+        _bookings.Setup(b => b.ExplainNoBookingDetailAsync("51K-882.99", _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NoBookingExplanation("TOO_EARLY", earlyMsg, earlyResId, "RES-EARLY", Guid.NewGuid(), "B-03", "Hourly"));
+
+        var handler = new LookupBookingForCheckInQueryHandler(_bookings.Object, _sessions.Object, _parkingLot.Object);
+        var result = await handler.Handle(new LookupBookingForCheckInQuery("51k88299", _lotId), default);
+
+        result.HasActiveBooking.Should().BeFalse();
+        result.BookingWarningCode.Should().Be("TOO_EARLY");
+        result.BookingMessage.Should().Be(earlyMsg);
+        result.TicketType.Should().Be("Đặt trước");
+        result.SlotCode.Should().Be("B-03");
+        result.ReservationId.Should().Be(earlyResId);
     }
 
     [Fact]

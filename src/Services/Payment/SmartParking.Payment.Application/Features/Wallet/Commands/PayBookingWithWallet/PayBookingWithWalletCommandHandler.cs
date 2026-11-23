@@ -52,6 +52,13 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         _parkingLotGateway = parkingLotGateway;
     }
 
+    /// <summary>
+    /// Processes a wallet payment for a reservation or monthly subscription order, marking uncertain confirmation
+    /// outcomes for durable background reconciliation rather than blindly refunding.
+    /// </summary>
+    /// <param name="request">Wallet payment command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Payment outcome including Completed or Confirming status.</returns>
     public async Task<PayBookingWithWalletResponseDto> Handle(PayBookingWithWalletCommand request, CancellationToken cancellationToken)
     {
         // 1. Kiểm tra ví người dùng
@@ -66,7 +73,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             throw new BadRequestException(PaymentMessages.WalletLocked, ErrorCodes.CODE_WALLET_LOCKED);
         }
 
-        // 2. Tra cứu thông tin lượt đặt chỗ từ Parking Service
+        // 2. Tra cứu thông tin lượt đặt chỗ từ Booking Service
         var booking = await _bookingServiceGateway.GetBookingDetailsAsync(request.BookingId, cancellationToken);
         if (booking == null)
         {
@@ -76,6 +83,77 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         if (booking.UserId != Guid.Empty && booking.UserId != request.UserId)
         {
             throw new ForbiddenException("Bạn không có quyền thanh toán cho lượt đặt chỗ này.", ErrorCodes.CODE_FORBIDDEN);
+        }
+
+        var isSubscriptionOrder = string.Equals(booking.OrderKind, "SubscriptionOrder", StringComparison.OrdinalIgnoreCase)
+            || booking.Code.StartsWith("SUBORD-", StringComparison.OrdinalIgnoreCase);
+        var paymentType = isSubscriptionOrder ? PaymentType.MonthlySubscription : PaymentType.BookingDeposit;
+        var bookingRef = request.BookingId.ToString();
+
+        var existingCompleted = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            bookingRef, paymentType, cancellationToken);
+        if (isSubscriptionOrder && existingCompleted is not { Count: > 0 })
+        {
+            existingCompleted = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+                bookingRef, PaymentType.BookingDeposit, cancellationToken);
+        }
+
+        var pendingReconcile = existingCompleted?.FirstOrDefault(p =>
+            p.NeedsBookingReconciliation &&
+            p.PaymentMethod == PaymentMethod.Wallet &&
+            p.UserId == request.UserId);
+        if (pendingReconcile != null)
+        {
+            if (BookingDepositRefunds.HoldsDeposit(booking.Status) ||
+                booking.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
+            {
+                pendingReconcile.MarkBookingReconciled();
+                _paymentRepository.Update(pendingReconcile);
+                if (_loyaltyAwardService != null)
+                {
+                    await _loyaltyAwardService.AwardForPaymentAsync(pendingReconcile, cancellationToken);
+                }
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                await ReceiptIssuanceHelper.TryIssueReceiptAsync(
+                    _sender,
+                    _logger,
+                    new CreateReceiptCommand(
+                        PaymentId: pendingReconcile.Id,
+                        LicensePlate: booking.PlateNumber,
+                        Notes: pendingReconcile.OrderInfo,
+                        ActorId: request.UserId),
+                    cancellationToken);
+
+                return new PayBookingWithWalletResponseDto(
+                    PaymentId: pendingReconcile.Id,
+                    BookingId: request.BookingId,
+                    BookingCode: booking.Code,
+                    AmountPaid: pendingReconcile.Amount,
+                    RemainingBalance: wallet.Balance,
+                    Status: "Completed",
+                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt,
+                    IsLowBalance: wallet.IsLowBalance,
+                    LowBalanceAlert: wallet.IsLowBalance
+                        ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
+                        : null);
+            }
+
+            if (booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+            {
+                return new PayBookingWithWalletResponseDto(
+                    PaymentId: pendingReconcile.Id,
+                    BookingId: request.BookingId,
+                    BookingCode: booking.Code,
+                    AmountPaid: pendingReconcile.Amount,
+                    RemainingBalance: wallet.Balance,
+                    Status: "Confirming",
+                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt,
+                    IsLowBalance: wallet.IsLowBalance,
+                    LowBalanceAlert: wallet.IsLowBalance
+                        ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
+                        : null);
+            }
         }
 
         if (!booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
@@ -91,10 +169,8 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             throw new BadRequestException(PaymentMessages.BookingExpired, ErrorCodes.CODE_BOOKING_EXPIRED);
         }
 
-        // A gateway payment may already have completed while Booking still shows Pending (F3).
-        var alreadyPaid = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
-            request.BookingId.ToString(), PaymentType.BookingDeposit, cancellationToken);
-        if (alreadyPaid is { Count: > 0 })
+        // A gateway or earlier payment may already have completed while Booking still shows Pending (F3).
+        if (existingCompleted is { Count: > 0 })
         {
             throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
         }
@@ -184,8 +260,8 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             amount: totalAmount,
             orderInfo: description,
             paymentMethod: PaymentMethod.Wallet,
-            paymentType: PaymentType.BookingDeposit,
-            orderReferenceId: request.BookingId.ToString(),
+            paymentType: paymentType,
+            orderReferenceId: bookingRef,
             userId: request.UserId,
             lotId: booking.ParkingLotId != Guid.Empty ? booking.ParkingLotId : null);
 
@@ -202,38 +278,43 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         // 9. Commit lưu giao dịch ví và bản ghi thanh toán cục bộ trước khi gọi sang dịch vụ ngoài
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // 10. Gọi Booking Service để xác nhận đặt chỗ (ConfirmReservation); nếu thất bại thì hoàn tiền bù trừ (Compensating Transaction)
-        bool confirmed;
+        // 10. Gọi Booking Service để xác nhận đặt chỗ; phân biệt từ chối nghiệp vụ với mất phản hồi/timeout
+        BookingConfirmationResult outcome;
         try
         {
-            confirmed = await _bookingServiceGateway.ConfirmBookingAsync(request.BookingId, paymentTx.Id, (long)totalAmount, cancellationToken);
+            outcome = await _bookingServiceGateway.ConfirmWithOutcomeSafeAsync(
+                request.BookingId,
+                paymentTx.Id,
+                (long)totalAmount,
+                paymentType.ToString(),
+                cancellationToken);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Lỗi khi gọi Booking service xác nhận đặt chỗ {BookingId}. Tiến hành hoàn tiền ví.", request.BookingId);
-            confirmed = false;
+            _logger.LogError(ex, "Lỗi không xác định khi gọi Booking service xác nhận đặt chỗ {BookingId}. Đánh dấu chờ đối soát.", request.BookingId);
+            outcome = new BookingConfirmationResult(BookingConfirmationStatus.Uncertain, ex.Message);
         }
 
-        if (!confirmed)
+        var isLowBalance = wallet.IsLowBalance;
+        var lowBalanceAlert = isLowBalance
+            ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
+            : null;
+
+        if (outcome.Status == BookingConfirmationStatus.Rejected)
         {
-            _logger.LogWarning("Xác nhận đặt chỗ {BookingId} thất bại. Thực hiện hoàn tiền bù trừ {Amount} VND cho ví {WalletId}.",
-                request.BookingId, totalAmount, wallet.Id);
+            _logger.LogWarning("Xác nhận đặt chỗ {BookingId} bị từ chối ({Reason}). Thực hiện hoàn tiền bù trừ {Amount} VND cho ví {WalletId}.",
+                request.BookingId, outcome.Message, totalAmount, wallet.Id);
 
-            var balanceBeforeRefund = wallet.Balance;
-            var refundDesc = $"Hoàn tiền tự động do xác nhận đặt chỗ thất bại{codeInfo}";
-            wallet.Refund(totalAmount);
-            await _walletRepository.UpdateAsync(wallet, cancellationToken);
+            await BookingDepositRefunds.RefundAsync(
+                _paymentRepository,
+                _walletRepository,
+                paymentTx,
+                100,
+                $"xác nhận đặt chỗ thất bại{codeInfo}",
+                _logger,
+                cancellationToken);
 
-            var refundTx = WalletTransaction.CreateRefund(
-                walletId: wallet.Id,
-                userId: request.UserId,
-                amount: totalAmount,
-                balanceBefore: balanceBeforeRefund,
-                description: refundDesc,
-                referenceId: paymentTx.TransactionReference);
-            await _walletRepository.AddTransactionAsync(refundTx, cancellationToken);
-
-            paymentTx.MarkAsFailed("Không thể xác nhận lượt đặt chỗ với dịch vụ Booking. Đã hoàn tiền về ví.");
+            paymentTx.MarkAsFailed(outcome.Message ?? "Không thể xác nhận lượt đặt chỗ với dịch vụ Booking. Đã hoàn tiền về ví.");
             _paymentRepository.Update(paymentTx);
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -243,16 +324,34 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
                 ErrorCodes.CODE_BOOKING_ALREADY_CONFIRMED);
         }
 
+        if (outcome.Status == BookingConfirmationStatus.Uncertain)
+        {
+            _logger.LogWarning(
+                "Xác nhận đặt chỗ {BookingId} chưa rõ kết quả ({Reason}). Lưu giao dịch {PaymentId} để đối soát bền vững, không hoàn tiền.",
+                request.BookingId, outcome.Message, paymentTx.Id);
+
+            paymentTx.MarkPendingBookingReconciliation(
+                outcome.Message ?? "Quá thời gian chờ hoặc mất kết nối với dịch vụ đặt chỗ sau khi trừ tiền ví.");
+            _paymentRepository.Update(paymentTx);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            return new PayBookingWithWalletResponseDto(
+                PaymentId: paymentTx.Id,
+                BookingId: request.BookingId,
+                BookingCode: booking.Code,
+                AmountPaid: totalAmount,
+                RemainingBalance: wallet.Balance,
+                Status: "Confirming",
+                PaidAt: now,
+                IsLowBalance: isLowBalance,
+                LowBalanceAlert: lowBalanceAlert);
+        }
+
         if (_loyaltyAwardService != null)
         {
             await _loyaltyAwardService.AwardForPaymentAsync(paymentTx, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
-
-        var isLowBalance = wallet.IsLowBalance;
-        var lowBalanceAlert = isLowBalance
-            ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
-            : null;
 
         _logger.LogInformation(
             "Người dùng {UserId} thanh toán thành công {Amount} VND cho đặt chỗ {BookingId} ({BookingCode}). Số dư ví còn lại: {RemainingBalance}",

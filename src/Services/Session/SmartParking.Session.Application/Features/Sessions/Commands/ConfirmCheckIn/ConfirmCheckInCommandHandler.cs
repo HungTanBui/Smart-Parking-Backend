@@ -256,7 +256,16 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
             return null;
         }
 
-        var booking = await _prepaidBookings.FindAsync(plate, parkingLotId, DateTime.UtcNow, cancellationToken);
+        var nowUtc = DateTime.UtcNow;
+        var booking = await _prepaidBookings.FindAsync(plate, parkingLotId, nowUtc, cancellationToken);
+        if (booking == null)
+        {
+            var explanation = await _prepaidBookings.ExplainNoBookingDetailAsync(plate, parkingLotId, nowUtc, cancellationToken);
+            if (PrepaidBookingLookupExtensions.IsTooEarlyReason(explanation?.Reason, explanation?.Message))
+            {
+                booking = explanation?.ToEarlyBookingInfo();
+            }
+        }
         if (booking == null)
         {
             return null;

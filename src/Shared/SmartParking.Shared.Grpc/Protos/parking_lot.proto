@@ -116,6 +116,7 @@ message ReleaseSlotRequest {
   string booking_id = 2;
   string slot_code = 3;
   string parking_lot_id = 4;
+  string license_plate = 5;
 }
 
 message ReleaseSlotResponse {
@@ -179,6 +180,7 @@ message GetLotPricingResponse {
   string overnight_start = 12;
   string overnight_end = 13;
   double max_dynamic_multiplier = 14;
+  int64 monthly_fee_vnd = 15;
 }
 
 message GetReservationRequest {

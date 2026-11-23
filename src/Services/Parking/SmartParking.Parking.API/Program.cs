@@ -101,7 +101,8 @@ builder.Services.AddParkingApplication();
 builder.Services.AddParkingPersistence(builder.Configuration);
 builder.Services.AddParkingInfrastructure(builder.Configuration);
 builder.Services.AddScoped<SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier, SignalRLotStatusChangedNotifier>();
-// Reservation expiration is now handled by SmartParking.Booking.API.
+// Releases expired Reserved slot holds (e.g., no-show paid bookings past EndTime) back to Available.
+builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.ExpiredSlotHoldCleanupWorker>();
 builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.OccupancySurgeWorker>();
 builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.MqttSensorSubscriberWorker>();
 builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.SensorAutoSimulationWorker>();

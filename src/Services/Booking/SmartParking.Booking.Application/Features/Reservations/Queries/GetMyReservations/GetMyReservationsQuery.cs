@@ -3,6 +3,9 @@ using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Models;
 using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Interfaces;
+using SmartParking.Booking.Domain.Entities;
+using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReservations;
@@ -47,14 +50,19 @@ public class GetMyReservationsQueryHandler : IRequestHandler<GetMyReservationsQu
     };
 
     private readonly IReservationRepository _reservationRepository;
+    private readonly ISessionActivityClient? _sessionActivity;
 
     /// <summary>
     /// Initializes a new instance of <see cref="GetMyReservationsQueryHandler"/>.
     /// </summary>
     /// <param name="reservationRepository">Reservation repository.</param>
-    public GetMyReservationsQueryHandler(IReservationRepository reservationRepository)
+    /// <param name="sessionActivity">Optional session activity client used to verify whether the vehicle has checked into the parking lot.</param>
+    public GetMyReservationsQueryHandler(
+        IReservationRepository reservationRepository,
+        ISessionActivityClient? sessionActivity = null)
     {
         _reservationRepository = reservationRepository;
+        _sessionActivity = sessionActivity;
     }
 
     /// <summary>
@@ -70,6 +78,38 @@ public class GetMyReservationsQueryHandler : IRequestHandler<GetMyReservationsQu
         var pageSize = Math.Clamp(request.PageSize, 1, 50);
         var now = DateTime.UtcNow;
 
+        var isActiveFilter = string.Equals(normalizedStatus, "active", StringComparison.OrdinalIgnoreCase);
+        var isConfirmedFilter = normalizedStatus is "confirmed" or "parking_pending" or "parkingpending";
+
+        if (_sessionActivity != null && (isActiveFilter || isConfirmedFilter))
+        {
+            var (candidates, _) = await _reservationRepository.GetHistoryPagedByUserAsync(
+                request.UserId,
+                normalizedStatus,
+                request.Search,
+                1,
+                50,
+                now,
+                cancellationToken);
+
+            var matching = new List<ReservationDto>(candidates.Count);
+            foreach (var candidate in candidates)
+            {
+                var isCheckedIn = await IsReservationCheckedInAsync(candidate, now, cancellationToken);
+                if ((isActiveFilter && isCheckedIn) || (isConfirmedFilter && !isCheckedIn))
+                {
+                    matching.Add(ReservationDto.FromEntity(candidate, now, isCheckedIn));
+                }
+            }
+
+            var pagedDtos = matching
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToList();
+
+            return new PagedResult<ReservationDto>(pagedDtos, page, pageSize, matching.Count);
+        }
+
         var (items, total) = await _reservationRepository.GetHistoryPagedByUserAsync(
             request.UserId,
             normalizedStatus,
@@ -79,9 +119,56 @@ public class GetMyReservationsQueryHandler : IRequestHandler<GetMyReservationsQu
             now,
             cancellationToken);
 
-        var dtos = items.Select(r => ReservationDto.FromEntity(r, now)).ToList();
+        if (isActiveFilter)
+        {
+            return new PagedResult<ReservationDto>(Array.Empty<ReservationDto>(), page, pageSize, 0);
+        }
+
+        var dtos = new List<ReservationDto>(items.Count);
+        foreach (var item in items)
+        {
+            var isCheckedIn = await IsReservationCheckedInAsync(item, now, cancellationToken);
+            dtos.Add(ReservationDto.FromEntity(item, now, isCheckedIn));
+        }
 
         return new PagedResult<ReservationDto>(dtos, page, pageSize, total);
+    }
+
+    private async Task<bool> IsReservationCheckedInAsync(
+        Reservation reservation,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        if (_sessionActivity == null ||
+            reservation.Status != ReservationStatus.Confirmed ||
+            reservation.EndTime < nowUtc)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (await _sessionActivity.IsParkedUnderReservationAsync(
+                    reservation.PlateNumber,
+                    reservation.Id,
+                    cancellationToken))
+            {
+                return true;
+            }
+
+            if (reservation.BookingType == BookingType.Monthly &&
+                reservation.StartTime <= nowUtc &&
+                await _sessionActivity.HasActiveSessionAsync(reservation.PlateNumber, cancellationToken))
+            {
+                return true;
+            }
+        }
+        catch (ServiceUnavailableException)
+        {
+            return false;
+        }
+
+        return false;
     }
 
     private static string? NormalizeStatus(string? rawStatus)

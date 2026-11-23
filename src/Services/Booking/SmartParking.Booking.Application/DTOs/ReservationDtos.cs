@@ -46,20 +46,25 @@ public sealed record ReservationDto(
     int? CancellationRefundPercent = null,
     DateTime? CreatedAt = null,
     long? RefundAmount = null,
-    string? RefundChannel = null)
+    string? RefundChannel = null,
+    string? CustomerName = null,
+    string? CustomerPhone = null,
+    string? CustomerEmail = null)
 {
     /// <summary>
     /// Resolves the canonical 5-state history lifecycle status string (<c>Pending</c>, <c>Confirmed</c>,
     /// <c>Active</c>, <c>Expired</c>, or <c>Cancelled</c>) for a reservation at <paramref name="nowUtc"/>.
+    /// A confirmed reservation only becomes <c>Active</c> when the vehicle has actually checked into the lot.
     /// </summary>
     /// <param name="entity">The reservation entity.</param>
     /// <param name="nowUtc">Reference UTC timestamp.</param>
+    /// <param name="isCheckedIn">True when the vehicle is currently checked into the parking lot.</param>
     /// <returns>Canonical lifecycle status name.</returns>
-    public static string ResolveLifecycleStatus(Reservation entity, DateTime nowUtc) => entity.Status switch
+    public static string ResolveLifecycleStatus(Reservation entity, DateTime nowUtc, bool isCheckedIn = false) => entity.Status switch
     {
         ReservationStatus.Pending => entity.HoldExpiresAt > nowUtc ? "Pending" : "Cancelled",
+        ReservationStatus.Confirmed when isCheckedIn => "Active",
         ReservationStatus.Confirmed when entity.EndTime < nowUtc => "Expired",
-        ReservationStatus.Confirmed when entity.StartTime <= nowUtc => "Active",
         ReservationStatus.Confirmed => "Confirmed",
         ReservationStatus.Completed => "Expired",
         ReservationStatus.Expired => "Cancelled",
@@ -72,8 +77,9 @@ public sealed record ReservationDto(
     /// </summary>
     /// <param name="entity">The reservation entity.</param>
     /// <param name="nowUtc">Reference UTC timestamp for remaining hold and lifecycle status calculation.</param>
+    /// <param name="isCheckedIn">True when the vehicle is currently checked into the parking lot.</param>
     /// <returns>A new <see cref="ReservationDto"/>.</returns>
-    public static ReservationDto FromEntity(Reservation entity, DateTime? nowUtc = null)
+    public static ReservationDto FromEntity(Reservation entity, DateTime? nowUtc = null, bool isCheckedIn = false)
     {
         var now = nowUtc ?? DateTime.UtcNow;
         var remainingSeconds = entity.Status == ReservationStatus.Pending && entity.HoldExpiresAt > now
@@ -92,7 +98,7 @@ public sealed record ReservationDto(
             entity.EndTime,
             entity.HoldExpiresAt,
             remainingSeconds,
-            ResolveLifecycleStatus(entity, now),
+            ResolveLifecycleStatus(entity, now, isCheckedIn),
             entity.TotalAmount,
             entity.ConfirmedAt,
             entity.CancelledAt,

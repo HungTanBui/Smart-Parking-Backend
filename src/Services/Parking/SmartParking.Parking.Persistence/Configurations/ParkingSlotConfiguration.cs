@@ -48,6 +48,8 @@ public class ParkingSlotConfiguration : IEntityTypeConfiguration<ParkingSlot>
         builder.Property(x => x.CurrentPlateNumber)
             .HasMaxLength(20);
 
+        builder.Property(x => x.ReservedByReservationId);
+
         // Optimistic concurrency token
         builder.Property(x => x.RowVersion)
             .IsRowVersion();
@@ -61,6 +63,9 @@ public class ParkingSlotConfiguration : IEntityTypeConfiguration<ParkingSlot>
 
         builder.HasIndex(x => x.ZoneId)
             .HasDatabaseName("IX_ParkingSlots_ZoneId");
+
+        builder.HasIndex(x => x.ReservedByReservationId)
+            .HasDatabaseName("IX_ParkingSlots_ReservedByReservationId");
 
         builder.HasMany(x => x.StatusHistories)
             .WithOne(x => x.Slot)

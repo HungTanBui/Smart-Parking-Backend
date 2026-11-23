@@ -196,7 +196,12 @@ public class ParkingSlotGateway : IParkingSlotGateway
 
             if (!response.Found)
             {
-                return PricingTerms.Default;
+                throw new ServiceUnavailableException("Chưa thể tải biểu phí hiện hành của bãi đỗ xe. Vui lòng thử lại sau.");
+            }
+
+            if (response.MonthlyFeeVnd <= 0)
+            {
+                throw new ServiceUnavailableException("Bãi đỗ xe chưa cấu hình biểu phí vé tháng hợp lệ.");
             }
 
             TimeOnly ParseTime(string timeStr, TimeOnly fallback) =>
@@ -213,13 +218,13 @@ public class ParkingSlotGateway : IParkingSlotGateway
                 OvernightFee: response.OvernightFeeVnd >= 0 ? response.OvernightFeeVnd : 50_000,
                 OvernightStart: ParseTime(response.OvernightStart, new TimeOnly(22, 0)),
                 OvernightEnd: ParseTime(response.OvernightEnd, new TimeOnly(6, 0)),
-                // Dynamic pricing is decided by Parking at check-in (a booked slot keeps x1.0), so a booking needs none of it
-                MonthlyFee: 1_600_000);
+                // Dynamic pricing is decided by Parking at check-in (a booked slot keeps x1.0), so a booking needs none of it.
+                MonthlyFee: response.MonthlyFeeVnd);
         }
         catch (RpcException ex)
         {
-            _logger.LogWarning(ex, "Failed to fetch pricing for ParkingLotId {LotId}, using default tariff", parkingLotId);
-            return PricingTerms.Default;
+            _logger.LogWarning(ex, "Failed to fetch pricing for ParkingLotId {LotId}", parkingLotId);
+            throw new ServiceUnavailableException("Không thể kết nối dịch vụ biểu phí bãi đỗ xe. Vui lòng thử lại sau.");
         }
     }
 

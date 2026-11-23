@@ -210,7 +210,8 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                     SlotStatus.Available,
                     PlateNumber: null,
                     Reason: $"Check-out session {request.BookingId}",
-                    LotId: lotId),
+                    LotId: lotId,
+                    ExpectedCurrentPlate: string.IsNullOrWhiteSpace(request.LicensePlate) ? null : request.LicensePlate.Trim()),
                 context.CancellationToken);
 
             return new ReleaseSlotResponse
@@ -226,6 +227,12 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         }
     }
 
+    /// <summary>
+    /// Returns the effective pricing policy for a parking lot over gRPC, including the monthly subscription rate.
+    /// </summary>
+    /// <param name="request">The pricing lookup request containing the parking lot identifier.</param>
+    /// <param name="context">The gRPC server call context.</param>
+    /// <returns>The pricing response indicating whether the parking lot was found and its active tariff fields.</returns>
     public override async Task<GetLotPricingResponse> GetLotPricing(
         GetLotPricingRequest request,
         ServerCallContext context)
@@ -256,7 +263,8 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             ExtendedBlockPriceVnd = result.Pricing.ExtendedBlockPrice,
             OvernightStart = result.Pricing.OvernightStart.ToString("HH:mm"),
             OvernightEnd = result.Pricing.OvernightEnd.ToString("HH:mm"),
-            MaxDynamicMultiplier = (double)result.Pricing.MaxDynamicMultiplier
+            MaxDynamicMultiplier = (double)result.Pricing.MaxDynamicMultiplier,
+            MonthlyFeeVnd = result.Pricing.MonthlyFee
         };
     }
 
@@ -411,6 +419,12 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         return response;
     }
 
+    /// <summary>
+    /// Places or extends a reservation hold on a parking slot for a specific reservation owner.
+    /// </summary>
+    /// <param name="request">Hold slot gRPC request carrying slot ID, reservation ID, user ID, plate number, and expiration.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Hold outcome including slot metadata.</returns>
     public override async Task<HoldSlotResponse> HoldSlot(
         SmartParking.Shared.Grpc.ParkingLot.HoldSlotRequest request,
         ServerCallContext context)
@@ -421,12 +435,13 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         }
 
         var userId = Guid.TryParse(request.UserId, out var uid) ? uid : Guid.Empty;
+        Guid? reservationId = Guid.TryParse(request.ReservationId, out var rid) && rid != Guid.Empty ? rid : null;
         var reservedUntil = request.ReservedUntilUnixSeconds > 0
             ? DateTimeOffset.FromUnixTimeSeconds(request.ReservedUntilUnixSeconds).UtcDateTime
             : DateTime.UtcNow.AddMinutes(15);
 
         var result = await _sender.Send(
-            new HoldSlotCommand(slotId, userId, request.PlateNumber, reservedUntil),
+            new HoldSlotCommand(slotId, userId, request.PlateNumber, reservedUntil, reservationId),
             context.CancellationToken);
 
         return new HoldSlotResponse
@@ -439,6 +454,12 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         };
     }
 
+    /// <summary>
+    /// Releases a reservation hold on a slot only when the hold is still owned by the requesting reservation or plate.
+    /// </summary>
+    /// <param name="request">Release hold gRPC request carrying slot ID, reservation ID, and optional expected plate.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Release outcome response.</returns>
     public override async Task<ReleaseSlotHoldResponse> ReleaseSlotHold(
         ReleaseSlotHoldRequest request,
         ServerCallContext context)
@@ -448,8 +469,12 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             return new ReleaseSlotHoldResponse { Success = false, Message = "Mã ô đỗ không hợp lệ." };
         }
 
+        Guid? reservationId = Guid.TryParse(request.ReservationId, out var rid) && rid != Guid.Empty ? rid : null;
         var result = await _sender.Send(
-            new ReleaseSlotHoldCommand(slotId, string.IsNullOrWhiteSpace(request.PlateNumber) ? null : request.PlateNumber),
+            new ReleaseSlotHoldCommand(
+                slotId,
+                string.IsNullOrWhiteSpace(request.PlateNumber) ? null : request.PlateNumber,
+                reservationId),
             context.CancellationToken);
 
         return new ReleaseSlotHoldResponse { Success = result.Success, Message = result.Message };

@@ -372,8 +372,8 @@ public class ReservationRepository : IReservationRepository
             .Select(g => new ReservationHistorySummary(
                 g.Count(),
                 g.Sum(r => r.Status == ReservationStatus.Pending && r.HoldExpiresAt > nowUtc ? 1 : 0),
-                g.Sum(r => r.Status == ReservationStatus.Confirmed && r.StartTime > nowUtc ? 1 : 0),
-                g.Sum(r => r.Status == ReservationStatus.Confirmed && r.StartTime <= nowUtc && r.EndTime >= nowUtc ? 1 : 0),
+                g.Sum(r => r.Status == ReservationStatus.Confirmed && r.EndTime >= nowUtc ? 1 : 0),
+                0,
                 g.Sum(r => (r.Status == ReservationStatus.Confirmed && r.EndTime < nowUtc) || r.Status == ReservationStatus.Completed ? 1 : 0),
                 g.Sum(r => r.Status == ReservationStatus.Cancelled || r.Status == ReservationStatus.Expired || (r.Status == ReservationStatus.Pending && r.HoldExpiresAt <= nowUtc) ? 1 : 0)))
             .FirstOrDefaultAsync(cancellationToken);
@@ -418,9 +418,9 @@ public class ReservationRepository : IReservationRepository
             "pending" or "pending_payment" or "payment_pending" or "pendingpayment" or "paymentpending" => query.Where(r =>
                 r.Status == ReservationStatus.Pending && r.HoldExpiresAt > nowUtc),
             "confirmed" or "parking_pending" or "parkingpending" => query.Where(r =>
-                r.Status == ReservationStatus.Confirmed && r.StartTime > nowUtc),
+                r.Status == ReservationStatus.Confirmed && r.EndTime >= nowUtc),
             "active" => query.Where(r =>
-                r.Status == ReservationStatus.Confirmed && r.StartTime <= nowUtc && r.EndTime >= nowUtc),
+                r.Status == ReservationStatus.Confirmed && r.EndTime >= nowUtc),
             "expired" => query.Where(r =>
                 (r.Status == ReservationStatus.Confirmed && r.EndTime < nowUtc) ||
                 r.Status == ReservationStatus.Completed),

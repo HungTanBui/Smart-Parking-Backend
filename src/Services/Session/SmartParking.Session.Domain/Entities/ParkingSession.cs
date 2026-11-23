@@ -59,6 +59,18 @@ public class ParkingSession
     // Booking this stay was prepaid under; unique when set, so one booking opens at most one session.
     public Guid? ReservationId { get; private set; }
 
+    /// <summary>Gets whether check-out completed with Booking unavailable and fee pending asynchronous reconciliation.</summary>
+    public bool FeePendingReconciliation { get; private set; }
+
+    /// <summary>Gets the UTC timestamp when a pending check-out fee was finalized, if any.</summary>
+    public DateTime? FeeReconciledAtUtc { get; private set; }
+
+    /// <summary>Gets whether Parking confirmed the slot release for this session.</summary>
+    public bool SlotReleased { get; private set; }
+
+    /// <summary>Gets whether Booking acknowledged reservation completion (or skipped for monthly pass).</summary>
+    public bool BookingCompleted { get; private set; }
+
     public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
 
     private ParkingSession() { }
@@ -137,6 +149,20 @@ public class ParkingSession
     public (int TotalMinutes, long FeeVnd, string FormattedDuration) EstimateFeeAt(DateTime checkOutTimeUtc) =>
         SessionFeeCalculator.Calculate(EntryTimeUtc, checkOutTimeUtc, GetPricingSnapshot());
 
+    /// <summary>
+    /// Completes an active parking session at vehicle check-out, recording exit telemetry, timestamp, and fee
+    /// (or flagging the session for offline fee reconciliation if Booking cannot be reached).
+    /// </summary>
+    /// <param name="exitLicensePlate">License plate read or entered at the exit gate.</param>
+    /// <param name="exitFullImagePath">Optional stored full-frame exit image path.</param>
+    /// <param name="exitCroppedPlatePath">Optional stored cropped exit plate image path.</param>
+    /// <param name="exitConfidence">Vision OCR confidence score (0-100).</param>
+    /// <param name="checkOutStaffId">Optional staff operator identifier.</param>
+    /// <param name="checkOutStaffName">Optional staff display name.</param>
+    /// <param name="exitTimeUtc">Check-out timestamp in UTC (defaults to current UTC time).</param>
+    /// <param name="overriddenFeeVnd">Optional server-computed prepaid-adjusted or manager-overridden fee in VND.</param>
+    /// <param name="notes">Optional operator or billing note.</param>
+    /// <param name="feePendingReconciliation">True when Booking lookup failed transiently and final fee must be reconciled asynchronously against <paramref name="exitTimeUtc"/>.</param>
     public void CompleteCheckOut(
         string exitLicensePlate,
         string? exitFullImagePath,
@@ -146,7 +172,8 @@ public class ParkingSession
         string? checkOutStaffName = null,
         DateTime? exitTimeUtc = null,
         long? overriddenFeeVnd = null,
-        string? notes = null)
+        string? notes = null,
+        bool feePendingReconciliation = false)
     {
         if (Status != ParkingSessionStatus.Active)
         {
@@ -178,8 +205,70 @@ public class ParkingSession
         CheckOutStaffId = checkOutStaffId;
         CheckOutStaffName = checkOutStaffName?.Trim();
         TotalDurationMinutes = totalMinutes;
-        TotalFeeVnd = overriddenFeeVnd.HasValue && overriddenFeeVnd.Value >= 0 ? overriddenFeeVnd.Value : calculatedFeeVnd;
-        Notes = notes?.Trim();
+        FeePendingReconciliation = feePendingReconciliation;
+        FeeReconciledAtUtc = null;
+        TotalFeeVnd = feePendingReconciliation
+            ? 0
+            : (overriddenFeeVnd.HasValue && overriddenFeeVnd.Value >= 0 ? overriddenFeeVnd.Value : calculatedFeeVnd);
+        Notes = feePendingReconciliation
+            ? (string.IsNullOrWhiteSpace(notes)
+                ? "Đang đối soát quyền lợi đặt trước/vé tháng từ Booking Service theo thời điểm xe ra."
+                : notes.Trim())
+            : notes?.Trim();
         Status = ParkingSessionStatus.Completed;
+    }
+
+    /// <summary>
+    /// Finalizes the session fee once Booking Service availability recovers, preserving the original exit timestamp.
+    /// Returns <c>false</c> when the session was not pending reconciliation so retries are idempotent.
+    /// </summary>
+    /// <param name="finalFeeVnd">Final collectible fee in VND computed using original check-out time and prepaid evidence.</param>
+    /// <param name="resolvedReservationId">Optional matched reservation identifier for legacy unlinked sessions.</param>
+    /// <param name="note">Optional updated billing explanation note.</param>
+    /// <param name="reconciledAtUtc">UTC timestamp when reconciliation completed.</param>
+    /// <returns><c>true</c> if the pending fee was applied; <c>false</c> if already reconciled.</returns>
+    public bool ApplyReconciledFee(long finalFeeVnd, Guid? resolvedReservationId, string? note, DateTime reconciledAtUtc)
+    {
+        if (!FeePendingReconciliation)
+        {
+            return false;
+        }
+
+        TotalFeeVnd = Math.Max(0, finalFeeVnd);
+        FeePendingReconciliation = false;
+        FeeReconciledAtUtc = reconciledAtUtc;
+        if ((!ReservationId.HasValue || ReservationId.Value == Guid.Empty) &&
+            resolvedReservationId is { } resId &&
+            resId != Guid.Empty)
+        {
+            ReservationId = resId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            Notes = note.Trim();
+        }
+        else if (Notes == "Đang đối soát quyền lợi đặt trước/vé tháng từ Booking Service theo thời điểm xe ra.")
+        {
+            Notes = null;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Marks that Parking Service confirmed slot release for this session.
+    /// </summary>
+    public void MarkSlotReleased()
+    {
+        SlotReleased = true;
+    }
+
+    /// <summary>
+    /// Marks that Booking Service completion (or intentional monthly pass preservation) succeeded for this session.
+    /// </summary>
+    public void MarkBookingCompleted()
+    {
+        BookingCompleted = true;
     }
 }

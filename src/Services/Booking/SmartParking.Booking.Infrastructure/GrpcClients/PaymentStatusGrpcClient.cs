@@ -29,21 +29,49 @@ public class PaymentStatusGrpcClient : IPaymentStatusClient
         _logger = logger;
     }
 
-    /// <inheritdoc/>
-    public async Task<PaymentStatusInfo?> GetLatestForReservationAsync(Guid reservationId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Retrieves the latest BookingDeposit payment status for a reservation.
+    /// </summary>
+    /// <param name="reservationId">Reservation identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Payment evidence info, or <c>null</c> when no deposit exists.</returns>
+    public Task<PaymentStatusInfo?> GetLatestForReservationAsync(Guid reservationId, CancellationToken cancellationToken = default) =>
+        GetPaymentEvidenceAsync(reservationId, "BookingDeposit", null, cancellationToken);
+
+    /// <summary>
+    /// Retrieves payment evidence for a reservation or subscription order matching the expected payment type
+    /// and optional payment transaction ID.
+    /// </summary>
+    /// <param name="orderReferenceId">Reservation or subscription order identifier.</param>
+    /// <param name="expectedPaymentType">Expected payment category (BookingDeposit or MonthlySubscription).</param>
+    /// <param name="paymentTransactionId">Optional specific payment transaction ID to match.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Payment evidence info, or <c>null</c> when Payment reports NotFound.</returns>
+    public async Task<PaymentStatusInfo?> GetPaymentEvidenceAsync(
+        Guid orderReferenceId,
+        string expectedPaymentType,
+        Guid? paymentTransactionId = null,
+        CancellationToken cancellationToken = default)
     {
         try
         {
             var response = await _client.GetPaymentByBookingIdAsync(
-                new GetPaymentByBookingIdRequest { BookingId = reservationId.ToString() },
+                new GetPaymentByBookingIdRequest
+                {
+                    BookingId = orderReferenceId.ToString(),
+                    PaymentType = expectedPaymentType ?? string.Empty,
+                    PaymentId = paymentTransactionId?.ToString() ?? string.Empty
+                },
                 deadline: DateTime.UtcNow.Add(CallTimeout),
                 cancellationToken: cancellationToken);
 
             DateTime? paidAt = DateTime.TryParse(response.PaidAt, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var parsed)
                 ? parsed
                 : null;
+            Guid? parsedPaymentId = Guid.TryParse(response.PaymentId, out var pid) ? pid : null;
+            var responsePaymentType = string.IsNullOrWhiteSpace(response.PaymentType) ? null : response.PaymentType;
 
-            return new PaymentStatusInfo(response.Status, (long)Math.Round(response.Amount), paidAt);
+            return new PaymentStatusInfo(response.Status, (long)Math.Round(response.Amount), paidAt, parsedPaymentId, responsePaymentType);
         }
         catch (RpcException ex) when (ex.StatusCode is StatusCode.NotFound or StatusCode.InvalidArgument)
         {
@@ -51,7 +79,7 @@ public class PaymentStatusGrpcClient : IPaymentStatusClient
         }
         catch (RpcException ex)
         {
-            _logger.LogWarning(ex, "Payment gRPC GetPaymentByBookingId failed for {ReservationId} ({StatusCode})", reservationId, ex.StatusCode);
+            _logger.LogWarning(ex, "Payment gRPC GetPaymentByBookingId failed for {OrderReferenceId} ({StatusCode})", orderReferenceId, ex.StatusCode);
             throw new ServiceUnavailableException("Chưa kiểm tra được thanh toán vì dịch vụ thanh toán đang bận. Vui lòng thử lại sau ít phút.");
         }
     }

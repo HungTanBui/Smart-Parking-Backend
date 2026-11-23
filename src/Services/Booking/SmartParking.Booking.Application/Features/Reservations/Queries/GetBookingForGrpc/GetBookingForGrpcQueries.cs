@@ -19,7 +19,10 @@ public sealed record BookingForGrpcDto(
     DateTime StartTime,
     DateTime EndTime,
     DateTime? CancelledAt = null,
-    int? CancellationRefundPercent = null);
+    int? CancellationRefundPercent = null,
+    string OrderKind = "Reservation",
+    Guid? ConfirmedPaymentTransactionId = null,
+    string BookingType = "Hourly");
 
 /// <summary>The booking a plate can enter a lot with now.</summary>
 /// <param name="ReservationId">Booking id.</param>
@@ -97,7 +100,10 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
                 entity.StartTime,
                 entity.EndTime,
                 entity.CancelledAt,
-                entity.CancellationRefundPercent);
+                entity.CancellationRefundPercent,
+                "Reservation",
+                entity.ConfirmedPaymentTransactionId,
+                entity.BookingType.ToString());
         }
 
         if (_subscriptionRepository == null)
@@ -106,26 +112,55 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
         }
 
         var order = await _subscriptionRepository.GetOrderByIdAsync(request.ReservationId, cancellationToken);
-        if (order == null)
+        if (order != null)
+        {
+            var sub = order.MonthlySubscription;
+            return new BookingForGrpcDto(
+                order.Id,
+                order.OrderCode,
+                sub.UserId,
+                sub.ParkingLotId,
+                sub.SlotId ?? Guid.Empty,
+                sub.SlotCode ?? string.Empty,
+                sub.PlateNumber,
+                order.Status.ToString(),
+                order.Amount,
+                order.IsHoldExpired(now),
+                order.HoldExpiresAt,
+                sub.StartDate,
+                order.NewEndDate,
+                null,
+                null,
+                "SubscriptionOrder",
+                order.PaymentTransactionId,
+                "Monthly");
+        }
+
+        var subscription = await _subscriptionRepository.GetByIdAsync(request.ReservationId, cancellationToken);
+        if (subscription == null)
         {
             return null;
         }
 
-        var sub = order.MonthlySubscription;
         return new BookingForGrpcDto(
-            order.Id,
-            order.OrderCode,
-            sub.UserId,
-            sub.ParkingLotId,
-            sub.SlotId ?? Guid.Empty,
-            sub.SlotCode ?? string.Empty,
-            sub.PlateNumber,
-            order.Status.ToString(),
-            order.Amount,
-            order.IsHoldExpired(now),
-            order.HoldExpiresAt,
-            sub.StartDate,
-            order.NewEndDate);
+            subscription.Id,
+            subscription.SubscriptionCode,
+            subscription.UserId,
+            subscription.ParkingLotId,
+            subscription.SlotId ?? Guid.Empty,
+            subscription.SlotCode ?? string.Empty,
+            subscription.PlateNumber,
+            subscription.Status.ToString(),
+            subscription.TotalAmount,
+            subscription.HoldExpiresAt <= now,
+            subscription.HoldExpiresAt,
+            subscription.StartDate,
+            subscription.EndDate,
+            subscription.CancelledAt,
+            null,
+            "MonthlySubscription",
+            null,
+            "Monthly");
     }
 }
 

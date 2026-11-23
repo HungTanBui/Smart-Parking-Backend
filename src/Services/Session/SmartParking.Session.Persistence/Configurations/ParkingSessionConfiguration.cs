@@ -115,6 +115,11 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
         builder.Property(x => x.RowVersion)
             .IsRowVersion();
 
+        builder.Property(x => x.FeePendingReconciliation).IsRequired();
+        builder.Property(x => x.FeeReconciledAtUtc);
+        builder.Property(x => x.SlotReleased).IsRequired();
+        builder.Property(x => x.BookingCompleted).IsRequired();
+
         // BR-SPOT-05: A vehicle can have only one open parking session at a time
         builder.HasIndex(x => x.NormalizedEntryPlate)
             .HasDatabaseName("IX_ParkingSessions_Active_NormalizedEntryPlate")

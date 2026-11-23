@@ -17,6 +17,12 @@ public class VisionServiceOptions
     public string BaseUrl { get; set; } = "http://localhost:5005";
     public string ApiKey { get; set; } = string.Empty;
     public int TimeoutSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// Enables embedded ASCII metadata fallback (<c>SIM_CONF</c>/plate regex) when Vision is unreachable.
+    /// Defaults to <c>true</c> so the Staff IoT gate simulator works out-of-the-box.
+    /// </summary>
+    public bool AllowSimulatedMetadataFallback { get; set; } = true;
 }
 
 public class VisionServiceClient : IVisionPlateRecognizer
@@ -41,12 +47,13 @@ public class VisionServiceClient : IVisionPlateRecognizer
     }
 
     /// <summary>
-    /// Calls the external AI Vision API to detect a license plate and falls back to reading embedded plate/confidence metadata when Vision is offline.
+    /// Calls the external AI Vision API to detect a license plate. Only falls back to embedded
+    /// simulator metadata when <see cref="VisionServiceOptions.AllowSimulatedMetadataFallback"/> is explicitly enabled.
     /// </summary>
     /// <param name="imageBytes">Raw JPEG or PNG image bytes.</param>
     /// <param name="contentType">Image MIME content type.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The recognized plate details and confidence score.</returns>
+    /// <returns>The recognized plate details and real confidence score.</returns>
     public async Task<VisionPlateRecognitionResult> RecognizePlateAsync(
         byte[] imageBytes,
         string contentType,
@@ -77,15 +84,25 @@ public class VisionServiceClient : IVisionPlateRecognizer
             {
                 var data = parsed.Data;
                 var plate = LicensePlateNormalizer.FormatDisplay(data.Plate);
-                var confidence = data.AutoAccepted
-                    ? 96.5
-                    : !string.IsNullOrWhiteSpace(plate)
-                        ? 74.0
-                        : 0.0;
+                if (string.IsNullOrWhiteSpace(plate))
+                {
+                    return new VisionPlateRecognitionResult(
+                        Success: false,
+                        Plate: null,
+                        AutoAccepted: false,
+                        ConfidencePercent: 0,
+                        VehicleType: data.VehicleType ?? "Car",
+                        BodyType: data.BodyType,
+                        CroppedImageBase64DataUrl: data.CroppedImage ?? dataUrl,
+                        ErrorCode: parsed.ErrorCode ?? "PLATE_NOT_READ",
+                        Message: parsed.Message ?? "Chưa nhận diện được biển số tự động – vui lòng kiểm tra hoặc nhập biển số.");
+                }
+
+                var confidence = NormalizeVisionConfidence(data.Confidence);
 
                 return new VisionPlateRecognitionResult(
                     Success: true,
-                    Plate: string.IsNullOrWhiteSpace(plate) ? null : plate,
+                    Plate: plate,
                     AutoAccepted: data.AutoAccepted,
                     ConfidencePercent: confidence,
                     VehicleType: data.VehicleType ?? "Car",
@@ -99,31 +116,34 @@ public class VisionServiceClient : IVisionPlateRecognizer
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            _logger.LogWarning(ex, "Vision Service at {BaseUrl} is unreachable; using embedded-metadata fallback.", baseUrl);
+            _logger.LogWarning(ex, "Vision Service at {BaseUrl} is unreachable.", baseUrl);
         }
 
-        // Fallback if vision container is offline: inspect embedded ASCII/UTF8 text for a valid VN plate and optional SIM_CONF tag
-        var simulatedConfidence = TryExtractSimulatedConfidenceFromBytes(imageBytes);
-        if (simulatedConfidence is not <= 0)
+        if (_options.AllowSimulatedMetadataFallback)
         {
-            var fallbackPlate = TryExtractPlateFromBytes(imageBytes);
-            if (!string.IsNullOrWhiteSpace(fallbackPlate))
+            // Demo-only fallback when vision container is offline: inspect embedded ASCII/UTF8 text for plate and SIM_CONF tag
+            var simulatedConfidence = TryExtractSimulatedConfidenceFromBytes(imageBytes);
+            if (simulatedConfidence is not <= 0)
             {
-                var effectiveConfidence = simulatedConfidence ?? 95.0;
-                var autoAccepted = effectiveConfidence >= 90.0;
-                var formatted = LicensePlateNormalizer.FormatDisplay(fallbackPlate);
-                return new VisionPlateRecognitionResult(
-                    Success: true,
-                    Plate: formatted,
-                    AutoAccepted: autoAccepted,
-                    ConfidencePercent: effectiveConfidence,
-                    VehicleType: "Car",
-                    BodyType: "Sedan",
-                    CroppedImageBase64DataUrl: dataUrl,
-                    ErrorCode: null,
-                    Message: autoAccepted
-                        ? "Nhận diện biển số thành công."
-                        : "Độ tin cậy nhận diện thấp – vui lòng kiểm tra lại biển số.");
+                var fallbackPlate = TryExtractPlateFromBytes(imageBytes);
+                if (!string.IsNullOrWhiteSpace(fallbackPlate))
+                {
+                    var effectiveConfidence = simulatedConfidence ?? 95.0;
+                    var autoAccepted = effectiveConfidence >= 90.0;
+                    var formatted = LicensePlateNormalizer.FormatDisplay(fallbackPlate);
+                    return new VisionPlateRecognitionResult(
+                        Success: true,
+                        Plate: formatted,
+                        AutoAccepted: autoAccepted,
+                        ConfidencePercent: effectiveConfidence,
+                        VehicleType: "Car",
+                        BodyType: "Sedan",
+                        CroppedImageBase64DataUrl: dataUrl,
+                        ErrorCode: null,
+                        Message: autoAccepted
+                            ? "Nhận diện biển số thành công."
+                            : "Độ tin cậy nhận diện thấp – vui lòng kiểm tra lại biển số.");
+                }
             }
         }
 
@@ -137,6 +157,23 @@ public class VisionServiceClient : IVisionPlateRecognizer
             CroppedImageBase64DataUrl: dataUrl,
             ErrorCode: "PLATE_NOT_READ",
             Message: "Chưa nhận diện được biển số tự động – vui lòng kiểm tra hoặc nhập biển số.");
+    }
+
+    /// <summary>
+    /// Converts Vision's optional confidence score (0..1 ratio or 0..100 percent) into a rounded percentage in [0, 100],
+    /// returning <c>0</c> when Vision does not supply a numeric score.
+    /// </summary>
+    /// <param name="rawConfidence">Raw confidence score from Vision API, if provided.</param>
+    /// <returns>Normalized confidence percentage in [0, 100], or <c>0</c> when unavailable.</returns>
+    private static double NormalizeVisionConfidence(double? rawConfidence)
+    {
+        if (!rawConfidence.HasValue || rawConfidence.Value <= 0 || double.IsNaN(rawConfidence.Value) || double.IsInfinity(rawConfidence.Value))
+        {
+            return 0.0;
+        }
+
+        var rawPct = rawConfidence.Value <= 1.0 ? rawConfidence.Value * 100.0 : rawConfidence.Value;
+        return Math.Round(Math.Clamp(rawPct, 0.0, 100.0), 1);
     }
 
     /// <summary>
@@ -227,6 +264,9 @@ public class VisionServiceClient : IVisionPlateRecognizer
     {
         [JsonPropertyName("plate")]
         public string? Plate { get; set; }
+
+        [JsonPropertyName("confidence")]
+        public double? Confidence { get; set; }
 
         [JsonPropertyName("autoAccepted")]
         public bool AutoAccepted { get; set; }

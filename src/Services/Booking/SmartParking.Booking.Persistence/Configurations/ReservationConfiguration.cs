@@ -83,6 +83,8 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
         builder.Property(x => x.FailureReason)
             .HasMaxLength(500);
 
+        builder.Property(x => x.ConfirmedPaymentTransactionId);
+
         builder.Property(x => x.CreatedAt)
             .IsRequired();
 
@@ -111,5 +113,8 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
 
         builder.HasIndex(x => new { x.PlateNumber, x.Status })
             .HasDatabaseName("IX_Reservations_PlateNumber_Status");
+
+        builder.HasIndex(x => x.ConfirmedPaymentTransactionId)
+            .HasDatabaseName("IX_Reservations_ConfirmedPaymentTransactionId");
     }
 }

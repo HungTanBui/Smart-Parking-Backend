@@ -200,5 +200,204 @@ public class ParkingPersistenceTests : IDisposable
 
         Assert.Equal(initialCount + 1, await genericRepo.Query().CountAsync());
     }
+
+    /// <summary>
+    /// Verifies that <see cref="ParkingSlotRepository.GetExpiredReservedSlotsAsync"/> returns only
+    /// <see cref="SlotStatus.Reserved"/> slots whose <see cref="ParkingSlot.ReservedUntil"/> has elapsed,
+    /// while excluding manual holds without an expiration, active holds, occupied slots, and available slots.
+    /// </summary>
+    [Fact]
+    public async Task GetExpiredReservedSlotsAsync_ShouldReturnOnlyReservedSlotsPastReservedUntil()
+    {
+        using var context = new ParkingDbContext(_options);
+        var lotRepo = new ParkingLotRepository(context);
+        var floorRepo = new ParkingFloorRepository(context);
+        var zoneRepo = new ParkingZoneRepository(context);
+        var slotRepo = new ParkingSlotRepository(context);
+        var uow = new UnitOfWork(context);
+
+        var lot = ParkingLot.Create("LOT-EXP-01", "Expired Hold Lot", "123 Expiry St", 1);
+        await lotRepo.AddAsync(lot);
+        var floor = ParkingFloor.Create(lot.Id, 0, "Ground", "G", "G", 0f);
+        await floorRepo.AddAsync(floor);
+        var zone = ParkingZone.Create(lot.Id, floor.Id, "ZONE-A", "Zone A");
+        await zoneRepo.AddAsync(zone);
+
+        var nowUtc = new DateTime(2026, 11, 23, 2, 0, 0, DateTimeKind.Utc);
+        var expiredSlot = ParkingSlot.Create(lot.Id, floor.Id, zone.Id, "A02", 2, 0, 0, 0, 0);
+        expiredSlot.MarkAsReserved(Guid.NewGuid(), "30F-883.68", nowUtc.AddMinutes(-10));
+
+        var manualHoldSlot = ParkingSlot.Create(lot.Id, floor.Id, zone.Id, "A03", 3, 0, 0, 0, 0);
+        manualHoldSlot.UpdateStatus(SlotStatus.Reserved, null, null, null);
+
+        var activeHoldSlot = ParkingSlot.Create(lot.Id, floor.Id, zone.Id, "A04", 4, 0, 0, 0, 0);
+        activeHoldSlot.MarkAsReserved(Guid.NewGuid(), "51A-222.22", nowUtc.AddMinutes(30));
+
+        var occupiedSlot = ParkingSlot.Create(lot.Id, floor.Id, zone.Id, "A05", 5, 0, 0, 0, 0);
+        occupiedSlot.UpdateStatus(SlotStatus.Occupied, "51A-333.33", Guid.NewGuid(), nowUtc.AddMinutes(-10));
+
+        var availableSlot = ParkingSlot.Create(lot.Id, floor.Id, zone.Id, "A06", 6, 0, 0, 0, 0);
+
+        await slotRepo.AddRangeAsync(new[] { expiredSlot, manualHoldSlot, activeHoldSlot, occupiedSlot, availableSlot });
+        await uow.SaveChangesAsync();
+
+        var results = await slotRepo.GetExpiredReservedSlotsAsync(nowUtc);
+
+        var matched = Assert.Single(results);
+        Assert.Equal(expiredSlot.Id, matched.Id);
+        Assert.NotNull(matched.Floor);
+        Assert.NotNull(matched.Zone);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="ParkingSlotRepository.TryAcquireOrExtendHoldSqlAsync"/> enforces
+    /// reservation ownership atomically in SQL across acquisition, conflicting reservation rejection,
+    /// extension, legacy hold adoption, and post-expiry takeover.
+    /// </summary>
+    [Fact]
+    public async Task TryAcquireOrExtendHoldSqlAsync_ShouldEnforceReservationOwnershipAtomically()
+    {
+        var nowUtc = new DateTime(2026, 11, 23, 3, 0, 0, DateTimeKind.Utc);
+        var userA = Guid.NewGuid();
+        var userB = Guid.NewGuid();
+        var resA = Guid.NewGuid();
+        var resB = Guid.NewGuid();
+
+        ParkingSlot slot;
+        ParkingSlot legacySlot;
+        using (var setupCtx = new ParkingDbContext(_options))
+        {
+            var lot = ParkingLot.Create("LOT-SQL-HOLD", "SQL Hold Lot", "123 SQL St", 1);
+            await setupCtx.ParkingLots.AddAsync(lot);
+            var floor = ParkingFloor.Create(lot.Id, 0, "Ground", "G", "G", 0f);
+            await setupCtx.ParkingFloors.AddAsync(floor);
+            var zone = ParkingZone.Create(lot.Id, floor.Id, "ZONE-A", "Zone A");
+            await setupCtx.ParkingZones.AddAsync(zone);
+
+            slot = ParkingSlot.Create(lot.Id, floor.Id, zone.Id, "A01", 1, 0, 0, 0, 0);
+            legacySlot = ParkingSlot.Create(lot.Id, floor.Id, zone.Id, "A02", 2, 0, 0, 0, 0);
+            legacySlot.MarkAsReserved(userA, "51A-111.11", nowUtc.AddMinutes(10), reservationId: null);
+
+            await setupCtx.ParkingSlots.AddRangeAsync(slot, legacySlot);
+            await setupCtx.SaveChangesAsync();
+        }
+
+        using (var actCtx = new ParkingDbContext(_options))
+        {
+            var repo = new ParkingSlotRepository(actCtx);
+
+            var acquiredA = await repo.TryAcquireOrExtendHoldSqlAsync(
+                slot.Id, resA, userA, "51A-222.22", null, nowUtc.AddMinutes(15), nowUtc);
+            Assert.Equal(true, acquiredA);
+
+            var rejectedB = await repo.TryAcquireOrExtendHoldSqlAsync(
+                slot.Id, resB, userB, "51A-333.33", null, nowUtc.AddMinutes(20), nowUtc);
+            Assert.Equal(false, rejectedB);
+
+            var extendedA = await repo.TryAcquireOrExtendHoldSqlAsync(
+                slot.Id, resA, userA, "51A-222.22", null, nowUtc.AddMinutes(30), nowUtc);
+            Assert.Equal(true, extendedA);
+
+            var rejectedLegacyWrongPlate = await repo.TryAcquireOrExtendHoldSqlAsync(
+                legacySlot.Id, resB, userA, "51A-999.99", "51A-999.99", nowUtc.AddMinutes(20), nowUtc);
+            Assert.Equal(false, rejectedLegacyWrongPlate);
+
+            var rejectedLegacyWrongUser = await repo.TryAcquireOrExtendHoldSqlAsync(
+                legacySlot.Id, resB, userB, "51A-111.11", "51A-111.11", nowUtc.AddMinutes(20), nowUtc);
+            Assert.Equal(false, rejectedLegacyWrongUser);
+
+            var adoptedLegacy = await repo.TryAcquireOrExtendHoldSqlAsync(
+                legacySlot.Id, resA, userA, "51A-111.11", "51A-111.11", nowUtc.AddMinutes(25), nowUtc);
+            Assert.Equal(true, adoptedLegacy);
+
+            var afterExpiryUtc = nowUtc.AddMinutes(35);
+            var takeoverB = await repo.TryAcquireOrExtendHoldSqlAsync(
+                slot.Id, resB, userB, "51A-333.33", null, afterExpiryUtc.AddMinutes(15), afterExpiryUtc);
+            Assert.Equal(true, takeoverB);
+        }
+
+        using var verifyCtx = new ParkingDbContext(_options);
+        var updatedSlot = await verifyCtx.ParkingSlots.AsNoTracking().SingleAsync(s => s.Id == slot.Id);
+        var updatedLegacy = await verifyCtx.ParkingSlots.AsNoTracking().SingleAsync(s => s.Id == legacySlot.Id);
+
+        Assert.Equal(SlotStatus.Reserved, updatedSlot.Status);
+        Assert.Equal(resB, updatedSlot.ReservedByReservationId);
+        Assert.Equal(userB, updatedSlot.ReservedByUserId);
+        Assert.Equal(SlotStatus.Reserved, updatedLegacy.Status);
+        Assert.Equal(resA, updatedLegacy.ReservedByReservationId);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="ParkingSlotRepository.TryReleaseHoldSqlAsync"/> and
+    /// <see cref="ParkingSlotRepository.TryReleaseExpiredHoldSqlAsync"/> only release holds that match
+    /// the expected reservation ownership and unextended expiration timestamp.
+    /// </summary>
+    [Fact]
+    public async Task TryReleaseHoldSqlAsync_And_TryReleaseExpiredHoldSqlAsync_ShouldEnforceOwnershipAndExpiry()
+    {
+        var nowUtc = new DateTime(2026, 11, 23, 4, 0, 0, DateTimeKind.Utc);
+        var userA = Guid.NewGuid();
+        var resA = Guid.NewGuid();
+        var resB = Guid.NewGuid();
+
+        ParkingSlot heldSlot;
+        ParkingSlot occupiedSlot;
+        using (var setupCtx = new ParkingDbContext(_options))
+        {
+            var lot = ParkingLot.Create("LOT-SQL-REL", "SQL Release Lot", "456 SQL St", 1);
+            await setupCtx.ParkingLots.AddAsync(lot);
+            var floor = ParkingFloor.Create(lot.Id, 0, "Ground", "G", "G", 0f);
+            await setupCtx.ParkingFloors.AddAsync(floor);
+            var zone = ParkingZone.Create(lot.Id, floor.Id, "ZONE-A", "Zone A");
+            await setupCtx.ParkingZones.AddAsync(zone);
+
+            heldSlot = ParkingSlot.Create(lot.Id, floor.Id, zone.Id, "A01", 1, 0, 0, 0, 0);
+            heldSlot.MarkAsReserved(userA, "51A-222.22", nowUtc.AddMinutes(20), resA);
+
+            occupiedSlot = ParkingSlot.Create(lot.Id, floor.Id, zone.Id, "A02", 2, 0, 0, 0, 0);
+            occupiedSlot.UpdateStatus(SlotStatus.Occupied, "51A-444.44", userA, nowUtc.AddHours(1));
+
+            await setupCtx.ParkingSlots.AddRangeAsync(heldSlot, occupiedSlot);
+            await setupCtx.SaveChangesAsync();
+        }
+
+        using (var actCtx = new ParkingDbContext(_options))
+        {
+            var repo = new ParkingSlotRepository(actCtx);
+
+            var wrongOwnerRelease = await repo.TryReleaseHoldSqlAsync(
+                heldSlot.Id, resB, null, SlotStatus.Available, nowUtc);
+            Assert.Equal(false, wrongOwnerRelease);
+
+            var occupiedRelease = await repo.TryReleaseHoldSqlAsync(
+                occupiedSlot.Id, resA, null, SlotStatus.Available, nowUtc);
+            Assert.Equal(false, occupiedRelease);
+
+            var validRelease = await repo.TryReleaseHoldSqlAsync(
+                heldSlot.Id, resA, null, SlotStatus.Available, nowUtc);
+            Assert.Equal(true, validRelease);
+
+            var staleExpiry = nowUtc.AddMinutes(-5);
+            var extendedExpiry = nowUtc.AddMinutes(25);
+            await repo.TryAcquireOrExtendHoldSqlAsync(heldSlot.Id, resA, userA, "51A-222.22", null, staleExpiry, nowUtc.AddMinutes(-10));
+            await repo.TryAcquireOrExtendHoldSqlAsync(heldSlot.Id, resA, userA, "51A-222.22", null, extendedExpiry, nowUtc);
+
+            var staleCleanup = await repo.TryReleaseExpiredHoldSqlAsync(
+                heldSlot.Id, resA, staleExpiry, nowUtc, SlotStatus.Available);
+            Assert.Equal(false, staleCleanup);
+
+            var validCleanup = await repo.TryReleaseExpiredHoldSqlAsync(
+                heldSlot.Id, resA, extendedExpiry, nowUtc.AddMinutes(30), SlotStatus.Available);
+            Assert.Equal(true, validCleanup);
+        }
+
+        using var verifyCtx = new ParkingDbContext(_options);
+        var finalHeld = await verifyCtx.ParkingSlots.AsNoTracking().SingleAsync(s => s.Id == heldSlot.Id);
+        var finalOccupied = await verifyCtx.ParkingSlots.AsNoTracking().SingleAsync(s => s.Id == occupiedSlot.Id);
+
+        Assert.Equal(SlotStatus.Available, finalHeld.Status);
+        Assert.Null(finalHeld.ReservedByReservationId);
+        Assert.Equal(SlotStatus.Occupied, finalOccupied.Status);
+    }
 }
 

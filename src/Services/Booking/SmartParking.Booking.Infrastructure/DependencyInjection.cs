@@ -10,9 +10,11 @@ using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Infrastructure.Consumers;
 using SmartParking.Booking.Infrastructure.GrpcClients;
 using SmartParking.Booking.Infrastructure.Notifications;
+using SmartParking.Shared.Grpc.Identity;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Payment;
+using SmartParking.Shared.Grpc.Security;
 
 namespace SmartParking.Booking.Infrastructure;
 
@@ -42,28 +44,39 @@ public static class DependencyInjection
 
         // Parking gRPC client (:5002 / :5102)
         var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5002";
-        services.AddSingleton(_ => new ParkingLotGrpc.ParkingLotGrpcClient(GrpcChannel.ForAddress(parkingGrpcUrl)));
+        services.AddSingleton(_ => new ParkingLotGrpc.ParkingLotGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(parkingGrpcUrl, configuration, "Booking")));
         services.AddScoped<IParkingSlotGateway, ParkingSlotGateway>();
 
         // Payment gRPC client (:5107)
         var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
-        services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(GrpcChannel.ForAddress(paymentGrpcUrl)));
+        services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(paymentGrpcUrl, configuration, "Booking")));
         services.AddScoped<IPaymentStatusClient, PaymentStatusGrpcClient>();
 
         // Vehicle gRPC client (:5103), for plate ownership checks
         var vehicleGrpcUrl = configuration["GrpcServices:VehicleUrl"] ?? "http://localhost:5103";
-        services.AddSingleton(_ => new VehicleGrpc.VehicleGrpcClient(GrpcChannel.ForAddress(vehicleGrpcUrl)));
+        services.AddSingleton(_ => new VehicleGrpc.VehicleGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(vehicleGrpcUrl, configuration, "Booking")));
         services.AddScoped<IVehicleOwnershipClient, VehicleOwnershipGrpcClient>();
 
         var sessionGrpcUrl = configuration["GrpcServices:SessionUrl"]
             ?? throw new InvalidOperationException("GrpcServices:SessionUrl is required.");
-        services.AddSingleton(_ => new SessionGrpc.SessionGrpcClient(GrpcChannel.ForAddress(sessionGrpcUrl)));
+        services.AddSingleton(_ => new SessionGrpc.SessionGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(sessionGrpcUrl, configuration, "Booking")));
         services.AddScoped<ISessionActivityClient, SessionActivityGrpcClient>();
 
         // Notification gRPC client (:5109)
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
-        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
+        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(notificationGrpcUrl, configuration, "Booking")));
         services.AddScoped<INotificationSender, NotificationGrpcSender>();
+
+        // Identity gRPC client (:5101), for booker contact details in reservation detail modals
+        var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
+        services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(identityGrpcUrl, configuration, "Booking")));
+        services.AddScoped<ICustomerProfileClient, IdentityCustomerProfileGrpcClient>();
         services.AddScoped<IBookingEventPublisher, MassTransitBookingEventPublisher>();
 
         var provider = configuration["MESSAGE_BROKER_PROVIDER"]

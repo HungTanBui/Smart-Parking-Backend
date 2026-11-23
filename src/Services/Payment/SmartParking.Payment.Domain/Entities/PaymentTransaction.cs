@@ -108,6 +108,12 @@ public class PaymentTransaction
     public DateTime? ExpiredAtUtc { get; private set; }
 
     /// <summary>
+    /// Gets whether a wallet or cash payment completed locally but still awaits deterministic confirmation
+    /// or rejection reconciliation with Booking Service.
+    /// </summary>
+    public bool NeedsBookingReconciliation { get; private set; }
+
+    /// <summary>
     /// Gets the UTC timestamp when this record was created.
     /// </summary>
     public DateTime CreatedAt { get; private set; }
@@ -234,15 +240,54 @@ public class PaymentTransaction
     }
 
     /// <summary>
-    /// Marks the payment transaction as failed.
+    /// Marks the payment transaction as failed and clears any pending booking reconciliation flag.
     /// </summary>
     /// <param name="reason">Failure description or gateway message.</param>
     /// <param name="responseCode">Gateway error code.</param>
     public void MarkAsFailed(string reason, string? responseCode = null)
     {
         Status = PaymentStatus.Failed;
+        NeedsBookingReconciliation = false;
         FailureReason = reason;
         VnpayResponseCode = responseCode;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Marks a completed payment as requiring durable reconciliation with Booking Service after an uncertain outcome.
+    /// </summary>
+    /// <param name="reason">Diagnostic summary of the uncertain Booking response or timeout.</param>
+    public void MarkPendingBookingReconciliation(string reason)
+    {
+        NeedsBookingReconciliation = true;
+        FailureReason = string.IsNullOrWhiteSpace(reason)
+            ? null
+            : (reason.Length > 500 ? reason[..500] : reason.Trim());
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Records an unsuccessful reconciliation probe attempt while retaining the pending reconciliation flag.
+    /// </summary>
+    /// <param name="reason">Optional updated failure or status note.</param>
+    public void RecordReconciliationAttempt(string? reason = null)
+    {
+        RetryCount++;
+        LastRetryAtUtc = DateTime.UtcNow;
+        if (!string.IsNullOrWhiteSpace(reason))
+        {
+            FailureReason = reason.Length > 500 ? reason[..500] : reason.Trim();
+        }
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Marks the transaction as durably reconciled once Booking confirmation is verified.
+    /// </summary>
+    public void MarkBookingReconciled()
+    {
+        NeedsBookingReconciliation = false;
+        FailureReason = null;
         UpdatedAt = DateTime.UtcNow;
     }
 
