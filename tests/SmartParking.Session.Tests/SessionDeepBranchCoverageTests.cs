@@ -239,7 +239,7 @@ public class SessionDeepBranchCoverageTests
             FeeOverrideReason: "Customer voucher",
             ConfirmPlateMismatch: true);
 
-        var result = await handler.Handle(cmd, ct);
+        var result = await handler.Handle(cmd with { ExitTicketCode = existing.SessionCode }, ct);
         result.TotalFeeVnd.Should().Be(10000);
         result.Status.Should().Be("Completed");
 
@@ -264,7 +264,7 @@ public class SessionDeepBranchCoverageTests
             CallerRole: "Staff",
             FeeOverrideReason: null);
 
-        var result2 = await handler.Handle(cmd2, ct);
+        var result2 = await handler.Handle(cmd2 with { ExitTicketCode = activeSession2.SessionCode }, ct);
         result2.SessionCode.Should().Be(activeSession2.SessionCode);
 
         // 3. FindSessionAsync branch: by AssignedSlot when session by plate not found
@@ -291,7 +291,7 @@ public class SessionDeepBranchCoverageTests
             FeeOverrideReason: null,
             ConfirmPlateMismatch: false);
 
-        await Assert.ThrowsAsync<ConflictException>(() => handler.Handle(cmdMismatched, ct));
+        await Assert.ThrowsAsync<ConflictException>(() => handler.Handle(cmdMismatched with { ExitTicketCode = activeSession3.SessionCode }, ct));
 
         // Matching plate check-out succeeds
         var cmd3 = new ConfirmCheckOutCommand(
@@ -310,7 +310,7 @@ public class SessionDeepBranchCoverageTests
             CallerRole: "Staff",
             FeeOverrideReason: null);
 
-        var result3 = await handler.Handle(cmd3, ct);
+        var result3 = await handler.Handle(cmd3 with { ExitTicketCode = activeSession3.SessionCode }, ct);
         result3.SessionCode.Should().Be(activeSession3.SessionCode);
 
         // 4. Session not found throws NotFoundException

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using SmartParking.Parking.API.Controllers;
+using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Infrastructure.Persistence.Seed;
@@ -35,6 +36,12 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
 
     /// <summary>Workforce service stand-in (shifts and attendance live in the Workforce service).</summary>
     public RecordingWorkforceGateway Workforce { get; } = new();
+
+    /// <summary>Booking service snapshot stand-in for dashboard live slot reconciliation tests.</summary>
+    public FakeLotBookingSnapshotGateway BookingSnapshots { get; } = new();
+
+    /// <summary>Payment service stand-in for dashboard revenue tests.</summary>
+    public FakeLotRevenueGateway RevenueGateway { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -70,6 +77,12 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
 
             RemoveAll(services, typeof(IWorkforceGateway));
             services.AddSingleton<IWorkforceGateway>(Workforce);
+
+            RemoveAll(services, typeof(ILotBookingSnapshotGateway));
+            services.AddSingleton<ILotBookingSnapshotGateway>(BookingSnapshots);
+
+            RemoveAll(services, typeof(ILotRevenueGateway));
+            services.AddSingleton<ILotRevenueGateway>(RevenueGateway);
         });
     }
 
@@ -173,4 +186,44 @@ public class ParkingApiCollection : ICollectionFixture<ParkingApiFactory>
 public class IsolatedDatabaseCollection
 {
     public const string Name = "Isolated LocalDB databases";
+}
+
+/// <summary>
+/// Configurable test double for Booking gRPC live slot snapshots.
+/// </summary>
+public sealed class FakeLotBookingSnapshotGateway : ILotBookingSnapshotGateway
+{
+    private readonly Dictionary<Guid, IReadOnlyList<LiveSlotBookingSnapshot>> _byLot = new();
+
+    public void SetBookings(Guid lotId, params LiveSlotBookingSnapshot[] snapshots) =>
+        _byLot[lotId] = snapshots;
+
+    public void Clear() => _byLot.Clear();
+
+    public Task<IReadOnlyList<LiveSlotBookingSnapshot>> GetLiveSlotBookingsAsync(
+        Guid parkingLotId,
+        DateTime asOfUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(_byLot.GetValueOrDefault(parkingLotId, Array.Empty<LiveSlotBookingSnapshot>()));
+}
+
+/// <summary>
+/// Configurable test double for Payment gRPC lot revenue metrics.
+/// </summary>
+public sealed class FakeLotRevenueGateway : ILotRevenueGateway
+{
+    private readonly Dictionary<Guid, DashboardRevenueDto?> _byLot = new();
+
+    public void SetRevenue(Guid lotId, DashboardRevenueDto? revenue) =>
+        _byLot[lotId] = revenue;
+
+    public void Clear() => _byLot.Clear();
+
+    public Task<DashboardRevenueDto?> GetLotRevenueAsync(
+        Guid parkingLotId,
+        DateTime? fromUtc = null,
+        DateTime? toUtc = null,
+        int recentLimit = 25,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(_byLot.GetValueOrDefault(parkingLotId));
 }

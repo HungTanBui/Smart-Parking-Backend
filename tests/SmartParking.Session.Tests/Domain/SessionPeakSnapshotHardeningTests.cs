@@ -85,7 +85,8 @@ public class SessionPeakSnapshotHardeningTests
     {
         var session = Open([K1], Vn(23, 16, 45));
         var command = new ConfirmCheckOutCommand(session.Id, "51H-611.01", "51H-611.01", "A01", 95, 10_000, null, null, null,
-            _lotId, CallerRole: "Manager", FeeOverrideReason: "Customer complaint");
+            _lotId, CallerRole: "Manager", FeeOverrideReason: "Customer complaint",
+            ExitTicketCode: session.SessionCode);
 
         var result = await Handler(Vn(23, 18, 45)).Handle(command, CancellationToken.None);
 
@@ -102,7 +103,8 @@ public class SessionPeakSnapshotHardeningTests
     {
         var session = Open([K1], Vn(23, 16, 45));
         var command = new ConfirmCheckOutCommand(session.Id, "51H-611.01", "51H-611.01", "A01", 95, 10_000, null, null, null,
-            _lotId, CallerRole: "Staff", FeeOverrideReason: "Customer complaint");
+            _lotId, CallerRole: "Staff", FeeOverrideReason: "Customer complaint",
+            ExitTicketCode: session.SessionCode);
 
         var result = await Handler(Vn(23, 18, 45)).Handle(command, CancellationToken.None);
 

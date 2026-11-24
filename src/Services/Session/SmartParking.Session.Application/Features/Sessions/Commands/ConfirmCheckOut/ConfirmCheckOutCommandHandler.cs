@@ -60,14 +60,15 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     /// The fee is computed by the server unless a Manager/Admin overrides it with a reason, and a plate mismatch
     /// is refused unless the operator confirms it; both cases are written to the warning log for audit. A prepaid booking
     /// is deducted and then completed; a monthly pass makes the stay free while in force, charges only the time after it
-    /// ends, and is never completed (US-5.1).
+    /// ends, and is never completed (US-5.1). A walk-in must show its ticket number and a pass holder the pass code,
+    /// unless the operator records why the driver lost it (US-5.5).
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The resulting DTO.</returns>
     /// <exception cref="NotFoundException">No active session matches the request (404).</exception>
     /// <exception cref="ConflictException">The session is at another lot, already closed, or the plates differ without confirmation (400, CONFLICT / PLATE_MISMATCH).</exception>
-    /// <exception cref="BadRequestException">An exit image is not JPEG/PNG (400, INVALID_IMAGE_FORMAT).</exception>
+    /// <exception cref="BadRequestException">An exit image is not JPEG/PNG (400, INVALID_IMAGE_FORMAT), or the walk-in ticket or pass code is missing or wrong (400, EXIT_CODE_REQUIRED / EXIT_CODE_MISMATCH).</exception>
     public async Task<ParkingSessionDto> Handle(ConfirmCheckOutCommand request, CancellationToken cancellationToken)
     {
         var session = await FindSessionAsync(request, cancellationToken);
@@ -96,6 +97,18 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         {
             throw new ConflictException(SessionMessages.PlateMismatch, ErrorCodes.PlateMismatch);
         }
+
+        // A booked stay is linked at check-in; any other stay is matched by plate to find a monthly pass.
+        PrepaidBookingInfo? plateBooking = null;
+        var plateBookingLooked = false;
+        if (session.ReservationId == null && _prepaidBookings != null)
+        {
+            plateBooking = await _prepaidBookings.FindAsync(
+                session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+            plateBookingLooked = true;
+        }
+
+        var lostTicketReason = ExitTicketCheck.Verify(session, plateBooking, request.ExitTicketCode, request.LostTicketReason);
 
         // Validate every image before writing anything, so a rejected upload leaves the session untouched.
         string? exitFullContentType = null;
@@ -151,8 +164,9 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         PrepaidBookingInfo? prepaid = null;
         if (!overrideFeeVnd.HasValue && computedFeeVnd > 0 && _prepaidBookings != null)
         {
-            prepaid = await _prepaidBookings.FindAsync(
-                session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+            prepaid = plateBookingLooked
+                ? plateBooking
+                : await _prepaidBookings.FindAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
             if (prepaid != null && session.ReservationId is { } linkedId && linkedId != prepaid.ReservationId)
             {
                 _logger.LogWarning(
@@ -179,6 +193,12 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc);
                 notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
             }
+        }
+
+        if (lostTicketReason != null)
+        {
+            var lostNote = $"Khách mất vé: {lostTicketReason}";
+            notes = notes == null ? lostNote : $"{notes} {lostNote}";
         }
 
         session.CompleteCheckOut(
@@ -224,6 +244,13 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             _logger.LogWarning(
                 "Check-out fee overridden. UserId={UserId} Role={Role} SessionId={SessionId} ComputedFeeVnd={ComputedFee} FinalFeeVnd={FinalFee} Reason={Reason}",
                 request.StaffUserId, request.CallerRole, session.Id, computedFeeVnd, session.TotalFeeVnd, overrideReason);
+        }
+
+        if (lostTicketReason != null)
+        {
+            _logger.LogWarning(
+                "Check-out without the ticket or pass code (lost ticket). UserId={UserId} Role={Role} SessionId={SessionId} Reason={Reason}",
+                request.StaffUserId, request.CallerRole, session.Id, lostTicketReason);
         }
 
         if (!plateMatches)

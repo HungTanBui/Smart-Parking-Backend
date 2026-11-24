@@ -4,6 +4,7 @@ using FluentValidation;
 using FluentValidation.TestHelper;
 using SmartParking.Booking.Application.Common.Behaviors;
 using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
 
 namespace SmartParking.Booking.Tests.Application;
@@ -29,18 +30,18 @@ public class ReservationQuoteLimitsTests
         return new GetReservationQuoteQuery(Guid.NewGuid(), start, start + duration, "Hourly");
     }
 
-    /// <summary>24 hours is the longest hourly booking and is quoted.</summary>
+    /// <summary>The longest hourly booking (7 days) is quoted.</summary>
     [Fact]
-    public void Quote_TwentyFourHours_IsValid()
+    public void Quote_MaxHourlyDuration_IsValid()
     {
-        _validator.TestValidate(Hourly(TimeSpan.FromHours(24))).ShouldNotHaveAnyValidationErrors();
+        _validator.TestValidate(Hourly(TimeSpan.FromHours(CreatePendingReservationCommandValidator.MaxHourlyDurationHours))).ShouldNotHaveAnyValidationErrors();
     }
 
-    /// <summary>25 hours is refused like the create command does.</summary>
+    /// <summary>One hour over the limit is refused like the create command does.</summary>
     [Fact]
-    public void Quote_TwentyFiveHours_IsRefused()
+    public void Quote_OverMaxHourlyDuration_IsRefused()
     {
-        _validator.TestValidate(Hourly(TimeSpan.FromHours(25))).ShouldHaveValidationErrorFor(nameof(GetReservationQuoteQuery.EndTime));
+        _validator.TestValidate(Hourly(TimeSpan.FromHours(CreatePendingReservationCommandValidator.MaxHourlyDurationHours + 1))).ShouldHaveValidationErrorFor(nameof(GetReservationQuoteQuery.EndTime));
     }
 
     /// <summary>30 years is refused quickly, before any price is computed (the pipeline never reaches the handler).</summary>

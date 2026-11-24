@@ -24,10 +24,17 @@ public record VehicleDto(
     DateTime? CreatedAt = null,
     DateTime? UpdatedAt = null)
 {
+    /// <summary>
+    /// Creates a <see cref="VehicleDto"/> from a domain <see cref="Domain.Entities.Vehicle"/> entity.
+    /// </summary>
+    /// <param name="vehicle">The vehicle entity.</param>
+    /// <param name="currentUserId">Current caller user identifier.</param>
+    /// <param name="sharedBy">Optional owner display label when accessed via share.</param>
+    /// <returns>The mapped <see cref="VehicleDto"/>.</returns>
     public static VehicleDto From(Domain.Entities.Vehicle vehicle, Guid currentUserId, string? sharedBy = null) => new(
         VehicleId: vehicle.VehicleCode,
         LicensePlate: vehicle.LicensePlate,
-        EngineType: vehicle.EngineType,
+        EngineType: Domain.Constants.EngineTypes.Normalize(vehicle.EngineType),
         VehicleBrand: vehicle.VehicleBrand,
         VehicleModel: vehicle.VehicleModel,
         CustomName: vehicle.CustomName,

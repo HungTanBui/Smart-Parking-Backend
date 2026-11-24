@@ -12,8 +12,8 @@ public class CreatePendingReservationCommandValidator : AbstractValidator<Create
     /// <summary>
     /// Initializes a new instance of <see cref="CreatePendingReservationCommandValidator"/>.
     /// </summary>
-    /// <summary>Longest hourly booking (B-05). Assumption: one day; longer stays use the monthly plan.</summary>
-    public const int MaxHourlyDurationHours = 24;
+    /// <summary>Longest hourly booking (B-05): one week (Owner 23/11); longer stays use the monthly plan.</summary>
+    public const int MaxHourlyDurationHours = 7 * 24;
 
     /// <summary>Furthest start date accepted (B-05). Assumption: 30 days, the horizon of the monthly plan.</summary>
     public const int MaxAdvanceDays = 30;
@@ -50,7 +50,7 @@ public class CreatePendingReservationCommandValidator : AbstractValidator<Create
             .Must(x => x.EndTime - x.StartTime <= TimeSpan.FromHours(MaxHourlyDurationHours))
             .When(x => !x.IsMonthly && x.EndTime > x.StartTime)
             .WithName(nameof(CreatePendingReservationCommand.EndTime))
-            .WithMessage($"Mỗi lượt đặt theo giờ tối đa {MaxHourlyDurationHours} giờ; đặt dài hơn hãy chọn gói tháng.");
+            .WithMessage($"Mỗi lượt đặt theo giờ tối đa {MaxHourlyDurationHours / 24} ngày; đặt dài hơn hãy chọn gói tháng.");
 
         RuleFor(x => x.EndTime)
             .GreaterThan(x => x.StartTime).WithMessage("Thời gian kết thúc đặt chỗ phải lớn hơn thời gian bắt đầu.")

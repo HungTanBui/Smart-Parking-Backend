@@ -51,7 +51,7 @@ public class GetReservationQuoteQueryValidator : AbstractValidator<GetReservatio
             .Must(x => x.EndTime - x.StartTime <= TimeSpan.FromHours(CreatePendingReservationCommandValidator.MaxHourlyDurationHours))
             .When(x => !x.IsMonthly && x.EndTime > x.StartTime)
             .WithName(nameof(GetReservationQuoteQuery.EndTime))
-            .WithMessage($"Mỗi lượt đặt theo giờ tối đa {CreatePendingReservationCommandValidator.MaxHourlyDurationHours} giờ; đặt dài hơn hãy chọn gói tháng.");
+            .WithMessage($"Mỗi lượt đặt theo giờ tối đa {CreatePendingReservationCommandValidator.MaxHourlyDurationHours / 24} ngày; đặt dài hơn hãy chọn gói tháng.");
 
         RuleFor(x => x.EndTime).GreaterThan(x => x.StartTime).WithMessage("Thời gian kết thúc phải lớn hơn thời gian bắt đầu.")
             .When(x => !x.IsMonthly);

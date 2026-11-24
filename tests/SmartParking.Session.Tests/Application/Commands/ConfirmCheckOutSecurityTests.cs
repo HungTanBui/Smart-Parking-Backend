@@ -59,7 +59,7 @@ public class ConfirmCheckOutSecurityTests
         new(SessionId: _session.Id, EntryLicensePlate: string.Empty, ExitLicensePlate: exitPlate, AssignedSlot: null,
             Confidence: 95.0, TotalFeeVnd: fee, FullImageBytes: null, FullImageContentType: null, CroppedPlateDataUrl: null,
             ParkingLotId: _lotId, StaffUserId: Guid.NewGuid(), StaffName: "Op", CallerRole: role,
-            FeeOverrideReason: reason, ConfirmPlateMismatch: confirmMismatch);
+            FeeOverrideReason: reason, ConfirmPlateMismatch: confirmMismatch, ExitTicketCode: _session.SessionCode);
 
     /// <summary>
     /// Counts warning logs written by the handler.
@@ -110,7 +110,7 @@ public class ConfirmCheckOutSecurityTests
             _repoMock.Object, _uowMock.Object, _storageMock.Object, _gatewayMock.Object, _notificationsMock.Object, _loggerMock.Object,
             new FixedTimeProvider(exitUtc));
 
-        var result = await handler.Handle(Command(SessionRoles.Staff, fee: 0, reason: "x") with { SessionId = session.Id }, CancellationToken.None);
+        var result = await handler.Handle(Command(SessionRoles.Staff, fee: 0, reason: "x") with { SessionId = session.Id, ExitTicketCode = session.SessionCode }, CancellationToken.None);
 
         expected.Should().BeGreaterThan(ComputedFee);
         result.TotalFeeVnd.Should().Be(expected);

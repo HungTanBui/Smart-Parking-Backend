@@ -289,8 +289,7 @@ public static class ParkingDataSeeder
             {
                 float x = -30.0f + (i - 1) * 2.7f;
                 var slotCode = $"{zRamp.ZoneCode}{i:D2}";
-                var isVip = (i <= 2);
-                var slot = ParkingSlot.Create(lot.Id, floor.Id, zRamp.Id, slotCode, i, x, 0.02f, 16.0f, MathF.PI, isVip ? SlotType.VIP : SlotType.Standard, false, SlotStatus.Available);
+                var slot = ParkingSlot.Create(lot.Id, floor.Id, zRamp.Id, slotCode, i, x, 0.02f, 16.0f, MathF.PI, SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
 
@@ -300,8 +299,7 @@ public static class ParkingDataSeeder
             {
                 float z = -9.6f + (i - 1) * 2.7f;
                 var slotCode = $"{zWest.ZoneCode}{i:D2}";
-                var isHandicap = (i <= 2);
-                var slot = ParkingSlot.Create(lot.Id, floor.Id, zWest.Id, slotCode, i, -38.5f, 0.02f, z, MathF.PI / 2f, isHandicap ? SlotType.Handicap : SlotType.Standard, false, SlotStatus.Available);
+                var slot = ParkingSlot.Create(lot.Id, floor.Id, zWest.Id, slotCode, i, -38.5f, 0.02f, z, MathF.PI / 2f, SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
 
@@ -338,8 +336,7 @@ public static class ParkingDataSeeder
             {
                 float x = -24.0f + (i - 1) * 2.7f;
                 var slotCode = $"{zCenterNorth.ZoneCode}{i:D2}";
-                var isVip = (i <= 2);
-                var slot = ParkingSlot.Create(lot.Id, floor.Id, zCenterNorth.Id, slotCode, i, x, 0.02f, -2.8f, MathF.PI, isVip ? SlotType.VIP : SlotType.Standard, false, SlotStatus.Available);
+                var slot = ParkingSlot.Create(lot.Id, floor.Id, zCenterNorth.Id, slotCode, i, x, 0.02f, -2.8f, MathF.PI, SlotType.Standard, false, SlotStatus.Available);
                 slots.Add(slot);
             }
 
@@ -467,8 +464,7 @@ public static class ParkingDataSeeder
             int col = i + 1;
             float z = startZNorth + i * slotW;
             var code = $"K{col:D2}";
-            var type = col <= 2 ? SlotType.Handicap : SlotType.Standard;
-            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneK.Id, code, slotIndex++, -44.5f, 0.02f, z, MathF.PI / 2, type, false, SlotStatus.Available);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneK.Id, code, slotIndex++, -44.5f, 0.02f, z, MathF.PI / 2, SlotType.Standard, false, SlotStatus.Available);
             outdoorSlots.Add(s);
         }
 
@@ -498,8 +494,7 @@ public static class ParkingDataSeeder
             int col = i + 1;
             float z = startZSouth + i * slotW;
             var code = $"E{col:D2}";
-            var type = col <= 2 ? SlotType.VIP : SlotType.Standard;
-            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneE.Id, code, slotIndex++, 44.5f, 0.02f, z, -MathF.PI / 2, type, false, SlotStatus.Available);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneE.Id, code, slotIndex++, 44.5f, 0.02f, z, -MathF.PI / 2, SlotType.Standard, false, SlotStatus.Available);
             outdoorSlots.Add(s);
         }
 
@@ -511,8 +506,7 @@ public static class ParkingDataSeeder
             int col = i + 1;
             float x = startXNorth + i * slotW;
             var code = $"L{col:D2}";
-            var type = (col <= 2 || col >= numNorth - 1) ? SlotType.Handicap : (col >= 15 && col <= 18 ? SlotType.VIP : SlotType.Standard);
-            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneL.Id, code, slotIndex++, x, 0.02f, -48.4f, 0f, type, false, SlotStatus.Available);
+            var s = ParkingSlot.Create(outdoorLot.Id, outdoorFloor.Id, zoneL.Id, code, slotIndex++, x, 0.02f, -48.4f, 0f, SlotType.Standard, false, SlotStatus.Available);
             outdoorSlots.Add(s);
         }
 
@@ -667,11 +661,6 @@ public static class ParkingDataSeeder
                     else if (rowDef.RowCode == "A")
                     {
                         isNearElevator = (x >= -7.0f && x <= 7.0f);
-                        if (col <= 2) slotType = SlotType.Handicap;
-                    }
-                    else if (rowDef.RowCode == "B" && col <= 2)
-                    {
-                        slotType = SlotType.VIP;
                     }
 
                     var slot = ParkingSlot.Create(
@@ -812,10 +801,6 @@ public static class ParkingDataSeeder
                 if (r.Code == "EV")
                 {
                     slotType = SlotType.EV;
-                }
-                else if (r.Code == "A" && colNum <= 3)
-                {
-                    slotType = SlotType.VIP;
                 }
 
                 var slot = ParkingSlot.Create(

@@ -50,7 +50,7 @@ public class CreatePayosPaymentUrlHandler : IRequestHandler<CreatePayosPaymentUr
         CreatePayosPaymentUrlCommand request,
         CancellationToken cancellationToken)
     {
-        await PaymentLinkGuard.EnsurePayableAsync(_walletRepository, _bookingGateway, _paymentRepository,
+        var lotId = await PaymentLinkGuard.EnsurePayableAsync(_walletRepository, _bookingGateway, _paymentRepository,
             request.PaymentType, request.OrderReferenceId, request.UserId, request.Amount, cancellationToken);
 
         // PayOS strictly requires a 64-bit positive integer (orderCode <= 9007199254740991).
@@ -65,7 +65,8 @@ public class CreatePayosPaymentUrlHandler : IRequestHandler<CreatePayosPaymentUr
             paymentMethod: PaymentMethod.PayOs,
             paymentType: request.PaymentType,
             orderReferenceId: request.OrderReferenceId,
-            userId: request.UserId);
+            userId: request.UserId,
+            lotId: lotId);
 
         await _paymentRepository.AddAsync(transaction, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

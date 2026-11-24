@@ -544,6 +544,145 @@ public class CreatePendingReservationHandlerTests
     }
 
     /// <summary>
+    /// Verifies EV charging bays reject gas-only vehicles while accepting both EV and Hybrid vehicles.
+    /// </summary>
+    /// <param name="engineType">Vehicle engine type returned by Vehicle gRPC.</param>
+    /// <param name="slotType">Target parking slot type.</param>
+    /// <param name="expectedAllowed">Whether reservation creation is expected to succeed.</param>
+    /// <returns>The completed test.</returns>
+    [Theory]
+    [InlineData("gas/oil", "EV", false)]
+    [InlineData("ev", "EV", true)]
+    [InlineData("hybrid", "EV", true)]
+    [InlineData("hybrid", "Standard", true)]
+    [InlineData("gas/oil", "Standard", true)]
+    [InlineData("ev", "Standard", true)]
+    public async Task Handle_EnforcesVehicleEngineSlotCompatibility_GivingHybridBothPrivileges(
+        string engineType, string slotType, bool expectedAllowed)
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var slotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+
+        var vehicleClient = new Mock<IVehicleOwnershipClient>();
+        vehicleClient.Setup(v => v.GetEngineTypeByPlateAsync("51A-12345", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(engineType);
+
+        var handler = new CreatePendingReservationCommandHandler(
+            _reservationRepoMock.Object,
+            _slotGatewayMock.Object,
+            _unitOfWorkMock.Object,
+            _notificationsMock.Object,
+            NullLogger<CreatePendingReservationCommandHandler>.Instance,
+            _sessionActivity.Object,
+            options: new BookingOptions { RequirePolicyConsent = false },
+            vehicleClient: vehicleClient.Object);
+
+        _slotGatewayMock
+            .Setup(g => g.GetBookableSlotAsync(slotId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BookableSlotInfo(
+                slotId, slotType == "EV" ? "EV-01" : "A-01", floorId, 1, zoneId, "Zone A", slotType, "Available", lotId, "Bãi A", true, true, string.Empty));
+        _slotGatewayMock
+            .Setup(g => g.GetLotPricingAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PricingTerms.Default);
+        _slotGatewayMock
+            .Setup(g => g.HoldSlotAsync(slotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), userId, "51A-12345", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SlotHoldResult(true, "OK", slotType == "EV" ? "EV-01" : "A-01", floorId, zoneId));
+
+        var cmd = new CreatePendingReservationCommand(
+            userId, lotId, slotId, "51A-12345", engineType, DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2));
+
+        if (expectedAllowed)
+        {
+            var result = await handler.Handle(cmd, CancellationToken.None);
+            result.Status.Should().Be("Pending");
+        }
+        else
+        {
+            var act = () => handler.Handle(cmd, CancellationToken.None);
+            var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
+            ex.ErrorCode.Should().Be(ErrorCodes.CODE_VEHICLE_SLOT_TYPE_MISMATCH);
+            _reservationRepoMock.Verify(r => r.AddAsync(It.IsAny<Reservation>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+    }
+
+    /// <summary>
+    /// Verifies automatic slot assignment skips EV bays for gas vehicles while allowing Hybrid vehicles to use EV bays.
+    /// </summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task Handle_AutoPickFreeSlot_SkipsEvForGasAndAllowsEvForHybrid()
+    {
+        var userId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var evSlotId = Guid.NewGuid();
+        var stdSlotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+
+        var vehicleClient = new Mock<IVehicleOwnershipClient>();
+        var handler = new CreatePendingReservationCommandHandler(
+            _reservationRepoMock.Object,
+            _slotGatewayMock.Object,
+            _unitOfWorkMock.Object,
+            _notificationsMock.Object,
+            NullLogger<CreatePendingReservationCommandHandler>.Instance,
+            _sessionActivity.Object,
+            options: new BookingOptions { RequirePolicyConsent = false },
+            vehicleClient: vehicleClient.Object);
+
+        _reservationRepoMock
+            .Setup(r => r.GetBusySlotIdsAsync(lotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        _slotGatewayMock
+            .Setup(g => g.GetLotPricingAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PricingTerms.Default);
+
+        // Only EV slot available -> gas vehicle must fail with NO_SLOT_AVAILABLE, Hybrid succeeds
+        var evOnlySlots = new List<BookableSlotInfo>
+        {
+            new(evSlotId, "EV-01", floorId, 0, zoneId, "EV", "EV", "Available", lotId, "Bãi A", true, true, string.Empty)
+        };
+        _slotGatewayMock
+            .Setup(g => g.GetSlotsOfLotAsync(lotId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(evOnlySlots);
+
+        vehicleClient.Setup(v => v.GetEngineTypeByPlateAsync("51A-12345", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("gas/oil");
+
+        var gasAct = () => handler.Handle(new CreatePendingReservationCommand(
+            userId, lotId, null, "51A-12345", "gas/oil", DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2)), CancellationToken.None);
+        (await gasAct.Should().ThrowAsync<BusinessRuleException>()).Which.ErrorCode.Should().Be(ErrorCodes.CODE_NO_SLOT_AVAILABLE);
+
+        vehicleClient.Setup(v => v.GetEngineTypeByPlateAsync("51A-67890", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("hybrid");
+        _slotGatewayMock
+            .Setup(g => g.HoldSlotAsync(evSlotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), userId, "51A-67890", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SlotHoldResult(true, "OK", "EV-01", floorId, zoneId));
+
+        var hybridRes = await handler.Handle(new CreatePendingReservationCommand(
+            userId, lotId, null, "51A-67890", "hybrid", DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2)), CancellationToken.None);
+        hybridRes.SlotCode.Should().Be("EV-01");
+
+        // When Standard + EV are free for gas, gas picks Standard
+        _slotGatewayMock
+            .Setup(g => g.GetSlotsOfLotAsync(lotId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new(evSlotId, "A-01", floorId, 0, zoneId, "EV", "EV", "Available", lotId, "Bãi A", true, true, string.Empty),
+                new(stdSlotId, "B-01", floorId, 0, zoneId, "Standard", "Standard", "Available", lotId, "Bãi A", true, true, string.Empty)
+            ]);
+        _slotGatewayMock
+            .Setup(g => g.HoldSlotAsync(stdSlotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), userId, "51A-12345", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SlotHoldResult(true, "OK", "B-01", floorId, zoneId));
+
+        var gasRes = await handler.Handle(new CreatePendingReservationCommand(
+            userId, lotId, null, "51A-12345", "gas/oil", DateTime.UtcNow.AddMinutes(5), DateTime.UtcNow.AddHours(2)), CancellationToken.None);
+        gasRes.SlotCode.Should().Be("B-01");
+    }
+
+    /// <summary>
     /// Builds a valid hourly command for a specific slot starting in five minutes.
     /// </summary>
     /// <param name="userId">Booking customer.</param>

@@ -62,7 +62,7 @@ public record ParkingSlotDto(
         s.Zone?.ZoneName ?? string.Empty,
         s.SlotNumber,
         s.GetEffectiveStatus(),
-        s.SlotType,
+        s.SlotType.Normalize(),
         s.IsNearElevator,
         s.PositionX,
         s.PositionY,

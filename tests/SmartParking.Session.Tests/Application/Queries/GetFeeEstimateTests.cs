@@ -217,7 +217,7 @@ public class GetFeeEstimateTests
     [Theory]
     [InlineData(true, 0, FeeEstimateMessages.ExitMustBeAfterEntry)]
     [InlineData(true, -30, FeeEstimateMessages.ExitMustBeAfterEntry)]
-    [InlineData(true, 72 * 60 + 1, FeeEstimateMessages.DurationTooLong)]
+    [InlineData(true, 7 * 24 * 60 + 1, FeeEstimateMessages.DurationTooLong)]
     [InlineData(false, 120, FeeEstimateMessages.LotIdRequired)]
     public void Validator_RejectsBadInput(bool withLot, int stayMinutes, string expectedMessage)
     {

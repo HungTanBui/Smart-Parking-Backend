@@ -53,7 +53,7 @@ public class SegmentedSnapshotExitPathsTests
     /// <param name="session">The session.</param>
     /// <returns>The command.</returns>
     private ConfirmCheckOutCommand CheckOut(ParkingSession session) =>
-        new(session.Id, "51H-611.01", "51H-611.01", "A01", 95, null, null, null, null, _lotId, CallerRole: "Staff");
+        new(session.Id, "51H-611.01", "51H-611.01", "A01", 95, null, null, null, null, _lotId, CallerRole: "Staff", ExitTicketCode: session.SessionCode);
 
     /// <summary>Check-out charges the segmented fee (row 1: 47.000) and shows the surcharge and its lines.</summary>
     /// <returns>The completed test.</returns>
