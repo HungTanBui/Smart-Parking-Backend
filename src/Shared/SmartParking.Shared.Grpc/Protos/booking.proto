@@ -102,6 +102,10 @@ message CheckActiveBookingResponse {
   string reservation_code = 9;
   // "Hourly" or "Monthly" (a monthly pass covers every stay until end_time).
   string booking_type = 10;
+  // True when the booking was priced with time-segmented peak pricing (its total already includes the peak
+  // surcharge of the booked time). False (also when an older Booking omits it) = booked before that rule: Session
+  // bills the stay with the old whole-stay rule.
+  bool segmented_pricing = 11;
 }
 
 message ExplainNoBookingResponse {

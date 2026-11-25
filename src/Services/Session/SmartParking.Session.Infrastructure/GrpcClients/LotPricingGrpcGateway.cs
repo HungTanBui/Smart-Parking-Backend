@@ -4,6 +4,7 @@ using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Pricing;
 
 namespace SmartParking.Session.Infrastructure.GrpcClients;
 
@@ -25,7 +26,7 @@ public class LotPricingGrpcGateway : ILotPricingGateway
     }
 
     /// <summary>
-    /// Fetches the tariff in force for an active lot from Parking.
+    /// Fetches the tariff in force for an active lot from Parking, with its weekly peak schedule.
     /// </summary>
     /// <param name="parkingLotId">The parking lot ID.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
@@ -65,6 +66,9 @@ public class LotPricingGrpcGateway : ILotPricingGateway
             Pricing: pricing,
             MaxDynamicMultiplier: response.MaxDynamicMultiplier >= 1.0
                 ? Math.Round((decimal)response.MaxDynamicMultiplier, 2)
-                : 1.0m);
+                : 1.0m,
+            PeakWindows: PeakWindowSpec.ParseAll(
+                response.PeakWindows.Select(m => (m.Start, m.End, (IEnumerable<int>)m.IsoDays, m.Multiplier)),
+                reason => _logger.LogWarning("Skipped a peak window of Lot={LotId}: {Reason}.", parkingLotId, reason)));
     }
 }

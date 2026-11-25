@@ -113,7 +113,7 @@ public sealed class CheckoutSyncProcessor
                     else
                     {
                         var exitTimeUtc = session.ExitTimeUtc ?? task.CreatedAtUtc;
-                        var (_, computedFeeVnd, _) = session.EstimateFeeAt(exitTimeUtc);
+                        var computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
                         long finalFeeVnd = computedFeeVnd;
                         string? finalNote = null;
                         Guid? resolvedReservationId = null;
@@ -134,6 +134,13 @@ public sealed class CheckoutSyncProcessor
                             }
                             else
                             {
+                                if (prepaid is { SegmentedPricing: false } && session.PeakWindowsJson != null)
+                                {
+                                    session.UseWholeStayPricing();
+                                    computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
+                                    finalFeeVnd = computedFeeVnd;
+                                }
+
                                 resolvedReservationId = prepaid.ReservationId;
                                 task.SetReservationId(prepaid.ReservationId);
 

@@ -31,12 +31,10 @@ namespace SmartParking.Parking.Application.DTOs;
 /// <param name="MaxDynamicMultiplier">Upper bound of any dynamic multiplier.</param>
 /// <param name="PeakStart">Local start of the first legacy peak window.</param>
 /// <param name="PeakEnd">Local end of the first legacy peak window.</param>
-/// <param name="OccupancyThresholdPercent">Occupancy percentage above which the lot counts as nearly full.</param>
 /// <param name="SecondPeakStart">Local start of the second legacy peak window; null when there is none.</param>
 /// <param name="SecondPeakEnd">Local end of the second legacy peak window; null when there is none.</param>
 /// <param name="PeakWeekdaysOnly">Whether the legacy peak windows apply Monday to Friday only.</param>
 /// <param name="PeakMultiplier">Shared peak multiplier, used by windows without their own one.</param>
-/// <param name="OccupancyMultiplier">Multiplier applied while the lot is nearly full.</param>
 /// <param name="CreatedAt">UTC creation time; null in the update response.</param>
 /// <param name="CreatedBy">Admin who created the version; only filled for admins (not serialized).</param>
 public sealed record PricingPolicyDto(
@@ -61,12 +59,10 @@ public sealed record PricingPolicyDto(
     decimal MaxDynamicMultiplier,
     string PeakStart,
     string PeakEnd,
-    int OccupancyThresholdPercent,
     string? SecondPeakStart,
     string? SecondPeakEnd,
     bool PeakWeekdaysOnly,
     decimal PeakMultiplier,
-    decimal OccupancyMultiplier,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? CreatedAt,
     [property: JsonIgnore] Guid? CreatedBy)
 {
@@ -100,12 +96,10 @@ public sealed record PricingPolicyDto(
         p.MaxDynamicMultiplier,
         p.PeakStart.ToString("HH:mm"),
         p.PeakEnd.ToString("HH:mm"),
-        p.OccupancyThresholdPercent,
         p.SecondPeakStart?.ToString("HH:mm"),
         p.SecondPeakEnd?.ToString("HH:mm"),
         p.PeakWeekdaysOnly,
         p.PeakMultiplier,
-        p.OccupancyMultiplier,
         Utc(p.CreatedAt),
         includeAudit ? p.CreatedBy : null)
     {
@@ -139,12 +133,10 @@ public sealed record PricingPolicyDto(
 /// <param name="MaxDynamicMultiplier">Upper bound of any dynamic multiplier.</param>
 /// <param name="PeakStart">Local start of the first legacy peak window.</param>
 /// <param name="PeakEnd">Local end of the first legacy peak window.</param>
-/// <param name="OccupancyThresholdPercent">Occupancy percentage above which the lot counts as nearly full.</param>
 /// <param name="SecondPeakStart">Local start of the second legacy peak window; null when there is none.</param>
 /// <param name="SecondPeakEnd">Local end of the second legacy peak window; null when there is none.</param>
 /// <param name="PeakWeekdaysOnly">Whether the legacy peak windows apply Monday to Friday only.</param>
 /// <param name="PeakMultiplier">Shared peak multiplier, used by windows without their own one.</param>
-/// <param name="OccupancyMultiplier">Multiplier applied while the lot is nearly full.</param>
 public sealed record EffectivePricingDto(
     int Version,
     DateTime EffectiveFrom,
@@ -162,12 +154,10 @@ public sealed record EffectivePricingDto(
     decimal MaxDynamicMultiplier,
     string PeakStart,
     string PeakEnd,
-    int OccupancyThresholdPercent,
     string? SecondPeakStart,
     string? SecondPeakEnd,
     bool PeakWeekdaysOnly,
-    decimal PeakMultiplier,
-    decimal OccupancyMultiplier)
+    decimal PeakMultiplier)
 {
     /// <summary>
     /// Keeps only the public fields of a version.
@@ -191,12 +181,10 @@ public sealed record EffectivePricingDto(
         p.MaxDynamicMultiplier,
         p.PeakStart,
         p.PeakEnd,
-        p.OccupancyThresholdPercent,
         p.SecondPeakStart,
         p.SecondPeakEnd,
         p.PeakWeekdaysOnly,
-        p.PeakMultiplier,
-        p.OccupancyMultiplier)
+        p.PeakMultiplier)
     {
         PeakWindows = p.PeakWindows
     };

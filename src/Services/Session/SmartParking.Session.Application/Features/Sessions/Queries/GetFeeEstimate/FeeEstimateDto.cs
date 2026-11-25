@@ -1,9 +1,11 @@
+using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Domain.ValueObjects;
 
 namespace SmartParking.Session.Application.Features.Sessions.Queries.GetFeeEstimate;
 
 /// <summary>
-/// Estimated fee (whole VND) for a planned stay, with its parts and the tariff used.
+/// Estimated fee (whole VND) for a planned stay, with its parts and the tariff used. <see cref="FeeVnd"/> includes the
+/// peak surcharge explained by <see cref="PeakLines"/> (always set, possibly empty).
 /// </summary>
 public sealed record FeeEstimateDto(
     Guid LotId,
@@ -11,7 +13,8 @@ public sealed record FeeEstimateDto(
     long FeeVnd,
     string FormattedDuration,
     FeeEstimateBreakdownDto Breakdown,
-    FeeEstimatePricingDto Pricing)
+    FeeEstimatePricingDto Pricing,
+    IReadOnlyList<PeakLineDto>? PeakLines = null)
 {
     /// <summary>
     /// Builds the response from the calculator result.
@@ -39,7 +42,10 @@ public sealed record FeeEstimateDto(
                 detail.ExtendedFeeVnd,
                 detail.BaseFeeVnd,
                 detail.OvernightPeriods,
-                detail.OvernightFeeVnd),
+                detail.OvernightFeeVnd,
+                detail.PeakSurchargeVnd,
+                detail.PeakMinutes,
+                FeeBlockDto.FromAll(detail.Blocks)),
             new FeeEstimatePricingDto(
                 hasTariff,
                 pricing.GraceMinutes,
@@ -52,11 +58,13 @@ public sealed record FeeEstimateDto(
                 pricing.OvernightFeeVnd,
                 pricing.OvernightStart,
                 pricing.OvernightEnd,
-                maxDynamicMultiplier));
+                maxDynamicMultiplier),
+            PeakLineDto.FromAll(detail.PeakLines));
 }
 
 /// <summary>
-/// Parts of the estimate: first block + extra hours + extended blocks = <see cref="BaseFeeVnd"/>; plus overnight fee = total.
+/// Parts of the estimate: first block + extra hours + extended blocks = <see cref="BaseFeeVnd"/>; plus
+/// <see cref="PeakSurchargeVnd"/> and the overnight fee = total. <see cref="Blocks"/> lists the base-fee blocks.
 /// </summary>
 public sealed record FeeEstimateBreakdownDto(
     bool GraceApplied,
@@ -68,11 +76,14 @@ public sealed record FeeEstimateBreakdownDto(
     long ExtendedFeeVnd,
     long BaseFeeVnd,
     int OvernightPeriods,
-    long OvernightFeeVnd);
+    long OvernightFeeVnd,
+    long PeakSurchargeVnd = 0,
+    int PeakMinutes = 0,
+    IReadOnlyList<FeeBlockDto>? Blocks = null);
 
 /// <summary>
 /// Tariff the estimate used. <see cref="MaxDynamicMultiplier"/> lets clients say the price may rise up to that factor
-/// at peak hours or when the lot is nearly full.
+/// at peak hours.
 /// </summary>
 public sealed record FeeEstimatePricingDto(
     bool HasTariff,

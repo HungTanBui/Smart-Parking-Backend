@@ -1,8 +1,13 @@
+using SmartParking.Shared.Pricing;
+
 namespace SmartParking.Session.Domain.ValueObjects;
 
 /// <summary>
 /// Snapshot of the parking lot tariff locked at vehicle entry time (BR-PAY-05).
 /// <see cref="DynamicMultiplier"/> is the dynamic price factor decided by Parking at check-in (US-6.2), 1.0 = normal price.
+/// <see cref="PeakWindows"/> null = a session from before time-segmented peak pricing (or an older Parking): the whole
+/// stay is scaled by <see cref="DynamicMultiplier"/> as before. Not null (possibly empty) = peak hours are billed by
+/// time segment with this schedule. How full the lot was does not change the fee (occupancy surcharge removed 25/11).
 /// </summary>
 public sealed record SessionPricingSnapshot(
     int GraceMinutes,
@@ -15,7 +20,8 @@ public sealed record SessionPricingSnapshot(
     long ExtendedBlockPriceVnd = 75_000,
     string OvernightStart = "22:00",
     string OvernightEnd = "06:00",
-    decimal DynamicMultiplier = 1.0m)
+    decimal DynamicMultiplier = 1.0m,
+    IReadOnlyList<PeakWindowSpec>? PeakWindows = null)
 {
     public static readonly SessionPricingSnapshot Default = new(
         GraceMinutes: 15,
@@ -58,12 +64,110 @@ public static class SessionFeeCalculator
     /// <summary>
     /// Same calculation as <see cref="Calculate"/>, with each part of the fee so a quote can be explained
     /// ("first 90 min + 1 hour + 1 night"). <see cref="Calculate"/> delegates here, so both always agree.
+    /// A snapshot with peak windows (even an empty list) is billed by time segment with the shared
+    /// <see cref="SegmentedFeeCalculator"/>; a snapshot without (old session) keeps the whole-stay multiplier.
     /// </summary>
     /// <param name="entryTimeUtc">The UTC timestamp when the vehicle entered.</param>
     /// <param name="exitTimeUtc">The UTC timestamp when the vehicle exited.</param>
     /// <param name="pricing">The pricing terms snapshot locked at entry time.</param>
     /// <returns>The fee and its parts.</returns>
     public static SessionFeeBreakdown CalculateDetailed(
+        DateTime entryTimeUtc,
+        DateTime exitTimeUtc,
+        SessionPricingSnapshot pricing)
+    {
+        return pricing.PeakWindows is null
+            ? CalculateWholeStay(entryTimeUtc, exitTimeUtc, pricing)
+            : CalculateSegmented(entryTimeUtc, exitTimeUtc, pricing, pricing.PeakWindows);
+    }
+
+    /// <summary>
+    /// Time-segmented peak pricing (contract 2026-11-20 v2) for a session that captured the schedule at entry.
+    /// </summary>
+    /// <param name="entryTimeUtc">The UTC timestamp when the vehicle entered.</param>
+    /// <param name="exitTimeUtc">The UTC timestamp when the vehicle exited.</param>
+    /// <param name="pricing">The pricing terms snapshot locked at entry time.</param>
+    /// <param name="peakWindows">The schedule captured at entry (already capped by Parking).</param>
+    /// <returns>The fee and its parts.</returns>
+    private static SessionFeeBreakdown CalculateSegmented(
+        DateTime entryTimeUtc,
+        DateTime exitTimeUtc,
+        SessionPricingSnapshot pricing,
+        IReadOnlyList<PeakWindowSpec> peakWindows)
+    {
+        if (exitTimeUtc <= entryTimeUtc)
+        {
+            // Same as the whole-stay rule: a non-positive stay counts as one free minute
+            return SessionFeeBreakdown.Free(1, SegmentedFeeCalculator.FormatDuration(1));
+        }
+
+        var tariff = new TariffSpec(
+            GraceEnabled: true,
+            GraceMinutes: pricing.GraceMinutes,
+            RoundingMinutes: pricing.RoundingMinutes,
+            FirstBlockMinutes: pricing.FirstBlockMinutes,
+            FirstBlockPrice: pricing.FirstBlockPriceVnd,
+            HourlyPrice: pricing.HourlyPriceVnd,
+            ExtendedBlockMinutes: pricing.ExtendedBlockMinutes,
+            ExtendedBlockPrice: pricing.ExtendedBlockPriceVnd,
+            OvernightFee: pricing.OvernightFeeVnd,
+            OvernightStart: ParseTime(pricing.OvernightStart, new TimeOnly(22, 0)),
+            OvernightEnd: ParseTime(pricing.OvernightEnd, new TimeOnly(6, 0)));
+        // The stored windows were capped by Parking at entry, so only the system-wide cap applies here
+        var fee = SegmentedFeeCalculator.Calculate(
+            entryTimeUtc, exitTimeUtc, tariff, peakWindows, SegmentedFeeCalculator.AbsoluteMaxMultiplier);
+        var duration = SegmentedFeeCalculator.FormatDuration(fee.RawMinutes);
+        if (fee.GraceApplied)
+        {
+            return SessionFeeBreakdown.Free(fee.RawMinutes, duration);
+        }
+
+        // A stay beyond the calculator's evaluation cap ends with one tail block standing for several extended blocks
+        var extendedMinutes = pricing.ExtendedBlockMinutes > 0 ? Math.Min(pricing.ExtendedBlockMinutes, 7 * SegmentedFeeCalculator.DayMinutes) : 720;
+        var extendedBlocks = fee.Blocks
+            .Where(b => b.Kind == FeeBlockKind.Extended)
+            .Sum(b => Math.Max(1L, ((long)b.Minutes + extendedMinutes - 1) / extendedMinutes));
+
+        return new SessionFeeBreakdown(
+            TotalMinutes: fee.RawMinutes,
+            BilledMinutes: fee.BilledMinutes,
+            FormattedDuration: duration,
+            GraceApplied: false,
+            FirstBlockFeeVnd: fee.Blocks.Where(b => b.Kind == FeeBlockKind.FirstBlock).Sum(b => b.Price),
+            ExtraHours: fee.Blocks.Count(b => b.Kind == FeeBlockKind.Hourly),
+            HourlyFeeVnd: fee.Blocks.Where(b => b.Kind == FeeBlockKind.Hourly).Sum(b => b.Price),
+            ExtendedBlocks: extendedBlocks,
+            ExtendedFeeVnd: fee.Blocks.Where(b => b.Kind == FeeBlockKind.Extended).Sum(b => b.Price),
+            BaseFeeVnd: fee.BaseTimeFee,
+            DynamicMultiplier: 1.0m,
+            TimeFeeVnd: fee.TimeFee,
+            OvernightPeriods: fee.OvernightPeriods,
+            OvernightFeeVnd: fee.OvernightFee,
+            FeeVnd: fee.Total,
+            PeakSurchargeVnd: fee.PeakSurcharge,
+            PeakMinutes: fee.PeakMinutes,
+            PeakLines: fee.PeakLines,
+            Blocks: fee.Blocks);
+    }
+
+    /// <summary>
+    /// Reads an "HH:mm" overnight time, as <see cref="CountOvernightPeriods"/> does.
+    /// </summary>
+    /// <param name="text">Stored time.</param>
+    /// <param name="fallback">Time used when the text cannot be read.</param>
+    /// <returns>The time.</returns>
+    private static TimeOnly ParseTime(string? text, TimeOnly fallback) =>
+        TimeOnly.TryParse(text, out var parsed) ? parsed : fallback;
+
+    /// <summary>
+    /// Original rule, kept for sessions captured before time-segmented peak pricing: the multiplier decided at entry
+    /// scales the whole time-based fee.
+    /// </summary>
+    /// <param name="entryTimeUtc">The UTC timestamp when the vehicle entered.</param>
+    /// <param name="exitTimeUtc">The UTC timestamp when the vehicle exited.</param>
+    /// <param name="pricing">The pricing terms snapshot locked at entry time.</param>
+    /// <returns>The fee and its parts.</returns>
+    private static SessionFeeBreakdown CalculateWholeStay(
         DateTime entryTimeUtc,
         DateTime exitTimeUtc,
         SessionPricingSnapshot pricing)
@@ -130,7 +234,8 @@ public static class SessionFeeCalculator
             TimeFeeVnd: timeFee,
             OvernightPeriods: overnightCount,
             OvernightFeeVnd: overnightTotal,
-            FeeVnd: timeFee + overnightTotal);
+            FeeVnd: timeFee + overnightTotal,
+            PeakSurchargeVnd: timeFee - baseDurationFee);
     }
 
     /// <summary>
@@ -218,7 +323,8 @@ public static class SessionFeeCalculator
 /// <summary>
 /// Parts of a parking fee computed by <see cref="SessionFeeCalculator.CalculateDetailed"/> (money in whole VND).
 /// <see cref="BaseFeeVnd"/> = first block + hours + extended blocks before dynamic pricing; <see cref="TimeFeeVnd"/> is
-/// that amount after <see cref="DynamicMultiplier"/>; <see cref="FeeVnd"/> = time fee + overnight fee.
+/// that amount plus the peak surcharge (<see cref="PeakSurchargeVnd"/>); <see cref="FeeVnd"/> = time fee + overnight fee.
+/// <see cref="PeakLines"/> and <see cref="Blocks"/> are only set by time-segmented pricing.
 /// </summary>
 public sealed record SessionFeeBreakdown(
     int TotalMinutes,
@@ -235,7 +341,11 @@ public sealed record SessionFeeBreakdown(
     long TimeFeeVnd,
     int OvernightPeriods,
     long OvernightFeeVnd,
-    long FeeVnd)
+    long FeeVnd,
+    long PeakSurchargeVnd = 0,
+    int PeakMinutes = 0,
+    IReadOnlyList<PeakLine>? PeakLines = null,
+    IReadOnlyList<FeeBlock>? Blocks = null)
 {
     /// <summary>A stay within the grace period: nothing is charged.</summary>
     /// <param name="totalMinutes">Parked minutes.</param>

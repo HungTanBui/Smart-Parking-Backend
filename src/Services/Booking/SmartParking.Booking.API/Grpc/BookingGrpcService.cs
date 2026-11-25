@@ -220,7 +220,8 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             EndTime = booking.EndTime.ToString("o"),
             TotalAmount = booking.TotalAmount,
             ReservationCode = booking.ReservationCode ?? string.Empty,
-            BookingType = booking.BookingType
+            BookingType = booking.BookingType,
+            SegmentedPricing = booking.SegmentedPricing
         };
     }
 

@@ -14,20 +14,12 @@ public sealed record DynamicPricingDecision(decimal Multiplier, DynamicPricingRe
 /// <list type="bullet">
 /// <item>peak hours: entry time in one of the lot's peak windows (Monday to Friday when the tariff says so) →
 /// <see cref="PricingTerms.PeakMultiplier"/>;</item>
-/// <item>occupancy: the lot is "nearly full" → <see cref="PricingTerms.OccupancyMultiplier"/>. It turns on above the
-/// lot's threshold and off only at or below <see cref="HysteresisPoints"/> points under it, so the price does not flip
-/// with every car;</item>
-/// <item>both → the higher multiplier; the result never exceeds <see cref="PricingTerms.MaxDynamicMultiplier"/>.</item>
+/// <item>the result never exceeds <see cref="PricingTerms.MaxDynamicMultiplier"/>.</item>
 /// </list>
+/// How full the lot is no longer changes the price (team decision 25/11: the occupancy surcharge was removed).
 /// </summary>
 public static class DynamicPricingPolicy
 {
-    /// <summary>Threshold of the default tariff: occupancy strictly above it counts as "nearly full".</summary>
-    public const int DefaultOccupancyThresholdPercent = 85;
-
-    /// <summary>The nearly-full state clears at or below threshold − this (SRS: on above 85%, off at 80%).</summary>
-    public const int HysteresisPoints = 5;
-
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
     /// <summary>
@@ -35,40 +27,14 @@ public static class DynamicPricingPolicy
     /// </summary>
     /// <param name="terms">Tariff in force (peak windows, multipliers and cap).</param>
     /// <param name="atUtc">Entry time in UTC; peak windows and weekdays are compared in Vietnam time.</param>
-    /// <param name="nearlyFull">The lot's nearly-full state (see <see cref="NextOccupancySurge"/>).</param>
-    /// <returns>The multiplier and its reason; <see cref="DynamicPricingDecision.Standard"/> when no rule raises the price.</returns>
-    public static DynamicPricingDecision Evaluate(PricingTerms terms, DateTime atUtc, bool nearlyFull)
+    /// <returns>The multiplier and its reason; <see cref="DynamicPricingDecision.Standard"/> outside peak hours.</returns>
+    public static DynamicPricingDecision Evaluate(PricingTerms terms, DateTime atUtc)
     {
-        var peakMultiplier = PeakMultiplierAt(terms, atUtc) ?? 1.0m;
-        var peak = peakMultiplier > 1.0m;
-        var full = nearlyFull && terms.OccupancyMultiplier > 1.0m;
-
-        var multiplier = Math.Max(peakMultiplier, full ? terms.OccupancyMultiplier : 1.0m);
-        multiplier = Math.Min(multiplier, terms.MaxDynamicMultiplier);
-        if (multiplier <= 1.0m)
-        {
-            return DynamicPricingDecision.Standard;
-        }
-
-        var reason = (peak, full) switch
-        {
-            (true, true) => DynamicPricingReason.PeakHourAndHighOccupancy,
-            (true, false) => DynamicPricingReason.PeakHour,
-            _ => DynamicPricingReason.HighOccupancy
-        };
-        return new DynamicPricingDecision(multiplier, reason);
+        var multiplier = Math.Min(PeakMultiplierAt(terms, atUtc) ?? 1.0m, terms.MaxDynamicMultiplier);
+        return multiplier <= 1.0m
+            ? DynamicPricingDecision.Standard
+            : new DynamicPricingDecision(multiplier, DynamicPricingReason.PeakHour);
     }
-
-    /// <summary>
-    /// Same as <see cref="Evaluate(PricingTerms, DateTime, bool)"/> for a lot without a remembered state: nearly full
-    /// means strictly above the threshold.
-    /// </summary>
-    /// <param name="terms">Tariff in force.</param>
-    /// <param name="atUtc">Entry time in UTC.</param>
-    /// <param name="counts">Slot counts of the lot.</param>
-    /// <returns>The multiplier and its reason.</returns>
-    public static DynamicPricingDecision Evaluate(PricingTerms terms, DateTime atUtc, LotSlotCounts counts) =>
-        Evaluate(terms, atUtc, NextOccupancySurge(false, counts, terms.OccupancyThresholdPercent));
 
     /// <summary>
     /// Whether <paramref name="atUtc"/> falls in one of the tariff's peak windows, on a weekday when required.
@@ -203,37 +169,6 @@ public static class DynamicPricingPolicy
         return start < end
             ? local >= start && local < end
             : local >= start || local < end;
-    }
-
-    /// <summary>
-    /// Next nearly-full state of a lot: an inactive lot turns on strictly above <paramref name="thresholdPercent"/>;
-    /// an active lot stays on until occupancy drops to <paramref name="thresholdPercent"/> − <see cref="HysteresisPoints"/>
-    /// or below.
-    /// </summary>
-    /// <param name="wasActive">State remembered for the lot.</param>
-    /// <param name="counts">Current slot counts of the lot.</param>
-    /// <param name="thresholdPercent">The lot's threshold.</param>
-    /// <returns>The new state.</returns>
-    public static bool NextOccupancySurge(bool wasActive, LotSlotCounts counts, int thresholdPercent) =>
-        IsHighOccupancy(counts, wasActive ? thresholdPercent - HysteresisPoints : thresholdPercent);
-
-    /// <summary>
-    /// Whether more than <paramref name="thresholdPercent"/>% of the usable slots are occupied or reserved. Slots
-    /// under maintenance or unavailable cannot take a car, so they are left out of the total.
-    /// </summary>
-    /// <param name="counts">Slot counts of the lot.</param>
-    /// <param name="thresholdPercent">Occupancy must be strictly above it.</param>
-    /// <returns>True when above; false for a lot with no usable slot.</returns>
-    public static bool IsHighOccupancy(LotSlotCounts counts, int thresholdPercent = DefaultOccupancyThresholdPercent)
-    {
-        var usable = UsableSlots(counts);
-        if (usable <= 0)
-        {
-            return false;
-        }
-
-        // Integer comparison avoids rounding at the threshold boundary
-        return (counts.Occupied + counts.Reserved) * 100L > (long)thresholdPercent * usable;
     }
 
     /// <summary>

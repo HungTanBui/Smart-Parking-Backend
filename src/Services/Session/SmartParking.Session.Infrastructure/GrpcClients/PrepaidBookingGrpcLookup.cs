@@ -176,7 +176,8 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
                 string.IsNullOrWhiteSpace(response.SlotCode) ? null : response.SlotCode,
                 string.IsNullOrWhiteSpace(response.BookingType) ? "Hourly" : response.BookingType,
                 ParseBookingTime(response.StartTime),
-                ParseBookingTime(response.EndTime));
+                ParseBookingTime(response.EndTime),
+                response.SegmentedPricing);
 
             return new PrepaidBookingLookupResult(PrepaidLookupStatus.Found, info);
         }

@@ -5,6 +5,7 @@ using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Vehicle;
+using SmartParking.Shared.Pricing;
 
 namespace SmartParking.Session.Infrastructure.GrpcClients;
 
@@ -110,7 +111,7 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
             var pricing = SessionPricingSnapshotMapper.FromTariff(
                 response.GraceMinutes, response.RoundingMinutes, response.FirstBlockMinutes, response.FirstBlockPriceVnd,
                 response.HourlyPriceVnd, response.OvernightFeeVnd, response.ExtendedBlockMinutes, response.ExtendedBlockPriceVnd,
-                response.OvernightStart, response.OvernightEnd, response.DynamicMultiplier);
+                response.OvernightStart, response.OvernightEnd, response.DynamicMultiplier, response.PeakWindows);
 
             return new OccupySlotResult(
                 Success: response.Success,
@@ -380,6 +381,7 @@ public static class SessionPricingSnapshotMapper
     /// <param name="overnightStart">Start of the overnight window ("HH:mm").</param>
     /// <param name="overnightEnd">End of the overnight window ("HH:mm").</param>
     /// <param name="dynamicMultiplier">Dynamic price factor decided by Parking at check-in.</param>
+    /// <param name="peakWindows">Peak schedule locked at check-in; unreadable windows are skipped.</param>
     /// <returns>The snapshot stored on the session at check-in.</returns>
     public static SessionPricingSnapshot FromTariff(
         int graceMinutes,
@@ -392,7 +394,8 @@ public static class SessionPricingSnapshotMapper
         long extendedBlockPriceVnd,
         string? overnightStart,
         string? overnightEnd,
-        double dynamicMultiplier = 0)
+        double dynamicMultiplier = 0,
+        IEnumerable<PeakWindowMessage>? peakWindows = null)
     {
         var fallback = SessionPricingSnapshot.Default;
         return new SessionPricingSnapshot(
@@ -406,7 +409,12 @@ public static class SessionPricingSnapshotMapper
             ExtendedBlockPriceVnd: extendedBlockPriceVnd >= 0 ? extendedBlockPriceVnd : fallback.ExtendedBlockPriceVnd,
             OvernightStart: !string.IsNullOrWhiteSpace(overnightStart) ? overnightStart : fallback.OvernightStart,
             OvernightEnd: !string.IsNullOrWhiteSpace(overnightEnd) ? overnightEnd : fallback.OvernightEnd,
-            DynamicMultiplier: NormalizeMultiplier(dynamicMultiplier));
+            DynamicMultiplier: NormalizeMultiplier(dynamicMultiplier),
+            // Check-in always passes the schedule locked at entry (possibly empty): peak hours are billed by segment.
+            // Callers without a schedule (slot availability, quotes) keep null.
+            PeakWindows: peakWindows is null
+                ? null
+                : PeakWindowSpec.ParseAll(peakWindows.Select(m => (m.Start, m.End, (IEnumerable<int>)m.IsoDays, m.Multiplier))));
     }
 
     /// <summary>
@@ -421,6 +429,6 @@ public static class SessionPricingSnapshotMapper
             return 1.0m;
         }
 
-        return Math.Round((decimal)Math.Min(value, 1.5), 2);
+        return Math.Round((decimal)Math.Min(value, (double)SegmentedFeeCalculator.AbsoluteMaxMultiplier), 2);
     }
 }

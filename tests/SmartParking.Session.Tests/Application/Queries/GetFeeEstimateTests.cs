@@ -86,7 +86,9 @@ public class GetFeeEstimateTests
             ExtendedFeeVnd: 0,
             BaseFeeVnd: 40_000,
             OvernightPeriods: 1,
-            OvernightFeeVnd: 50_000));
+            OvernightFeeVnd: 50_000), o => o.Excluding(b => b.Blocks));
+        // Contract 2026-11-20 5.5: the breakdown now also lists the base-fee blocks
+        result.Breakdown.Blocks.Should().HaveCount(2);
         result.Pricing.HasTariff.Should().BeTrue();
         result.Pricing.FirstBlockMinutes.Should().Be(90);
         result.Pricing.OvernightStart.Should().Be("22:00");

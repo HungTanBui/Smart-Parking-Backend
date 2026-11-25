@@ -238,6 +238,12 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<long?>("PeakSurchargeVnd")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PeakWindowsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("RegisteredVehicleId")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");

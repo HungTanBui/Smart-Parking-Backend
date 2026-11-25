@@ -5,12 +5,13 @@ using SmartParking.Booking.Application.Common;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Options;
+using SmartParking.Booking.Application.Common.Time;
 using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Features.Reservations.Common;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
-using SmartParking.Booking.Domain.ValueObjects;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
 
@@ -28,6 +29,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     private readonly ISessionActivityClient _sessionActivity;
     private readonly ISender? _sender;
     private readonly BookingOptions _options;
+    private readonly TimeProvider _timeProvider;
     private readonly IVehicleOwnershipClient? _vehicleClient;
 
     /// <summary>
@@ -42,6 +44,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     /// <param name="sender">Mediator used to expire a lapsed pending booking inline (optional).</param>
     /// <param name="options">Booking switches (policy consent check on or off); defaults to the check on.</param>
     /// <param name="vehicleClient">Optional vehicle client used to verify EV/Hybrid engine compatibility with EV bays.</param>
+    /// <param name="timeProvider">Clock used for "now"; defaults to the system clock.</param>
     public CreatePendingReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
@@ -51,7 +54,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         ISessionActivityClient sessionActivity,
         ISender? sender = null,
         BookingOptions? options = null,
-        IVehicleOwnershipClient? vehicleClient = null)
+        IVehicleOwnershipClient? vehicleClient = null,
+        TimeProvider? timeProvider = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -62,6 +66,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         _sender = sender;
         // Optional so existing call sites keep compiling; DI injects the registered BookingOptions.
         _options = options ?? new BookingOptions();
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _vehicleClient = vehicleClient;
     }
 
@@ -90,6 +95,9 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             }
         }
 
+        // Same UTC rule as the quote, so both price the same instant (SEC-PEAK-05).
+        request = request with { StartTime = ReservationTime.ToUtc(request.StartTime), EndTime = ReservationTime.ToUtc(request.EndTime) };
+
         // 1. Verify user does not already have an active pending reservation
         var hasActivePending = await _reservationRepository.HasActivePendingReservationAsync(request.UserId, cancellationToken);
         if (hasActivePending)
@@ -103,7 +111,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             request = request with { EndTime = request.StartTime.AddMonths(1) };
         }
 
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var startsSoon = request.StartTime <= now.AddMinutes(15);
 
         // Match the physical hold window; a later booking does not take a second place now.
@@ -178,11 +186,30 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             throw new ConflictException(ErrorCodes.MSG_SLOT_TIME_CONFLICT, ErrorCodes.CODE_SLOT_TIME_CONFLICT);
         }
 
-        // 4. Fetch pricing and calculate total fee
-        var pricingTerms = await _parkingSlotGateway.GetLotPricingAsync(request.ParkingLotId, cancellationToken);
-        var totalAmount = request.IsMonthly
-            ? pricingTerms.MonthlyFee
-            : ReservationFeeCalculator.Calculate(request.StartTime, request.EndTime, pricingTerms).TotalAmount;
+        // 4. Fetch pricing and calculate total fee with the quote's function: an hourly booking pays the time inside peak
+        // windows by segment, locked now (the booked slot is checked in at x1.0, so nothing is charged twice).
+        // Monthly passes keep their flat price.
+        long totalAmount;
+        long peakSurchargeVnd = 0;
+        var peakMinutes = 0;
+        if (request.IsMonthly)
+        {
+            var monthlyTerms = await _parkingSlotGateway.GetLotPricingAsync(request.ParkingLotId, cancellationToken);
+            if (monthlyTerms.MonthlyFee <= 0)
+            {
+                throw new ServiceUnavailableException("Bãi đỗ xe chưa cấu hình biểu phí vé tháng hợp lệ.");
+            }
+
+            totalAmount = monthlyTerms.MonthlyFee;
+        }
+        else
+        {
+            var (_, fee) = await ReservationPricing.PriceHourlyAsync(
+                _parkingSlotGateway, request.ParkingLotId, request.StartTime, request.EndTime, cancellationToken);
+            totalAmount = fee.Total;
+            peakSurchargeVnd = fee.PeakSurcharge;
+            peakMinutes = fee.PeakMinutes;
+        }
 
         // 5. Create reservation entity
         var reservation = Reservation.CreatePending(
@@ -199,7 +226,9 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             totalAmount,
             holdDurationMinutes: 15,
             bookingType: request.IsMonthly ? BookingType.Monthly : BookingType.Hourly,
-            parkingLotName: slot.ParkingLotName);
+            parkingLotName: slot.ParkingLotName,
+            peakSurchargeVnd: peakSurchargeVnd,
+            peakMinutes: peakMinutes);
 
         // 6. Save Pending reservation first in Booking DB
         await _reservationRepository.AddAsync(reservation, cancellationToken);

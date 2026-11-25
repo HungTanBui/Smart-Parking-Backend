@@ -1,5 +1,7 @@
+using System.Globalization;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
+using SmartParking.Shared.Pricing;
 
 namespace SmartParking.Booking.Application.DTOs;
 
@@ -24,6 +26,8 @@ public sealed record CreateReservationRequest(
 
 /// <summary>
 /// DTO representing reservation details returned to clients.
+/// <c>PeakSurcharge</c> is the peak-hour surcharge locked at booking, already included in <c>TotalAmount</c>;
+/// <c>PeakMinutes</c> the booked minutes inside peak windows.
 /// </summary>
 public sealed record ReservationDto(
     Guid Id,
@@ -49,7 +53,9 @@ public sealed record ReservationDto(
     string? RefundChannel = null,
     string? CustomerName = null,
     string? CustomerPhone = null,
-    string? CustomerEmail = null)
+    string? CustomerEmail = null,
+    long PeakSurcharge = 0,
+    int PeakMinutes = 0)
 {
     /// <summary>
     /// Resolves the canonical 5-state history lifecycle status string (<c>Pending</c>, <c>Confirmed</c>,
@@ -105,7 +111,9 @@ public sealed record ReservationDto(
             entity.ParkingLotName,
             entity.BookingType.ToString(),
             entity.CancellationRefundPercent,
-            entity.CreatedAt);
+            entity.CreatedAt,
+            PeakSurcharge: entity.PeakSurchargeVnd ?? 0,
+            PeakMinutes: entity.PeakMinutes ?? 0);
     }
 }
 
@@ -133,9 +141,16 @@ public sealed record ReservationHistorySummaryDto(
 /// <param name="StartTime">Start time (UTC).</param>
 /// <param name="EndTime">End time (UTC).</param>
 /// <param name="BookingType">Hourly or Monthly.</param>
-/// <param name="TotalAmount">Calculated total fee in VND.</param>
+/// <param name="TotalAmount">Calculated total fee in VND, peak-hour surcharge included.</param>
 /// <param name="TotalHours">Duration in fractional hours.</param>
 /// <param name="HourlyRate">Hourly rate applied.</param>
+/// <param name="BaseAmount">Time-based fee without the peak surcharge, VND (the monthly fee for monthly bookings).</param>
+/// <param name="PeakSurcharge">Extra charged for the time inside peak windows, VND (sum of <paramref name="PeakLines"/>).</param>
+/// <param name="OvernightAmount">Overnight fee, VND (never scaled).</param>
+/// <param name="PeakMinutes">Booked minutes inside peak windows.</param>
+/// <param name="OvernightPeriods">Overnight periods the booking touches.</param>
+/// <param name="PeakLines">Surcharge per peak window occurrence; the mapping always sets at least an empty list.</param>
+/// <param name="Blocks">Billing blocks of the base fee (the surcharge is shown through <paramref name="PeakLines"/>).</param>
 public sealed record ReservationQuoteDto(
     Guid ParkingLotId,
     DateTime StartTime,
@@ -143,7 +158,73 @@ public sealed record ReservationQuoteDto(
     string BookingType,
     long TotalAmount,
     double TotalHours,
-    long HourlyRate);
+    long HourlyRate,
+    long BaseAmount = 0,
+    long PeakSurcharge = 0,
+    long OvernightAmount = 0,
+    int PeakMinutes = 0,
+    int OvernightPeriods = 0,
+    IReadOnlyList<PeakLineDto>? PeakLines = null,
+    IReadOnlyList<FeeBlockDto>? Blocks = null);
+
+/// <summary>
+/// One peak surcharge line (same JSON shape in Booking and Session).
+/// </summary>
+/// <param name="Kind">Always <c>Peak</c>.</param>
+/// <param name="Label">Vietnamese label, e.g. "Giờ cao điểm 17:00–19:00 (T2 23/11)".</param>
+/// <param name="Start">Start of the first minute billed in the window (UTC).</param>
+/// <param name="End">End of the last minute billed in the window (UTC).</param>
+/// <param name="ScheduleStart">Configured window start "HH:mm".</param>
+/// <param name="ScheduleEnd">Configured window end "HH:mm".</param>
+/// <param name="Minutes">Minutes billed in the window.</param>
+/// <param name="Multiplier">Window multiplier, e.g. 1.2.</param>
+/// <param name="Amount">Surcharge of the line, VND.</param>
+public sealed record PeakLineDto(
+    string Kind,
+    string Label,
+    DateTime Start,
+    DateTime End,
+    string? ScheduleStart,
+    string? ScheduleEnd,
+    int Minutes,
+    decimal Multiplier,
+    long Amount)
+{
+    /// <summary>
+    /// Maps a calculator line.
+    /// </summary>
+    /// <param name="line">The line.</param>
+    /// <returns>The DTO.</returns>
+    public static PeakLineDto From(PeakLine line) => new(
+        line.Kind.ToString(),
+        PeakLineLabels.Vietnamese(line),
+        line.WindowStartUtc,
+        line.WindowEndUtc,
+        line.ScheduleStart?.ToString("HH:mm", CultureInfo.InvariantCulture),
+        line.ScheduleEnd?.ToString("HH:mm", CultureInfo.InvariantCulture),
+        line.Minutes,
+        line.Multiplier,
+        line.Amount);
+}
+
+/// <summary>
+/// One billing block of the base fee (same JSON shape in Booking and Session).
+/// </summary>
+/// <param name="Kind"><c>FirstBlock</c>, <c>Hourly</c> or <c>Extended</c>.</param>
+/// <param name="Start">Block start (UTC).</param>
+/// <param name="End">Block end (UTC); may be after the real end because of rounding.</param>
+/// <param name="Minutes">Block length.</param>
+/// <param name="Price">Block price, VND.</param>
+public sealed record FeeBlockDto(string Kind, DateTime Start, DateTime End, int Minutes, long Price)
+{
+    /// <summary>
+    /// Maps a calculator block.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The DTO.</returns>
+    public static FeeBlockDto From(FeeBlock block) =>
+        new(block.Kind.ToString(), block.StartUtc, block.EndUtc, block.Minutes, block.Price);
+}
 
 /// <summary>
 /// Minimal slot DTO containing only valuable availability metadata returned to clients.

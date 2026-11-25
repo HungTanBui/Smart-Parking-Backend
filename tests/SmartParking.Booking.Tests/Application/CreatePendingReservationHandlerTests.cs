@@ -141,6 +141,8 @@ public class CreatePendingReservationHandlerTests
         await act.Should().ThrowAsync<ConflictException>();
     }
 
+    /// <summary>When Parking refuses the hold, the saved reservation is marked Failed and the request fails.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task Handle_WhenHoldSlotFails_ShouldMarkReservationAsFailedAndThrow()
     {
@@ -188,6 +190,8 @@ public class CreatePendingReservationHandlerTests
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
+    /// <summary>A valid booking starting soon is saved as Pending, its slot is held and the customer is notified.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task Handle_WhenValid_ShouldSavePendingHoldSlotAndNotify()
     {
@@ -230,6 +234,8 @@ public class CreatePendingReservationHandlerTests
         _notificationsMock.Verify(n => n.SendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>A booking that starts later than the hold window is saved without holding the slot now (B-01).</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task Handle_WhenFutureBookingOnAvailableSlot_ShouldNotHoldTheSlotYet()
     {
@@ -274,6 +280,11 @@ public class CreatePendingReservationHandlerTests
             Times.Never);
     }
 
+    /// <summary>Sets up a bookable slot, the default tariff and a successful hold, and builds a booking starting in five minutes.</summary>
+    /// <param name="userId">Booking customer.</param>
+    /// <param name="lotId">Requested lot.</param>
+    /// <param name="slotId">Requested slot.</param>
+    /// <returns>The command.</returns>
     private CreatePendingReservationCommand ArrangeValidSoonBooking(Guid userId, Guid lotId, Guid slotId)
     {
         _slotGatewayMock

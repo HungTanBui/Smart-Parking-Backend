@@ -25,7 +25,6 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly);
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<Interfaces.ISensorTelemetryFeed, Features.Sensors.InMemorySensorTelemetryFeed>();
-        services.AddScoped<Features.Pricing.OccupancySurgeTracker>();
         services.AddScoped<Common.Security.LotAccess>();
 
         return services;

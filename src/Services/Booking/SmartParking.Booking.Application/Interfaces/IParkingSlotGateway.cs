@@ -96,11 +96,11 @@ public interface IParkingSlotGateway
     Task<bool> ReleaseSlotHoldForPlateAsync(Guid slotId, Guid reservationId, string plateNumber, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Retrieves the effective pricing policy terms for a parking lot.
+    /// Retrieves the effective pricing policy terms for a parking lot: tariff + weekly peak schedule.
     /// </summary>
     /// <param name="parkingLotId">Parking lot identifier.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Pricing terms.</returns>
+    /// <returns>Pricing terms; the default tariff without peak windows when Parking cannot be reached.</returns>
     Task<PricingTerms> GetLotPricingAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
 
     /// <summary>

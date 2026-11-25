@@ -13,6 +13,8 @@ namespace SmartParking.Session.Application.Common.Interfaces;
 /// <param name="BookingType">Booking type ("Hourly" or "Monthly").</param>
 /// <param name="StartTimeUtc">Start of the prepaid window, if Booking supplied it.</param>
 /// <param name="EndTimeUtc">End of the prepaid window, if Booking supplied it.</param>
+/// <param name="SegmentedPricing">Whether Booking priced it with time-segmented peak pricing; false (also from an older
+/// Booking) = booked before that rule, so the stay is billed with the old whole-stay rule.</param>
 public sealed record PrepaidBookingInfo(
     Guid ReservationId,
     string ReservationCode,
@@ -21,10 +23,23 @@ public sealed record PrepaidBookingInfo(
     string? SlotCode = null,
     string BookingType = "Hourly",
     DateTime? StartTimeUtc = null,
-    DateTime? EndTimeUtc = null)
+    DateTime? EndTimeUtc = null,
+    bool SegmentedPricing = false)
 {
     /// <summary>Whether this booking covers repeated stays as a monthly pass.</summary>
     public bool IsMonthly => string.Equals(BookingType, "Monthly", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Pricing the stay must use: a booking made before time-segmented peak pricing keeps the old rule (no peak
+    /// schedule, so the booked slot at x1.0 pays no surcharge), otherwise the snapshot as captured.
+    /// </summary>
+    /// <param name="booking">Matched booking, or null.</param>
+    /// <param name="pricing">Snapshot captured at entry.</param>
+    /// <returns>The pricing to bill with.</returns>
+    public static SessionPricingSnapshot PricingFor(PrepaidBookingInfo? booking, SessionPricingSnapshot pricing) =>
+        booking is { SegmentedPricing: false } && pricing.PeakWindows is not null
+            ? pricing with { PeakWindows = null }
+            : pricing;
 }
 
 /// <summary>Tri-state status when querying Booking Service for prepaid coverage.</summary>

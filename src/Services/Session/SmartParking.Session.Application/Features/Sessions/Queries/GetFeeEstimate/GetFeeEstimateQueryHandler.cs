@@ -20,7 +20,8 @@ public class GetFeeEstimateQueryHandler : IRequestHandler<GetFeeEstimateQuery, F
     }
 
     /// <summary>
-    /// Fetches the lot's tariff from Parking and computes the fee and its parts.
+    /// Fetches the lot's tariff and peak schedule from Parking and computes the fee and its parts (peak hours by time
+    /// segment, as check-out does).
     /// </summary>
     /// <param name="request">The lot and the planned entry and exit times.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
@@ -35,8 +36,7 @@ public class GetFeeEstimateQueryHandler : IRequestHandler<GetFeeEstimateQuery, F
             throw new NotFoundException(FeeEstimateErrorCodes.LotNotFound, null, FeeEstimateMessages.LotNotFound);
         }
 
-        // Normal price: the dynamic multiplier is only known when the car actually enters
-        var pricing = lot.Pricing with { DynamicMultiplier = 1.0m };
+        var pricing = lot.Pricing with { DynamicMultiplier = 1.0m, PeakWindows = lot.PeakWindows ?? [] };
         var detail = SessionFeeCalculator.CalculateDetailed(request.EntryTime, request.ExitTime, pricing);
 
         return FeeEstimateDto.From(lot.ParkingLotId, detail, pricing, lot.HasTariff, lot.MaxDynamicMultiplier);

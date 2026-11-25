@@ -388,15 +388,19 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         if (activeSession != null)
         {
             var (entryDateStr, entryTimeStr) = ParkingSessionDto.FormatVietnamDateTime(activeSession.EntryTimeUtc);
-            var (_, baseFeeVnd, formattedDuration) = activeSession.EstimateFeeAt(nowUtc);
             var lookupResult = await _prepaidBookings.LookupForSessionSafeAsync(activeSession, cancellationToken, untilUtc: nowUtc);
-            var feePendingReconciliation = lookupResult.Status == PrepaidLookupStatus.ServiceUnavailable && baseFeeVnd > 0;
             var prepaid = lookupResult.Status == PrepaidLookupStatus.Found ? lookupResult.Booking : null;
+            // A booking made before time-segmented peak pricing keeps the old rule, as check-out will bill it
+            var pricing = PrepaidBookingInfo.PricingFor(prepaid, activeSession.GetPricingSnapshot());
+            // Whole-stay fee; its peak surcharge and lines are reported before any prepaid booking or pass is deducted
+            var stayFee = SessionFeeCalculator.CalculateDetailed(activeSession.EntryTimeUtc, nowUtc, pricing);
+            var formattedDuration = stayFee.FormattedDuration;
+            var feePendingReconciliation = lookupResult.Status == PrepaidLookupStatus.ServiceUnavailable && stayFee.FeeVnd > 0;
             long? estimatedFeeVnd = feePendingReconciliation
                 ? null
                 : (prepaid is { IsMonthly: true }
-                    ? MonthlyPassFee.Owed(activeSession.EntryTimeUtc, nowUtc, prepaid, activeSession.GetPricingSnapshot())
-                    : PrepaidBookingFee.Remaining(baseFeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc));
+                    ? MonthlyPassFee.Owed(activeSession.EntryTimeUtc, nowUtc, prepaid, pricing)
+                    : PrepaidBookingFee.Remaining(stayFee.FeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc));
             var reservationId = activeSession.ReservationId ?? prepaid?.ReservationId;
 
             // Đọc ảnh xe vào & biển số vào đã lưu trong kho lưu trữ để trả về trực tiếp dưới dạng Data URL
@@ -442,7 +446,9 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 CheckOutTimeUtc: nowUtc,
                 ReservationId: reservationId,
                 TicketType: SessionTicketTypes.From(reservationId, prepaid?.BookingType),
-                FeePendingReconciliation: feePendingReconciliation ? true : null);
+                FeePendingReconciliation: feePendingReconciliation ? true : null,
+                PeakSurchargeVnd: feePendingReconciliation ? null : stayFee.PeakSurchargeVnd,
+                PeakLines: feePendingReconciliation ? null : PeakLineDto.FromAll(stayFee.PeakLines));
         }
 
         // Không có phiên gửi xe ở bãi hiện tại -> kiểm tra xem xe có đang đỗ ở bãi khác không
