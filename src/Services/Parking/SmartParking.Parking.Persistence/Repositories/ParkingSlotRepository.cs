@@ -325,4 +325,178 @@ public class ParkingSlotRepository : IParkingSlotRepository
 
         return lotsWithEv.ToHashSet();
     }
+
+    /// <summary>
+    /// Retrieves tracked active slots in <see cref="SlotStatus.Reserved"/> whose hold expiration
+    /// timestamp (<see cref="ParkingSlot.ReservedUntil"/>) has elapsed at or before <paramref name="nowUtc"/>.
+    /// </summary>
+    /// <param name="nowUtc">Reference UTC timestamp.</param>
+    /// <param name="limit">Maximum number of slots to fetch per batch.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Tracked expired reserved slots with floor and zone navigation properties loaded.</returns>
+    public async Task<IReadOnlyList<ParkingSlot>> GetExpiredReservedSlotsAsync(
+        DateTime nowUtc,
+        int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSlots
+            .Include(x => x.Floor)
+            .Include(x => x.Zone)
+            .Where(x => x.Status == SlotStatus.Reserved &&
+                        x.ReservedUntil != null &&
+                        x.ReservedUntil <= nowUtc)
+            .OrderBy(x => x.ReservedUntil)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Atomically acquires or extends a reservation hold in SQL when the slot is available, expired, already held by the
+    /// same reservation, or uniquely matched by legacy owner user/plate metadata.
+    /// </summary>
+    /// <param name="slotId">Target slot identifier.</param>
+    /// <param name="reservationId">Owning reservation or subscription identifier.</param>
+    /// <param name="userId">Customer user identifier.</param>
+    /// <param name="plateNumber">Vehicle plate number to record on the slot hold.</param>
+    /// <param name="expectedLegacyPlate">Exact existing plate stored on a legacy hold without reservation ownership.</param>
+    /// <param name="reservedUntilUtc">Hold expiration timestamp in UTC.</param>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if one row was updated, <c>false</c> if blocked, or <c>null</c> when not relational.</returns>
+    public async Task<bool?> TryAcquireOrExtendHoldSqlAsync(
+        Guid slotId,
+        Guid? reservationId,
+        Guid userId,
+        string? plateNumber,
+        string? expectedLegacyPlate,
+        DateTime reservedUntilUtc,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_context.Database.IsRelational())
+        {
+            return null;
+        }
+
+        var normalizedPlate = plateNumber?.Trim();
+        var rows = await _context.ParkingSlots
+            .Where(x => x.Id == slotId && x.IsActive &&
+                (x.Status == SlotStatus.Available ||
+                 (x.Status == SlotStatus.Reserved && x.ReservedUntil != null && x.ReservedUntil <= nowUtc) ||
+                 (x.Status == SlotStatus.Reserved && reservationId != null && x.ReservedByReservationId == reservationId) ||
+                 (x.Status == SlotStatus.Reserved && x.ReservedByReservationId == null && x.ReservedByUserId == userId &&
+                  (expectedLegacyPlate == null || x.CurrentPlateNumber == expectedLegacyPlate))))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Status, SlotStatus.Reserved)
+                .SetProperty(p => p.ReservedByReservationId, reservationId)
+                .SetProperty(p => p.ReservedByUserId, userId)
+                .SetProperty(p => p.CurrentPlateNumber, normalizedPlate)
+                .SetProperty(p => p.ReservedUntil, reservedUntilUtc)
+                .SetProperty(p => p.LastStatusChangedAt, nowUtc),
+                cancellationToken);
+
+        DetachTrackedSlot(slotId);
+        return rows == 1;
+    }
+
+    /// <summary>
+    /// Atomically releases a reservation hold in SQL only while the slot remains in <see cref="SlotStatus.Reserved"/>
+    /// and owned by <paramref name="reservationId"/> (or matching legacy hold plate).
+    /// </summary>
+    /// <param name="slotId">Target slot identifier.</param>
+    /// <param name="reservationId">Reservation identifier requesting release, if known.</param>
+    /// <param name="expectedLegacyPlate">Exact existing plate required when releasing a legacy hold without reservation ID.</param>
+    /// <param name="targetStatus">Target status (e.g., Available or queued Safety Switch status).</param>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if one row was updated, <c>false</c> if ownership did not match, or <c>null</c> when not relational.</returns>
+    public async Task<bool?> TryReleaseHoldSqlAsync(
+        Guid slotId,
+        Guid? reservationId,
+        string? expectedLegacyPlate,
+        SlotStatus targetStatus,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_context.Database.IsRelational())
+        {
+            return null;
+        }
+
+        var rows = await _context.ParkingSlots
+            .Where(x => x.Id == slotId && x.Status == SlotStatus.Reserved &&
+                ((reservationId != null && x.ReservedByReservationId == reservationId) ||
+                 (x.ReservedByReservationId == null &&
+                  (expectedLegacyPlate == null || x.CurrentPlateNumber == expectedLegacyPlate))))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Status, targetStatus)
+                .SetProperty(p => p.PendingStatus, (SlotStatus?)null)
+                .SetProperty(p => p.CurrentPlateNumber, (string?)null)
+                .SetProperty(p => p.ReservedByUserId, (Guid?)null)
+                .SetProperty(p => p.ReservedByReservationId, (Guid?)null)
+                .SetProperty(p => p.ReservedUntil, (DateTime?)null)
+                .SetProperty(p => p.LastStatusChangedAt, nowUtc),
+                cancellationToken);
+
+        DetachTrackedSlot(slotId);
+        return rows == 1;
+    }
+
+    /// <summary>
+    /// Atomically releases an expired hold in SQL only when owner reservation and expiration timestamp match the scan snapshot.
+    /// </summary>
+    /// <param name="slotId">Target slot identifier.</param>
+    /// <param name="expectedReservationId">Expected reservation owner at scan time (may be null for legacy holds).</param>
+    /// <param name="expectedReservedUntilUtc">Expected hold expiration timestamp observed at scan time.</param>
+    /// <param name="nowUtc">Cutoff UTC timestamp.</param>
+    /// <param name="targetStatus">Target status (Available or queued Safety Switch status).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if one row was updated, <c>false</c> if concurrently renewed, or <c>null</c> when not relational.</returns>
+    public async Task<bool?> TryReleaseExpiredHoldSqlAsync(
+        Guid slotId,
+        Guid? expectedReservationId,
+        DateTime expectedReservedUntilUtc,
+        DateTime nowUtc,
+        SlotStatus targetStatus,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_context.Database.IsRelational())
+        {
+            return null;
+        }
+
+        var rows = await _context.ParkingSlots
+            .Where(x => x.Id == slotId &&
+                        x.Status == SlotStatus.Reserved &&
+                        x.ReservedByReservationId == expectedReservationId &&
+                        x.ReservedUntil == expectedReservedUntilUtc &&
+                        x.ReservedUntil <= nowUtc)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Status, targetStatus)
+                .SetProperty(p => p.PendingStatus, (SlotStatus?)null)
+                .SetProperty(p => p.CurrentPlateNumber, (string?)null)
+                .SetProperty(p => p.ReservedByUserId, (Guid?)null)
+                .SetProperty(p => p.ReservedByReservationId, (Guid?)null)
+                .SetProperty(p => p.ReservedUntil, (DateTime?)null)
+                .SetProperty(p => p.LastStatusChangedAt, nowUtc),
+                cancellationToken);
+
+        DetachTrackedSlot(slotId);
+        return rows == 1;
+    }
+
+    /// <summary>
+    /// Detaches any tracked <see cref="ParkingSlot"/> instance after an out-of-band <c>ExecuteUpdateAsync</c>
+    /// so subsequent <c>SaveChangesAsync</c> calls will not encounter stale <c>RowVersion</c> tokens.
+    /// </summary>
+    /// <param name="slotId">Identifier of the updated slot.</param>
+    private void DetachTrackedSlot(Guid slotId)
+    {
+        var entry = _context.ChangeTracker.Entries<ParkingSlot>()
+            .FirstOrDefault(e => e.Entity.Id == slotId);
+        if (entry != null)
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
 }

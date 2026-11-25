@@ -51,6 +51,10 @@ message GetBookingResponse {
   string cancelled_at = 15;
   int32 cancellation_refund_percent = 16;
   bool has_cancellation_refund_percent = 17;
+  // "Reservation" or "SubscriptionOrder".
+  string order_kind = 18;
+  string confirmed_payment_transaction_id = 19;
+  string booking_type = 20;
 }
 
 message ConfirmBookingRequest {
@@ -109,6 +113,12 @@ message ExplainNoBookingResponse {
   string reason = 1;
   // Vietnamese sentence for the gate staff; empty with the reason.
   string message = 2;
+  string reservation_id = 3;
+  string reservation_code = 4;
+  string slot_id = 5;
+  string slot_code = 6;
+  string booking_type = 7;
+  string start_time = 8;
 }
 
 message GetLotLiveSlotBookingsRequest {

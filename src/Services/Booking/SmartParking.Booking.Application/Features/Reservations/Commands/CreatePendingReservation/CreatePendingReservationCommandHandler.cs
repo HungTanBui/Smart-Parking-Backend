@@ -71,7 +71,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     }
 
     /// <summary>
-    /// Executes the reservation creation pipeline following the saga pattern (Save -> Hold -> Compensate on failure).
+    /// Creates a pending reservation for an eligible slot and compensates if an immediate hold fails.
     /// </summary>
     /// <param name="request">The create reservation command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -149,16 +149,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
                 throw new NotFoundException(ErrorCodes.MSG_SLOT_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
             }
 
-            // Always block inactive, wrong-lot, or maintenance/unavailable slots.
-            // For immediate bookings (<= 15m), also require live physical availability (IsBookable).
-            // For future bookings (> 15m), allow booking a currently Occupied/Reserved slot as long as its reservation windows do not overlap.
-            var isUnavailablePermanently =
-                slotInfo.SlotId == Guid.Empty ||
-                !slotInfo.IsActive ||
-                string.Equals(slotInfo.CurrentStatus, "Maintenance", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(slotInfo.CurrentStatus, "Unavailable", StringComparison.OrdinalIgnoreCase);
-
-            if (isUnavailablePermanently || IsOutOfService(slotInfo.CurrentStatus) || (startsSoon && !slotInfo.IsBookable))
+            if (!SlotBookingEligibility.CanReserve(slotInfo, startsSoon) || (startsSoon && !slotInfo.IsBookable))
             {
                 throw new BusinessRuleException(
                     string.IsNullOrWhiteSpace(slotInfo.Reason) ? ErrorCodes.MSG_SLOT_NOT_AVAILABLE : slotInfo.Reason,
@@ -175,18 +166,18 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
                         ErrorCodes.CODE_VEHICLE_SLOT_TYPE_MISMATCH);
                 }
             }
+            else if (!SlotBookingEligibility.IsCompatibleForManualSelection(slotInfo.VehicleType, request.VehicleType, request.IsMonthly))
+            {
+                throw new BusinessRuleException(
+                    "Ô đỗ này không phù hợp với loại phương tiện của bạn. Vui lòng chọn ô phù hợp.",
+                    ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
+            }
 
             slot = slotInfo;
         }
         else
         {
-            slot = await PickFreeSlotAsync(request, now, cancellationToken);
-        }
-
-        // If the booking starts soon, verify slot is currently available
-        if (startsSoon && !string.Equals(slot.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new BusinessRuleException(ErrorCodes.MSG_SLOT_NOT_AVAILABLE, ErrorCodes.CODE_SLOT_NOT_AVAILABLE);
+            slot = await PickFreeSlotAsync(request, startsSoon, cancellationToken);
         }
 
         // 3. Check for overlapping reservations in Booking database
@@ -204,6 +195,11 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         if (request.IsMonthly)
         {
             var monthlyTerms = await _parkingSlotGateway.GetLotPricingAsync(request.ParkingLotId, cancellationToken);
+            if (monthlyTerms.MonthlyFee <= 0)
+            {
+                throw new ServiceUnavailableException("Bãi đỗ xe chưa cấu hình biểu phí vé tháng hợp lệ.");
+            }
+
             totalAmount = monthlyTerms.MonthlyFee;
         }
         else
@@ -294,45 +290,35 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     }
 
     /// <summary>
-    /// Selects the first available slot compatible with the vehicle's engine type when no explicit slot was requested.
+    /// Selects the first live compatible eligible slot without an overlapping reservation.
     /// Gas vehicles never get auto-assigned to EV charging bays; EV and Hybrid vehicles may receive Standard or EV bays.
     /// </summary>
-    /// <param name="request">The reservation creation command.</param>
-    /// <param name="now">Current time, UTC.</param>
+    /// <param name="request">The lot and desired booking window.</param>
+    /// <param name="startsSoon">Whether the booking starts within the physical hold window.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The chosen <see cref="BookableSlotInfo"/>.</returns>
-    private async Task<BookableSlotInfo> PickFreeSlotAsync(CreatePendingReservationCommand request, DateTime now, CancellationToken cancellationToken)
+    /// <returns>The eligible compatible slot to reserve.</returns>
+    private async Task<BookableSlotInfo> PickFreeSlotAsync(CreatePendingReservationCommand request, bool startsSoon, CancellationToken cancellationToken)
     {
         var allSlots = await _parkingSlotGateway.GetSlotsOfLotAsync(request.ParkingLotId, null, cancellationToken);
         var busySlotIds = await _reservationRepository.GetBusySlotIdsAsync(request.ParkingLotId, request.StartTime, request.EndTime, cancellationToken);
         var engineType = _vehicleClient != null
             ? await _vehicleClient.GetEngineTypeByPlateAsync(request.PlateNumber, cancellationToken)
             : null;
+        var effectiveVehicleType = !string.IsNullOrWhiteSpace(engineType) ? engineType : request.VehicleType;
 
-        var startsSoon = request.StartTime <= now.AddMinutes(15);
-
-        var freeSlots = allSlots
+        return allSlots
             .Where(s => !busySlotIds.Contains(s.SlotId) &&
-                        s.IsActive &&
-                        !string.Equals(s.CurrentStatus, "Maintenance", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(s.CurrentStatus, "Unavailable", StringComparison.OrdinalIgnoreCase) &&
-                        (!startsSoon || string.Equals(s.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase)) &&
-                        (_vehicleClient == null || SlotCompatibility.IsCompatible(s.VehicleType, engineType)))
-            .OrderBy(s => s.FloorNumber)
+                        SlotBookingEligibility.CanReserve(s, startsSoon) &&
+                        (_vehicleClient != null
+                            ? SlotCompatibility.IsCompatible(s.VehicleType, engineType) &&
+                              SlotBookingEligibility.IsCompatibleForAutoAssign(s.VehicleType, effectiveVehicleType, request.IsMonthly)
+                            : SlotBookingEligibility.IsCompatibleForAutoAssign(s.VehicleType, request.VehicleType, request.IsMonthly)))
+            .OrderBy(s => SlotBookingEligibility.AutoAssignPriority(s.VehicleType, effectiveVehicleType))
+            .ThenBy(s => s.FloorNumber)
             .ThenBy(s => s.SlotCode, StringComparer.Ordinal)
-            .ToList();
-
-        if (freeSlots.Count == 0)
-        {
-            throw new BusinessRuleException(ErrorCodes.MSG_NO_SLOT_AVAILABLE, ErrorCodes.CODE_NO_SLOT_AVAILABLE);
-        }
-
-        return freeSlots[0];
+            .FirstOrDefault()
+            ?? throw new BusinessRuleException(ErrorCodes.MSG_NO_SLOT_AVAILABLE, ErrorCodes.CODE_NO_SLOT_AVAILABLE);
     }
-
-    private static bool IsOutOfService(string? status) =>
-        string.Equals(status, "Maintenance", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(status, "Unavailable", StringComparison.OrdinalIgnoreCase);
 
     // The pending booking that blocks a new one, so the client can offer "pay it" or "cancel it".
     private async Task<ConflictingReservationDto?> DescribeActivePendingAsync(Guid userId, CancellationToken cancellationToken)

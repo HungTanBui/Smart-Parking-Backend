@@ -135,25 +135,44 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
             var assignedSlot = suggestedSlot;
 
             string? bookingMessage = null;
+            string? bookingWarningCode = null;
+            var isTooEarlyBooking = false;
+            PrepaidBookingInfo? earlyBooking = null;
+            string? earlyTicketType = null;
             if (matchingBooking == null && existingSession == null && !string.IsNullOrWhiteSpace(detectedPlate) &&
                 request.ParkingLotId is { } explainLotId && explainLotId != Guid.Empty && _prepaidBookings != null)
             {
-                var reason = await _prepaidBookings.ExplainNoBookingAsync(detectedPlate, explainLotId, nowUtc, cancellationToken);
-                bookingMessage = string.IsNullOrWhiteSpace(reason) ? null : reason;
+                var explanation = await _prepaidBookings.ExplainNoBookingSafeAsync(detectedPlate, explainLotId, nowUtc, cancellationToken);
+                bookingMessage = string.IsNullOrWhiteSpace(explanation?.Message) ? null : explanation.Message;
+                isTooEarlyBooking = PrepaidBookingLookupExtensions.IsTooEarlyReason(explanation?.Reason, explanation?.Message);
+                bookingWarningCode = isTooEarlyBooking ? "TOO_EARLY" : null;
+                if (isTooEarlyBooking)
+                {
+                    earlyBooking = explanation?.ToEarlyBookingInfo();
+                    earlyTicketType = explanation.ResolveEarlyTicketType();
+                    if (!string.IsNullOrWhiteSpace(explanation?.SlotCode))
+                    {
+                        assignedSlot = explanation.SlotCode;
+                        suggestedSlot = explanation.SlotCode;
+                    }
+                }
             }
 
-            var isSlotAvailableForVehicle = matchingBooking != null || (slotAvailability?.IsAvailable == true);
+            var isSlotAvailableForVehicle = matchingBooking != null || isTooEarlyBooking || (slotAvailability?.IsAvailable == true);
             string? lotFullMessage = null;
             if (!isSlotAvailableForVehicle && existingSession == null)
             {
                 lotFullMessage = "Bãi đỗ xe đã đầy, không còn chỗ trống cho khách vãng lai.";
             }
 
-            var barrierDecision = EntryBarrierDecision.Evaluate(
-                visionResult.ConfidencePercent,
-                matchingBooking != null,
-                existingSession != null,
-                isSlotAvailableForVehicle);
+            var barrierDecision = !visionResult.Success || string.IsNullOrWhiteSpace(detectedPlate) || isTooEarlyBooking
+                ? new EntryBarrierDecision(false, BarrierTriggerReason.None)
+                : EntryBarrierDecision.Evaluate(
+                    visionResult.ConfidencePercent,
+                    matchingBooking != null,
+                    existingSession != null,
+                    isSlotAvailableForVehicle,
+                    visionResult.AutoAccepted);
 
             bool? barrierOpened = null;
             string? barrierMessage = null;
@@ -163,11 +182,12 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
             if (barrierDecision.ShouldOpen)
             {
                 var targetLotId = request.ParkingLotId ?? Guid.Empty;
-                var barrierResult = _barrierGateway != null
-                    ? await _barrierGateway.OpenEntryBarrierAsync(
-                        new BarrierOpenCommand(targetLotId, detectedPlate, barrierDecision.Reason, matchingBooking?.ReservationCode),
-                        cancellationToken)
-                    : new BarrierOpenResult(true, "Đã mở barrier");
+                var barrierResult = await TryOpenEntryBarrierAsync(
+                    targetLotId,
+                    detectedPlate,
+                    barrierDecision.Reason,
+                    matchingBooking?.ReservationCode,
+                    cancellationToken);
 
                 barrierOpened = barrierResult.Opened;
                 barrierMessage = barrierResult.Message;
@@ -298,12 +318,17 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                         cancellationToken);
                 }
             }
+            else if (isTooEarlyBooking)
+            {
+                barrierOpened = false;
+                barrierMessage = "Xe chưa đến giờ booking – cần nhân viên xác nhận.";
+            }
 
             var status = string.IsNullOrWhiteSpace(detectedPlate)
                 ? "needs_review"
                 : existingSession != null
                     ? "needs_review"
-                    : !isSlotAvailableForVehicle
+                    : !isSlotAvailableForVehicle || isTooEarlyBooking
                         ? "needs_review"
                         : visionResult.AutoAccepted || matchingBooking != null || createdSession != null
                             ? "valid"
@@ -344,12 +369,15 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 BarrierOpened: barrierOpened,
                 BarrierMessage: barrierMessage,
                 BarrierTrigger: barrierTrigger,
-                ReservationId: matchingBooking?.ReservationId,
-                TicketType: SessionTicketTypes.From(matchingBooking?.ReservationId, matchingBooking?.BookingType),
+                ReservationId: matchingBooking?.ReservationId ?? earlyBooking?.ReservationId,
+                TicketType: SessionTicketTypes.From(matchingBooking?.ReservationId, matchingBooking?.BookingType) ?? earlyTicketType,
                 ActiveLotName: activeLotName,
                 IsParkedInOtherLot: isInOtherLot ? true : null,
-                Booking: matchingBooking != null ? EntryBookingDto.From(matchingBooking) : null,
-                BookingMessage: bookingMessage);
+                Booking: matchingBooking != null
+                    ? EntryBookingDto.From(matchingBooking)
+                    : (earlyBooking != null ? EntryBookingDto.From(earlyBooking) : null),
+                BookingMessage: bookingMessage,
+                BookingWarningCode: bookingWarningCode);
         }
 
         // Mode = Check-out: Chỉ lấy phiên gửi xe đang hoạt động nếu THẬT SỰ TỒN TẠI khớp với biển số quét được
@@ -360,15 +388,19 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         if (activeSession != null)
         {
             var (entryDateStr, entryTimeStr) = ParkingSessionDto.FormatVietnamDateTime(activeSession.EntryTimeUtc);
-            var prepaid = await _prepaidBookings.FindMatchingAsync(activeSession, cancellationToken, untilUtc: nowUtc);
+            var lookupResult = await _prepaidBookings.LookupForSessionSafeAsync(activeSession, cancellationToken, untilUtc: nowUtc);
+            var prepaid = lookupResult.Status == PrepaidLookupStatus.Found ? lookupResult.Booking : null;
             // A booking made before time-segmented peak pricing keeps the old rule, as check-out will bill it
             var pricing = PrepaidBookingInfo.PricingFor(prepaid, activeSession.GetPricingSnapshot());
             // Whole-stay fee; its peak surcharge and lines are reported before any prepaid booking or pass is deducted
             var stayFee = SessionFeeCalculator.CalculateDetailed(activeSession.EntryTimeUtc, nowUtc, pricing);
             var formattedDuration = stayFee.FormattedDuration;
-            var estimatedFeeVnd = prepaid is { IsMonthly: true }
-                ? MonthlyPassFee.Owed(activeSession.EntryTimeUtc, nowUtc, prepaid, pricing)
-                : PrepaidBookingFee.Remaining(stayFee.FeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc);
+            var feePendingReconciliation = lookupResult.Status == PrepaidLookupStatus.ServiceUnavailable && stayFee.FeeVnd > 0;
+            long? estimatedFeeVnd = feePendingReconciliation
+                ? null
+                : (prepaid is { IsMonthly: true }
+                    ? MonthlyPassFee.Owed(activeSession.EntryTimeUtc, nowUtc, prepaid, pricing)
+                    : PrepaidBookingFee.Remaining(stayFee.FeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc));
             var reservationId = activeSession.ReservationId ?? prepaid?.ReservationId;
 
             // Đọc ảnh xe vào & biển số vào đã lưu trong kho lưu trữ để trả về trực tiếp dưới dạng Data URL
@@ -414,8 +446,9 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 CheckOutTimeUtc: nowUtc,
                 ReservationId: reservationId,
                 TicketType: SessionTicketTypes.From(reservationId, prepaid?.BookingType),
-                PeakSurchargeVnd: stayFee.PeakSurchargeVnd,
-                PeakLines: PeakLineDto.FromAll(stayFee.PeakLines));
+                FeePendingReconciliation: feePendingReconciliation ? true : null,
+                PeakSurchargeVnd: feePendingReconciliation ? null : stayFee.PeakSurchargeVnd,
+                PeakLines: feePendingReconciliation ? null : PeakLineDto.FromAll(stayFee.PeakLines));
         }
 
         // Không có phiên gửi xe ở bãi hiện tại -> kiểm tra xem xe có đang đỗ ở bãi khác không
@@ -481,4 +514,42 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         !string.IsNullOrWhiteSpace(lotName)
             ? $"Xe {plate} hiện đang đỗ ở bãi khác: {lotName} (Ô {slotCode})."
             : $"Xe {plate} hiện đang đỗ ở bãi khác (Ô {slotCode}).";
+
+    /// <summary>
+    /// Invokes the configured entry barrier gateway and fails safe to manual operation when no gateway
+    /// is configured or the barrier controller cannot be reached.
+    /// </summary>
+    /// <param name="parkingLotId">Target parking lot identifier.</param>
+    /// <param name="licensePlate">Formatted vehicle license plate.</param>
+    /// <param name="reason">Rule that triggered automatic entry opening.</param>
+    /// <param name="reservationCode">Matched booking code, if any.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A <see cref="BarrierOpenResult"/> reflecting device confirmation or manual operation fallback.</returns>
+    private async Task<BarrierOpenResult> TryOpenEntryBarrierAsync(
+        Guid parkingLotId,
+        string licensePlate,
+        BarrierTriggerReason reason,
+        string? reservationCode,
+        CancellationToken cancellationToken)
+    {
+        if (_barrierGateway == null)
+        {
+            return new BarrierOpenResult(false, "Vận hành thủ công – nhân viên xác nhận mở cổng");
+        }
+
+        try
+        {
+            return await _barrierGateway.OpenEntryBarrierAsync(
+                new BarrierOpenCommand(parkingLotId, licensePlate, reason, reservationCode),
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return new BarrierOpenResult(false, "Không kết nối được barrier – vui lòng vận hành thủ công");
+        }
+    }
 }

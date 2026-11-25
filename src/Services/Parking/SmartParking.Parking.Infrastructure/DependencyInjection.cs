@@ -8,6 +8,7 @@ using SmartParking.Parking.Infrastructure.Messaging.Mqtt;
 using SmartParking.Parking.Infrastructure.Notifications;
 using SmartParking.Shared.Grpc.Identity;
 using SmartParking.Shared.Grpc.Notification;
+using SmartParking.Shared.Grpc.Security;
 
 namespace SmartParking.Parking.Infrastructure;
 
@@ -38,16 +39,19 @@ public static class DependencyInjection
 
         // Staff names come from Identity over gRPC (internal network, :5101). One channel for the app's lifetime.
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
-        services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(GrpcChannel.ForAddress(identityGrpcUrl)));
+        services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(identityGrpcUrl, configuration, "Parking")));
         services.AddScoped<IStaffDirectory, IdentityStaffDirectory>();
         // Shifts and attendance live in the Workforce service (internal gRPC, :5110).
         var workforceGrpcUrl = configuration["GrpcServices:WorkforceUrl"] ?? "http://localhost:5110";
-        services.AddSingleton(_ => new SmartParking.Shared.Grpc.Workforce.WorkforceGrpc.WorkforceGrpcClient(GrpcChannel.ForAddress(workforceGrpcUrl)));
+        services.AddSingleton(_ => new SmartParking.Shared.Grpc.Workforce.WorkforceGrpc.WorkforceGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(workforceGrpcUrl, configuration, "Parking")));
         services.AddScoped<IWorkforceGateway, Workforce.WorkforceGrpcGateway>();
 
         // Booking notifications go to Notification Service over gRPC (:5109); the channel connects lazily, so startup never waits on it.
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
-        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
+        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(notificationGrpcUrl, configuration, "Parking")));
         services.AddScoped<INotificationSender, NotificationGrpcSender>();
 
         // Booking live slot snapshots for dashboard reconciliation (:5108).

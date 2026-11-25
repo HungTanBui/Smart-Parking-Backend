@@ -630,11 +630,20 @@ public sealed class GetSlotsOfLotForGrpcHandler : IRequestHandler<GetSlotsOfLotF
     }
 }
 
+/// <summary>
+/// Command to acquire or extend a temporary or paid reservation hold on a specific slot for an owning reservation.
+/// </summary>
+/// <param name="SlotId">Target parking slot identifier.</param>
+/// <param name="UserId">Customer user identifier.</param>
+/// <param name="PlateNumber">Vehicle plate number.</param>
+/// <param name="ReservedUntilUtc">Hold expiration timestamp in UTC.</param>
+/// <param name="ReservationId">Owning reservation or subscription identifier.</param>
 public sealed record HoldSlotCommand(
     Guid SlotId,
     Guid UserId,
     string PlateNumber,
-    DateTime ReservedUntilUtc) : IRequest<HoldSlotCommandResult>;
+    DateTime ReservedUntilUtc,
+    Guid? ReservationId = null) : IRequest<HoldSlotCommandResult>;
 
 public sealed record HoldSlotCommandResult(
     bool Success,
@@ -644,12 +653,21 @@ public sealed record HoldSlotCommandResult(
     Guid ZoneId,
     ParkingSlotDto? UpdatedSlotDto);
 
+/// <summary>
+/// Handles <see cref="HoldSlotCommand"/> using reservation-level ownership checks and atomic SQL conditional updates.
+/// </summary>
 public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, HoldSlotCommandResult>
 {
     private readonly IParkingSlotRepository _slotRepository;
     private readonly IUnitOfWork? _unitOfWork;
     private readonly SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? _notifier;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="HoldSlotCommandHandler"/>.
+    /// </summary>
+    /// <param name="slotRepository">Slot repository.</param>
+    /// <param name="unitOfWork">Optional unit of work.</param>
+    /// <param name="notifier">Optional SignalR notifier.</param>
     public HoldSlotCommandHandler(
         IParkingSlotRepository slotRepository,
         IUnitOfWork? unitOfWork = null,
@@ -660,19 +678,18 @@ public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, Ho
         _notifier = notifier;
     }
 
+    /// <summary>
+    /// Acquires or extends a reservation hold only if the slot is free, expired, or owned by the same reservation.
+    /// </summary>
+    /// <param name="request">Hold command containing slot, user, plate, deadline, and reservation ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Hold result including success flag and slot location metadata.</returns>
     public async Task<HoldSlotCommandResult> Handle(HoldSlotCommand request, CancellationToken cancellationToken)
     {
         var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
-        if (slot == null)
+        if (slot == null || !slot.IsActive)
         {
             return new HoldSlotCommandResult(false, "Không tìm thấy ô đỗ.", string.Empty, Guid.Empty, Guid.Empty, null);
-        }
-
-        if (slot.Status == SlotStatus.Reserved &&
-            slot.ReservedByUserId == request.UserId &&
-            slot.ReservedUntil >= request.ReservedUntilUtc.AddSeconds(-30))
-        {
-            return new HoldSlotCommandResult(true, "Ô đỗ đã được giữ trước đó.", slot.SlotCode, slot.FloorId, slot.ZoneId, null);
         }
 
         // The booked car is already parked here (checked in up to 15 minutes early or during its window):
@@ -683,21 +700,64 @@ public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, Ho
         }
 
         var now = DateTime.UtcNow;
-        var isHeldByOtherUser = slot.Status == SlotStatus.Reserved
+        var hasActiveHold = slot.Status == SlotStatus.Reserved
             && slot.ReservedUntil.HasValue
-            && slot.ReservedUntil.Value > now
-            && slot.ReservedByUserId != request.UserId;
+            && slot.ReservedUntil.Value > now;
 
-        if (slot.Status is SlotStatus.Occupied or SlotStatus.Maintenance || isHeldByOtherUser)
+        bool ownedByCaller = false;
+        string? expectedLegacyPlate = null;
+        if (hasActiveHold)
         {
-            return new HoldSlotCommandResult(false, "Ô đỗ hiện đang bận hoặc đang được giữ bởi người khác.", string.Empty, Guid.Empty, Guid.Empty, null);
+            if (slot.ReservedByReservationId.HasValue)
+            {
+                ownedByCaller = request.ReservationId.HasValue && slot.ReservedByReservationId.Value == request.ReservationId.Value;
+            }
+            else
+            {
+                // Legacy hold without ReservationId: adopt only when the unique user + plate matches.
+                ownedByCaller = slot.ReservedByUserId == request.UserId && SamePlate(slot.CurrentPlateNumber, request.PlateNumber);
+                expectedLegacyPlate = slot.CurrentPlateNumber;
+            }
+
+            if (!ownedByCaller)
+            {
+                return new HoldSlotCommandResult(false, "Ô đỗ hiện đang bận hoặc đang được giữ bởi lượt đặt khác.", string.Empty, Guid.Empty, Guid.Empty, null);
+            }
+
+            var needsAdoption = !slot.ReservedByReservationId.HasValue && request.ReservationId.HasValue;
+            if (!needsAdoption && slot.ReservedUntil >= request.ReservedUntilUtc.AddSeconds(-30))
+            {
+                return new HoldSlotCommandResult(true, "Ô đỗ đã được giữ trước đó.", slot.SlotCode, slot.FloorId, slot.ZoneId, null);
+            }
+        }
+        else if (slot.Status is SlotStatus.Occupied or SlotStatus.Maintenance or SlotStatus.Unavailable)
+        {
+            return new HoldSlotCommandResult(false, "Ô đỗ hiện đang bận hoặc đang bảo trì.", string.Empty, Guid.Empty, Guid.Empty, null);
         }
 
-        slot.MarkAsReserved(request.UserId, request.PlateNumber, request.ReservedUntilUtc);
-        await _slotRepository.UpdateAsync(slot, cancellationToken);
-        if (_unitOfWork != null)
+        var sqlUpdated = await _slotRepository.TryAcquireOrExtendHoldSqlAsync(
+            slot.Id,
+            request.ReservationId,
+            request.UserId,
+            request.PlateNumber,
+            expectedLegacyPlate,
+            request.ReservedUntilUtc,
+            now,
+            cancellationToken);
+
+        if (sqlUpdated == false)
         {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return new HoldSlotCommandResult(false, "Ô đỗ hiện đang bận hoặc đang được giữ bởi lượt đặt khác.", string.Empty, Guid.Empty, Guid.Empty, null);
+        }
+
+        slot.MarkAsReserved(request.UserId, request.PlateNumber, request.ReservedUntilUtc, request.ReservationId);
+        if (sqlUpdated == null)
+        {
+            await _slotRepository.UpdateAsync(slot, cancellationToken);
+            if (_unitOfWork != null)
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
         }
 
         var dto = ParkingSlotDto.From(slot);
@@ -716,20 +776,37 @@ public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, Ho
     }
 }
 
-/// <param name="ExpectedPlate">When set, a hold for another plate (another booking) is left untouched.</param>
-public sealed record ReleaseSlotHoldCommand(Guid SlotId, string? ExpectedPlate = null) : IRequest<ReleaseSlotHoldCommandResult>;
+/// <summary>
+/// Command to release a slot reservation hold only when still owned by the requesting reservation or expected plate.
+/// </summary>
+/// <param name="SlotId">Target parking slot identifier.</param>
+/// <param name="ExpectedPlate">When set without <paramref name="ReservationId"/>, a hold for another plate is left untouched.</param>
+/// <param name="ReservationId">Owning reservation or subscription identifier.</param>
+public sealed record ReleaseSlotHoldCommand(
+    Guid SlotId,
+    string? ExpectedPlate = null,
+    Guid? ReservationId = null) : IRequest<ReleaseSlotHoldCommandResult>;
 
 public sealed record ReleaseSlotHoldCommandResult(
     bool Success,
     string Message,
     ParkingSlotDto? UpdatedSlotDto);
 
+/// <summary>
+/// Handles <see cref="ReleaseSlotHoldCommand"/> using reservation ownership checks and atomic conditional SQL updates.
+/// </summary>
 public sealed class ReleaseSlotHoldCommandHandler : IRequestHandler<ReleaseSlotHoldCommand, ReleaseSlotHoldCommandResult>
 {
     private readonly IParkingSlotRepository _slotRepository;
     private readonly IUnitOfWork? _unitOfWork;
     private readonly SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? _notifier;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="ReleaseSlotHoldCommandHandler"/>.
+    /// </summary>
+    /// <param name="slotRepository">Slot repository.</param>
+    /// <param name="unitOfWork">Optional unit of work.</param>
+    /// <param name="notifier">Optional SignalR notifier.</param>
     public ReleaseSlotHoldCommandHandler(
         IParkingSlotRepository slotRepository,
         IUnitOfWork? unitOfWork = null,
@@ -743,6 +820,13 @@ public sealed class ReleaseSlotHoldCommandHandler : IRequestHandler<ReleaseSlotH
     private static string PlateKey(string plate) =>
         new string(plate.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
 
+    /// <summary>
+    /// Releases a held slot back to <see cref="SlotStatus.Available"/> (or armed Safety Switch status)
+    /// when ownership matches, leaving holds belonging to newer reservations or occupied vehicles intact.
+    /// </summary>
+    /// <param name="request">Release hold command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Release outcome and optional updated slot DTO.</returns>
     public async Task<ReleaseSlotHoldCommandResult> Handle(ReleaseSlotHoldCommand request, CancellationToken cancellationToken)
     {
         var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
@@ -756,29 +840,78 @@ public sealed class ReleaseSlotHoldCommandHandler : IRequestHandler<ReleaseSlotH
             return new ReleaseSlotHoldCommandResult(true, "Ô đỗ đã ở trạng thái trống.", null);
         }
 
-        if (slot.Status == SlotStatus.Reserved &&
-            request.ExpectedPlate != null &&
-            !string.IsNullOrWhiteSpace(slot.CurrentPlateNumber) &&
-            PlateKey(slot.CurrentPlateNumber) != PlateKey(request.ExpectedPlate))
+        if (slot.Status != SlotStatus.Reserved)
         {
-            return new ReleaseSlotHoldCommandResult(false, "Ô đỗ đang được giữ cho lượt đặt khác.", null);
+            // Never overwrite an occupied car or maintenance slot on a late release call.
+            return new ReleaseSlotHoldCommandResult(true, "Ô đỗ không còn ở trạng thái tạm giữ.", null);
         }
 
-        ParkingSlotDto? dto = null;
-        if (slot.Status == SlotStatus.Reserved)
+        string? expectedLegacyPlate = null;
+        if (slot.ReservedByReservationId.HasValue)
+        {
+            if (request.ReservationId.HasValue)
+            {
+                if (request.ReservationId.Value != slot.ReservedByReservationId.Value)
+                {
+                    return new ReleaseSlotHoldCommandResult(false, "Ô đỗ đang được giữ cho lượt đặt khác.", null);
+                }
+            }
+            else if (request.ExpectedPlate == null ||
+                     string.IsNullOrWhiteSpace(slot.CurrentPlateNumber) ||
+                     PlateKey(slot.CurrentPlateNumber) != PlateKey(request.ExpectedPlate))
+            {
+                return new ReleaseSlotHoldCommandResult(false, "Ô đỗ đang được giữ cho lượt đặt khác.", null);
+            }
+        }
+        else if (request.ExpectedPlate != null && !string.IsNullOrWhiteSpace(slot.CurrentPlateNumber))
+        {
+            if (PlateKey(slot.CurrentPlateNumber) != PlateKey(request.ExpectedPlate))
+            {
+                return new ReleaseSlotHoldCommandResult(false, "Ô đỗ đang được giữ cho lượt đặt khác.", null);
+            }
+
+            expectedLegacyPlate = slot.CurrentPlateNumber;
+        }
+
+        var targetStatus = slot.PendingStatus ?? SlotStatus.Available;
+        var sqlReservationId = slot.ReservedByReservationId;
+        var now = DateTime.UtcNow;
+
+        var sqlReleased = await _slotRepository.TryReleaseHoldSqlAsync(
+            slot.Id,
+            sqlReservationId,
+            expectedLegacyPlate,
+            targetStatus,
+            now,
+            cancellationToken);
+
+        if (sqlReleased == false)
+        {
+            return new ReleaseSlotHoldCommandResult(false, "Ô đỗ đã chuyển sang trạng thái hoặc lượt đặt khác.", null);
+        }
+
+        if (targetStatus == SlotStatus.Available)
         {
             slot.MarkAsAvailable();
+        }
+        else
+        {
+            slot.UpdateStatus(targetStatus, null, null, null, null);
+        }
+
+        if (sqlReleased == null)
+        {
             await _slotRepository.UpdateAsync(slot, cancellationToken);
             if (_unitOfWork != null)
             {
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
             }
+        }
 
-            dto = ParkingSlotDto.From(slot);
-            if (_notifier != null)
-            {
-                await _notifier.NotifySlotStatusChangedAsync(dto, cancellationToken);
-            }
+        var dto = ParkingSlotDto.From(slot);
+        if (_notifier != null)
+        {
+            await _notifier.NotifySlotStatusChangedAsync(dto, cancellationToken);
         }
 
         return new ReleaseSlotHoldCommandResult(true, "Đã giải phóng ô đỗ.", dto);

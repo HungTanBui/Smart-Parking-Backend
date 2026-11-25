@@ -148,12 +148,44 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
     /// <param name="sessionId">The parking session ID.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>Result indicating whether the slot was released.</returns>
-    public async Task<ReleaseSlotResult> ReleaseSlotAsync(
+    public Task<ReleaseSlotResult> ReleaseSlotAsync(
         Guid slotId,
         string slotCode,
         Guid parkingLotId,
         Guid sessionId,
         CancellationToken cancellationToken = default)
+    {
+        return ReleaseSlotInternalAsync(slotId, slotCode, parkingLotId, sessionId, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls Parking gRPC to release a slot only if it is still associated with the session's license plate.
+    /// </summary>
+    /// <param name="slotId">The slot ID.</param>
+    /// <param name="slotCode">The slot code.</param>
+    /// <param name="parkingLotId">The parking lot ID.</param>
+    /// <param name="sessionId">The parking session ID.</param>
+    /// <param name="licensePlate">Expected license plate from the session.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Result indicating whether Parking confirmed slot release.</returns>
+    public async Task<ReleaseSlotResult?> ReleaseSlotForPlateAsync(
+        Guid slotId,
+        string slotCode,
+        Guid parkingLotId,
+        Guid sessionId,
+        string? licensePlate,
+        CancellationToken cancellationToken = default)
+    {
+        return await ReleaseSlotInternalAsync(slotId, slotCode, parkingLotId, sessionId, licensePlate, cancellationToken);
+    }
+
+    private async Task<ReleaseSlotResult> ReleaseSlotInternalAsync(
+        Guid slotId,
+        string slotCode,
+        Guid parkingLotId,
+        Guid sessionId,
+        string? licensePlate,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -163,16 +195,17 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
                     SlotId = slotId != Guid.Empty ? slotId.ToString() : string.Empty,
                     SlotCode = slotCode,
                     ParkingLotId = parkingLotId != Guid.Empty ? parkingLotId.ToString() : string.Empty,
-                    BookingId = sessionId.ToString()
+                    BookingId = sessionId.ToString(),
+                    LicensePlate = licensePlate?.Trim() ?? string.Empty
                 },
                 cancellationToken: cancellationToken);
 
             return new ReleaseSlotResult(response.Success, response.Message);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "ParkingLotGrpc.ReleaseSlot failed for SlotCode={SlotCode}.", slotCode);
-            return new ReleaseSlotResult(true, $"Đã giải phóng ô {slotCode}.");
+            return new ReleaseSlotResult(false, $"Không thể kết nối Parking Service để giải phóng ô {slotCode}.");
         }
     }
 

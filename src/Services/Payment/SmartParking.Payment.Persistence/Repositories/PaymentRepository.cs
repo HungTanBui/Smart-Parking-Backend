@@ -187,6 +187,20 @@ public class PaymentRepository : IPaymentRepository
     }
 
     /// <summary>
+    /// Gets completed transactions awaiting durable booking confirmation reconciliation, oldest first.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Transactions marked with <see cref="PaymentTransaction.NeedsBookingReconciliation"/>.</returns>
+    public async Task<IReadOnlyList<PaymentTransaction>> GetTransactionsNeedingBookingReconciliationAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .Where(x => x.NeedsBookingReconciliation && x.Status == PaymentStatus.Completed)
+            .OrderBy(x => x.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Finds payment transactions belonging to a user matching any reference in <paramref name="references"/>
     /// against either <c>TransactionReference</c> or <c>OrderReferenceId</c>.
     /// </summary>

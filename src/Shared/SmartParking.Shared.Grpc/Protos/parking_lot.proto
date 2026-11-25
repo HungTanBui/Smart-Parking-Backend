@@ -130,6 +130,7 @@ message ReleaseSlotRequest {
   string booking_id = 2;
   string slot_code = 3;
   string parking_lot_id = 4;
+  string license_plate = 5;
 }
 
 message ReleaseSlotResponse {
@@ -199,6 +200,7 @@ message GetLotPricingResponse {
   reserved "peak_multiplier_at";
   // Weekly peak schedule of the same tariff as the prices above (legacy two-window tariffs converted). Empty = none.
   repeated PeakWindowMessage peak_windows = 16;
+  int64 monthly_fee_vnd = 17;
 }
 
 message GetReservationRequest {

@@ -227,4 +227,64 @@ public class UpdateSlotStatusHandlerTests
         (await act.Should().ThrowAsync<ConflictException>()).Which.ErrorCode.Should().Be(ErrorCodes.CODE_SLOT_HAS_ACTIVE_RESERVATION);
         existingSlot.Status.Should().Be(SlotStatus.Reserved);
     }
+
+    /// <summary>
+    /// Verifies that a retryable check-out slot release passing <see cref="UpdateSlotStatusCommand.ExpectedCurrentPlate"/>
+    /// does not evict a newer parked car or clear an active booking held for a different plate.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenExpectedCurrentPlateDiffers_LeavesNewVehicleOrBookingHoldIntact()
+    {
+        var lotId = Guid.NewGuid();
+        var occupiedByNewCar = ParkingSlot.Create(lotId, Guid.NewGuid(), Guid.NewGuid(), "A-10", 10, 0, 0, 0, 0);
+        occupiedByNewCar.UpdateStatus(SlotStatus.Occupied, "51B-999.99");
+        _slotRepositoryMock.Setup(r => r.GetInLotAsync(lotId, occupiedByNewCar.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(occupiedByNewCar);
+
+        var occupiedResult = await _handler.Handle(
+            new UpdateSlotStatusCommand(occupiedByNewCar.Id.ToString(), SlotStatus.Available, LotId: lotId, ExpectedCurrentPlate: "51A-111.11"),
+            CancellationToken.None);
+
+        occupiedResult.Status.Should().Be(SlotStatus.Occupied);
+        occupiedByNewCar.Status.Should().Be(SlotStatus.Occupied);
+        occupiedByNewCar.CurrentPlateNumber.Should().Be("51B-999.99");
+
+        var reservedByOtherBooking = ParkingSlot.Create(lotId, Guid.NewGuid(), Guid.NewGuid(), "A-11", 11, 0, 0, 0, 0);
+        var ownerReservationId = Guid.NewGuid();
+        reservedByOtherBooking.MarkAsReserved(Guid.NewGuid(), "51C-888.88", DateTime.UtcNow.AddHours(1), ownerReservationId);
+        _slotRepositoryMock.Setup(r => r.GetInLotAsync(lotId, reservedByOtherBooking.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reservedByOtherBooking);
+
+        var reservedResult = await _handler.Handle(
+            new UpdateSlotStatusCommand(reservedByOtherBooking.Id.ToString(), SlotStatus.Available, LotId: lotId, ExpectedCurrentPlate: "51A-111.11"),
+            CancellationToken.None);
+
+        reservedResult.Status.Should().Be(SlotStatus.Reserved);
+        reservedByOtherBooking.ReservedByReservationId.Should().Be(ownerReservationId);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Verifies that releasing a slot while a booking hold is still active preserves the hold's plate and reservation ownership.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenKeepReservedOnRelease_PreservesReservationOwnershipAndPlate()
+    {
+        var lotId = Guid.NewGuid();
+        var reservationId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var until = DateTime.UtcNow.AddMinutes(30);
+        var slot = ParkingSlot.Create(lotId, Guid.NewGuid(), Guid.NewGuid(), "A-12", 12, 0, 0, 0, 0);
+        slot.MarkAsReserved(userId, "51A-123.45", until, reservationId);
+        _slotRepositoryMock.Setup(r => r.GetByCodeInLotAsync(lotId, "A-12", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(slot);
+
+        var result = await _handler.Handle(
+            new UpdateSlotStatusCommand("A-12", SlotStatus.Available, LotId: lotId),
+            CancellationToken.None);
+
+        result.Status.Should().Be(SlotStatus.Reserved);
+        slot.CurrentPlateNumber.Should().Be("51A-123.45");
+        slot.ReservedByReservationId.Should().Be(reservationId);
+    }
 }

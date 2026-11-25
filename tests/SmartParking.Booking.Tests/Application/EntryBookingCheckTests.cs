@@ -4,16 +4,20 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Booking.API.Grpc;
+using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CompleteReservation;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationById;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
+using SmartParking.Booking.Infrastructure.GrpcClients;
 using SmartParking.Booking.Persistence.Context;
 using SmartParking.Booking.Persistence.Repositories;
 using SmartParking.Booking.Tests.API;
 using SmartParking.Shared.Grpc.Booking;
+using SmartParking.Shared.Grpc.Identity;
 
 namespace SmartParking.Booking.Tests.Application;
 
@@ -82,6 +86,9 @@ public class EntryBookingCheckTests
 
         reason.Reason.Should().Be("TOO_EARLY");
         reason.Message.Should().Be($"Đặt chỗ {later.ReservationCode} bắt đầu lúc 12:00 19/11/2026; xe chỉ được vào sớm tối đa 15 phút.");
+        reason.ReservationId.Should().Be(later.Id);
+        reason.SlotCode.Should().Be("A-01");
+        reason.BookingType.Should().Be("Hourly");
     }
 
     [Fact]
@@ -162,6 +169,41 @@ public class EntryBookingCheckTests
         sender.Verify(s => s.Send(It.Is<ExplainNoBookingForEntryQuery>(q => q.ParkingLotId == Lot && q.AtUtc == Now), It.IsAny<CancellationToken>()), Times.Once);
     }
     [Fact]
+    public async Task GetReservationById_AttachesCustomerContact_ForStaffAndOwner()
+    {
+        var reservation = Booking(Lot, Now.AddHours(1), Now.AddHours(3));
+        _repo.Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(reservation);
+        var slots = new Mock<IParkingSlotGateway>();
+        var staffId = Guid.NewGuid();
+        slots.Setup(s => s.IsStaffOnDutyAsync(staffId, Lot, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var identity = new Mock<IdentityGrpc.IdentityGrpcClient>();
+        identity.Setup(c => c.GetUserByIdAsync(
+                It.Is<GetUserByIdRequest>(req => req.UserId == reservation.UserId.ToString()),
+                It.IsAny<Grpc.Core.Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Returns(new Grpc.Core.AsyncUnaryCall<GetUserByIdResponse>(
+                Task.FromResult(new GetUserByIdResponse
+                {
+                    UserId = reservation.UserId.ToString(),
+                    FullName = "Nguyễn Văn Khách",
+                    PhoneNumber = "0909123456",
+                    Email = "khach@example.com",
+                }),
+                Task.FromResult(new Grpc.Core.Metadata()),
+                () => Grpc.Core.Status.DefaultSuccess,
+                () => new Grpc.Core.Metadata(),
+                () => { }));
+
+        var profileClient = new IdentityCustomerProfileGrpcClient(identity.Object, NullLogger<IdentityCustomerProfileGrpcClient>.Instance);
+        var handler = new GetReservationByIdQueryHandler(_repo.Object, new LotAccess(slots.Object), profileClient);
+
+        var dto = await handler.Handle(new GetReservationByIdQuery(reservation.Id, new LotCaller(staffId, false, false, true)), default);
+
+        dto.CustomerName.Should().Be("Nguyễn Văn Khách");
+        dto.CustomerPhone.Should().Be("0909123456");
+        dto.CustomerEmail.Should().Be("khach@example.com");
+    }
+
+    [Fact]
     public async Task StayOverlap_ReturnsConfirmedBooking_WhenEntryHasNoMatch()
     {
         var booking = Booking(Lot, Now.AddHours(1), Now.AddHours(2));
@@ -190,8 +232,6 @@ public class EntryBookingCheckTests
         result.Should().BeNull();
         _repo.Verify(r => r.GetConfirmedOverlappingForPlateAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
-
-
 }
 
 /// <summary>Reads a plate's bookings around a time from SQL Server (LocalDB), like the other repository tests.</summary>

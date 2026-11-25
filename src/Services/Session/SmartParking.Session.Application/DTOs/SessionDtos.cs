@@ -75,6 +75,8 @@ public sealed record RecognitionResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsParkedInOtherLot = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EntryBookingDto? Booking = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingMessage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FeePendingReconciliation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingWarningCode = null,
     // Exit mode only: surcharge and lines of the whole stay's time fee, before any prepaid booking or pass is deducted
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null);
@@ -128,6 +130,9 @@ public sealed record ParkingSessionDto(
     // Staff screens show the booking behind a prepaid stay; omitted for walk-ins.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FeePendingReconciliation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SlotReleased = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null,
     // Peak surcharge recorded at exit and its lines (completed sessions only)
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null)
@@ -194,6 +199,9 @@ public sealed record ParkingSessionDto(
             ExitTimeUtc: session.ExitTimeUtc,
             ReservationId: session.ReservationId,
             TicketType: SessionTicketTypes.From(session.ReservationId),
+            FeePendingReconciliation: session.FeePendingReconciliation ? true : null,
+            SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
+            BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd,
             PeakLines: CompletedPeakLines(session));
     }
@@ -265,6 +273,9 @@ public sealed record SessionHistoryItemDto(
     DateTime? CheckOutTimeUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FeePendingReconciliation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SlotReleased = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null)
 {
     /// <summary>
@@ -317,6 +328,9 @@ public sealed record SessionHistoryItemDto(
             CheckOutTimeUtc: session.ExitTimeUtc,
             ReservationId: session.ReservationId,
             TicketType: SessionTicketTypes.From(session.ReservationId),
+            FeePendingReconciliation: session.FeePendingReconciliation ? true : null,
+            SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
+            BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd);
     }
 
@@ -376,6 +390,9 @@ public sealed record ParkingSessionDetailDto(
     DateTime? ExitTimeUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FeePendingReconciliation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SlotReleased = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null)
 {
@@ -435,6 +452,9 @@ public sealed record ParkingSessionDetailDto(
             ExitTimeUtc: session.ExitTimeUtc,
             ReservationId: session.ReservationId,
             TicketType: SessionTicketTypes.From(session.ReservationId),
+            FeePendingReconciliation: session.FeePendingReconciliation ? true : null,
+            SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
+            BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd,
             PeakLines: ParkingSessionDto.CompletedPeakLines(session));
     }

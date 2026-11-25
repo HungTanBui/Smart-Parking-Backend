@@ -328,6 +328,9 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.Property<DateTime?>("ConfirmedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid?>("ConfirmedPaymentTransactionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -407,6 +410,9 @@ namespace SmartParking.Booking.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ConfirmedPaymentTransactionId")
+                        .HasDatabaseName("IX_Reservations_ConfirmedPaymentTransactionId");
 
                     b.HasIndex("ReservationCode")
                         .IsUnique()

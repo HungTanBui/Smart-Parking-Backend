@@ -69,12 +69,15 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             EndTime = entity.EndTime.ToString("o"),
             CancelledAt = entity.CancelledAt?.ToString("o") ?? string.Empty,
             CancellationRefundPercent = entity.CancellationRefundPercent ?? 0,
-            HasCancellationRefundPercent = entity.CancellationRefundPercent.HasValue
+            HasCancellationRefundPercent = entity.CancellationRefundPercent.HasValue,
+            OrderKind = entity.OrderKind ?? "Reservation",
+            ConfirmedPaymentTransactionId = entity.ConfirmedPaymentTransactionId?.ToString() ?? string.Empty,
+            BookingType = entity.BookingType ?? "Hourly"
         };
     }
 
     /// <summary>
-    /// Confirms a reservation upon payment receipt via internal gRPC call from Payment Service.
+    /// Confirms a reservation or monthly subscription order upon payment receipt via internal gRPC call from Payment Service.
     /// </summary>
     /// <param name="request">Confirmation request.</param>
     /// <param name="context">Server call context.</param>
@@ -88,35 +91,26 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new ConfirmBookingResponse { Success = false, Message = "Mã đặt chỗ không hợp lệ." };
         }
 
-        // Only BookingDeposit or MonthlySubscription may confirm, and the handler compares the paid amount with the price (F5).
-        if (!string.IsNullOrEmpty(request.PaymentType)
-            && !string.Equals(request.PaymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(request.PaymentType, "MonthlySubscription", StringComparison.OrdinalIgnoreCase))
+        // Only BookingDeposit or MonthlySubscription may confirm, and handlers verify evidence and exact amount (F5).
+        var paymentType = request.PaymentType?.Trim() ?? string.Empty;
+        if (!string.IsNullOrEmpty(paymentType)
+            && !string.Equals(paymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(paymentType, "MonthlySubscription", StringComparison.OrdinalIgnoreCase))
         {
             return new ConfirmBookingResponse { Success = false, Message = "Loại thanh toán không dùng để xác nhận đặt chỗ." };
         }
 
+        Guid? paymentTxId = Guid.TryParse(request.PaymentTransactionId, out var parsedTxId) ? parsedTxId : null;
+        long? paidAmount = request.Amount > 0 ? request.Amount : null;
+
         try
         {
-            try
+            if (string.Equals(paymentType, "MonthlySubscription", StringComparison.OrdinalIgnoreCase))
             {
-                await _sender.Send(
-                    new ConfirmReservationCommand(reservationId, request.Amount > 0 ? request.Amount : null),
-                    context.CancellationToken);
-
-                return new ConfirmBookingResponse
-                {
-                    Success = true,
-                    Message = "Xác nhận đặt chỗ thành công."
-                };
-            }
-            catch (NotFoundException)
-            {
-                Guid? paymentTxId = Guid.TryParse(request.PaymentTransactionId, out var parsedTxId) ? parsedTxId : null;
                 await _sender.Send(
                     new ConfirmSubscriptionOrderCommand(
                         reservationId,
-                        request.Amount > 0 ? request.Amount : null,
+                        paidAmount,
                         paymentTxId),
                     context.CancellationToken);
 
@@ -126,6 +120,43 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
                     Message = "Xác nhận thanh toán vé tháng thành công."
                 };
             }
+
+            try
+            {
+                await _sender.Send(
+                    new ConfirmReservationCommand(
+                        reservationId,
+                        paidAmount,
+                        paymentTxId,
+                        string.IsNullOrEmpty(paymentType) ? "BookingDeposit" : paymentType),
+                    context.CancellationToken);
+
+                return new ConfirmBookingResponse
+                {
+                    Success = true,
+                    Message = "Xác nhận đặt chỗ thành công."
+                };
+            }
+            catch (NotFoundException) when (string.IsNullOrEmpty(paymentType))
+            {
+                await _sender.Send(
+                    new ConfirmSubscriptionOrderCommand(
+                        reservationId,
+                        paidAmount,
+                        paymentTxId),
+                    context.CancellationToken);
+
+                return new ConfirmBookingResponse
+                {
+                    Success = true,
+                    Message = "Xác nhận thanh toán vé tháng thành công."
+                };
+            }
+        }
+        catch (ServiceUnavailableException ex)
+        {
+            _logger.LogWarning(ex, "Transient dependency error confirming reservation {ReservationId} via gRPC", reservationId);
+            throw new RpcException(new Status(StatusCode.Unavailable, ex.Message));
         }
         catch (Exception ex)
         {
@@ -219,7 +250,19 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             : null;
 
         var reason = await _sender.Send(new ExplainNoBookingForEntryQuery(request.PlateNumber, lotId, atUtc), context.CancellationToken);
-        return new ExplainNoBookingResponse { Reason = reason.Reason, Message = reason.Message };
+        return new ExplainNoBookingResponse
+        {
+            Reason = reason.Reason,
+            Message = reason.Message,
+            ReservationId = reason.ReservationId?.ToString() ?? string.Empty,
+            ReservationCode = reason.ReservationCode ?? string.Empty,
+            SlotId = reason.SlotId?.ToString() ?? string.Empty,
+            SlotCode = reason.SlotCode ?? string.Empty,
+            BookingType = reason.BookingType ?? string.Empty,
+            StartTime = reason.StartTimeUtc is { } st
+                ? DateTime.SpecifyKind(st, DateTimeKind.Utc).ToString("o")
+                : string.Empty
+        };
     }
 
     /// <summary>

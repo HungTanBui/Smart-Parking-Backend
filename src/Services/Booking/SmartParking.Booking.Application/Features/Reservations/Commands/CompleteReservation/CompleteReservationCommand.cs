@@ -20,13 +20,30 @@ public record CompleteReservationCommand(Guid ReservationId) : IRequest<bool>;
 public class CompleteReservationCommandHandler(
     IReservationRepository reservationRepository,
     IParkingSlotGateway parkingSlotGateway,
-    IUnitOfWork unitOfWork) : IRequestHandler<CompleteReservationCommand, bool>
+    IUnitOfWork unitOfWork,
+    IMonthlySubscriptionRepository? subscriptionRepository = null) : IRequestHandler<CompleteReservationCommand, bool>
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Completes a paid hourly reservation upon check-out and releases its hold, while leaving active monthly
+    /// passes and monthly subscription contracts untouched so they remain valid through their coverage period.
+    /// </summary>
+    /// <param name="request">Command containing the reservation or subscription identifier consumed at check-out.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns><c>true</c> when the reservation is completed or intentionally preserved.</returns>
     public async Task<bool> Handle(CompleteReservationCommand request, CancellationToken cancellationToken)
     {
-        var reservation = await reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken)
-            ?? throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
+        var reservation = await reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken);
+        if (reservation == null)
+        {
+            if (subscriptionRepository != null &&
+                await subscriptionRepository.GetByIdAsync(request.ReservationId, cancellationToken) != null)
+            {
+                // Monthly subscriptions cover repeated stays until expiry and must never be marked completed or released here.
+                return true;
+            }
+
+            throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
+        }
 
         if (reservation.Status == ReservationStatus.Completed)
         {
