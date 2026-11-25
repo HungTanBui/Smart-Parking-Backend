@@ -2,7 +2,7 @@ namespace SmartParking.Vehicle.API.DTOs;
 
 /// <summary>
 /// POST /api/vehicles. vehicleType: "Car" (default when omitted); other types are rejected for now.
-/// engineType: ev | gas/oil (default) | hybrid | diesel.
+/// engineType: ev | gas/oil (default) | hybrid.
 /// </summary>
 public record CreateVehicleRequest(
     string? LicensePlate,
@@ -35,3 +35,11 @@ public class VehicleFileUploadRequest
 {
     public IFormFile? File { get; set; }
 }
+
+/// <summary>
+/// POST /api/v1/vehicles/{id}/shares: share vehicle access with another registered user by email (BR-VEH-03).
+/// </summary>
+public record ShareVehicleRequest(
+    string RecipientEmail,
+    string? RecipientName
+);

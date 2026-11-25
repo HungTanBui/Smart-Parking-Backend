@@ -1,3 +1,5 @@
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
@@ -16,7 +18,7 @@ public class GetProfileHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenUserExists_ShouldReturnMaskedEmailAndProfile()
+    public async Task Handle_WhenUserExists_ShouldReturnUnmaskedEmailAndProfile()
     {
         var user = User.Create("nguyen.van.a@gmail.com", "pass", "Nguyen Van A", "0901234567", Roles.UserId, "https://avatar.png");
         _userRepoMock.Setup(r => r.GetByIdAsync(user.UserId, It.IsAny<CancellationToken>()))
@@ -29,12 +31,12 @@ public class GetProfileHandlerTests
         result.FullName.Should().Be("Nguyen Van A");
         result.PhoneNumber.Should().Be("0901234567");
         result.AvatarUrl.Should().Be("https://avatar.png");
-        result.Email.Should().Contain("***"); // Masked email
+        result.Email.Should().Be("nguyen.van.a@gmail.com");
         result.PasswordLastChanged.Should().Be(user.PasswordLastChanged);
     }
 
     [Fact]
-    public async Task Handle_WhenUserNotFound_ShouldThrowKeyNotFoundException()
+    public async Task Handle_WhenUserNotFound_ShouldThrowNotFoundException()
     {
         var userId = Guid.NewGuid();
         _userRepoMock.Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
@@ -42,7 +44,8 @@ public class GetProfileHandlerTests
 
         Func<Task> act = async () => await _handler.Handle(new GetProfileQuery(userId), CancellationToken.None);
 
-        await act.Should().ThrowAsync<KeyNotFoundException>()
-                 .WithMessage("*User not found*");
+        (await act.Should().ThrowAsync<NotFoundException>()
+                 .WithMessage(AuthMessages.UserNotFound))
+                 .Which.ErrorCode.Should().Be(ErrorCodes.UserNotFound);
     }
 }

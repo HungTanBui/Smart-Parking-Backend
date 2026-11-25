@@ -1,10 +1,9 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.API.DTOs;
-using SmartParking.Parking.API.Models;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.DTOs;
@@ -52,7 +51,6 @@ public class AdminParkingLotsController : ApiControllerBase
     [HttpPost]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateParkingLot([FromBody] CreateParkingLotRequest request, CancellationToken cancellationToken)
     {
         var command = new CreateParkingLotCommand(

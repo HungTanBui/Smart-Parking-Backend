@@ -1,30 +1,7 @@
+using System.Text.Json.Serialization;
 using SmartParking.Vehicle.Application.DTOs;
 
 namespace SmartParking.Vehicle.API.DTOs;
-
-/// <summary>Same response envelope as Identity: { success, message, data, errors }.</summary>
-public class ApiResponse<T>
-{
-    public bool Success { get; set; }
-    public string Message { get; set; } = string.Empty;
-    public T? Data { get; set; }
-    public IDictionary<string, string[]>? Errors { get; set; }
-
-    public static ApiResponse<T> Ok(T data, string message = "Success") =>
-        new() { Success = true, Message = message, Data = data };
-
-    public static ApiResponse<T> Fail(string message, IDictionary<string, string[]>? errors = null) =>
-        new() { Success = false, Message = message, Errors = errors };
-}
-
-public class ApiResponse : ApiResponse<object>
-{
-    public static ApiResponse SuccessResult(string message = "Success") =>
-        new() { Success = true, Message = message };
-
-    public static ApiResponse FailureResult(string message, IDictionary<string, string[]>? errors = null) =>
-        new() { Success = false, Message = message, Errors = errors };
-}
 
 /// <summary>
 /// id (Guid) identifies the vehicle in the API; vehicleCode ("veh-51h-12345") is for display only.
@@ -35,7 +12,8 @@ public record VehicleResponse(
     Guid Id,
     string VehicleCode,
     string LicensePlate,
-    string? NormalizedLicensePlate,
+    // Internal lookup key; clients only show LicensePlate.
+    [property: JsonIgnore] string? NormalizedLicensePlate,
     string VehicleType,
     string EngineType,
     string? VehicleBrand,
@@ -46,6 +24,7 @@ public record VehicleResponse(
     bool HasImage,
     string? ImageUrl,
     string AccessRole,
+    string? SharedBy,
     DateTime? CreatedAt,
     DateTime? UpdatedAt)
 {
@@ -66,13 +45,58 @@ public record VehicleResponse(
         dto.HasImage,
         dto.HasImage ? $"{RoutePrefix}/{dto.Id}/image" : null,
         dto.AccessRole,
+        dto.SharedBy,
         dto.CreatedAt,
         dto.UpdatedAt);
 }
 
 public record CertificateOcrResponse(
-    string LicensePlate,
+    string? LicensePlate,
     string? VehicleBrand,
     string? VehicleModel,
-    string? VehicleColor
+    string? VehicleColor,
+    IReadOnlyList<string> NeedsReview
 );
+
+/// <summary>
+/// Pre-check verification details for a prospective recipient user.
+/// </summary>
+/// <param name="UserId">User identifier in Identity database.</param>
+/// <param name="Email">Registered email address.</param>
+/// <param name="FullName">Registered full name.</param>
+/// <param name="Role">Account role (must be "User").</param>
+public record CheckRecipientResponse(
+    Guid UserId,
+    string Email,
+    string FullName,
+    string Role)
+{
+    public static CheckRecipientResponse From(CheckRecipientDto dto) => new(
+        dto.UserId,
+        dto.Email,
+        dto.FullName,
+        dto.Role);
+}
+
+/// <summary>
+/// Simplified vehicle access share response (BR-VEH-03).
+/// </summary>
+/// <param name="Id">Unique identifier of the share record.</param>
+/// <param name="RecipientEmail">Recipient's registered email address.</param>
+/// <param name="RecipientName">Recipient's custom display name or nickname.</param>
+/// <param name="Status">Access status (Active, Revoked).</param>
+/// <param name="CreatedAt">Date and time when access was granted.</param>
+public record VehicleShareResponse(
+    Guid Id,
+    string RecipientEmail,
+    string? RecipientName,
+    string Status,
+    DateTime CreatedAt)
+{
+    public static VehicleShareResponse From(VehicleShareDto dto) => new(
+        dto.Id,
+        dto.RecipientEmail,
+        dto.RecipientName,
+        dto.Status,
+        dto.CreatedAt);
+}

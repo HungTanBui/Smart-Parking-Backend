@@ -69,14 +69,6 @@ public sealed record LicensePlate
 
     public static bool IsValid(string? input) => TryCreate(input, out _);
 
-    /// <summary>Rebuilds a plate from a value already stored in normalized form.</summary>
-    public static LicensePlate FromNormalized(string normalized)
-    {
-        if (!TryCreate(normalized, out var plate))
-            throw new ArgumentException($"'{normalized}' is not a valid normalized license plate.", nameof(normalized));
-        return plate!;
-    }
-
     private static string BuildDisplay(Match match)
     {
         var prefix = match.Groups[1].Value + match.Groups[2].Value;

@@ -1,14 +1,12 @@
-using Grpc.Core;
+﻿using Grpc.Core;
 using Grpc.Core.Interceptors;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using Moq;
 using SmartParking.Identity.API.Controllers.Base;
 using SmartParking.Identity.API.Middlewares;
 using SmartParking.Identity.Application.Common.Models.Exceptions;
 using SmartParking.Shared.Grpc.Interceptors;
-using System.IO;
 
 namespace SmartParking.Identity.Tests;
 
@@ -38,13 +36,14 @@ public class IdentityCleanArchitectureTests
 
         var (status1, msg1) = handler.HandleException(new NotFoundException("404", "Id", "Not found"));
         status1.Should().Be(404);
-        msg1.ErrorDetails.Should().Contain(d => d.ErrorMessage == "Not found");
+        msg1.Message.Should().Be("Not found");
 
         var (status2, _) = handler.HandleException(new KeyNotFoundException("Key missing"));
         status2.Should().Be(404);
 
+        // An untyped InvalidOperationException is a server fault: the status no longer depends on its text
         var (status3, _) = handler.HandleException(new InvalidOperationException("Invalid operation"));
-        status3.Should().Be(400);
+        status3.Should().Be(500);
 
         var (status4, _) = handler.HandleException(new Exception("Generic error"));
         status4.Should().Be(500);

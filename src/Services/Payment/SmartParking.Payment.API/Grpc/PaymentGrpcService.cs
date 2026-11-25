@@ -1,0 +1,212 @@
+using Grpc.Core;
+using MediatR;
+using SmartParking.Payment.Application.Features.Payments.Commands.SettleReservationRefund;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
+using SmartParking.Shared.Grpc.Payment;
+
+namespace SmartParking.Payment.API.Grpc;
+
+/// <summary>
+/// gRPC service exposing payment queries to other microservices.
+/// </summary>
+public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
+{
+    private readonly ISender _sender;
+
+    /// <summary>
+    /// Initializes a new instance of PaymentGrpcService.
+    /// </summary>
+    /// <param name="sender">The MediatR sender.</param>
+    public PaymentGrpcService(ISender sender)
+    {
+        _sender = sender;
+    }
+
+    /// <summary>
+    /// Gets payment transaction details by booking/session/subscription order reference ID.
+    /// </summary>
+    /// <param name="request">Request containing booking_id and optional payment_type / payment_id filters.</param>
+    /// <param name="context">Server call context.</param>
+    /// <returns>Payment details response.</returns>
+    public override async Task<GetPaymentByBookingIdResponse> GetPaymentByBookingId(
+        GetPaymentByBookingIdRequest request,
+        ServerCallContext context)
+    {
+        if (string.IsNullOrWhiteSpace(request.BookingId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "BookingId cannot be empty."));
+        }
+
+        var paymentType = string.IsNullOrWhiteSpace(request.PaymentType) ? null : request.PaymentType.Trim();
+        Guid? paymentId = Guid.TryParse(request.PaymentId, out var parsedPaymentId) ? parsedPaymentId : null;
+
+        var result = await _sender.Send(
+            new GetPaymentByBookingIdQuery(request.BookingId.Trim(), paymentType, paymentId),
+            context.CancellationToken);
+        if (result == null)
+        {
+            throw new RpcException(new Status(StatusCode.NotFound, $"Payment not found for BookingId '{request.BookingId}'."));
+        }
+
+        return new GetPaymentByBookingIdResponse
+        {
+            PaymentId = result.PaymentId.ToString(),
+            BookingId = result.BookingId,
+            Status = result.Status,
+            Amount = (double)result.Amount,
+            PaymentMethod = result.PaymentMethod,
+            PaidAt = result.PaidAt?.ToString("o") ?? string.Empty,
+            PaymentType = result.PaymentType
+        };
+    }
+
+    /// <summary>
+    /// Gets status of a payment transaction by payment ID or transaction reference.
+    /// </summary>
+    /// <param name="request">Request containing payment_id.</param>
+    /// <param name="context">Server call context.</param>
+    /// <returns>Payment status response.</returns>
+    public override async Task<GetPaymentStatusResponse> GetPaymentStatus(
+        GetPaymentStatusRequest request,
+        ServerCallContext context)
+    {
+        if (string.IsNullOrWhiteSpace(request.PaymentId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "PaymentId cannot be empty."));
+        }
+
+        var query = request.PaymentId.Trim();
+        var result = await _sender.Send(new GetPaymentStatusQuery(query), context.CancellationToken);
+        if (result == null)
+        {
+            throw new RpcException(new Status(StatusCode.NotFound, $"Payment transaction '{query}' not found."));
+        }
+
+        return new GetPaymentStatusResponse
+        {
+            PaymentId = result.PaymentId.ToString(),
+            Status = result.Status,
+            Message = result.Message
+        };
+    }
+
+    /// <summary>
+    /// Synchronously settles refundable deposits for a cancelled, expired, or double-paid reservation.
+    /// </summary>
+    /// <param name="request">Settlement request containing reservation ID, refund percent, and reason.</param>
+    /// <param name="context">Server call context.</param>
+    /// <returns>Settlement outcome broken down into wallet credit and counter cash refund amounts.</returns>
+    public override async Task<SettleReservationRefundResponse> SettleReservationRefund(
+        SettleReservationRefundRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ReservationId, out var reservationId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "ReservationId must be a valid GUID."));
+        }
+
+        var clampedPercent = Math.Clamp(request.RefundPercent, 0, 100);
+        try
+        {
+            var result = await _sender.Send(
+                new SettleReservationRefundCommand(reservationId, clampedPercent, request.Reason ?? string.Empty),
+                context.CancellationToken);
+
+            return new SettleReservationRefundResponse
+            {
+                RefundedAmount = (long)Math.Round(result.TotalRefunded, 0, MidpointRounding.AwayFromZero),
+                WalletRefundedAmount = (long)Math.Round(result.WalletRefunded, 0, MidpointRounding.AwayFromZero),
+                CashRefundQueuedAmount = (long)Math.Round(result.CashRefundQueued, 0, MidpointRounding.AwayFromZero),
+                RefundChannel = result.RefundChannel
+            };
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// Computes net lot revenue metrics, payment method breakdown, and recent payments for a parking lot.
+    /// </summary>
+    /// <param name="request">Lot revenue request containing lot ID, optional UTC bounds, and recent row limit.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Aggregated <see cref="GetLotRevenueResponse"/> for the parking lot.</returns>
+    public override async Task<GetLotRevenueResponse> GetLotRevenue(
+        GetLotRevenueRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "ParkingLotId must be a valid GUID."));
+        }
+
+        DateTime? fromUtc = DateTime.TryParse(
+            request.FromUtc,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var parsedFrom)
+            ? parsedFrom
+            : null;
+
+        DateTime? toUtc = DateTime.TryParse(
+            request.ToUtc,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var parsedTo)
+            ? parsedTo
+            : null;
+
+        var result = await _sender.Send(
+            new GetLotRevenueQuery(
+                lotId,
+                fromUtc,
+                toUtc,
+                request.RecentLimit,
+                request.ReferenceIds.Count > 0 ? request.ReferenceIds.ToList() : null),
+            context.CancellationToken);
+
+        var response = new GetLotRevenueResponse
+        {
+            TotalRevenue = result.TotalRevenue,
+            MonthlyRevenue = result.MonthlyRevenue,
+            DailyRevenue = result.DailyRevenue,
+            RangeRevenue = result.RangeRevenue,
+            TotalRefunded = result.TotalRefunded,
+            TotalTransactions = result.TotalTransactions
+        };
+
+        foreach (var item in result.ByMethod)
+        {
+            response.ByMethod.Add(new PaymentMethodBreakdownItem
+            {
+                Method = item.Method,
+                Amount = item.Amount,
+                Count = item.Count
+            });
+        }
+
+        foreach (var p in result.Payments)
+        {
+            response.Payments.Add(new LotPaymentItem
+            {
+                Id = p.Id.ToString(),
+                TransactionReference = p.TransactionReference,
+                Amount = p.Amount,
+                RefundedAmount = p.RefundedAmount,
+                PaymentMethod = p.PaymentMethod,
+                PaymentType = p.PaymentType,
+                OrderReferenceId = p.OrderReferenceId,
+                PaidAtUtc = p.PaidAtUtc.ToString("O"),
+                OrderInfo = p.OrderInfo,
+                VehiclePlate = p.VehiclePlate,
+                VehicleType = p.VehicleType,
+                TransactionType = p.TransactionType
+            });
+        }
+
+        return response;
+    }
+}

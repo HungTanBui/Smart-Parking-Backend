@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.Persistence.Context;
 
 namespace SmartParking.Session.Persistence.Repositories.BaseRepository;

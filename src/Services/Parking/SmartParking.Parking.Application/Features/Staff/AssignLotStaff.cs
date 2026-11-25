@@ -1,5 +1,6 @@
 using FluentValidation;
 using MediatR;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
@@ -12,7 +13,12 @@ namespace SmartParking.Parking.Application.Features.Staff;
 /// The lot owner puts a staff member on duty at one of their lots. The caller must own the lot (checked by
 /// the API). Only active Staff accounts can be assigned, and only if they are not on duty at any lot.
 /// </summary>
-public record AssignLotStaffCommand(Guid LotId, Guid StaffUserId, string? Note, Guid ManagerId) : IRequest<LotStaffChangeResult>;
+public record AssignLotStaffCommand(
+    Guid LotId,
+    Guid StaffUserId,
+    string? Note,
+    Guid ManagerId,
+    bool NotifyStaffOnly = true) : IRequest<LotStaffChangeResult>;
 
 /// <summary>
 /// The member as the staff page shows it, plus the lot name / code for the real-time notice to the staff member.
@@ -33,12 +39,18 @@ public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotS
     private readonly IStaffDirectory _directory;
     private readonly IStaffAssignmentWriter _writer;
     private readonly IParkingLotRepository _lots;
+    private readonly ILotStatusChangedNotifier? _notifier;
 
-    public AssignLotStaffHandler(IStaffDirectory directory, IStaffAssignmentWriter writer, IParkingLotRepository lots)
+    public AssignLotStaffHandler(
+        IStaffDirectory directory,
+        IStaffAssignmentWriter writer,
+        IParkingLotRepository lots,
+        ILotStatusChangedNotifier? notifier = null)
     {
         _directory = directory;
         _writer = writer;
         _lots = lots;
+        _notifier = notifier;
     }
 
     /// <summary>
@@ -47,22 +59,58 @@ public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotS
     /// </summary>
     public async Task<LotStaffChangeResult> Handle(AssignLotStaffCommand request, CancellationToken cancellationToken)
     {
-        var person = await _directory.FindAsync(request.StaffUserId, cancellationToken);
-        if (person == null || !person.IsActive || !string.Equals(person.Role, "Staff", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new DetailedBusinessRuleException(ManagerStaffMessages.NotEligibleCode, "staffUserId", ManagerStaffMessages.NotEligible);
-        }
+        var person = await LotStaffEligibility.EnsureAssignableAsync(_directory, request.StaffUserId, cancellationToken);
 
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note;
         var assignment = StaffAssignment.Create(request.StaffUserId, request.LotId, request.ManagerId, note);
         if (!await _writer.TryAddIfStaffUnassignedAsync(assignment, cancellationToken))
         {
-            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned);
+            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.StaffAlreadyAssigned);
         }
 
         var lot = await _lots.GetByIdAsync(request.LotId, cancellationToken);
+        var lotName = lot?.Name ?? string.Empty;
+        var lotCode = lot?.Code ?? string.Empty;
         var member = new LotStaffMemberDto(
             person.UserId, person.FullName, person.PhoneNumber, person.IsActive, assignment.AssignedFrom.UtcDateTime, assignment.Note);
-        return new LotStaffChangeResult(member, request.LotId, lot?.Name ?? string.Empty, lot?.Code ?? string.Empty);
+
+        if (_notifier != null && request.NotifyStaffOnly)
+        {
+            await _notifier.NotifyStaffAssignmentChangedAsync(
+                new StaffAssignmentChangedNotice(
+                    member.StaffUserId,
+                    request.LotId,
+                    lotName,
+                    lotCode,
+                    member.Note,
+                    DateTimeOffset.UtcNow),
+                broadcastToAll: false,
+                cancellationToken);
+        }
+
+        return new LotStaffChangeResult(member, request.LotId, lotName, lotCode);
+    }
+}
+
+/// <summary>Who may be put on duty at a lot; shared by the lot owner's route and the older /staff-assignments route.</summary>
+public static class LotStaffEligibility
+{
+    /// <summary>
+    /// Returns the person when Identity knows them as an active Staff account; otherwise 400 STAFF_NOT_ELIGIBLE
+    /// (500 when Identity cannot be reached).
+    /// </summary>
+    /// <param name="directory">Identity lookup.</param>
+    /// <param name="staffUserId">The person to assign.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The staff member's profile.</returns>
+    public static async Task<StaffBasicInfo> EnsureAssignableAsync(IStaffDirectory directory, Guid staffUserId, CancellationToken cancellationToken)
+    {
+        var person = await directory.FindAsync(staffUserId, cancellationToken);
+        if (person == null || !person.IsActive || !string.Equals(person.Role, "Staff", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DetailedBusinessRuleException(ManagerStaffMessages.NotEligibleCode, "staffUserId", ManagerStaffMessages.NotEligible);
+        }
+
+        return person;
     }
 }

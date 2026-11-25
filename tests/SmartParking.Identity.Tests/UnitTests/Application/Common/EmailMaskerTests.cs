@@ -1,6 +1,4 @@
-using FluentAssertions;
 using SmartParking.Identity.Application.Common.Helpers;
-using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.Application.Common;
 

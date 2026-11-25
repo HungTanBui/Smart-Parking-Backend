@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using SmartParking.Identity.API.Controllers;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Infrastructure.Authentication;
 
 namespace SmartParking.Identity.Tests.UnitTests.Infrastructure;
@@ -104,6 +105,21 @@ public class VneidMockFlowTests
         info.PhoneNumber.Should().Be(citizen.PhoneNumber);
         info.Email.Should().BeNull();
         info.Birthdate.Should().Be(citizen.Birthdate);
+    }
+
+    [Fact]
+    public async Task Login_ShouldCarryTheCitizensRegisteredVehicles()
+    {
+        // Every citizen, so both the empty and the non-empty claim go through the real token round trip
+        for (var i = 0; i < VneidMockProvider.Citizens.Count; i++)
+        {
+            var citizen = VneidMockProvider.Citizens[i];
+            var code = CodeFrom(_provider.ScanQr(Start(), i));
+
+            var info = await _client.ExchangeCodeAsync(code, _verifier, RedirectUri, "nonce-1");
+
+            info.Vehicles.Should().BeEquivalentTo(VneidMockProvider.VehiclesByIdNumber[citizen.IdNumber], o => o.WithStrictOrdering());
+        }
     }
 
     [Fact]
@@ -287,7 +303,7 @@ public class VneidMockFlowTests
         });
         var env = new Mock<IWebHostEnvironment>();
         env.SetupGet(e => e.EnvironmentName).Returns(environment);
-        var controller = new VneidMockController(new VneidMockProvider(settings, _time), settings, env.Object);
+        var controller = new VneidMockController(new VneidMockProvider(settings, _time), env.Object);
 
         // Act
         var discovery = controller.Discovery();

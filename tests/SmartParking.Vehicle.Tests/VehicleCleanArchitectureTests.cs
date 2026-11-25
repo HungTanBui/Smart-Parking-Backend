@@ -1,10 +1,8 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.AspNetCore.Http;
-using Moq;
 using SmartParking.Vehicle.API.Controllers.Base;
 using SmartParking.Vehicle.API.Middlewares;
-using SmartParking.Vehicle.Application.Common.Models.Exceptions;
-using System.IO;
+using SmartParking.Vehicle.Application.Common.Exceptions;
 
 namespace SmartParking.Vehicle.Tests;
 
@@ -32,9 +30,9 @@ public class VehicleCleanArchitectureTests
     {
         var handler = new ErrorExceptionHandler();
 
-        var (status1, msg1) = handler.HandleException(new NotFoundException("404", "Id", "Not found"));
+        var (status1, msg1) = handler.HandleException(new NotFoundException("Not found"));
         status1.Should().Be(404);
-        msg1.ErrorDetails.Should().Contain(d => d.ErrorMessage == "Not found");
+        msg1.Message.Should().Be("Not found");
 
         var (status2, _) = handler.HandleException(new KeyNotFoundException("Key missing"));
         status2.Should().Be(404);
@@ -71,7 +69,7 @@ public class VehicleCleanArchitectureTests
 
         await middleware.InvokeAsync(context, ctx =>
         {
-            throw new NotFoundException("404", "Id", "Vehicle veh-999 not found");
+            throw new NotFoundException("Vehicle veh-999 not found");
         });
 
         context.Response.StatusCode.Should().Be(404);

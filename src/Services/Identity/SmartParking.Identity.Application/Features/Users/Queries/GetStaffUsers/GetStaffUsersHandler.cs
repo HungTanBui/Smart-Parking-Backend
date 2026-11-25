@@ -5,6 +5,9 @@ using SmartParking.Identity.Domain.Interfaces;
 
 namespace SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
 
+/// <summary>
+/// Handler retrieving all active users assigned the Staff role with pagination, filters, and current lot assignments.
+/// </summary>
 public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedStaffResultDto>
 {
     private readonly IUserRepository _userRepository;
@@ -19,8 +22,21 @@ public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedSta
             IReadOnlyDictionary<Guid, StaffAssignmentSummary> empty = new Dictionary<Guid, StaffAssignmentSummary>();
             return Task.FromResult(empty);
         }
+
+        public Task<IReadOnlyList<StaffAssignmentSummary>> GetActiveAssignmentsForStaffAsync(
+            Guid staffUserId,
+            CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<StaffAssignmentSummary> empty = [];
+            return Task.FromResult(empty);
+        }
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="GetStaffUsersHandler"/> class with the user repository and staff assignment gateway.
+    /// </summary>
+    /// <param name="userRepository">Repository for user data persistence.</param>
+    /// <param name="staffAssignmentGateway">Optional gateway for fetching active staff lot assignments.</param>
     public GetStaffUsersHandler(
         IUserRepository userRepository,
         IStaffAssignmentGrpcGateway? staffAssignmentGateway = null)
@@ -32,10 +48,13 @@ public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedSta
     /// <summary>
     /// Handles the query to retrieve all active users belonging to the Staff role with pagination, filters, and current lot assignment.
     /// </summary>
+    /// <param name="request">The get staff users query containing pagination parameters and filters.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A paged staff result DTO containing staff user records and pagination metadata.</returns>
     public async Task<PagedStaffResultDto> Handle(GetStaffUsersQuery request, CancellationToken cancellationToken)
     {
         var safePage = request.Page < 1 ? 1 : request.Page;
-        var safePageSize = request.PageSize < 1 ? 6 : request.PageSize;
+        var safePageSize = Math.Clamp(request.PageSize < 1 ? 6 : request.PageSize, 1, 50);
 
         var allUsers = await _userRepository.GetAllAsync(cancellationToken);
 

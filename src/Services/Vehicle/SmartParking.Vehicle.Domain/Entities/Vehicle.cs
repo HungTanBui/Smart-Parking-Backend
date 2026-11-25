@@ -56,6 +56,9 @@ public class Vehicle
     private readonly List<VehicleRegistrationCertificate> _certificates = new();
     public IReadOnlyCollection<VehicleRegistrationCertificate> Certificates => _certificates.AsReadOnly();
 
+    private readonly List<VehicleShare> _shares = new();
+    public IReadOnlyCollection<VehicleShare> Shares => _shares.AsReadOnly();
+
     private Vehicle() { } // EF Core
 
     public static Vehicle Create(
@@ -124,53 +127,6 @@ public class Vehicle
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    public void UpdateInformation(string? customName, string? vehicleColor, string? engineType)
-    {
-        if (customName != null)
-        {
-            CustomName = string.IsNullOrWhiteSpace(customName) ? null : customName.Trim();
-        }
-
-        if (vehicleColor != null)
-        {
-            VehicleColor = string.IsNullOrWhiteSpace(vehicleColor) ? null : vehicleColor.Trim();
-        }
-
-        if (!string.IsNullOrWhiteSpace(engineType))
-        {
-            EngineType = EngineTypes.Normalize(engineType);
-        }
-
-        UpdatedAt = DateTime.UtcNow;
-    }
-
-    public void SetAutoPayment(bool enabled)
-    {
-        AutoPayment = enabled;
-        UpdatedAt = DateTime.UtcNow;
-    }
-
-    public void SetVehicleType(VehicleType vehicleType)
-    {
-        VehicleType = vehicleType;
-        UpdatedAt = DateTime.UtcNow;
-    }
-
-    public void SetBrandAndModel(string? brand, string? model)
-    {
-        if (!string.IsNullOrWhiteSpace(brand))
-        {
-            VehicleBrand = brand.Trim();
-        }
-
-        if (!string.IsNullOrWhiteSpace(model))
-        {
-            VehicleModel = model.Trim();
-        }
-
-        UpdatedAt = DateTime.UtcNow;
-    }
 
     public void SetImage(string imageObjectPath)
     {

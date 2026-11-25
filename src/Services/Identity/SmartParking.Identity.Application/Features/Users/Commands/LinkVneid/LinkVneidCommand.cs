@@ -1,6 +1,8 @@
 using FluentValidation;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
+using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Interfaces;
 
@@ -27,16 +29,19 @@ public class LinkVneidHandler : IRequestHandler<LinkVneidCommand>
 {
     private readonly IVneidClient _vneidClient;
     private readonly IUserRepository _userRepository;
+    private readonly IVehicleSyncGateway _vehicleSync;
 
     /// <summary>
     /// Creates the handler that links VNeID to the signed-in account.
     /// </summary>
     /// <param name="vneidClient">OpenID Connect client that exchanges the code for a verified identity.</param>
     /// <param name="userRepository">User repository.</param>
-    public LinkVneidHandler(IVneidClient vneidClient, IUserRepository userRepository)
+    /// <param name="vehicleSync">Adds the citizen's own VNeID vehicles to the account after linking.</param>
+    public LinkVneidHandler(IVneidClient vneidClient, IUserRepository userRepository, IVehicleSyncGateway vehicleSync)
     {
         _vneidClient = vneidClient;
         _userRepository = userRepository;
+        _vehicleSync = vehicleSync;
     }
 
     /// <summary>
@@ -47,7 +52,7 @@ public class LinkVneidHandler : IRequestHandler<LinkVneidCommand>
     public async Task Handle(LinkVneidCommand request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken)
-            ?? throw new KeyNotFoundException(AuthMessages.UserNotFound);
+            ?? throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
 
         var info = await _vneidClient.ExchangeCodeAsync(
             request.Code, request.CodeVerifier, request.RedirectUri, request.Nonce, cancellationToken);
@@ -60,12 +65,17 @@ public class LinkVneidHandler : IRequestHandler<LinkVneidCommand>
         var owner = await _userRepository.GetByVneidSubjectAsync(info.Subject, cancellationToken);
         if (owner != null || user.VneidSubject != null)
         {
-            throw new InvalidOperationException(AuthMessages.VneidAlreadyLinked);
+            throw new ConflictException(ErrorCodes.VneidAlreadyLinked, AuthMessages.VneidAlreadyLinked);
         }
 
         user.LinkVneid(info.Subject);
         user.UpdateProfile(null, string.IsNullOrWhiteSpace(user.PhoneNumber) ? info.PhoneNumber : null);
         _userRepository.Update(user);
         await _userRepository.SaveChangesAsync(cancellationToken);
+
+        if (info.Vehicles is { Count: > 0 } vehicles)
+        {
+            await _vehicleSync.SyncVneidVehiclesAsync(user.UserId, vehicles, cancellationToken);
+        }
     }
 }

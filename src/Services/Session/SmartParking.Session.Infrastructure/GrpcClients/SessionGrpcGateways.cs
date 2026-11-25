@@ -1,14 +1,25 @@
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
+using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Vehicle;
+using SmartParking.Shared.Pricing;
 
 namespace SmartParking.Session.Infrastructure.GrpcClients;
 
 public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
 {
+    /// <inheritdoc />
+    public async Task<bool> ReleaseSlotHoldAsync(Guid slotId, Guid reservationId, string? plateNumber = null, CancellationToken cancellationToken = default)
+    {
+        var response = await _client.ReleaseSlotHoldAsync(
+            new ReleaseSlotHoldRequest { SlotId = slotId.ToString(), ReservationId = reservationId.ToString(), PlateNumber = plateNumber ?? string.Empty },
+            deadline: DateTime.UtcNow.AddSeconds(3), cancellationToken: cancellationToken);
+        return response.Success;
+    }
+
     private readonly ParkingLotGrpc.ParkingLotGrpcClient _client;
     private readonly ILogger<ParkingLotGrpcGateway> _logger;
 
@@ -43,17 +54,10 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
                 },
                 cancellationToken: cancellationToken);
 
-            var pricing = new SessionPricingSnapshot(
-                GraceMinutes: response.GraceMinutes > 0 ? response.GraceMinutes : 15,
-                RoundingMinutes: response.RoundingMinutes > 0 ? response.RoundingMinutes : 15,
-                FirstBlockMinutes: response.FirstBlockMinutes > 0 ? response.FirstBlockMinutes : 90,
-                FirstBlockPriceVnd: response.FirstBlockPriceVnd > 0 ? response.FirstBlockPriceVnd : 30_000,
-                HourlyPriceVnd: response.HourlyPriceVnd > 0 ? response.HourlyPriceVnd : 10_000,
-                OvernightFeeVnd: response.OvernightFeeVnd >= 0 ? response.OvernightFeeVnd : 50_000,
-                ExtendedBlockMinutes: response.ExtendedBlockMinutes > 0 ? response.ExtendedBlockMinutes : 720,
-                ExtendedBlockPriceVnd: response.ExtendedBlockPriceVnd > 0 ? response.ExtendedBlockPriceVnd : 75_000,
-                OvernightStart: !string.IsNullOrWhiteSpace(response.OvernightStart) ? response.OvernightStart : "22:00",
-                OvernightEnd: !string.IsNullOrWhiteSpace(response.OvernightEnd) ? response.OvernightEnd : "06:00");
+            var pricing = SessionPricingSnapshotMapper.FromTariff(
+                response.GraceMinutes, response.RoundingMinutes, response.FirstBlockMinutes, response.FirstBlockPriceVnd,
+                response.HourlyPriceVnd, response.OvernightFeeVnd, response.ExtendedBlockMinutes, response.ExtendedBlockPriceVnd,
+                response.OvernightStart, response.OvernightEnd);
 
             return new SlotAvailabilityResult(
                 IsAvailable: response.IsAvailable,
@@ -104,17 +108,10 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
                 },
                 cancellationToken: cancellationToken);
 
-            var pricing = new SessionPricingSnapshot(
-                GraceMinutes: response.GraceMinutes > 0 ? response.GraceMinutes : 15,
-                RoundingMinutes: response.RoundingMinutes > 0 ? response.RoundingMinutes : 15,
-                FirstBlockMinutes: response.FirstBlockMinutes > 0 ? response.FirstBlockMinutes : 90,
-                FirstBlockPriceVnd: response.FirstBlockPriceVnd > 0 ? response.FirstBlockPriceVnd : 30_000,
-                HourlyPriceVnd: response.HourlyPriceVnd > 0 ? response.HourlyPriceVnd : 10_000,
-                OvernightFeeVnd: response.OvernightFeeVnd >= 0 ? response.OvernightFeeVnd : 50_000,
-                ExtendedBlockMinutes: response.ExtendedBlockMinutes > 0 ? response.ExtendedBlockMinutes : 720,
-                ExtendedBlockPriceVnd: response.ExtendedBlockPriceVnd > 0 ? response.ExtendedBlockPriceVnd : 75_000,
-                OvernightStart: !string.IsNullOrWhiteSpace(response.OvernightStart) ? response.OvernightStart : "22:00",
-                OvernightEnd: !string.IsNullOrWhiteSpace(response.OvernightEnd) ? response.OvernightEnd : "06:00");
+            var pricing = SessionPricingSnapshotMapper.FromTariff(
+                response.GraceMinutes, response.RoundingMinutes, response.FirstBlockMinutes, response.FirstBlockPriceVnd,
+                response.HourlyPriceVnd, response.OvernightFeeVnd, response.ExtendedBlockMinutes, response.ExtendedBlockPriceVnd,
+                response.OvernightStart, response.OvernightEnd, response.DynamicMultiplier, response.PeakWindows);
 
             return new OccupySlotResult(
                 Success: response.Success,
@@ -126,10 +123,15 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
         }
         catch (Exception ex)
         {
+            if (ex is RpcException { StatusCode: StatusCode.AlreadyExists })
+            {
+                throw new SmartParking.Session.Application.Common.Exceptions.SlotOccupiedException();
+            }
+
             _logger.LogError(ex, "ParkingLotGrpc.OccupySlot failed for Slot={SlotCode}.", slotCode);
             return new OccupySlotResult(
                 Success: false,
-                Message: $"Không thể kết nối đến dịch vụ bãi xe khi xếp ô {slotCode.Trim().ToUpperInvariant()}: {ex.Message}",
+                Message: string.Format(SessionMessages.ParkingServiceUnavailableForSlot, slotCode.Trim().ToUpperInvariant()),
                 SlotId: Guid.Empty,
                 SlotCode: slotCode.Trim().ToUpperInvariant(),
                 ParkingLotId: parkingLotId ?? Guid.Empty,
@@ -146,12 +148,44 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
     /// <param name="sessionId">The parking session ID.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>Result indicating whether the slot was released.</returns>
-    public async Task<ReleaseSlotResult> ReleaseSlotAsync(
+    public Task<ReleaseSlotResult> ReleaseSlotAsync(
         Guid slotId,
         string slotCode,
         Guid parkingLotId,
         Guid sessionId,
         CancellationToken cancellationToken = default)
+    {
+        return ReleaseSlotInternalAsync(slotId, slotCode, parkingLotId, sessionId, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls Parking gRPC to release a slot only if it is still associated with the session's license plate.
+    /// </summary>
+    /// <param name="slotId">The slot ID.</param>
+    /// <param name="slotCode">The slot code.</param>
+    /// <param name="parkingLotId">The parking lot ID.</param>
+    /// <param name="sessionId">The parking session ID.</param>
+    /// <param name="licensePlate">Expected license plate from the session.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Result indicating whether Parking confirmed slot release.</returns>
+    public async Task<ReleaseSlotResult?> ReleaseSlotForPlateAsync(
+        Guid slotId,
+        string slotCode,
+        Guid parkingLotId,
+        Guid sessionId,
+        string? licensePlate,
+        CancellationToken cancellationToken = default)
+    {
+        return await ReleaseSlotInternalAsync(slotId, slotCode, parkingLotId, sessionId, licensePlate, cancellationToken);
+    }
+
+    private async Task<ReleaseSlotResult> ReleaseSlotInternalAsync(
+        Guid slotId,
+        string slotCode,
+        Guid parkingLotId,
+        Guid sessionId,
+        string? licensePlate,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -161,16 +195,17 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
                     SlotId = slotId != Guid.Empty ? slotId.ToString() : string.Empty,
                     SlotCode = slotCode,
                     ParkingLotId = parkingLotId != Guid.Empty ? parkingLotId.ToString() : string.Empty,
-                    BookingId = sessionId.ToString()
+                    BookingId = sessionId.ToString(),
+                    LicensePlate = licensePlate?.Trim() ?? string.Empty
                 },
                 cancellationToken: cancellationToken);
 
             return new ReleaseSlotResult(response.Success, response.Message);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "ParkingLotGrpc.ReleaseSlot failed for SlotCode={SlotCode}.", slotCode);
-            return new ReleaseSlotResult(true, $"Đã giải phóng ô {slotCode}.");
+            return new ReleaseSlotResult(false, $"Không thể kết nối Parking Service để giải phóng ô {slotCode}.");
         }
     }
 
@@ -202,6 +237,77 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
         {
             _logger.LogWarning(ex, "ParkingLotGrpc.CheckStaffLotAssignment failed for Staff={StaffId}, Lot={LotId}.", staffUserId, parkingLotId);
             return new StaffAssignmentCheckResult(false, "Không thể kết nối đến Parking Service để xác thực phân công bãi trực.", null);
+        }
+    }
+
+    /// <summary>
+    /// Calls the remote Parking gRPC service to read the lot's manager and compares it with the given user.
+    /// </summary>
+    /// <param name="managerUserId">The manager user ID taken from the token.</param>
+    /// <param name="parkingLotId">The parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Result indicating whether the user manages the lot; not a manager when the lot is missing or Parking is down.</returns>
+    public async Task<LotManagerCheckResult> CheckLotManagerAsync(
+        Guid managerUserId,
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.GetParkingLotByIdAsync(
+                new GetParkingLotByIdRequest { ParkingLotId = parkingLotId.ToString() },
+                cancellationToken: cancellationToken);
+
+            // Parking also resolves lots by code, so the returned id must be the requested lot.
+            var isSameLot = Guid.TryParse(response.ParkingLotId, out var lotGuid) && lotGuid == parkingLotId;
+            var isManager = isSameLot
+                && Guid.TryParse(response.ManagerUserId, out var managerGuid)
+                && managerGuid == managerUserId;
+
+            return new LotManagerCheckResult(isManager, isManager ? null : SessionMessages.LotNotManagedByUser);
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
+        {
+            return new LotManagerCheckResult(false, SessionMessages.LotNotManagedByUser);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ParkingLotGrpc.GetParkingLotById failed for Manager={ManagerId}, Lot={LotId}.", managerUserId, parkingLotId);
+            return new LotManagerCheckResult(false, SessionMessages.LotOwnershipCheckUnavailable);
+        }
+    }
+
+    /// <summary>
+    /// Retrieves the display name of a parking lot by its identifier via gRPC.
+    /// </summary>
+    /// <param name="parkingLotId">The parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The parking lot name if found; otherwise null.</returns>
+    public async Task<string?> GetParkingLotNameAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        if (parkingLotId == Guid.Empty)
+        {
+            return null;
+        }
+
+        try
+        {
+            var response = await _client.GetParkingLotByIdAsync(
+                new GetParkingLotByIdRequest { ParkingLotId = parkingLotId.ToString() },
+                cancellationToken: cancellationToken);
+
+            return string.IsNullOrWhiteSpace(response.Name) ? null : response.Name.Trim();
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ParkingLotGrpc.GetParkingLotById failed while resolving lot name for Lot={LotId}.", parkingLotId);
+            return null;
         }
     }
 }
@@ -251,5 +357,78 @@ public class VehicleGrpcGateway : IVehicleGrpcGateway
             _logger.LogDebug(ex, "VehicleGrpc.GetVehicleByPlate skipped or unavailable for plate {Plate}.", licensePlate);
             return null;
         }
+    }
+}
+
+/// <summary>
+/// Builds the pricing snapshot from the tariff fields Parking sends over gRPC.
+/// </summary>
+public static class SessionPricingSnapshotMapper
+{
+    /// <summary>
+    /// Maps raw tariff values to a snapshot. Prices of 0 are a free tariff set by the lot owner and are kept;
+    /// only negative prices, non-positive minute settings and empty overnight times fall back to the defaults.
+    /// The dynamic multiplier is kept within 1.0–1.5 (BR-PAY-05); 0 (not sent by an older Parking) means 1.0.
+    /// </summary>
+    /// <param name="graceMinutes">Free minutes after entry.</param>
+    /// <param name="roundingMinutes">Rounding step in minutes.</param>
+    /// <param name="firstBlockMinutes">Length of the first block in minutes.</param>
+    /// <param name="firstBlockPriceVnd">Price of the first block in VND.</param>
+    /// <param name="hourlyPriceVnd">Price per started hour after the first block in VND.</param>
+    /// <param name="overnightFeeVnd">Fee per overnight window in VND.</param>
+    /// <param name="extendedBlockMinutes">Length of each block after 24 hours in minutes.</param>
+    /// <param name="extendedBlockPriceVnd">Price of each block after 24 hours in VND.</param>
+    /// <param name="overnightStart">Start of the overnight window ("HH:mm").</param>
+    /// <param name="overnightEnd">End of the overnight window ("HH:mm").</param>
+    /// <param name="dynamicMultiplier">Dynamic price factor decided by Parking at check-in.</param>
+    /// <param name="peakWindows">Peak schedule locked at check-in; unreadable windows are skipped.</param>
+    /// <returns>The snapshot stored on the session at check-in.</returns>
+    public static SessionPricingSnapshot FromTariff(
+        int graceMinutes,
+        int roundingMinutes,
+        int firstBlockMinutes,
+        long firstBlockPriceVnd,
+        long hourlyPriceVnd,
+        long overnightFeeVnd,
+        int extendedBlockMinutes,
+        long extendedBlockPriceVnd,
+        string? overnightStart,
+        string? overnightEnd,
+        double dynamicMultiplier = 0,
+        IEnumerable<PeakWindowMessage>? peakWindows = null)
+    {
+        var fallback = SessionPricingSnapshot.Default;
+        return new SessionPricingSnapshot(
+            GraceMinutes: graceMinutes > 0 ? graceMinutes : fallback.GraceMinutes,
+            RoundingMinutes: roundingMinutes > 0 ? roundingMinutes : fallback.RoundingMinutes,
+            FirstBlockMinutes: firstBlockMinutes > 0 ? firstBlockMinutes : fallback.FirstBlockMinutes,
+            FirstBlockPriceVnd: firstBlockPriceVnd >= 0 ? firstBlockPriceVnd : fallback.FirstBlockPriceVnd,
+            HourlyPriceVnd: hourlyPriceVnd >= 0 ? hourlyPriceVnd : fallback.HourlyPriceVnd,
+            OvernightFeeVnd: overnightFeeVnd >= 0 ? overnightFeeVnd : fallback.OvernightFeeVnd,
+            ExtendedBlockMinutes: extendedBlockMinutes > 0 ? extendedBlockMinutes : fallback.ExtendedBlockMinutes,
+            ExtendedBlockPriceVnd: extendedBlockPriceVnd >= 0 ? extendedBlockPriceVnd : fallback.ExtendedBlockPriceVnd,
+            OvernightStart: !string.IsNullOrWhiteSpace(overnightStart) ? overnightStart : fallback.OvernightStart,
+            OvernightEnd: !string.IsNullOrWhiteSpace(overnightEnd) ? overnightEnd : fallback.OvernightEnd,
+            DynamicMultiplier: NormalizeMultiplier(dynamicMultiplier),
+            // Check-in always passes the schedule locked at entry (possibly empty): peak hours are billed by segment.
+            // Callers without a schedule (slot availability, quotes) keep null.
+            PeakWindows: peakWindows is null
+                ? null
+                : PeakWindowSpec.ParseAll(peakWindows.Select(m => (m.Start, m.End, (IEnumerable<int>)m.IsoDays, m.Multiplier))));
+    }
+
+    /// <summary>
+    /// Keeps the dynamic multiplier within 1.0–1.5 (BR-PAY-05); 0, NaN or anything below 1.0 means the normal price.
+    /// </summary>
+    /// <param name="value">Multiplier sent by Parking.</param>
+    /// <returns>The multiplier stored on the session, two decimals.</returns>
+    private static decimal NormalizeMultiplier(double value)
+    {
+        if (double.IsNaN(value) || value <= 1.0)
+        {
+            return 1.0m;
+        }
+
+        return Math.Round((decimal)Math.Min(value, (double)SegmentedFeeCalculator.AbsoluteMaxMultiplier), 2);
     }
 }

@@ -1,6 +1,4 @@
-﻿using FluentAssertions;
-using Moq;
-using SmartParking.Parking.Application.Common.Interfaces.Services;
+﻿using SmartParking.Parking.Application.Common.Interfaces.Services;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Navigation.Queries.CalculateEta;
 

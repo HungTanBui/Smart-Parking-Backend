@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\SmartParking.Payment.Application\SmartParking.Payment.Application.csproj" />
+    <ProjectReference Include="..\SmartParking.Payment.Domain\SmartParking.Payment.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Grpc\SmartParking.Shared.Grpc.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BCrypt.Net-Next" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="MailKit" />
+    <PackageReference Include="MassTransit" />
+    <PackageReference Include="MassTransit.RabbitMQ" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="payOS" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

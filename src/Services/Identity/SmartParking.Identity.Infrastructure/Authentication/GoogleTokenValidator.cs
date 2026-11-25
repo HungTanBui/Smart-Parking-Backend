@@ -2,6 +2,7 @@ using Google.Apis.Auth;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 
 namespace SmartParking.Identity.Infrastructure.Authentication;
@@ -22,7 +23,7 @@ public class GoogleTokenValidator : IGoogleTokenValidator
         if (string.IsNullOrWhiteSpace(_googleSettings.ClientId))
         {
             _logger.LogWarning("Google login requested but GoogleSettings:ClientId is not configured.");
-            throw new InvalidOperationException(AuthMessages.GoogleLoginNotConfigured);
+            throw new ServiceUnavailableException(ErrorCodes.GoogleNotConfigured, AuthMessages.GoogleLoginNotConfigured);
         }
 
         GoogleJsonWebSignature.Payload payload;
@@ -43,12 +44,12 @@ public class GoogleTokenValidator : IGoogleTokenValidator
         catch (Exception ex) when (ex is InvalidJwtException or ArgumentException or FormatException)
         {
             _logger.LogInformation("Rejected Google ID token: {Reason}", ex.Message);
-            throw new InvalidOperationException(AuthMessages.GoogleTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.GoogleTokenInvalid, AuthMessages.GoogleTokenInvalid);
         }
 
         if (string.IsNullOrWhiteSpace(payload.Subject) || string.IsNullOrWhiteSpace(payload.Email))
         {
-            throw new InvalidOperationException(AuthMessages.GoogleTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.GoogleTokenInvalid, AuthMessages.GoogleTokenInvalid);
         }
 
         return new GoogleUserInfo(

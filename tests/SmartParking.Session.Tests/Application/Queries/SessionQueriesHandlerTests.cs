@@ -6,10 +6,10 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessio
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
+using SmartParking.Session.Application.Features.Sessions.Queries.LookupBookingForCheckIn;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Application.Queries;
 
@@ -211,7 +211,7 @@ public class SessionQueriesHandlerTests
             .Setup(r => r.GetHistoryPagedAsync("51K", "active", null, 1, 10, It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<ParkingSession> { session }, 25));
 
-        var query = new GetSessionHistoryQuery("51K", "active", null, PageNumber: 1, PageSize: 10);
+        var query = new GetSessionHistoryQuery("51K", "active", null, Page: 1, PageSize: 10);
 
         // Act
         var result = await handler.Handle(query, CancellationToken.None);
@@ -220,6 +220,7 @@ public class SessionQueriesHandlerTests
         result.Should().NotBeNull();
         result.Items.Should().HaveCount(1);
         result.TotalCount.Should().Be(25);
+        result.Page.Should().Be(1);
         result.PageNumber.Should().Be(1);
         result.PageSize.Should().Be(10);
         result.TotalPages.Should().Be(3);
@@ -384,5 +385,66 @@ public class SessionQueriesHandlerTests
         var query = new GetSessionImageQuery(session.Id, "exit-full"); // session is active, no exit-full yet
 
         await Assert.ThrowsAsync<NotFoundException>(() => handler.Handle(query, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Verifies that LookupBookingForCheckIn reports when the vehicle already has an active session in another lot.
+    /// </summary>
+    [Fact]
+    public async Task LookupBookingForCheckIn_WhenActiveSessionInOtherLot_ReturnsOtherLotInfo()
+    {
+        var currentLotId = Guid.NewGuid();
+        var otherLotId = Guid.NewGuid();
+        var activeInOtherLot = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), otherLotId, Guid.NewGuid(), "C-08", "51K-882.99",
+            "sessions/entry-full.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(activeInOtherLot);
+
+        var parkingLotGatewayMock = new Mock<IParkingLotGrpcGateway>();
+        parkingLotGatewayMock
+            .Setup(g => g.GetParkingLotNameAsync(otherLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Bãi xe ngoài trời D");
+
+        var prepaidMock = new Mock<IPrepaidBookingLookup>();
+        var handler = new LookupBookingForCheckInQueryHandler(
+            prepaidMock.Object,
+            _sessionRepositoryMock.Object,
+            parkingLotGatewayMock.Object);
+
+        var result = await handler.Handle(
+            new LookupBookingForCheckInQuery("51K-882.99", currentLotId),
+            CancellationToken.None);
+
+        result.HasActiveBooking.Should().BeFalse();
+        result.IsParkedInOtherLot.Should().BeTrue();
+        result.ActiveLotName.Should().Be("Bãi xe ngoài trời D");
+        result.ActiveSlotCode.Should().Be("C-08");
+        prepaidMock.Verify(
+            p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+    [Fact]
+    public async Task LookupBooking_NoMatch_ReturnsReason()
+    {
+        var lookup = new Mock<IPrepaidBookingLookup>();
+        var lot = Guid.NewGuid();
+        lookup.Setup(x => x.ExplainNoBookingAsync(It.IsAny<string>(), lot, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync("Too early");
+        var result = await new LookupBookingForCheckInQueryHandler(lookup.Object).Handle(new LookupBookingForCheckInQuery("51K-882.99", lot), default);
+        result.BookingMessage.Should().Be("Too early");
+    }
+
+    [Fact]
+    public async Task ActiveSession_OverlappingBooking_ShowsPrepaidTicket()
+    {
+        var session = CreateTestSession();
+        var lookup = new Mock<IPrepaidBookingLookup>();
+        _sessionRepositoryMock.Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>())).ReturnsAsync(session);
+        lookup.Setup(x => x.FindForStayAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(new PrepaidBookingInfo(Guid.NewGuid(), "RSV", 30000));
+        var handler = new GetActiveSessionByPlateQueryHandler(_sessionRepositoryMock.Object, _imageStorageMock.Object, lookup.Object);
+        var result = await handler.Handle(new GetActiveSessionByPlateQuery("51K-882.99"), default);
+        result!.TicketType.Should().Be("\u0110\u1eb7t tr\u01b0\u1edbc");
     }
 }

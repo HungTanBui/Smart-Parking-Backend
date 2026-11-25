@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using SmartParking.Identity.Persistence;
 
 namespace SmartParking.Identity.Infrastructure;
 
@@ -13,9 +12,6 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Persistence services
-        services.AddPersistenceServices(configuration);
-
         // Authentication
         services.Configure<SmartParking.Identity.Infrastructure.Authentication.JwtSettings>(
             configuration.GetSection(SmartParking.Identity.Infrastructure.Authentication.JwtSettings.SectionName));
@@ -35,8 +31,12 @@ public static class DependencyInjection
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IVneidPendingStore, SmartParking.Identity.Infrastructure.Authentication.VneidPendingStore>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<SmartParking.Identity.Infrastructure.Authentication.VneidMockProvider>();
+        services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IVneidMockProvider>(sp =>
+            sp.GetRequiredService<SmartParking.Identity.Infrastructure.Authentication.VneidMockProvider>());
 
         // Redis & Session Management
+        services.Configure<SmartParking.Shared.Infrastructure.Authentication.SessionValidationOptions>(
+            configuration.GetSection(SmartParking.Shared.Infrastructure.Authentication.SessionValidationOptions.SectionName));
         var redisConnectionString = configuration.GetConnectionString("Redis") ?? "localhost:6379";
         var redisOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisConnectionString);
         redisOptions.AbortOnConnectFail = false;
@@ -46,13 +46,48 @@ public static class DependencyInjection
         redisOptions.AsyncTimeout = 1000;
         services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
             StackExchange.Redis.ConnectionMultiplexer.Connect(redisOptions));
-        services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IUserSessionService, SmartParking.Identity.Infrastructure.Authentication.UserSessionService>();
+        services.AddSingleton<SmartParking.Identity.Application.Interfaces.Auth.IUserSessionService, SmartParking.Identity.Infrastructure.Authentication.UserSessionService>();
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IVerificationCodeService, SmartParking.Identity.Infrastructure.Authentication.VerificationCodeService>();
         services.AddScoped<SmartParking.Identity.Application.Interfaces.Auth.IAccountLockoutService, SmartParking.Identity.Infrastructure.Authentication.AccountLockoutService>();
 
         // Mail
-        services.Configure<SmartParking.Identity.Infrastructure.Mail.MailSettings>(
-            configuration.GetSection(SmartParking.Identity.Infrastructure.Mail.MailSettings.SectionName));
+        services.Configure<SmartParking.Identity.Infrastructure.Mail.MailSettings>(options =>
+        {
+            configuration.GetSection(SmartParking.Identity.Infrastructure.Mail.MailSettings.SectionName).Bind(options);
+
+            var envSenderEmail = new[]
+            {
+                Environment.GetEnvironmentVariable("MAIL_SENDER_EMAIL"),
+                Environment.GetEnvironmentVariable("MailSettings__SenderEmail"),
+                configuration["MAIL_SENDER_EMAIL"],
+                configuration["MailSettings:SenderEmail"]
+            }.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            if (!string.IsNullOrWhiteSpace(envSenderEmail))
+                options.SenderEmail = envSenderEmail.Trim();
+
+            var envPassword = new[]
+            {
+                Environment.GetEnvironmentVariable("MAIL_PASSWORD"),
+                Environment.GetEnvironmentVariable("MailSettings__Password"),
+                configuration["MAIL_PASSWORD"],
+                configuration["MailSettings:Password"]
+            }.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            if (!string.IsNullOrWhiteSpace(envPassword))
+                options.Password = envPassword.Replace(" ", "").Trim();
+
+            var envSenderName = new[]
+            {
+                Environment.GetEnvironmentVariable("MAIL_SENDER_NAME"),
+                Environment.GetEnvironmentVariable("MailSettings__SenderName"),
+                configuration["MAIL_SENDER_NAME"],
+                configuration["MailSettings:SenderName"]
+            }.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            if (!string.IsNullOrWhiteSpace(envSenderName))
+                options.SenderName = envSenderName.Trim();
+        });
         services.AddTransient<SmartParking.Identity.Application.Interfaces.Mail.IEmailService, SmartParking.Identity.Infrastructure.Mail.EmailService>();
 
         // Supabase Storage
@@ -71,6 +106,12 @@ public static class DependencyInjection
             return new SmartParking.Shared.Grpc.ParkingLot.ParkingLotGrpc.ParkingLotGrpcClient(channel);
         });
         services.AddScoped<SmartParking.Identity.Application.Common.Interfaces.IStaffAssignmentGrpcGateway, SmartParking.Identity.Infrastructure.GrpcClients.StaffAssignmentGrpcGateway>();
+
+        // Vehicle Service gRPC Client (:5103): VNeID login adds the citizen's own vehicles
+        var vehicleGrpcUrl = configuration["GrpcServices:VehicleUrl"] ?? "http://localhost:5103";
+        services.AddSingleton(_ => new Lazy<SmartParking.Shared.Grpc.Vehicle.VehicleGrpc.VehicleGrpcClient>(() =>
+            new SmartParking.Shared.Grpc.Vehicle.VehicleGrpc.VehicleGrpcClient(Grpc.Net.Client.GrpcChannel.ForAddress(vehicleGrpcUrl))));
+        services.AddScoped<SmartParking.Identity.Application.Common.Interfaces.IVehicleSyncGateway, SmartParking.Identity.Infrastructure.GrpcClients.VehicleSyncGrpcGateway>();
 
         return services;
     }

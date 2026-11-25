@@ -1,8 +1,9 @@
 using System.Reflection;
 using FluentValidation;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SmartParking.Session.Application.Common.Behaviors;
+using SmartParking.Session.Application.Features.Sessions.Services;
 
 namespace SmartParking.Session.Application;
 
@@ -19,6 +20,8 @@ public static class DependencyInjection
         });
 
         services.AddValidatorsFromAssembly(assembly);
+        services.AddScoped<CheckoutSyncProcessor>();
+        services.TryAddSingleton(TimeProvider.System);
 
         return services;
     }

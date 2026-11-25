@@ -1,4 +1,5 @@
 using FluentAssertions;
+using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.ValueObjects;
 
 namespace SmartParking.Session.Tests;
@@ -49,5 +50,26 @@ public class ParkingSessionDomainTests
 
         var twoHours = SessionFeeCalculator.Calculate(entry, entry.AddMinutes(130), pricing);
         twoHours.FeeVnd.Should().Be(40_000);
+    }
+
+    [Fact]
+    public void ParkingSession_CreateCheckIn_WhenReservationIdProvided_ShouldPreserveBookingLink()
+    {
+        var reservationId = Guid.NewGuid();
+
+        var session = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "A-12",
+            "51A-12345",
+            string.Empty,
+            null,
+            98,
+            true,
+            SessionPricingSnapshot.Default,
+            reservationId: reservationId);
+
+        session.ReservationId.Should().Be(reservationId);
     }
 }

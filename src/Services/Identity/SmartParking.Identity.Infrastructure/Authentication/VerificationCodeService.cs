@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Helpers;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using StackExchange.Redis;
 
@@ -56,17 +59,17 @@ public class VerificationCodeService : IVerificationCodeService
                 var db = _redis.GetDatabase();
                 await db.StringSetAsync(key, code, expiry);
                 _logger.LogInformation("Saved verification code in Redis for {Email} with expiry of {ExpiryMinutes} minutes.",
-                    email, expiry.TotalMinutes);
+                    EmailMasker.Mask(email), expiry.TotalMinutes);
                 return;
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Redis connection failed while saving code. Falling back to in-memory store for {Email}.", email);
+                _logger.LogWarning(ex, "Redis connection failed while saving code. Falling back to in-memory store for {Email}.", EmailMasker.Mask(email));
             }
         }
         else
         {
-            _logger.LogWarning("Redis is not connected. Using in-memory store for verification code of {Email}.", email);
+            _logger.LogWarning("Redis is not connected. Using in-memory store for verification code of {Email}.", EmailMasker.Mask(email));
         }
 
         // In-memory fallback
@@ -83,7 +86,7 @@ public class VerificationCodeService : IVerificationCodeService
     /// <returns>True if the code was valid and consumed; otherwise, false.</returns>
     public async Task<bool> ValidateAndConsumeCodeAsync(string email, string code, CancellationToken cancellationToken = default)
     {
-        return await ValidateInternalAsync(email, code, consumeOnSuccess: true, cancellationToken);
+        return await ValidateInternalAsync(email, code, consumeOnSuccess: true);
     }
 
     /// <summary>
@@ -96,7 +99,7 @@ public class VerificationCodeService : IVerificationCodeService
     /// <returns>True if the code is valid; otherwise, false.</returns>
     public async Task<bool> ValidateCodeAsync(string email, string code, CancellationToken cancellationToken = default)
     {
-        return await ValidateInternalAsync(email, code, consumeOnSuccess: false, cancellationToken);
+        return await ValidateInternalAsync(email, code, consumeOnSuccess: false);
     }
 
     /// <summary>
@@ -105,9 +108,8 @@ public class VerificationCodeService : IVerificationCodeService
     /// <param name="email">Target email or key.</param>
     /// <param name="code">Code to compare against.</param>
     /// <param name="consumeOnSuccess">Whether to delete the code on successful verification.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if valid; otherwise, false.</returns>
-    private async Task<bool> ValidateInternalAsync(string email, string code, bool consumeOnSuccess, CancellationToken cancellationToken)
+    private async Task<bool> ValidateInternalAsync(string email, string code, bool consumeOnSuccess)
     {
         var normalizedEmail = email.Trim().ToLowerInvariant();
         var key = $"{CodePrefix}{normalizedEmail}";
@@ -117,8 +119,8 @@ public class VerificationCodeService : IVerificationCodeService
         if (currentAttempts >= MaxFailedAttempts)
         {
             await InvalidateCodeAsync(key);
-            _logger.LogWarning("Verification code for {Email} was invalidated due to exceeding maximum failed attempts.", email);
-            throw new InvalidOperationException("Mã xác thực đã bị vô hiệu hóa do nhập sai quá nhiều lần. Vui lòng yêu cầu mã mới.");
+            _logger.LogWarning("Verification code for {Email} was invalidated due to exceeding maximum failed attempts.", EmailMasker.Mask(email));
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManyAttempts, AuthMessages.VerificationCodeTooManyAttempts);
         }
 
         string? existingCode = null;
@@ -136,7 +138,7 @@ public class VerificationCodeService : IVerificationCodeService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Redis error while reading code for {Email}. Falling back to in-memory store.", email);
+                _logger.LogWarning(ex, "Redis error while reading code for {Email}. Falling back to in-memory store.", EmailMasker.Mask(email));
             }
         }
 
@@ -154,7 +156,7 @@ public class VerificationCodeService : IVerificationCodeService
 
         if (existingCode == null)
         {
-            _logger.LogWarning("Verification code validation failed: code not found or expired for {Email}.", email);
+            _logger.LogWarning("Verification code validation failed: code not found or expired for {Email}.", EmailMasker.Mask(email));
             return false;
         }
 
@@ -164,11 +166,11 @@ public class VerificationCodeService : IVerificationCodeService
             if (consumeOnSuccess)
             {
                 await InvalidateCodeAsync(key);
-                _logger.LogInformation("Verification code for {Email} was successfully verified and consumed.", email);
+                _logger.LogInformation("Verification code for {Email} was successfully verified and consumed.", EmailMasker.Mask(email));
             }
             else
             {
-                _logger.LogInformation("Verification code for {Email} matched (read-only validate).", email);
+                _logger.LogInformation("Verification code for {Email} matched (read-only validate).", EmailMasker.Mask(email));
             }
             return true;
         }
@@ -176,13 +178,13 @@ public class VerificationCodeService : IVerificationCodeService
         // Mismatch - record failed attempt
         var newAttempts = await IncrementFailedAttemptsAsync(attemptKey);
         _logger.LogWarning("Verification code validation failed: code mismatch for {Email}. Attempt {AttemptCount}/{MaxAttempts}.",
-            email, newAttempts, MaxFailedAttempts);
+            EmailMasker.Mask(email), newAttempts, MaxFailedAttempts);
 
         if (newAttempts >= MaxFailedAttempts)
         {
             await InvalidateCodeAsync(key);
-            _logger.LogWarning("Verification code for {Email} invalidated after {Attempts} failed attempts.", email, newAttempts);
-            throw new InvalidOperationException("Mã xác thực đã bị vô hiệu hóa do nhập sai quá nhiều lần. Vui lòng yêu cầu mã mới.");
+            _logger.LogWarning("Verification code for {Email} invalidated after {Attempts} failed attempts.", EmailMasker.Mask(email), newAttempts);
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManyAttempts, AuthMessages.VerificationCodeTooManyAttempts);
         }
 
         return false;
@@ -206,7 +208,7 @@ public class VerificationCodeService : IVerificationCodeService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Redis error while reading attempts for key {Key}.", attemptKey);
+                _logger.LogWarning(ex, "Redis error while reading attempts for key {Key}.", EmailMasker.Mask(attemptKey));
             }
         }
 
@@ -238,7 +240,7 @@ public class VerificationCodeService : IVerificationCodeService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Redis error while incrementing attempts for key {Key}.", attemptKey);
+                _logger.LogWarning(ex, "Redis error while incrementing attempts for key {Key}.", EmailMasker.Mask(attemptKey));
             }
         }
 
@@ -264,7 +266,7 @@ public class VerificationCodeService : IVerificationCodeService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Redis error while clearing attempts for key {Key}.", attemptKey);
+                _logger.LogWarning(ex, "Redis error while clearing attempts for key {Key}.", EmailMasker.Mask(attemptKey));
             }
         }
 
@@ -285,7 +287,7 @@ public class VerificationCodeService : IVerificationCodeService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Redis error while deleting code for key {Key}.", key);
+                _logger.LogWarning(ex, "Redis error while deleting code for key {Key}.", EmailMasker.Mask(key));
             }
         }
 

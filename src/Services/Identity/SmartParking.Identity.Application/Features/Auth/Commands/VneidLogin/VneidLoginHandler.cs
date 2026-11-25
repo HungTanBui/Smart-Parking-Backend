@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
+using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Application.Interfaces.Mail;
 using SmartParking.Identity.Domain.Constants;
@@ -25,6 +27,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
     private readonly IEmailService _emailService;
     private readonly IUserSessionService _sessionService;
     private readonly TimeProvider _time;
+    private readonly IVehicleSyncGateway _vehicleSync;
 
     /// <summary>
     /// Creates the VNeID login handler.
@@ -36,6 +39,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
     /// <param name="emailService">Sends the 6-digit email verification code.</param>
     /// <param name="sessionService">Revokes sessions of a taken-over account.</param>
     /// <param name="time">Clock used for code and ticket expiry.</param>
+    /// <param name="vehicleSync">Adds the citizen's own VNeID vehicles to the account after sign-in.</param>
     public VneidLoginHandler(
         IVneidClient vneidClient,
         IVneidPendingStore pendingStore,
@@ -43,7 +47,8 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         IAuthTokenIssuer authTokenIssuer,
         IEmailService emailService,
         IUserSessionService sessionService,
-        TimeProvider time)
+        TimeProvider time,
+        IVehicleSyncGateway vehicleSync)
     {
         _vneidClient = vneidClient;
         _pendingStore = pendingStore;
@@ -52,6 +57,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         _emailService = emailService;
         _sessionService = sessionService;
         _time = time;
+        _vehicleSync = vehicleSync;
     }
 
     /// <summary>
@@ -64,10 +70,11 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
     public async Task<VneidLoginResult> Handle(VneidLoginCommand request, CancellationToken cancellationToken)
     {
         User? user;
+        VneidUserInfo info;
         if (!string.IsNullOrWhiteSpace(request.Ticket))
         {
             var pending = await _pendingStore.GetAsync(request.Ticket, cancellationToken)
-                ?? throw new InvalidOperationException(AuthMessages.VneidTicketExpired);
+                ?? throw new BusinessRuleException(ErrorCodes.VneidTicketExpired, AuthMessages.VneidTicketExpired);
             var email = Normalize(request.Email)!;
 
             if (request.EmailCode == null)
@@ -78,11 +85,12 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
 
             await VerifyEmailCodeAsync(request.Ticket, pending, email, request.EmailCode, cancellationToken);
             await _pendingStore.RemoveAsync(request.Ticket, cancellationToken);
-            user = await SignUpWithVerifiedEmailAsync(pending.Info, email, cancellationToken);
+            info = pending.Info;
+            user = await SignUpWithVerifiedEmailAsync(info, email, cancellationToken);
         }
         else
         {
-            var info = await _vneidClient.ExchangeCodeAsync(
+            info = await _vneidClient.ExchangeCodeAsync(
                 request.Code!, request.CodeVerifier!, request.RedirectUri!, request.Nonce!, cancellationToken);
 
             user = await _userRepository.GetByVneidSubjectAsync(info.Subject, cancellationToken);
@@ -98,7 +106,13 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
 
         if (!user.Status)
         {
-            throw new InvalidOperationException(AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
+        }
+
+        // Citizen's own vehicles: plates already registered are skipped by the Vehicle service
+        if (info.Vehicles is { Count: > 0 } vehicles)
+        {
+            await _vehicleSync.SyncVneidVehiclesAsync(user.UserId, vehicles, cancellationToken);
         }
 
         var login = await _authTokenIssuer.IssueAsync(user, request.IpAddress, request.DeviceInfo, cancellationToken);
@@ -120,13 +134,13 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         {
             var left = pending.CodeSentAt is { } sentAt ? EmailCodeResendCooldown - (now - sentAt) : EmailCodeResendCooldown;
             var wait = Math.Max(1, (int)Math.Ceiling(left.TotalSeconds));
-            throw new InvalidOperationException(string.Format(AuthMessages.VneidEmailCodeResendWait, wait));
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeResendTooSoon, string.Format(AuthMessages.VneidEmailCodeResendWait, wait));
         }
 
         if (await _pendingStore.IncrementAsync(ticket, SendsCounter, cancellationToken) > MaxEmailCodeSends)
         {
             await _pendingStore.RemoveAsync(ticket, cancellationToken);
-            throw new InvalidOperationException(AuthMessages.VneidEmailCodeTooManySends);
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManySends, AuthMessages.VneidEmailCodeTooManySends);
         }
 
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
@@ -157,7 +171,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         if (attempts > MaxEmailCodeAttempts)
         {
             await _pendingStore.RemoveAsync(ticket, cancellationToken);
-            throw new InvalidOperationException(AuthMessages.VneidEmailCodeTooManyAttempts);
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManyAttempts, AuthMessages.VneidEmailCodeTooManyAttempts);
         }
 
         var valid = pending.Email == email
@@ -170,9 +184,9 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         if (attempts == MaxEmailCodeAttempts)
         {
             await _pendingStore.RemoveAsync(ticket, cancellationToken);
-            throw new InvalidOperationException(AuthMessages.VneidEmailCodeTooManyAttempts);
+            throw new TooManyRequestsException(ErrorCodes.VerificationCodeTooManyAttempts, AuthMessages.VneidEmailCodeTooManyAttempts);
         }
-        throw new InvalidOperationException(AuthMessages.VneidEmailCodeInvalid);
+        throw new BusinessRuleException(ErrorCodes.VerificationCodeInvalidOrExpired, AuthMessages.VneidEmailCodeInvalid);
     }
 
     /// <summary>
@@ -222,12 +236,12 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
     {
         if (!user.Status)
         {
-            throw new InvalidOperationException(AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
         }
 
         if (user.VneidSubject != null && user.VneidSubject != info.Subject)
         {
-            throw new InvalidOperationException(AuthMessages.VneidAlreadyLinked);
+            throw new ConflictException(ErrorCodes.VneidAlreadyLinked, AuthMessages.VneidAlreadyLinked);
         }
 
         user.LinkVneid(info.Subject);

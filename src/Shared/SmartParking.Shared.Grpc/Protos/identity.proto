@@ -7,6 +7,8 @@ package identity;
 service IdentityGrpc {
   rpc ValidateToken (ValidateTokenRequest) returns (ValidateTokenResponse);
   rpc GetUserById (GetUserByIdRequest) returns (GetUserByIdResponse);
+  rpc GetUserByPhone (GetUserByPhoneRequest) returns (GetUserByIdResponse);
+  rpc GetUserByEmail (GetUserByEmailRequest) returns (GetUserByIdResponse);
   rpc ListActiveStaff (ListActiveStaffRequest) returns (ListActiveStaffResponse);
 }
 
@@ -23,6 +25,14 @@ message ValidateTokenResponse {
 
 message GetUserByIdRequest {
   string user_id = 1;
+}
+
+message GetUserByPhoneRequest {
+  string phone_number = 1;
+}
+
+message GetUserByEmailRequest {
+  string email = 1;
 }
 
 message GetUserByIdResponse {

@@ -22,6 +22,81 @@ namespace SmartParking.Session.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.CheckoutSyncTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("BookingCompleted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EntryLicensePlate")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("FeeReconciled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("NeedsBookingCompletion")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NeedsFeeReconciliation")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NeedsSlotRelease")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("NextRetryAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ReservationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RetryCount")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SlotCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("SlotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("SlotReleased")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NextRetryAtUtc")
+                        .HasDatabaseName("IX_CheckoutSyncTasks_Pending_NextRetryAtUtc")
+                        .HasFilter("[CompletedAtUtc] IS NULL");
+
+                    b.HasIndex("SessionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CheckoutSyncTasks_SessionId");
+
+                    b.ToTable("CheckoutSyncTasks", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Session.Domain.Entities.ParkingSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -31,6 +106,9 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.Property<string>("BodyType")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<bool>("BookingCompleted")
+                        .HasColumnType("bit");
 
                     b.Property<Guid?>("CheckInStaffId")
                         .HasColumnType("uniqueidentifier");
@@ -45,6 +123,12 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.Property<string>("CheckOutStaffName")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal>("DynamicMultiplier")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3, 2)
+                        .HasColumnType("decimal(3,2)")
+                        .HasDefaultValue(1.0m);
 
                     b.Property<bool>("EntryAutoAccepted")
                         .HasColumnType("bit");
@@ -97,6 +181,12 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasDefaultValue(75000L);
 
+                    b.Property<bool>("FeePendingReconciliation")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("FeeReconciledAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("FirstBlockMinutes")
                         .HasColumnType("int");
 
@@ -148,9 +238,18 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<long?>("PeakSurchargeVnd")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PeakWindowsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("RegisteredVehicleId")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("ReservationId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("RoundingMinutes")
                         .HasColumnType("int");
@@ -173,6 +272,9 @@ namespace SmartParking.Session.Persistence.Migrations
 
                     b.Property<Guid>("SlotId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("SlotReleased")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -197,8 +299,18 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasDatabaseName("IX_ParkingSessions_Active_NormalizedEntryPlate")
                         .HasFilter("[Status] = 'Active'");
 
+                    b.HasIndex("ReservationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ParkingSessions_ReservationId")
+                        .HasFilter("[ReservationId] IS NOT NULL");
+
                     b.HasIndex("SessionCode")
                         .IsUnique();
+
+                    b.HasIndex("ParkingLotId", "SlotCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ParkingSessions_Active_Lot_Slot")
+                        .HasFilter("[Status] = 'Active'");
 
                     b.HasIndex("ParkingLotId", "Status")
                         .HasDatabaseName("IX_ParkingSessions_ParkingLotId_Status");

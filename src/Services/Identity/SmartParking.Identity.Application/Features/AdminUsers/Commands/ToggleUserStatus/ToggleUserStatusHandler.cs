@@ -1,5 +1,6 @@
 using MediatR;
-using SmartParking.Identity.Application.Common.Models.Exceptions;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Features.AdminUsers.DTOs;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Entities;
@@ -8,7 +9,7 @@ using SmartParking.Identity.Domain.Interfaces;
 namespace SmartParking.Identity.Application.Features.AdminUsers.Commands.ToggleUserStatus;
 
 /// <summary>
-/// Handler xử lý bật/tắt kích hoạt tài khoản, kiểm tra safeguard tự khóa và thu hồi session Redis.
+/// Handler toggling activation status of a user account with self-deactivation safeguard and session revocation.
 /// </summary>
 public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, ManagedUserDto>
 {
@@ -16,8 +17,10 @@ public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, 
     private readonly IUserSessionService _userSessionService;
 
     /// <summary>
-    /// Khởi tạo handler với repository người dùng và session service.
+    /// Initializes a new instance of the <see cref="ToggleUserStatusHandler"/> class with user repository and session service.
     /// </summary>
+    /// <param name="userRepository">Repository for user data persistence.</param>
+    /// <param name="userSessionService">Service managing distributed user sessions.</param>
     public ToggleUserStatusHandler(
         IUserRepository userRepository,
         IUserSessionService userSessionService)
@@ -27,8 +30,11 @@ public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, 
     }
 
     /// <summary>
-    /// Thực thi kiểm tra safeguard, cập nhật trạng thái, thu hồi session nếu vô hiệu hóa và lưu thay đổi.
+    /// Handles toggling the user active status, enforcing self-deactivation safeguards and revoking sessions if deactivated.
     /// </summary>
+    /// <param name="request">The toggle user status command containing user ID, new status, and executor ID.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The managed user details with updated status.</returns>
     public async Task<ManagedUserDto> Handle(ToggleUserStatusCommand request, CancellationToken cancellationToken)
     {
         User? user = null;
@@ -44,13 +50,13 @@ public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, 
 
         if (user == null)
         {
-            throw new NotFoundException($"Không tìm thấy tài khoản người dùng: {request.UserId}");
+            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
         }
 
         // Safeguard: Do not allow current logged-in admin to deactivate themselves
         if (request.CurrentAdminId.HasValue && user.UserId == request.CurrentAdminId.Value && !request.IsActive)
         {
-            throw new InvalidOperationException("SELF_DEACTIVATION_FORBIDDEN: Không thể vô hiệu hóa tài khoản bạn đang trực tiếp đăng nhập!");
+            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, AdminUserMessages.SelfDeactivationForbidden);
         }
 
         user.SetStatus(request.IsActive);
@@ -63,12 +69,14 @@ public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, 
             await _userSessionService.RevokeSessionAsync(user.UserId, cancellationToken);
         }
 
+        var roleName = user.Role?.RoleName ?? "user";
+
         return new ManagedUserDto(
             user.UserId.ToString(),
             user.Email,
             user.FullName,
             user.PhoneNumber,
-            user.Role?.RoleName?.ToLowerInvariant() ?? "user",
+            roleName.ToLowerInvariant(),
             user.Status,
             user.AvatarUrl,
             user.CreatedAt

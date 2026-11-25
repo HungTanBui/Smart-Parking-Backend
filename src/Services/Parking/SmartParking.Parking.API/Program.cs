@@ -1,10 +1,11 @@
+using SmartParking.Shared.Contracts.Seed;
+using SmartParking.Shared.Contracts.Errors;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Hubs;
 using SmartParking.Parking.Application;
 using SmartParking.Parking.Application.Common.Constants;
-using SmartParking.Parking.Application.Common.Enums;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Infrastructure;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
@@ -12,6 +13,7 @@ using SmartParking.Parking.Infrastructure.Persistence.Seed;
 using SmartParking.Parking.Persistence;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
+using SmartParking.Shared.Infrastructure.Json;
 
 // Load local environment variables from .env if present
 DotEnv.Load();
@@ -20,6 +22,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add Services
 builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
     .ConfigureApiBehaviorOptions(options =>
     {
         // Model binding errors (bad JSON, wrong types) use the same error format as validation errors
@@ -31,14 +34,15 @@ builder.Services.AddControllers()
                 .ToDictionary(
                     g => g.Key,
                     g => g.SelectMany(e => e.Value!.Errors)
-                          .Select(x => string.IsNullOrEmpty(x.ErrorMessage) ? ParkingLotMessages.ValidationFailed : x.ErrorMessage)
+                          // Binding messages come from the framework in English; the field name stays in the key.
+                          .Select(_ => ParkingLotMessages.InvalidInputValue)
                           .ToArray());
 
             return new BadRequestObjectResult(new ErrorMessage
             {
                 Success = false,
                 Message = ParkingLotMessages.ValidationFailed,
-                ErrorCode = ErrorCode.ValidationError.ToString(),
+                ErrorCode = CommonErrorCodes.ValidationError,
                 Errors = errors
             });
         };
@@ -56,20 +60,25 @@ builder.Services.AddSwaggerGen(c =>
         Scheme = "Bearer"
     });
 
-    c.AddSecurityRequirement(_ => new Microsoft.OpenApi.OpenApiSecurityRequirement
+    c.AddSecurityRequirement(doc => new Microsoft.OpenApi.OpenApiSecurityRequirement
     {
         {
-            new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer"),
+            new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer", doc),
             new List<string>()
         }
     });
 });
 
 // SignalR & gRPC
-builder.Services.AddSignalR();
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    });
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<SmartParking.Parking.API.Grpc.InternalPortInterceptor>();
 });
 
 // Authentication: JWT issued by Identity + single-session check in Redis (shared with Vehicle).
@@ -89,7 +98,14 @@ builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthori
 
 // Application & Infrastructure Layers
 builder.Services.AddParkingApplication();
+builder.Services.AddParkingPersistence(builder.Configuration);
 builder.Services.AddParkingInfrastructure(builder.Configuration);
+builder.Services.AddScoped<SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier, SignalRLotStatusChangedNotifier>();
+// Releases expired Reserved slot holds (e.g., no-show paid bookings past EndTime) back to Available.
+builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.ExpiredSlotHoldCleanupWorker>();
+// Reservation expiration is now handled by SmartParking.Booking.API.
+builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.MqttSensorSubscriberWorker>();
+builder.Services.AddHostedService<SmartParking.Parking.API.BackgroundServices.SensorAutoSimulationWorker>();
 
 // CORS for Frontend & SignalR
 builder.Services.AddCors(options =>
@@ -130,6 +146,20 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         logger.LogError(ex, "An error occurred while seeding the parking database.");
+    }
+
+    // Demo lot owners and staff on duty (Development by default). The demo schedule itself is seeded by Workforce.
+    if (DemoAccounts.IsEnabled(app.Configuration[DemoAccounts.EnabledKey], app.Environment.IsDevelopment()))
+    {
+        try
+        {
+            var added = await DemoLotStaffSeeder.SeedAsync(context, DateTimeOffset.UtcNow);
+            logger.LogInformation("Demo lot staff seeded: {Count} new staff assignments.", added);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "An error occurred while seeding the demo lot staff.");
+        }
     }
 }
 

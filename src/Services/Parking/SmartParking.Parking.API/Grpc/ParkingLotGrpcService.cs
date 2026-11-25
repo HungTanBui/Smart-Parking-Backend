@@ -1,10 +1,12 @@
+using System.Globalization;
 using Grpc.Core;
 using MediatR;
-using Microsoft.AspNetCore.SignalR;
-using SmartParking.Parking.API.Hubs;
+using SmartParking.Parking.Application.Common.Constants;
+using SmartParking.Parking.Application.Features.Grpc;
+using SmartParking.Parking.Application.Features.ParkingPolicies.Queries.HasAcceptedLotPolicy;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Enums;
-using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
 
@@ -12,137 +14,93 @@ namespace SmartParking.Parking.API.Grpc;
 
 public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
 {
-    private readonly IParkingLotRepository _lotRepository;
-    private readonly IParkingSlotRepository _slotRepository;
-    private readonly ILotPricingRepository _pricingRepository;
-    private readonly IStaffAssignmentRepository _staffAssignmentRepository;
     private readonly ISender _sender;
-    private readonly IHubContext<ParkingHub, IParkingHubClient> _hubContext;
     private readonly ILogger<ParkingLotGrpcService> _logger;
-
-    public ParkingLotGrpcService(
-        IParkingLotRepository lotRepository,
-        IParkingSlotRepository slotRepository,
-        ILotPricingRepository pricingRepository,
-        IStaffAssignmentRepository staffAssignmentRepository,
-        ISender sender,
-        IHubContext<ParkingHub, IParkingHubClient> hubContext,
-        ILogger<ParkingLotGrpcService> logger)
-    {
-        _lotRepository = lotRepository;
-        _slotRepository = slotRepository;
-        _pricingRepository = pricingRepository;
-        _staffAssignmentRepository = staffAssignmentRepository;
-        _sender = sender;
-        _hubContext = hubContext;
-        _logger = logger;
-    }
+    private readonly ILotStatusChangedNotifier? _notifier;
 
     /// <summary>
-    /// Handles gRPC request to retrieve parking lot information by ID or code.
+    /// Initializes a new instance of <see cref="ParkingLotGrpcService"/>.
     /// </summary>
-    /// <param name="request">The gRPC request containing ParkingLotId.</param>
-    /// <param name="context">The gRPC server call context.</param>
-    /// <returns>A response containing parking lot details and slot availability counts.</returns>
+    /// <param name="sender">MediatR command/query sender.</param>
+    /// <param name="logger">Service logger.</param>
+    /// <param name="notifier">Optional SignalR notifier for real-time lot dashboard updates.</param>
+    public ParkingLotGrpcService(
+        ISender sender,
+        ILogger<ParkingLotGrpcService> logger,
+        ILotStatusChangedNotifier? notifier = null)
+    {
+        _sender = sender;
+        _logger = logger;
+        _notifier = notifier;
+    }
+
     public override async Task<GetParkingLotByIdResponse> GetParkingLotById(
         GetParkingLotByIdRequest request,
         ServerCallContext context)
     {
-        var lot = await ResolveLotAsync(request.ParkingLotId, context.CancellationToken);
-        if (lot == null)
+        var summary = await _sender.Send(new GetParkingLotSummaryForGrpcQuery(request.ParkingLotId), context.CancellationToken);
+        if (summary == null)
         {
             throw new RpcException(new Status(StatusCode.NotFound, $"Parking lot '{request.ParkingLotId}' not found."));
         }
 
-        var totalSlots = await _slotRepository.CountByLotAsync(lot.Id, context.CancellationToken);
-        var availableSlots = await _slotRepository.GetCountByStatusAsync(lot.Id, SlotStatus.Available, context.CancellationToken);
-
         return new GetParkingLotByIdResponse
         {
-            ParkingLotId = lot.Id.ToString(),
-            Name = lot.Name,
-            Address = lot.Address,
-            TotalSlots = totalSlots,
-            AvailableSlots = availableSlots,
-            IsActive = lot.IsActive
+            ParkingLotId = summary.ParkingLotId.ToString(),
+            Name = summary.Name,
+            Address = summary.Address,
+            TotalSlots = summary.TotalSlots,
+            AvailableSlots = summary.AvailableSlots,
+            IsActive = summary.IsActive,
+            ManagerUserId = summary.ManagerUserId?.ToString() ?? string.Empty,
+            Code = summary.Code,
+            Latitude = (double)summary.Latitude,
+            Longitude = (double)summary.Longitude,
+            HasEntrance = summary.EntranceLatitude.HasValue && summary.EntranceLongitude.HasValue,
+            EntranceLatitude = (double)(summary.EntranceLatitude ?? 0),
+            EntranceLongitude = (double)(summary.EntranceLongitude ?? 0)
         };
     }
 
-    /// <summary>
-    /// Checks the availability of parking slots and resolves current pricing terms for a parking lot.
-    /// </summary>
-    /// <param name="request">The gRPC request containing ParkingLotId and optional PreferredSlotCode.</param>
-    /// <param name="context">The gRPC server call context.</param>
-    /// <returns>A response indicating availability, chosen slot details, and applicable pricing rules.</returns>
     public override async Task<CheckSlotAvailabilityResponse> CheckSlotAvailability(
         CheckSlotAvailabilityRequest request,
         ServerCallContext context)
     {
-        var lot = await ResolveLotAsync(request.ParkingLotId, context.CancellationToken);
-        if (lot == null)
+        var result = await _sender.Send(
+            new CheckSlotAvailabilityForGrpcQuery(request.ParkingLotId, request.PreferredSlotCode),
+            context.CancellationToken);
+
+        if (result == null)
         {
             return new CheckSlotAvailabilityResponse { IsAvailable = false };
         }
 
-        var slots = (await _slotRepository.GetSlotsByLotAsync(lot.Id, context.CancellationToken)).ToList();
-        var availableSlot = !string.IsNullOrWhiteSpace(request.PreferredSlotCode)
-            ? slots.FirstOrDefault(s =>
-                s.SlotCode.Equals(request.PreferredSlotCode.Trim(), StringComparison.OrdinalIgnoreCase) &&
-                s.Status == SlotStatus.Available)
-            : slots.FirstOrDefault(s => s.Status == SlotStatus.Available);
-
-        if (availableSlot == null && !string.IsNullOrWhiteSpace(request.PreferredSlotCode))
+        var response = new CheckSlotAvailabilityResponse
         {
-            availableSlot = slots.FirstOrDefault(s => s.Status == SlotStatus.Available);
-        }
-
-        var pricing = await GetEffectivePricingAsync(lot.Id, context.CancellationToken);
-
-        if (availableSlot == null)
-        {
-            return new CheckSlotAvailabilityResponse
-            {
-                IsAvailable = false,
-                ParkingLotId = lot.Id.ToString(),
-                GraceMinutes = pricing.GraceMinutes,
-                RoundingMinutes = pricing.RoundingMinutes,
-                FirstBlockMinutes = pricing.FirstBlockMinutes,
-                FirstBlockPriceVnd = pricing.FirstBlockPrice,
-                HourlyPriceVnd = pricing.HourlyPrice,
-                OvernightFeeVnd = pricing.OvernightFee,
-                ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
-                ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
-                OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
-                OvernightEnd = pricing.OvernightEnd.ToString("HH:mm")
-            };
-        }
-
-        return new CheckSlotAvailabilityResponse
-        {
-            IsAvailable = true,
-            SlotId = availableSlot.Id.ToString(),
-            Floor = availableSlot.Floor?.FloorNumber ?? 0,
-            SlotNumber = availableSlot.SlotCode,
-            ParkingLotId = lot.Id.ToString(),
-            GraceMinutes = pricing.GraceMinutes,
-            RoundingMinutes = pricing.RoundingMinutes,
-            FirstBlockMinutes = pricing.FirstBlockMinutes,
-            FirstBlockPriceVnd = pricing.FirstBlockPrice,
-            HourlyPriceVnd = pricing.HourlyPrice,
-            OvernightFeeVnd = pricing.OvernightFee,
-            ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
-            ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
-            OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
-            OvernightEnd = pricing.OvernightEnd.ToString("HH:mm")
+            IsAvailable = result.IsAvailable,
+            ParkingLotId = result.ParkingLotId?.ToString() ?? string.Empty,
+            GraceMinutes = result.Pricing.GraceMinutes,
+            RoundingMinutes = result.Pricing.RoundingMinutes,
+            FirstBlockMinutes = result.Pricing.FirstBlockMinutes,
+            FirstBlockPriceVnd = result.Pricing.FirstBlockPrice,
+            HourlyPriceVnd = result.Pricing.HourlyPrice,
+            OvernightFeeVnd = result.Pricing.OvernightFee,
+            ExtendedBlockMinutes = result.Pricing.ExtendedBlockMinutes,
+            ExtendedBlockPriceVnd = result.Pricing.ExtendedBlockPrice,
+            OvernightStart = result.Pricing.OvernightStart.ToString("HH:mm"),
+            OvernightEnd = result.Pricing.OvernightEnd.ToString("HH:mm")
         };
+
+        if (result.IsAvailable && result.SlotId.HasValue)
+        {
+            response.SlotId = result.SlotId.Value.ToString();
+            response.Floor = result.FloorNumber;
+            response.SlotNumber = result.SlotCode ?? string.Empty;
+        }
+
+        return response;
     }
 
-    /// <summary>
-    /// Reserves a parking slot for a customer booking.
-    /// </summary>
-    /// <param name="request">The gRPC request containing SlotId and BookingId.</param>
-    /// <param name="context">The gRPC server call context.</param>
-    /// <returns>A response indicating success or failure of slot reservation.</returns>
     public override async Task<ReserveSlotResponse> ReserveSlot(
         ReserveSlotRequest request,
         ServerCallContext context)
@@ -156,8 +114,6 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                     Reason: $"Reserved for booking {request.BookingId}"),
                 context.CancellationToken);
 
-            await BroadcastSlotChangedAsync(updated);
-
             return new ReserveSlotResponse
             {
                 Success = true,
@@ -167,37 +123,25 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "ReserveSlot failed for SlotId={SlotId}", request.SlotId);
-            return new ReserveSlotResponse
-            {
-                Success = false,
-                Message = ex.Message
-            };
+            return new ReserveSlotResponse { Success = false, Message = ex.Message };
         }
     }
 
-    /// <summary>
-    /// Marks a parking slot as occupied upon vehicle check-in and returns effective pricing terms.
-    /// </summary>
-    /// <param name="request">The gRPC request containing ParkingLotId, SessionId, LicensePlate, and optional SlotCode.</param>
-    /// <param name="context">The gRPC server call context.</param>
-    /// <returns>A response containing the occupied slot details and parking fee calculation terms.</returns>
+    /// <summary>Occupies a slot and reports concurrent occupancy as a conflict.</summary>
+    /// <param name="request">Slot and arriving vehicle.</param>
+    /// <param name="context">Call context.</param>
+    /// <returns>The actual slot and pricing snapshot.</returns>
     public override async Task<OccupySlotResponse> OccupySlot(
         OccupySlotRequest request,
         ServerCallContext context)
     {
         try
         {
-            var lot = await ResolveLotAsync(request.ParkingLotId, context.CancellationToken);
-            Guid? lotId = lot?.Id;
+            var prep = await _sender.Send(
+                new PrepareOccupySlotQuery(request.ParkingLotId, request.SlotCode, request.SessionId),
+                context.CancellationToken);
 
-            var slotCodeToUse = request.SlotCode?.Trim();
-            if (string.IsNullOrWhiteSpace(slotCodeToUse) && lot != null)
-            {
-                var slots = await _slotRepository.GetSlotsByLotAsync(lot.Id, context.CancellationToken);
-                slotCodeToUse = slots.FirstOrDefault(s => s.Status == SlotStatus.Available)?.SlotCode;
-            }
-
-            if (string.IsNullOrWhiteSpace(slotCodeToUse))
+            if (!prep.FoundSlot || string.IsNullOrWhiteSpace(prep.SlotCodeToUse))
             {
                 return new OccupySlotResponse
                 {
@@ -208,18 +152,14 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
 
             var updated = await _sender.Send(
                 new UpdateSlotStatusCommand(
-                    slotCodeToUse,
+                    prep.SlotCodeToUse,
                     SlotStatus.Occupied,
                     PlateNumber: request.LicensePlate,
                     Reason: $"Check-in session {request.SessionId}",
-                    LotId: lotId),
+                    LotId: prep.LotId),
                 context.CancellationToken);
 
-            await BroadcastSlotChangedAsync(updated);
-
-            var effectiveLotId = lot?.Id ?? Guid.Empty;
-            var pricing = await GetEffectivePricingAsync(effectiveLotId, context.CancellationToken);
-
+            var effectiveLotId = updated.ParkingLotId;
             return new OccupySlotResponse
             {
                 Success = true,
@@ -227,35 +167,36 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 SlotId = updated.Id.ToString(),
                 SlotCode = updated.SlotCode,
                 ParkingLotId = effectiveLotId.ToString(),
-                GraceMinutes = pricing.GraceMinutes,
-                RoundingMinutes = pricing.RoundingMinutes,
-                FirstBlockMinutes = pricing.FirstBlockMinutes,
-                FirstBlockPriceVnd = pricing.FirstBlockPrice,
-                HourlyPriceVnd = pricing.HourlyPrice,
-                OvernightFeeVnd = pricing.OvernightFee,
-                ExtendedBlockMinutes = pricing.ExtendedBlockMinutes,
-                ExtendedBlockPriceVnd = pricing.ExtendedBlockPrice,
-                OvernightStart = pricing.OvernightStart.ToString("HH:mm"),
-                OvernightEnd = pricing.OvernightEnd.ToString("HH:mm")
+                GraceMinutes = prep.Pricing.GraceMinutes,
+                RoundingMinutes = prep.Pricing.RoundingMinutes,
+                FirstBlockMinutes = prep.Pricing.FirstBlockMinutes,
+                FirstBlockPriceVnd = prep.Pricing.FirstBlockPrice,
+                HourlyPriceVnd = prep.Pricing.HourlyPrice,
+                OvernightFeeVnd = prep.Pricing.OvernightFee,
+                ExtendedBlockMinutes = prep.Pricing.ExtendedBlockMinutes,
+                ExtendedBlockPriceVnd = prep.Pricing.ExtendedBlockPrice,
+                OvernightStart = prep.Pricing.OvernightStart.ToString("HH:mm"),
+                OvernightEnd = prep.Pricing.OvernightEnd.ToString("HH:mm"),
+                DynamicMultiplier = (double)prep.DynamicPricing.Multiplier,
+                DynamicPricingReason = prep.DynamicPricing.Reason.ToString(),
+                // Same tariff as the prices above, so Session bills by segment with the schedule locked at entry.
+                // An unresolved lot has only the default tariff: no schedule, the normal price as in Sprint5.
+                PeakWindows = { prep.LotId is { } resolvedLot && resolvedLot != Guid.Empty ? ToPeakWindowMessages(prep.Pricing) : [] }
             };
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "OccupySlot failed for SlotCode={SlotCode}, Plate={Plate}", request.SlotCode, request.LicensePlate);
-            return new OccupySlotResponse
+            if (ex is SmartParking.Parking.Application.Common.Exceptions.ConflictException conflict &&
+                (conflict.ErrorCode == "SLOT_OCCUPIED" || ex is SmartParking.Parking.Application.Common.Exceptions.ConcurrencyException))
             {
-                Success = false,
-                Message = ex.Message
-            };
+                throw new RpcException(new Status(StatusCode.AlreadyExists, ex.Message));
+            }
+
+            _logger.LogWarning(ex, "OccupySlot failed for SlotCode={SlotCode}, Plate={Plate}", request.SlotCode, request.LicensePlate);
+            return new OccupySlotResponse { Success = false, Message = ex.Message };
         }
     }
 
-    /// <summary>
-    /// Releases an occupied or reserved parking slot when a vehicle checks out.
-    /// </summary>
-    /// <param name="request">The gRPC request containing SlotId or SlotCode and BookingId/SessionId.</param>
-    /// <param name="context">The gRPC server call context.</param>
-    /// <returns>A response indicating whether the slot was released successfully.</returns>
     public override async Task<ReleaseSlotResponse> ReleaseSlot(
         ReleaseSlotRequest request,
         ServerCallContext context)
@@ -274,10 +215,9 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                     SlotStatus.Available,
                     PlateNumber: null,
                     Reason: $"Check-out session {request.BookingId}",
-                    LotId: lotId),
+                    LotId: lotId,
+                    ExpectedCurrentPlate: string.IsNullOrWhiteSpace(request.LicensePlate) ? null : request.LicensePlate.Trim()),
                 context.CancellationToken);
-
-            await BroadcastSlotChangedAsync(updated);
 
             return new ReleaseSlotResponse
             {
@@ -288,74 +228,71 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "ReleaseSlot failed for SlotId={SlotId}, SlotCode={SlotCode}", request.SlotId, request.SlotCode);
-            return new ReleaseSlotResponse
+            return new ReleaseSlotResponse { Success = false, Message = ex.Message };
+        }
+    }
+
+    /// <summary>
+    /// Returns the tariff in force for a lot with its weekly peak schedule (legacy two-window tariffs converted,
+    /// multipliers capped) and monthly subscription rate, so Booking and Session bill accurately.
+    /// </summary>
+    /// <param name="request">Lot id.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>The tariff, or <c>found = false</c> for an unknown or inactive lot.</returns>
+    public override async Task<GetLotPricingResponse> GetLotPricing(
+        GetLotPricingRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) || lotId == Guid.Empty)
+        {
+            return new GetLotPricingResponse { Found = false };
+        }
+
+        var result = await _sender.Send(new GetLotPricingForGrpcQuery(lotId), context.CancellationToken);
+        if (result == null)
+        {
+            return new GetLotPricingResponse { Found = false };
+        }
+
+        return new GetLotPricingResponse
+        {
+            Found = true,
+            HasTariff = result.HasTariff,
+            ParkingLotId = result.ParkingLotId.ToString(),
+            GraceMinutes = result.Pricing.GraceMinutes,
+            RoundingMinutes = result.Pricing.RoundingMinutes,
+            FirstBlockMinutes = result.Pricing.FirstBlockMinutes,
+            FirstBlockPriceVnd = result.Pricing.FirstBlockPrice,
+            HourlyPriceVnd = result.Pricing.HourlyPrice,
+            OvernightFeeVnd = result.Pricing.OvernightFee,
+            ExtendedBlockMinutes = result.Pricing.ExtendedBlockMinutes,
+            ExtendedBlockPriceVnd = result.Pricing.ExtendedBlockPrice,
+            OvernightStart = result.Pricing.OvernightStart.ToString("HH:mm"),
+            OvernightEnd = result.Pricing.OvernightEnd.ToString("HH:mm"),
+            MaxDynamicMultiplier = (double)result.Pricing.MaxDynamicMultiplier,
+            MonthlyFeeVnd = result.Pricing.MonthlyFee,
+            PeakWindows = { ToPeakWindowMessages(result.Pricing) }
+        };
+    }
+
+    /// <summary>
+    /// Maps the tariff's weekly peak schedule to gRPC messages ("HH:mm" invariant, ISO days, capped multiplier).
+    /// </summary>
+    /// <param name="pricing">Tariff in force.</param>
+    /// <returns>The window messages; empty when the tariff has no peak hours.</returns>
+    private static IEnumerable<PeakWindowMessage> ToPeakWindowMessages(PricingTerms pricing) =>
+        PeakWindowProjection.ToMessages(pricing).Select(w =>
+        {
+            var message = new PeakWindowMessage
             {
-                Success = false,
-                Message = ex.Message
+                Start = w.Start.ToString("HH:mm", CultureInfo.InvariantCulture),
+                End = w.End.ToString("HH:mm", CultureInfo.InvariantCulture),
+                Multiplier = (double)w.Multiplier
             };
-        }
-    }
+            message.IsoDays.AddRange(w.IsoDays);
+            return message;
+        });
 
-    /// <summary>
-    /// Resolves a parking lot entity by its ID, code, or falls back to the default lot.
-    /// </summary>
-    /// <param name="lotIdOrCode">The lot ID (Guid) or lot code string.</param>
-    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>The resolved <see cref="Domain.Entities.ParkingLot"/> or null if none exist.</returns>
-    private async Task<Domain.Entities.ParkingLot?> ResolveLotAsync(string? lotIdOrCode, CancellationToken cancellationToken)
-    {
-        if (!string.IsNullOrWhiteSpace(lotIdOrCode))
-        {
-            if (Guid.TryParse(lotIdOrCode.Trim(), out var lotGuid))
-            {
-                var lot = await _lotRepository.GetByIdAsync(lotGuid, cancellationToken);
-                return lot ?? await _lotRepository.GetSummaryAsync(lotGuid, cancellationToken);
-            }
-
-            return await _lotRepository.GetByCodeAsync(lotIdOrCode.Trim(), cancellationToken);
-        }
-
-        var allLots = await _lotRepository.GetAllAsync(cancellationToken);
-        return allLots.FirstOrDefault();
-    }
-
-    /// <summary>
-    /// Resolves the currently effective pricing terms for a parking lot.
-    /// </summary>
-    /// <param name="lotId">The unique identifier of the parking lot.</param>
-    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>The effective <see cref="PricingTerms"/> for the lot.</returns>
-    private async Task<PricingTerms> GetEffectivePricingAsync(Guid lotId, CancellationToken cancellationToken)
-    {
-        if (lotId == Guid.Empty)
-        {
-            return PricingTerms.Default;
-        }
-
-        var policy = await _pricingRepository.GetEffectiveAsync(lotId, DateTime.UtcNow, cancellationToken);
-        return policy?.Terms ?? PricingTerms.Default;
-    }
-
-    /// <summary>
-    /// Broadcasts real-time slot state changes to connected SignalR clients (floor group and all-lots channel).
-    /// </summary>
-    /// <param name="updatedSlot">The updated parking slot DTO.</param>
-    /// <returns>A task representing the asynchronous broadcast operation.</returns>
-    private async Task BroadcastSlotChangedAsync(Application.DTOs.ParkingSlotDto updatedSlot)
-    {
-        await _hubContext.Clients.Group($"floor_{updatedSlot.FloorId}")
-            .SlotStatusChanged(updatedSlot);
-
-        await _hubContext.Clients.All
-            .SlotStatusChanged(updatedSlot);
-    }
-
-    /// <summary>
-    /// Checks whether a staff user is actively assigned to operate at a specific parking lot.
-    /// </summary>
-    /// <param name="request">The gRPC request containing StaffUserId and ParkingLotId.</param>
-    /// <param name="context">The gRPC server call context.</param>
-    /// <returns>A response indicating whether the staff member is assigned to the specified lot.</returns>
     public override async Task<CheckStaffLotAssignmentResponse> CheckStaffLotAssignment(
         CheckStaffLotAssignmentRequest request,
         ServerCallContext context)
@@ -365,80 +302,260 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             return new CheckStaffLotAssignmentResponse
             {
                 IsAssigned = false,
-                Message = "Staff user ID is missing or invalid."
+                Message = ParkingLotMessages.StaffIdInvalid
             };
         }
 
-        var lot = await ResolveLotAsync(request.ParkingLotId, context.CancellationToken);
-        if (lot == null)
-        {
-            return new CheckStaffLotAssignmentResponse
-            {
-                IsAssigned = false,
-                Message = $"Parking lot '{request.ParkingLotId}' not found."
-            };
-        }
-
-        var assignments = await _staffAssignmentRepository.GetActiveAssignmentsByStaffIdAsync(staffUserId, context.CancellationToken);
-        var match = assignments.FirstOrDefault(a => a.ParkingLotId == lot.Id);
-
-        if (match != null)
-        {
-            return new CheckStaffLotAssignmentResponse
-            {
-                IsAssigned = true,
-                Message = "Staff is actively assigned to this parking lot.",
-                LotName = lot.Name
-            };
-        }
+        var result = await _sender.Send(
+            new CheckStaffLotAssignmentForGrpcQuery(staffUserId, request.ParkingLotId),
+            context.CancellationToken);
 
         return new CheckStaffLotAssignmentResponse
         {
-            IsAssigned = false,
-            Message = $"Staff is not assigned to parking lot '{lot.Name}' ({lot.Code}).",
-            LotName = lot.Name
+            IsAssigned = result.IsAssigned,
+            Message = result.Message,
+            LotName = result.LotName
         };
     }
 
-    /// <summary>
-    /// Retrieves active staff assignments for the specified staff users (or all active if empty).
-    /// </summary>
     public override async Task<GetActiveStaffAssignmentsResponse> GetActiveStaffAssignments(
         GetActiveStaffAssignmentsRequest request,
         ServerCallContext context)
     {
-        var assignments = await _staffAssignmentRepository.GetAllAssignmentsAsync(
-            parkingLotId: null,
-            staffUserId: null,
-            activeOnly: true,
-            ct: context.CancellationToken);
-
-        var response = new GetActiveStaffAssignmentsResponse();
-
         var requestedIds = request.StaffUserIds
             .Where(id => Guid.TryParse(id, out _))
             .Select(Guid.Parse)
             .ToHashSet();
 
-        foreach (var a in assignments)
-        {
-            if (requestedIds.Count > 0 && !requestedIds.Contains(a.StaffUserId))
-            {
-                continue;
-            }
+        var items = await _sender.Send(new GetActiveStaffAssignmentsForGrpcQuery(requestedIds), context.CancellationToken);
+        return ToResponse(items);
+    }
 
+    /// <summary>
+    /// Lists the staff currently on duty at one lot (used by the Workforce service).
+    /// </summary>
+    /// <param name="request">The lot id.</param>
+    /// <param name="context">The gRPC call context.</param>
+    /// <returns>The active assignments of the lot; empty for an unknown lot.</returns>
+    public override async Task<GetActiveStaffAssignmentsResponse> ListLotStaffAssignments(
+        ListLotStaffAssignmentsRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "parking_lot_id must be a GUID."));
+        }
+
+        var items = await _sender.Send(new ListLotStaffAssignmentsForGrpcQuery(lotId), context.CancellationToken);
+        return ToResponse(items);
+    }
+
+    /// <summary>
+    /// Maps assignment items to the gRPC response.
+    /// </summary>
+    /// <param name="items">The assignment items.</param>
+    /// <returns>The gRPC response.</returns>
+    private static GetActiveStaffAssignmentsResponse ToResponse(IEnumerable<ActiveStaffAssignmentGrpcItem> items)
+    {
+        var response = new GetActiveStaffAssignmentsResponse();
+        foreach (var item in items)
+        {
             response.Assignments.Add(new StaffAssignmentInfo
             {
-                AssignmentId = a.Id.ToString(),
-                StaffUserId = a.StaffUserId.ToString(),
-                ParkingLotId = a.ParkingLotId.ToString(),
-                LotName = a.ParkingLot?.Name ?? string.Empty,
-                LotCode = a.ParkingLot?.Code ?? string.Empty,
-                AssignedFrom = a.AssignedFrom.ToString("o")
+                AssignmentId = item.AssignmentId.ToString(),
+                StaffUserId = item.StaffUserId.ToString(),
+                ParkingLotId = item.ParkingLotId.ToString(),
+                LotName = item.LotName,
+                LotCode = item.LotCode,
+                AssignedFrom = item.AssignedFrom.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                LotManagerUserId = item.LotManagerUserId?.ToString() ?? string.Empty
             });
         }
 
         return response;
     }
-}
 
+    public override async Task<GetBookableSlotResponse> GetBookableSlot(
+        GetBookableSlotRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.SlotId, out var slotId))
+        {
+            return new GetBookableSlotResponse { Found = false, IsBookable = false, Reason = "Mã ô đỗ không hợp lệ." };
+        }
+
+        Guid? lotId = Guid.TryParse(request.ParkingLotId, out var parsedLotId) && parsedLotId != Guid.Empty
+            ? parsedLotId
+            : null;
+
+        var result = await _sender.Send(new GetBookableSlotForGrpcQuery(slotId, lotId), context.CancellationToken);
+        return new GetBookableSlotResponse
+        {
+            Found = result.Found,
+            IsBookable = result.IsBookable,
+            Reason = result.Reason,
+            SlotId = result.SlotId == Guid.Empty ? string.Empty : result.SlotId.ToString(),
+            SlotCode = result.SlotCode,
+            FloorId = result.FloorId == Guid.Empty ? string.Empty : result.FloorId.ToString(),
+            FloorNumber = result.FloorNumber,
+            ZoneId = result.ZoneId == Guid.Empty ? string.Empty : result.ZoneId.ToString(),
+            VehicleType = result.VehicleType,
+            CurrentStatus = result.CurrentStatus,
+            ParkingLotId = result.ParkingLotId == Guid.Empty ? string.Empty : result.ParkingLotId.ToString(),
+            ParkingLotName = result.ParkingLotName
+        };
+    }
+
+    public override async Task<GetSlotsOfLotResponse> GetSlotsOfLot(
+        GetSlotsOfLotRequest request,
+        ServerCallContext context)
+    {
+        var response = new GetSlotsOfLotResponse();
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            return response;
+        }
+
+        int? floorFilter = request.FloorNumber > 0 ? request.FloorNumber : null;
+        var result = await _sender.Send(new GetSlotsOfLotForGrpcQuery(lotId, floorFilter), context.CancellationToken);
+        if (result == null)
+        {
+            return response;
+        }
+
+        response.ParkingLotId = result.ParkingLotId.ToString();
+        response.ParkingLotName = result.ParkingLotName;
+        foreach (var s in result.Slots)
+        {
+            response.Slots.Add(new SlotInfoItem
+            {
+                SlotId = s.SlotId.ToString(),
+                SlotCode = s.SlotCode,
+                FloorId = s.FloorId.ToString(),
+                FloorNumber = s.FloorNumber,
+                ZoneId = s.ZoneId.ToString(),
+                ZoneName = s.ZoneName,
+                SlotType = s.SlotType,
+                CurrentStatus = s.CurrentStatus,
+                IsActive = s.IsActive
+            });
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Places or extends a reservation hold on a parking slot for a specific reservation owner.
+    /// </summary>
+    /// <param name="request">Hold slot gRPC request carrying slot ID, reservation ID, user ID, plate number, and expiration.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Hold outcome including slot metadata.</returns>
+    public override async Task<HoldSlotResponse> HoldSlot(
+        SmartParking.Shared.Grpc.ParkingLot.HoldSlotRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.SlotId, out var slotId))
+        {
+            return new HoldSlotResponse { Success = false, Message = "Mã ô đỗ không hợp lệ." };
+        }
+
+        var userId = Guid.TryParse(request.UserId, out var uid) ? uid : Guid.Empty;
+        Guid? reservationId = Guid.TryParse(request.ReservationId, out var rid) && rid != Guid.Empty ? rid : null;
+        var reservedUntil = request.ReservedUntilUnixSeconds > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(request.ReservedUntilUnixSeconds).UtcDateTime
+            : DateTime.UtcNow.AddMinutes(15);
+
+        var result = await _sender.Send(
+            new HoldSlotCommand(slotId, userId, request.PlateNumber, reservedUntil, reservationId),
+            context.CancellationToken);
+
+        return new HoldSlotResponse
+        {
+            Success = result.Success,
+            Message = result.Message,
+            SlotCode = result.SlotCode,
+            FloorId = result.FloorId == Guid.Empty ? string.Empty : result.FloorId.ToString(),
+            ZoneId = result.ZoneId == Guid.Empty ? string.Empty : result.ZoneId.ToString()
+        };
+    }
+
+    /// <summary>
+    /// Releases a reservation hold on a slot only when the hold is still owned by the requesting reservation or plate.
+    /// </summary>
+    /// <param name="request">Release hold gRPC request carrying slot ID, reservation ID, and optional expected plate.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Release outcome response.</returns>
+    public override async Task<ReleaseSlotHoldResponse> ReleaseSlotHold(
+        ReleaseSlotHoldRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.SlotId, out var slotId))
+        {
+            return new ReleaseSlotHoldResponse { Success = false, Message = "Mã ô đỗ không hợp lệ." };
+        }
+
+        Guid? reservationId = Guid.TryParse(request.ReservationId, out var rid) && rid != Guid.Empty ? rid : null;
+        var result = await _sender.Send(
+            new ReleaseSlotHoldCommand(
+                slotId,
+                string.IsNullOrWhiteSpace(request.PlateNumber) ? null : request.PlateNumber,
+                reservationId),
+            context.CancellationToken);
+
+        return new ReleaseSlotHoldResponse { Success = result.Success, Message = result.Message };
+    }
+
+    /// <summary>
+    /// Tells whether a customer accepted the parking policy in force at a lot (used by Booking before a reservation).
+    /// </summary>
+    /// <param name="request">The user id and lot id.</param>
+    /// <param name="context">The gRPC call context.</param>
+    /// <returns>The acceptance state and the id of the version in force.</returns>
+    /// <exception cref="RpcException">InvalidArgument for a malformed id, NotFound for an unknown or deactivated lot.</exception>
+    public override async Task<HasAcceptedLotPolicyResponse> HasAcceptedLotPolicy(
+        HasAcceptedLotPolicyRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.UserId, out var userId) || userId == Guid.Empty)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "user_id must be a GUID."));
+        }
+
+        if (!Guid.TryParse(request.LotId, out var lotId) || lotId == Guid.Empty)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "lot_id must be a GUID."));
+        }
+
+        var result = await _sender.Send(new HasAcceptedLotPolicyQuery(userId, lotId), context.CancellationToken);
+        if (result == null)
+        {
+            throw new RpcException(new Status(StatusCode.NotFound, $"Parking lot '{request.LotId}' not found."));
+        }
+
+        return new HasAcceptedLotPolicyResponse
+        {
+            Accepted = result.Accepted,
+            PolicyVersionId = result.PolicyVersionId.ToString()
+        };
+    }
+
+    /// <summary>
+    /// Receives a best-effort revenue mutation notice from Payment Service and broadcasts a dashboard refresh signal via SignalR.
+    /// </summary>
+    /// <param name="request">Notification request containing parking lot ID and mutation reason.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns><see cref="NotifyLotRevenueChangedResponse"/> indicating whether a valid notification was dispatched.</returns>
+    public override async Task<NotifyLotRevenueChangedResponse> NotifyLotRevenueChanged(
+        NotifyLotRevenueChangedRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) || lotId == Guid.Empty || _notifier == null)
+        {
+            return new NotifyLotRevenueChangedResponse { Notified = false };
+        }
+
+        var reason = string.IsNullOrWhiteSpace(request.Reason) ? "revenue" : request.Reason.Trim();
+        await _notifier.NotifyDashboardUpdatedAsync(lotId, reason, context.CancellationToken);
+        return new NotifyLotRevenueChangedResponse { Notified = true };
+    }
+}

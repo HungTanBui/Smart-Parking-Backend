@@ -24,19 +24,77 @@ public class StaffAssignmentWriter : IStaffAssignmentWriter
     /// </summary>
     public async Task<bool> TryAddIfStaffUnassignedAsync(StaffAssignment assignment, CancellationToken cancellationToken)
     {
+        try
+        {
+            var strategy = _context.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+                var taken = await _context.StaffAssignments
+                    .AnyAsync(a => a.StaffUserId == assignment.StaffUserId && a.IsActive, cancellationToken);
+                if (taken)
+                {
+                    return false;
+                }
+
+                _context.StaffAssignments.Add(assignment);
+                try
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                catch
+                {
+                    // Detach so a retry starts clean instead of inserting the tracked entity twice
+                    _context.Entry(assignment).State = EntityState.Detached;
+                    throw;
+                }
+
+                return true;
+            });
+        }
+        catch (Exception ex) when (ex is DbUpdateException || (ex is InvalidOperationException && ex.Message.Contains("transient failure", StringComparison.OrdinalIgnoreCase)))
+        {
+            var isTaken = await _context.StaffAssignments
+                .AnyAsync(a => a.StaffUserId == assignment.StaffUserId && a.IsActive, cancellationToken);
+            if (isTaken)
+            {
+                return false;
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Same serializable range locks as <see cref="TryAddIfStaffUnassignedAsync"/>, so a concurrent assign of the
+    /// same person waits for (or loses to) the transfer.
+    /// </summary>
+    public async Task<bool> TryTransferAsync(
+        IReadOnlyCollection<Guid> expectedActiveIds,
+        StaffAssignment replacement,
+        string endNote,
+        CancellationToken cancellationToken)
+    {
         var strategy = _context.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
             await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
 
-            var taken = await _context.StaffAssignments
-                .AnyAsync(a => a.StaffUserId == assignment.StaffUserId && a.IsActive, cancellationToken);
-            if (taken)
+            var active = await _context.StaffAssignments
+                .Where(a => a.StaffUserId == replacement.StaffUserId && a.IsActive)
+                .ToListAsync(cancellationToken);
+            if (active.Count != expectedActiveIds.Count || active.Any(a => !expectedActiveIds.Contains(a.Id)))
             {
                 return false;
             }
 
-            _context.StaffAssignments.Add(assignment);
+            foreach (var previous in active)
+            {
+                previous.Deactivate(replacement.AssignedFrom, endNote);
+            }
+
+            _context.StaffAssignments.Add(replacement);
             try
             {
                 await _context.SaveChangesAsync(cancellationToken);
@@ -44,8 +102,9 @@ public class StaffAssignmentWriter : IStaffAssignmentWriter
             }
             catch
             {
-                // Detach so a retry starts clean instead of inserting the tracked entity twice
-                _context.Entry(assignment).State = EntityState.Detached;
+                // Detach so a retry does not insert the replacement twice; the ended assignments are tracked and
+                // simply ended again by the retry
+                _context.Entry(replacement).State = EntityState.Detached;
                 throw;
             }
 

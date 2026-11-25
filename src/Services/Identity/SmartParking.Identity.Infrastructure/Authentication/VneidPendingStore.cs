@@ -42,7 +42,7 @@ public class VneidPendingStore : IVneidPendingStore
     public async Task<string> CreateAsync(VneidUserInfo info, CancellationToken cancellationToken = default)
     {
         var ticket = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-        await WriteAsync(ticket, new VneidPendingLogin(info), VneidPendingLogin.Lifetime, cancellationToken);
+        await WriteAsync(ticket, new VneidPendingLogin(info), VneidPendingLogin.Lifetime);
         return ticket;
     }
 
@@ -84,7 +84,7 @@ public class VneidPendingStore : IVneidPendingStore
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>A task that completes when the login is saved.</returns>
     public Task ExtendAsync(string ticket, VneidPendingLogin pending, CancellationToken cancellationToken = default) =>
-        WriteAsync(ticket, pending, VneidPendingLogin.Lifetime, cancellationToken);
+        WriteAsync(ticket, pending, VneidPendingLogin.Lifetime);
 
     /// <summary>
     /// Atomically adds one to a per-ticket counter (Redis INCR, or a lock in memory).
@@ -185,9 +185,8 @@ public class VneidPendingStore : IVneidPendingStore
     /// <param name="ticket">Pending login ticket.</param>
     /// <param name="pending">Pending login data.</param>
     /// <param name="expiry">Time to live.</param>
-    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>A task that completes when the login is written.</returns>
-    private async Task WriteAsync(string ticket, VneidPendingLogin pending, TimeSpan expiry, CancellationToken cancellationToken)
+    private async Task WriteAsync(string ticket, VneidPendingLogin pending, TimeSpan expiry)
     {
         var json = JsonSerializer.Serialize(pending);
         if (_redis.IsConnected)

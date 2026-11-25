@@ -1,12 +1,9 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.API.DTOs;
-using SmartParking.Parking.API.Hubs;
-using SmartParking.Parking.API.Models;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.ParkingStructure.Floors;
@@ -25,11 +22,8 @@ namespace SmartParking.Parking.API.Controllers;
 [ServiceFilter(typeof(ManagedLotAccessFilter))]
 public class ParkingStructureController : ApiControllerBase
 {
-    private readonly IHubContext<ParkingHub, IParkingHubClient> _hubContext;
-
-    public ParkingStructureController(ISender sender, IHubContext<ParkingHub, IParkingHubClient> hubContext) : base(sender)
+    public ParkingStructureController(ISender sender) : base(sender)
     {
-        _hubContext = hubContext;
     }
 
     // ── Floors ───────────────────────────────────────────────────────────
@@ -80,15 +74,6 @@ public class ParkingStructureController : ApiControllerBase
     {
         var result = await Sender.Send(new ChangeFloorStatusCommand(lotId, floorId, GetUserId(), request.Status, request.Reason), cancellationToken);
 
-        // Maps update live: every free slot of the floor turned Maintenance (or back to Available)
-        foreach (var slot in result.ChangedSlots)
-        {
-            await _hubContext.Clients.All.SlotStatusChanged(slot);
-        }
-
-        var available = result.IsUnderMaintenance ? 0 : result.ChangedSlots.Count;
-        await _hubContext.Clients.Group($"floor_{floorId}").FloorCapacityChanged(floorId, available, result.Floor.SlotCount);
-
         var message = !result.IsUnderMaintenance
             ? ParkingStructureMessages.FloorReopened
             : result.OccupiedCount + result.ReservedCount > 0
@@ -96,7 +81,7 @@ public class ParkingStructureController : ApiControllerBase
                 : ParkingStructureMessages.FloorUnderMaintenanceSet;
 
         return Ok(ApiResponse<FloorStatusChangeResponse>.Ok(
-            new FloorStatusChangeResponse(result.Floor, result.OccupiedCount, result.ReservedCount), message));
+            FloorStatusChangeResponse.From(result), message));
     }
 
     /// <summary>Xóa tầng (xóa mềm, kèm các khu). Còn ô đang hoạt động → 409.</summary>
@@ -137,13 +122,6 @@ public class ParkingStructureController : ApiControllerBase
         var result = await Sender.Send(
             new SaveFloorLayoutCommand(lotId, floorId, GetUserId(), items),
             cancellationToken);
-
-        await _hubContext.Clients.Group($"floor_{floorId}")
-            .FloorLayoutUpdated(lotId, floorId);
-        await _hubContext.Clients.Group($"lot_{lotId}")
-            .FloorLayoutUpdated(lotId, floorId);
-        await _hubContext.Clients.All
-            .FloorLayoutUpdated(lotId, floorId);
 
         return Ok(ApiResponse<SaveFloorLayoutResultDto>.Ok(result, ParkingStructureMessages.FloorLayoutSaved));
     }
@@ -197,9 +175,9 @@ public class ParkingStructureController : ApiControllerBase
     [HttpGet("zones/{zoneId:guid}/slots")]
     [HttpGet("/api/v1/parking-lots/{lotId:guid}/zones/{zoneId:guid}/slots")]
     [AllowAnonymous]
-    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ManagedSlotDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<ZoneSlotDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetZoneSlots(Guid lotId, Guid zoneId, CancellationToken cancellationToken) =>
-        Ok(ApiResponse<IReadOnlyList<ManagedSlotDto>>.Ok(await Sender.Send(new GetZoneSlotsQuery(lotId, zoneId, CanSeeLotInternals()), cancellationToken)));
+        Ok(ApiResponse<IReadOnlyList<ZoneSlotDto>>.Ok(await Sender.Send(new GetZoneSlotsQuery(lotId, zoneId, CanSeeLotInternals()), cancellationToken)));
 
     [HttpGet("slots/{slotId:guid}")]
     [HttpGet("/api/v1/parking-lots/{lotId:guid}/slots/{slotId:guid}")]
@@ -249,17 +227,6 @@ public class ParkingStructureController : ApiControllerBase
                 request.Status,
                 request.ApplySafetySwitch),
             cancellationToken);
-
-        foreach (var floorGroup in result.RawSlots.GroupBy(s => s.FloorId))
-        {
-            var floorSlots = floorGroup.ToList();
-            await _hubContext.Clients.Group($"floor_{floorGroup.Key}")
-                .SlotsBatchUpdated(lotId, floorGroup.Key, floorSlots);
-            await _hubContext.Clients.Group($"lot_{lotId}")
-                .SlotsBatchUpdated(lotId, floorGroup.Key, floorSlots);
-            await _hubContext.Clients.All
-                .SlotsBatchUpdated(lotId, floorGroup.Key, floorSlots);
-        }
 
         return Ok(ApiResponse<BatchUpdateSlotsResultDto>.Ok(
             result,

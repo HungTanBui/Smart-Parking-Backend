@@ -7,6 +7,9 @@ using SmartParking.Identity.API.DTOs;
 using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
+using SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
 
@@ -51,11 +54,9 @@ public class UserControllerTests
     {
         _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity()); // No claims
 
-        var response = await _controller.GetProfile(CancellationToken.None);
-
-        var unauthResult = response as UnauthorizedObjectResult;
-        unauthResult.Should().NotBeNull();
-        unauthResult!.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        // The error middleware turns this into a 401 with errorCode UNAUTHORIZED
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => _controller.GetProfile(CancellationToken.None));
+        ex.ErrorCode.Should().Be(ErrorCodes.Unauthorized);
     }
 
     [Fact]
@@ -79,11 +80,9 @@ public class UserControllerTests
     {
         _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
 
-        var response = await _controller.UpdateProfile(new UpdateProfileRequest("Name", null, null, false), CancellationToken.None);
-
-        var unauthResult = response as UnauthorizedObjectResult;
-        unauthResult.Should().NotBeNull();
-        unauthResult!.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        // The error middleware turns this into a 401 with errorCode UNAUTHORIZED
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => _controller.UpdateProfile(new UpdateProfileRequest("Name", null, null, false), CancellationToken.None));
+        ex.ErrorCode.Should().Be(ErrorCodes.Unauthorized);
     }
 
     [Fact]
@@ -105,10 +104,75 @@ public class UserControllerTests
     {
         _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
 
-        var response = await _controller.ChangePassword(new ChangePasswordRequest("Old", "New"), CancellationToken.None);
+        // The error middleware turns this into a 401 with errorCode UNAUTHORIZED
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => _controller.ChangePassword(new ChangePasswordRequest("Old", "New"), CancellationToken.None));
+        ex.ErrorCode.Should().Be(ErrorCodes.Unauthorized);
+    }
 
-        var unauthResult = response as UnauthorizedObjectResult;
-        unauthResult.Should().NotBeNull();
-        unauthResult!.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+    [Fact]
+    public async Task GetStaffUsers_WhenCalled_ShouldReturn200Ok()
+    {
+        var staffList = new List<StaffUserResult>
+        {
+            new(Guid.NewGuid(), "staff1@gmail.com", "Staff One", "0901234567", null, true, "Staff", DateTime.UtcNow, null)
+        };
+        var pagedResult = new PagedStaffResultDto(staffList, 1, 6, 1, 1);
+
+        _senderMock.Setup(s => s.Send(It.IsAny<GetStaffUsersQuery>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(pagedResult);
+
+        var response = await _controller.GetStaffUsers(cancellationToken: CancellationToken.None);
+
+        var okResult = response as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+    }
+
+    [Fact]
+    public async Task UpdateStaffProfile_AsManager_ShouldSendRequiredRoleStaffAndReturn200Ok()
+    {
+        var staffId = Guid.NewGuid();
+        var managerClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, _userId.ToString()),
+            new Claim(ClaimTypes.Role, "Manager")
+        }, "mock_auth"));
+        _controller.ControllerContext.HttpContext.User = managerClaims;
+
+        var request = new UpdateStaffProfileRequest("Staff Updated", "0911222333", "newstaff@gmail.com");
+        var profileResult = new UserProfileResult(staffId, "newstaff@gmail.com", "Staff Updated", "0911222333", "Staff", null);
+
+        _senderMock.Setup(s => s.Send(It.Is<UpdateProfileCommand>(c => c.UserId == staffId && c.RequiredRole == "Staff" && c.Email == "newstaff@gmail.com" && c.ActingManagerUserId == _userId), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(profileResult);
+
+        var response = await _controller.UpdateStaffProfile(staffId, request, CancellationToken.None);
+
+        var okResult = response as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+    }
+
+    [Fact]
+    public async Task UpdateStaffProfile_AsAdmin_ShouldStillRequireStaffRoleWithoutLotScope()
+    {
+        var staffId = Guid.NewGuid();
+        var adminClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, _userId.ToString()),
+            new Claim(ClaimTypes.Role, "Admin")
+        }, "mock_auth"));
+        _controller.ControllerContext.HttpContext.User = adminClaims;
+
+        var request = new UpdateStaffProfileRequest("Admin Target", "0911222333", null);
+        var profileResult = new UserProfileResult(staffId, "admintarget@gmail.com", "Admin Target", "0911222333", "Manager", null);
+
+        _senderMock.Setup(s => s.Send(It.Is<UpdateProfileCommand>(c => c.UserId == staffId && c.RequiredRole == "Staff" && c.ActingManagerUserId == null), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(profileResult);
+
+        var response = await _controller.UpdateStaffProfile(staffId, request, CancellationToken.None);
+
+        var okResult = response as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
     }
 }

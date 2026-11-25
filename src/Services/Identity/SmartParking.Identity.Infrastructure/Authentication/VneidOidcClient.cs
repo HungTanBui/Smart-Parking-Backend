@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 
 namespace SmartParking.Identity.Infrastructure.Authentication;
@@ -45,7 +46,7 @@ public class VneidOidcClient : IVneidClient
         if (!_settings.IsEnabled)
         {
             _logger.LogWarning("VNeID login requested but VneidSettings is not configured.");
-            throw new InvalidOperationException(AuthMessages.VneidLoginNotConfigured);
+            throw new ServiceUnavailableException(ErrorCodes.VneidNotConfigured, AuthMessages.VneidLoginNotConfigured);
         }
 
         IDictionary<string, object> claims;
@@ -57,21 +58,21 @@ public class VneidOidcClient : IVneidClient
                                        or ArgumentException or SecurityTokenException)
         {
             _logger.LogInformation("Rejected VNeID login: {Reason}", ex.Message);
-            throw new InvalidOperationException(AuthMessages.VneidTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.VneidTokenInvalid, AuthMessages.VneidTokenInvalid);
         }
 
         // nonce ties the ID token to the browser session that started the login (replay protection)
         if (Claim(claims, "nonce") != nonce)
         {
             _logger.LogInformation("Rejected VNeID ID token: nonce mismatch.");
-            throw new InvalidOperationException(AuthMessages.VneidTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.VneidTokenInvalid, AuthMessages.VneidTokenInvalid);
         }
 
         var subject = Claim(claims, "sub");
         var name = Claim(claims, "name");
         if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(name))
         {
-            throw new InvalidOperationException(AuthMessages.VneidTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.VneidTokenInvalid, AuthMessages.VneidTokenInvalid);
         }
 
         return new VneidUserInfo(
@@ -79,7 +80,32 @@ public class VneidOidcClient : IVneidClient
             FullName: name,
             PhoneNumber: Claim(claims, "phone_number"),
             Email: Claim(claims, "email"),
-            Birthdate: Claim(claims, "birthdate"));
+            Birthdate: Claim(claims, "birthdate"),
+            Vehicles: Vehicles(claims));
+    }
+
+    /// <summary>
+    /// Reads the optional "vehicles" JSON array claim.
+    /// </summary>
+    /// <param name="claims">Claims of the ID token.</param>
+    /// <returns>The vehicles, or an empty list when the claim is missing or malformed.</returns>
+    private IReadOnlyList<VneidVehicle> Vehicles(IDictionary<string, object> claims)
+    {
+        if (!claims.TryGetValue("vehicles", out var value) || value == null) return [];
+        try
+        {
+            // The token library hands back an array claim as a list, but a one-item array as the item itself
+            var json = JsonSerializer.SerializeToElement(value);
+            return json.ValueKind == JsonValueKind.Object
+                ? [json.Deserialize<VneidVehicle>(JsonSerializerOptions.Web)!]
+                : json.Deserialize<List<VneidVehicle>>(JsonSerializerOptions.Web) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            // Vehicles are optional extras: a bad claim must not block the login
+            _logger.LogInformation("Ignored malformed VNeID vehicles claim: {Reason}", ex.Message);
+            return [];
+        }
     }
 
     /// <summary>

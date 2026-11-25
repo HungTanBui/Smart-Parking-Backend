@@ -3,7 +3,6 @@ using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
 using SmartParking.Identity.Domain.Interfaces;
 using SmartParking.Identity.Domain.Models;
-using SmartParking.Identity.Persistence;
 
 namespace SmartParking.Identity.Persistence.Repositories;
 
@@ -133,7 +132,7 @@ public class UserRepository : IUserRepository
         var totalCount = await query.CountAsync(cancellationToken);
 
         var safePage = page < 1 ? 1 : page;
-        var safePageSize = pageSize < 1 ? 7 : pageSize;
+        var safePageSize = Math.Clamp(pageSize < 1 ? 7 : pageSize, 1, 50);
 
         var items = await query
             .OrderByDescending(u => u.CreatedAt)
@@ -176,6 +175,13 @@ public class UserRepository : IUserRepository
     {
         var normalizedEmail = email.Trim().ToLowerInvariant();
         return await _context.Users.AnyAsync(u => u.Email == normalizedEmail, cancellationToken);
+    }
+
+    public async Task<int> DeleteUnverifiedExpiredUsersAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default)
+    {
+        return await _context.Users
+            .Where(u => !u.IsEmailVerified && u.VneidSubject == null && u.CreatedAt < cutoffUtc)
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)

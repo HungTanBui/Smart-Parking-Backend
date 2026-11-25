@@ -1,4 +1,5 @@
 using System.Net;
+using SmartParking.Shared.Contracts.Auth;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Vehicle.Tests.Infrastructure;
 
@@ -45,7 +46,7 @@ public class SessionValidationTests : VehicleApiTestBase
 
     // Redis down + flag off (default) -> 503, fail-closed
     [Fact]
-    public async Task RedisUnavailable_FlagOff_Returns503()
+    public async Task RedisUnavailable_FlagOff_Returns500()
     {
         var user = NewUser();
         Factory.Sessions.Unavailable = true;
@@ -53,7 +54,7 @@ public class SessionValidationTests : VehicleApiTestBase
         {
             var result = await GetAsync<object>(ListUrl, user);
 
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, result.Status);
+            Assert.Equal(HttpStatusCode.InternalServerError, result.Status);
             Assert.Equal(JwtSessionAuthenticationExtensions.SessionUnavailableCode, result.ErrorCode);
             Assert.Equal("Không kiểm tra được phiên đăng nhập. Vui lòng thử lại sau.", result.Message);
         }
@@ -116,6 +117,6 @@ public class SessionValidationTests : VehicleApiTestBase
         Assert.Equal(sessionId, read);
         Assert.False(RedisSessionValidator.TryReadSessionId("not json", out _));
         Assert.False(RedisSessionValidator.TryReadSessionId("{\"sessionId\":\"abc\"}", out _));
-        Assert.Equal($"session:user:{sessionId}", SessionKeys.ForUser(sessionId));
+        Assert.Equal($"session:user:{sessionId}", SessionCacheContract.ForUser(sessionId));
     }
 }

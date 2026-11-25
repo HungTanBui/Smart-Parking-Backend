@@ -1,12 +1,9 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
 using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.API.DTOs;
-using SmartParking.Parking.API.Hubs;
-using SmartParking.Parking.API.Models;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Models;
 using SmartParking.Parking.Application.DTOs;
@@ -34,6 +31,9 @@ public class ManagerParkingLotsController : ApiControllerBase
     {
     }
 
+    // The caller is the manager: their own id adds nothing (the admin lot list keeps it for assigning managers)
+    private static ParkingLotDto WithoutManager(ParkingLotDto lot) => lot with { ManagerId = null };
+
     /// <summary>Bãi của tôi (kể cả bãi Admin đã ngừng hoạt động).</summary>
     [HttpGet]
     [ProducesResponseType(typeof(ApiResponse<PagedResult<ParkingLotDto>>), StatusCodes.Status200OK)]
@@ -47,7 +47,7 @@ public class ManagerParkingLotsController : ApiControllerBase
         var result = await Sender.Send(
             new GetParkingLotsQuery(search, status, IncludeInactive: true, page, pageSize, CallerIsAdmin: true, ManagerId: GetUserId()),
             cancellationToken);
-        return Ok(ApiResponse<PagedResult<ParkingLotDto>>.Ok(result));
+        return Ok(ApiResponse<PagedResult<ParkingLotDto>>.Ok(result with { Items = result.Items.Select(WithoutManager).ToList() }));
     }
 
     /// <summary>Chi tiết bãi của tôi + thống kê chỗ.</summary>
@@ -57,7 +57,7 @@ public class ManagerParkingLotsController : ApiControllerBase
     public async Task<IActionResult> GetMyLot(Guid lotId, CancellationToken cancellationToken)
     {
         var result = await Sender.Send(new GetParkingLotByIdQuery(lotId, CallerIsAdmin: true), cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result)));
     }
 
     /// <summary>Sửa thông tin bãi (gửi đủ trường). Mã bãi không đổi được.</summary>
@@ -86,7 +86,7 @@ public class ManagerParkingLotsController : ApiControllerBase
             request.SupportedVehicleTypes);
 
         var result = await Sender.Send(command, cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Updated));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result), ParkingLotMessages.Updated));
     }
 
     /// <summary>Đổi trạng thái Open / Closed / Maintenance, kèm lý do tùy chọn.</summary>
@@ -97,7 +97,7 @@ public class ManagerParkingLotsController : ApiControllerBase
         var result = await Sender.Send(
             new ChangeParkingLotStatusCommand(lotId, GetUserId(), request.Status, request.Reason),
             cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.StatusChanged));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result), ParkingLotMessages.StatusChanged));
     }
 
     /// <summary>
@@ -131,7 +131,7 @@ public class ManagerParkingLotsController : ApiControllerBase
     /// </summary>
     [HttpGet("~/api/v1/manager/staff/available")]
     [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<AvailableStaffDto>>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> GetAvailableStaff(CancellationToken cancellationToken)
     {
         var result = await Sender.Send(new GetAvailableStaffQuery(), cancellationToken);
@@ -145,19 +145,16 @@ public class ManagerParkingLotsController : ApiControllerBase
     [HttpPost("{lotId:guid}/staff")]
     [ProducesResponseType(typeof(ApiResponse<LotStaffMemberDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> AssignStaff(
         Guid lotId,
         [FromBody] AssignLotStaffRequest request,
-        [FromServices] IHubContext<ParkingHub, IParkingHubClient> hub,
         CancellationToken cancellationToken)
     {
         var result = await Sender.Send(
             new AssignLotStaffCommand(lotId, request.StaffUserId, request.Note, GetUserId()), cancellationToken);
 
-        await NotifyStaffAsync(hub, result.Member.StaffUserId, result.LotId, result.LotName, result.LotCode, result.Member.Note);
         return StatusCode(StatusCodes.Status201Created, ApiResponse<LotStaffMemberDto>.Ok(result.Member, ManagerStaffMessages.Assigned));
     }
 
@@ -182,26 +179,9 @@ public class ManagerParkingLotsController : ApiControllerBase
     public async Task<IActionResult> UnassignStaff(
         Guid lotId,
         Guid staffUserId,
-        [FromServices] IHubContext<ParkingHub, IParkingHubClient> hub,
         CancellationToken cancellationToken)
     {
         await Sender.Send(new UnassignLotStaffCommand(lotId, staffUserId), cancellationToken);
-
-        // An empty lot id tells the staff app it has no lot any more (same convention as the admin revoke)
-        await NotifyStaffAsync(hub, staffUserId, Guid.Empty, string.Empty, string.Empty, null);
         return NoContent();
     }
-
-    // Only the staff member's own group is told, unlike the admin endpoints that broadcast to every client.
-    // The hub comes per action ([FromServices]) so the constructor stays the one the other actions need.
-    private static Task NotifyStaffAsync(IHubContext<ParkingHub, IParkingHubClient> hub, Guid staffUserId, Guid lotId, string lotName, string lotCode, string? note) =>
-        hub.Clients.Group($"staff_{staffUserId}").StaffAssignmentChanged(new StaffAssignmentNotificationDto
-        {
-            StaffUserId = staffUserId,
-            ParkingLotId = lotId,
-            LotName = lotName,
-            LotCode = lotCode,
-            Note = note,
-            EffectiveTime = DateTimeOffset.UtcNow
-        });
 }

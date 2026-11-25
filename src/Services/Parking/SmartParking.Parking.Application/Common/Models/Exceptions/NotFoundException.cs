@@ -1,11 +1,12 @@
+using SmartParking.Shared.Contracts.Errors;
+
 namespace SmartParking.Parking.Application.Common.Models.Exceptions
 {
-    /// <summary>
-    /// Not Found Exception following Project.CleanArchitecture template.
-    /// </summary>
-    public class NotFoundException(string? errorCode, string? errorField, string? errorMessage) : Exception(errorMessage)
+    /// <summary>The requested resource does not exist (HTTP 404, errorCode NOT_FOUND unless a specific code is given).</summary>
+    public class NotFoundException(string? errorCode, string? errorField, string? errorMessage) : Exception(errorMessage), IAppError
     {
-        public string? ErrorCode { get; set; } = errorCode;
+        public ErrorKind Kind => ErrorKind.NotFound;
+        public string ErrorCode { get; set; } = errorCode ?? CommonErrorCodes.NotFound;
         public string? ErrorField { get; set; } = errorField;
         public string? ErrorMessage { get; set; } = errorMessage;
     }

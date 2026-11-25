@@ -48,19 +48,22 @@ public class ChangeFloorStatusHandler : IRequestHandler<ChangeFloorStatusCommand
     private readonly IParkingZoneRepository _zones;
     private readonly IParkingSlotRepository _slots;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? _notifier;
 
     public ChangeFloorStatusHandler(
         IParkingLotRepository lots,
         IParkingFloorRepository floors,
         IParkingZoneRepository zones,
         IParkingSlotRepository slots,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? notifier = null)
     {
         _lots = lots;
         _floors = floors;
         _zones = zones;
         _slots = slots;
         _unitOfWork = unitOfWork;
+        _notifier = notifier;
     }
 
     public async Task<FloorStatusChangeResult> Handle(ChangeFloorStatusCommand request, CancellationToken cancellationToken)
@@ -89,9 +92,17 @@ public class ChangeFloorStatusHandler : IRequestHandler<ChangeFloorStatusCommand
             .Select(s => ParkingSlotDto.From(s) with { Status = ParkingSlot.EffectiveStatus(s.Status, newStatus) })
             .ToList();
 
+        var isUnderMaintenance = newStatus == FloorStatus.Maintenance;
+        if (_notifier != null)
+        {
+            var available = isUnderMaintenance ? 0 : changedSlots.Count;
+            await _notifier.NotifyFloorStatusChangedAsync(floor.Id, changedSlots, available, slots.Count, cancellationToken);
+            await _notifier.NotifyDashboardUpdatedAsync(floor.ParkingLotId, "floor", cancellationToken);
+        }
+
         return new FloorStatusChangeResult(
             FloorDto.From(floor, zones.Count, slots.Count),
-            IsUnderMaintenance: newStatus == FloorStatus.Maintenance,
+            IsUnderMaintenance: isUnderMaintenance,
             OccupiedCount: slots.Count(s => s.Status == SlotStatus.Occupied),
             ReservedCount: slots.Count(s => s.Status == SlotStatus.Reserved),
             ChangedSlots: changedSlots);

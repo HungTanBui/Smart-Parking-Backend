@@ -1,12 +1,14 @@
 using FluentAssertions;
 using Grpc.Core;
+using MediatR;
 using Moq;
 using SmartParking.Session.API.Grpc;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByUser;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionForGrpc;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
-using SmartParking.Shared.Grpc.Booking;
-using Xunit;
+using SmartParking.Shared.Grpc.Session;
 
 namespace SmartParking.Session.Tests.API;
 
@@ -16,6 +18,7 @@ namespace SmartParking.Session.Tests.API;
 public class SessionGrpcServiceTests
 {
     private readonly Mock<IParkingSessionRepository> _sessionRepositoryMock = new();
+    private readonly Mock<ISender> _senderMock = new();
     private readonly SessionGrpcService _service;
 
     /// <summary>
@@ -23,7 +26,21 @@ public class SessionGrpcServiceTests
     /// </summary>
     public SessionGrpcServiceTests()
     {
-        _service = new SessionGrpcService(_sessionRepositoryMock.Object);
+        var getSessionHandler = new GetSessionForGrpcHandler(_sessionRepositoryMock.Object);
+        var getActiveByUserHandler = new GetActiveSessionByUserHandler(_sessionRepositoryMock.Object);
+        var getLotSessionsHandler = new GetLotSessionIdsForGrpcHandler(_sessionRepositoryMock.Object);
+
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetSessionForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetSessionForGrpcQuery q, CancellationToken ct) => getSessionHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetActiveSessionByUserQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetActiveSessionByUserQuery q, CancellationToken ct) => getActiveByUserHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetLotSessionIdsForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetLotSessionIdsForGrpcQuery q, CancellationToken ct) => getLotSessionsHandler.Handle(q, ct));
+
+        _service = new SessionGrpcService(_senderMock.Object);
     }
 
     /// <summary>
@@ -46,10 +63,10 @@ public class SessionGrpcServiceTests
     }
 
     /// <summary>
-    /// Tests that GetBookingById maps session details to proto response when found.
+    /// Tests that GetSessionById maps session details to proto response when found.
     /// </summary>
     [Fact]
-    public async Task GetBookingById_WhenSessionExists_ReturnsMappedProto()
+    public async Task GetSessionById_WhenSessionExists_ReturnsMappedProto()
     {
         // Arrange
         var session = CreateTestSession();
@@ -57,39 +74,39 @@ public class SessionGrpcServiceTests
             .Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(session);
 
-        var request = new GetBookingByIdRequest { BookingId = session.Id.ToString() };
+        var request = new GetSessionByIdRequest { SessionId = session.Id.ToString() };
         var context = new TestServerCallContext();
 
         // Act
-        var response = await _service.GetBookingById(request, context);
+        var response = await _service.GetSessionById(request, context);
 
         // Assert
         response.Should().NotBeNull();
-        response.BookingId.Should().Be(session.Id.ToString());
+        response.SessionId.Should().Be(session.Id.ToString());
         response.SlotId.Should().Be("G-A01");
         response.VehicleId.Should().Be("51K-882.99");
     }
 
     /// <summary>
-    /// Tests that GetBookingById throws RpcException with InvalidArgument for invalid Guid.
+    /// Tests that GetSessionById throws RpcException with InvalidArgument for invalid Guid.
     /// </summary>
     [Fact]
-    public async Task GetBookingById_InvalidGuid_ThrowsRpcException()
+    public async Task GetSessionById_InvalidGuid_ThrowsRpcException()
     {
         // Arrange
-        var request = new GetBookingByIdRequest { BookingId = "not-a-guid" };
+        var request = new GetSessionByIdRequest { SessionId = "not-a-guid" };
         var context = new TestServerCallContext();
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetBookingById(request, context));
+        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetSessionById(request, context));
         ex.StatusCode.Should().Be(StatusCode.InvalidArgument);
     }
 
     /// <summary>
-    /// Tests that GetBookingById throws RpcException with NotFound when session does not exist.
+    /// Tests that GetSessionById throws RpcException with NotFound when session does not exist.
     /// </summary>
     [Fact]
-    public async Task GetBookingById_SessionNotFound_ThrowsRpcException()
+    public async Task GetSessionById_SessionNotFound_ThrowsRpcException()
     {
         // Arrange
         var sessionId = Guid.NewGuid();
@@ -97,19 +114,19 @@ public class SessionGrpcServiceTests
             .Setup(r => r.GetByIdAsync(sessionId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((ParkingSession?)null);
 
-        var request = new GetBookingByIdRequest { BookingId = sessionId.ToString() };
+        var request = new GetSessionByIdRequest { SessionId = sessionId.ToString() };
         var context = new TestServerCallContext();
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetBookingById(request, context));
+        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetSessionById(request, context));
         ex.StatusCode.Should().Be(StatusCode.NotFound);
     }
 
     /// <summary>
-    /// Tests that GetActiveBookingByUser returns active session for user.
+    /// Tests that GetActiveSessionByUser returns active session for user.
     /// </summary>
     [Fact]
-    public async Task GetActiveBookingByUser_WithActiveSession_ReturnsActiveSession()
+    public async Task GetActiveSessionByUser_WithActiveSession_ReturnsActiveSession()
     {
         // Arrange
         var userId = Guid.NewGuid();
@@ -119,37 +136,37 @@ public class SessionGrpcServiceTests
             .Setup(r => r.GetByOwnerUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ParkingSession> { session });
 
-        var request = new GetActiveBookingByUserRequest { UserId = userId.ToString() };
+        var request = new GetActiveSessionByUserRequest { UserId = userId.ToString() };
         var context = new TestServerCallContext();
 
         // Act
-        var response = await _service.GetActiveBookingByUser(request, context);
+        var response = await _service.GetActiveSessionByUser(request, context);
 
         // Assert
         response.Should().NotBeNull();
-        response.BookingId.Should().Be(session.Id.ToString());
+        response.SessionId.Should().Be(session.Id.ToString());
     }
 
     /// <summary>
-    /// Tests that GetActiveBookingByUser throws InvalidArgument for non-Guid user ID.
+    /// Tests that GetActiveSessionByUser throws InvalidArgument for non-Guid user ID.
     /// </summary>
     [Fact]
-    public async Task GetActiveBookingByUser_InvalidUserId_ThrowsRpcException()
+    public async Task GetActiveSessionByUser_InvalidUserId_ThrowsRpcException()
     {
         // Arrange
-        var request = new GetActiveBookingByUserRequest { UserId = "invalid-user" };
+        var request = new GetActiveSessionByUserRequest { UserId = "invalid-user" };
         var context = new TestServerCallContext();
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetActiveBookingByUser(request, context));
+        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetActiveSessionByUser(request, context));
         ex.StatusCode.Should().Be(StatusCode.InvalidArgument);
     }
 
     /// <summary>
-    /// Tests that GetActiveBookingByUser throws NotFound when user has no parking sessions.
+    /// Tests that GetActiveSessionByUser throws NotFound when user has no parking sessions.
     /// </summary>
     [Fact]
-    public async Task GetActiveBookingByUser_NoSessions_ThrowsRpcException()
+    public async Task GetActiveSessionByUser_NoSessions_ThrowsRpcException()
     {
         // Arrange
         var userId = Guid.NewGuid();
@@ -157,12 +174,49 @@ public class SessionGrpcServiceTests
             .Setup(r => r.GetByOwnerUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ParkingSession>());
 
-        var request = new GetActiveBookingByUserRequest { UserId = userId.ToString() };
+        var request = new GetActiveSessionByUserRequest { UserId = userId.ToString() };
         var context = new TestServerCallContext();
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetActiveBookingByUser(request, context));
+        var ex = await Assert.ThrowsAsync<RpcException>(() => _service.GetActiveSessionByUser(request, context));
         ex.StatusCode.Should().Be(StatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// Tests that GetLotSessionIds returns session IDs and enriched vehicle/entry metadata belonging to the requested parking lot.
+    /// </summary>
+    [Fact]
+    public async Task GetLotSessionIds_WhenValidLotId_ReturnsSessionIdsAndMetadata()
+    {
+        var lotId = Guid.NewGuid();
+        var s1 = Guid.NewGuid();
+        var s2 = Guid.NewGuid();
+        _sessionRepositoryMock
+            .Setup(r => r.GetSessionReferenceMetadataByLotAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new LotSessionReferenceMetadata(s1, "51A-111.22", "Car", "ev", EntryAutoAccepted: true, HasReservation: false),
+                new LotSessionReferenceMetadata(s2, "51G-333.44", "Car", "gas/oil", EntryAutoAccepted: false, HasReservation: true),
+            ]);
+
+        var response = await _service.GetLotSessionIds(
+            new GetLotSessionIdsRequest { ParkingLotId = lotId.ToString() },
+            new TestServerCallContext());
+
+        response.SessionIds.Should().BeEquivalentTo([s1.ToString(), s2.ToString()]);
+        response.Items.Should().HaveCount(2);
+        response.Items.Should().Contain(i =>
+            i.SessionId == s1.ToString()
+            && i.LicensePlate == "51A-111.22"
+            && i.VehicleType == "Car"
+            && i.BodyType == "ev"
+            && i.EntryAutoAccepted
+            && !i.HasReservation);
+        response.Items.Should().Contain(i =>
+            i.SessionId == s2.ToString()
+            && i.LicensePlate == "51G-333.44"
+            && i.BodyType == "gas/oil"
+            && !i.EntryAutoAccepted
+            && i.HasReservation);
     }
 }
 

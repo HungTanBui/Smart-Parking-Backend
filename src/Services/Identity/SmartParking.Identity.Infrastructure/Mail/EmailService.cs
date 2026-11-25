@@ -1,9 +1,11 @@
+using System.Net;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
 using MimeKit.Utils;
+using SmartParking.Identity.Application.Common.Helpers;
 using SmartParking.Identity.Application.Interfaces.Mail;
 
 namespace SmartParking.Identity.Infrastructure.Mail;
@@ -13,6 +15,11 @@ public class EmailService : IEmailService
     private readonly MailSettings _mailSettings;
     private readonly ILogger<EmailService> _logger;
 
+    /// <summary>
+    /// Creates the SMTP email sender.
+    /// </summary>
+    /// <param name="mailSettings">SMTP settings.</param>
+    /// <param name="logger">Logger.</param>
     public EmailService(IOptions<MailSettings> mailSettings, ILogger<EmailService> logger)
     {
         _mailSettings = mailSettings.Value;
@@ -25,7 +32,7 @@ public class EmailService : IEmailService
         var textBody = BuildVerificationPlainTextBody(fullName, verificationCode);
         var htmlBody = BuildVerificationHtmlBody(fullName, verificationCode);
 
-        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Verification", verificationCode, cancellationToken);
+        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Verification", cancellationToken);
     }
 
     public async Task SendPasswordResetEmailAsync(string toEmail, string fullName, string resetCode, CancellationToken cancellationToken = default)
@@ -34,9 +41,19 @@ public class EmailService : IEmailService
         var textBody = BuildPasswordResetPlainTextBody(fullName, resetCode);
         var htmlBody = BuildPasswordResetHtmlBody(fullName, resetCode);
 
-        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Password Reset", resetCode, cancellationToken);
+        await SendEmailCoreAsync(toEmail, fullName, subject, textBody, htmlBody, "Password Reset", cancellationToken);
     }
 
+    /// <summary>
+    /// Sends one transactional email over SMTP; failures are logged and swallowed.
+    /// </summary>
+    /// <param name="toEmail">Recipient address.</param>
+    /// <param name="fullName">Recipient display name.</param>
+    /// <param name="subject">Mail subject.</param>
+    /// <param name="textBody">Plain-text body.</param>
+    /// <param name="htmlBody">HTML body.</param>
+    /// <param name="actionName">Action label used in logs.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     private async Task SendEmailCoreAsync(
         string toEmail,
         string fullName,
@@ -44,9 +61,11 @@ public class EmailService : IEmailService
         string textBody,
         string htmlBody,
         string actionName,
-        string code,
         CancellationToken cancellationToken)
     {
+        // Never log the OTP (a live code in a log is as good as the code) nor the full address; devs read codes from Redis.
+        var maskedEmail = EmailMasker.Mask(toEmail);
+
         // 1. Check if developer has not yet configured actual Gmail credentials in appsettings.json
         if (IsPlaceholderCredentials(_mailSettings.SenderEmail, _mailSettings.Password))
         {
@@ -55,10 +74,10 @@ public class EmailService : IEmailService
                 "[SMTP NOTICE - DEV MODE] Email credentials in appsettings.json are still placeholders!\n" +
                 "  SenderEmail: {Sender}\n" +
                 "  Action: {Action}\n" +
-                "  Target: {Email} ({FullName})\n" +
-                "  >>> {ActionName} OTP CODE IS: [{Code}] <<<\n" +
+                "  Target: {Email}\n" +
+                "  OTP is not logged; read it from Redis key email_verification:<email>.\n" +
                 "========================================================================================",
-                _mailSettings.SenderEmail, actionName, toEmail, fullName, actionName, code);
+                EmailMasker.Mask(_mailSettings.SenderEmail), actionName, maskedEmail);
             return;
         }
 
@@ -98,35 +117,34 @@ public class EmailService : IEmailService
 
             using var smtp = new SmtpClient();
             smtp.Timeout = 15000;
-            smtp.CheckCertificateRevocation = false;
+            smtp.ConfigureTls();
 
             var socketOptions = _mailSettings.Port == 465
                 ? SecureSocketOptions.SslOnConnect
                 : SecureSocketOptions.StartTls;
 
-            await smtp.ConnectAsync(_mailSettings.SmtpServer, _mailSettings.Port, socketOptions, cancellationToken);
+            await smtp.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, socketOptions, cancellationToken);
             var cleanEmail = _mailSettings.SenderEmail?.Trim() ?? string.Empty;
             var cleanPassword = _mailSettings.Password?.Replace(" ", "").Trim() ?? string.Empty;
             await smtp.AuthenticateAsync(cleanEmail, cleanPassword, cancellationToken);
             await smtp.SendAsync(message, cancellationToken);
             await smtp.DisconnectAsync(true, cancellationToken);
 
-            _logger.LogInformation("{Action} email successfully sent to {Email}. Code: {Code}", actionName, toEmail, code);
+            _logger.LogInformation("{Action} email successfully sent to {Email}.", actionName, maskedEmail);
         }
         catch (AuthenticationException authEx)
         {
             _logger.LogError(
                 authEx,
-                "[GMAIL SMTP AUTHENTICATION FAILED] Could not log in with {SenderEmail}. Reason: {Msg}.\n" +
-                "DEV FALLBACK OTP for {Email}: [{Code}]",
-                _mailSettings.SenderEmail, authEx.Message, toEmail, code);
+                "[GMAIL SMTP AUTHENTICATION FAILED] Could not log in with {SenderEmail}. Reason: {Msg}. Recipient: {Email}",
+                EmailMasker.Mask(_mailSettings.SenderEmail), authEx.Message, maskedEmail);
         }
         catch (Exception ex)
         {
             _logger.LogError(
                 ex,
-                "[SMTP SEND ERROR] Failed to send {Action} email to {Email}. Reason: {Msg}.\nDEV FALLBACK OTP: [{Code}]",
-                actionName, toEmail, ex.Message, code);
+                "[SMTP SEND ERROR] Failed to send {Action} email to {Email}. Reason: {Msg}.",
+                actionName, maskedEmail, ex.Message);
         }
     }
 
@@ -165,8 +183,16 @@ public class EmailService : IEmailService
         """;
     }
 
+    /// <summary>
+    /// Builds the HTML body of the verification mail.
+    /// </summary>
+    /// <param name="fullName">Recipient name (HTML-encoded here).</param>
+    /// <param name="code">The one-time code.</param>
+    /// <returns>The HTML body.</returns>
     private static string BuildVerificationHtmlBody(string fullName, string code)
     {
+        // The name is user-typed; encode it so it cannot inject markup into the mail.
+        fullName = WebUtility.HtmlEncode(fullName);
         return $$"""
         <!DOCTYPE html>
         <html lang="en">
@@ -269,8 +295,16 @@ public class EmailService : IEmailService
         """;
     }
 
+    /// <summary>
+    /// Builds the HTML body of the password reset mail.
+    /// </summary>
+    /// <param name="fullName">Recipient name (HTML-encoded here).</param>
+    /// <param name="code">The one-time code.</param>
+    /// <returns>The HTML body.</returns>
     private static string BuildPasswordResetHtmlBody(string fullName, string code)
     {
+        // The name is user-typed; encode it so it cannot inject markup into the mail.
+        fullName = WebUtility.HtmlEncode(fullName);
         return $$"""
         <!DOCTYPE html>
         <html lang="vi">

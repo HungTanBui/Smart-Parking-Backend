@@ -5,26 +5,151 @@ option csharp_namespace = "SmartParking.Shared.Grpc.Booking";
 package booking;
 
 service BookingGrpc {
-  rpc GetBookingById (GetBookingByIdRequest) returns (GetBookingByIdResponse);
-  rpc GetActiveBookingByUser (GetActiveBookingByUserRequest) returns (GetBookingByIdResponse);
+  rpc GetBookingById (GetBookingRequest) returns (GetBookingResponse);
+  rpc ConfirmBooking (ConfirmBookingRequest) returns (ConfirmBookingResponse);
+  rpc CheckActiveBookingForCheckIn (CheckActiveBookingRequest) returns (CheckActiveBookingResponse);
+  rpc HasActiveBookingByPlate (HasActiveBookingByPlateRequest) returns (HasActiveBookingByPlateResponse);
+  // Session calls this after the first check-out that used the prepayment, so the booking covers one stay only.
+  // A monthly pass still in force is left as it is: it covers every stay until it ends.
+  rpc CompleteReservation (CompleteReservationRequest) returns (CompleteReservationResponse);
+  // Why a plate has no booking to enter a lot with now (another lot, too early, ended, not paid), for the gate staff.
+  rpc ExplainNoBookingForEntry (CheckActiveBookingRequest) returns (ExplainNoBookingResponse);
+  // Active and upcoming bookings tied to slots in a parking lot for live dashboard status reconciliation.
+  rpc GetLotLiveSlotBookings (GetLotLiveSlotBookingsRequest) returns (GetLotLiveSlotBookingsResponse);
+  // All booking, subscription, and subscription-order IDs belonging to a parking lot for revenue attribution.
+  rpc GetLotOrderReferences (GetLotOrderReferencesRequest) returns (GetLotOrderReferencesResponse);
 }
 
-message GetBookingByIdRequest {
-  string booking_id = 1;
+message HasActiveBookingByPlateRequest {
+  string plate_number = 1;
 }
 
-message GetActiveBookingByUserRequest {
-  string user_id = 1;
+message HasActiveBookingByPlateResponse {
+  bool has_active_booking = 1;
 }
 
-message GetBookingByIdResponse {
-  string booking_id = 1;
-  string user_id = 2;
-  string parking_lot_id = 3;
-  string slot_id = 4;
-  string vehicle_id = 5;
-  string status = 6;
-  string check_in_time = 7;
-  string check_out_time = 8;
-  double fee = 9;
+message GetBookingRequest {
+  string reservation_id = 1;
+}
+
+message GetBookingResponse {
+  bool exists = 1;
+  string reservation_id = 2;
+  string reservation_code = 3;
+  string user_id = 4;
+  string parking_lot_id = 5;
+  string slot_id = 6;
+  string slot_code = 7;
+  string plate_number = 8;
+  string status = 9;
+  int64 total_amount = 10;
+  bool is_hold_expired = 11;
+  string hold_expires_at = 12;
+  string start_time = 13;
+  string end_time = 14;
+  // Payment refunds deposits paid before cancelled_at by this percent, later ones in full.
+  string cancelled_at = 15;
+  int32 cancellation_refund_percent = 16;
+  bool has_cancellation_refund_percent = 17;
+  // "Reservation" or "SubscriptionOrder".
+  string order_kind = 18;
+  string confirmed_payment_transaction_id = 19;
+  string booking_type = 20;
+}
+
+message ConfirmBookingRequest {
+  string reservation_id = 1;
+  string payment_transaction_id = 2;
+  // Booking checks the paid amount and type itself instead of trusting the caller.
+  int64 amount = 3;
+  string payment_type = 4;
+}
+
+message CompleteReservationRequest {
+  string reservation_id = 1;
+  string session_id = 2;
+}
+
+message CompleteReservationResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message ConfirmBookingResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message CheckActiveBookingRequest {
+  string plate_number = 1;
+  string parking_lot_id = 2;
+  // Optional ISO-8601 UTC time to match against (e.g. the session's entry time); empty means now.
+  string at_utc = 3;
+  // Optional ISO-8601 UTC end of a stay; when set and no booking is open at at_utc, a confirmed booking whose window overlaps [at_utc, until_utc] matches.
+  string until_utc = 4;
+}
+
+message CheckActiveBookingResponse {
+  bool has_active_booking = 1;
+  string reservation_id = 2;
+  string slot_id = 3;
+  string slot_code = 4;
+  string user_id = 5;
+  string start_time = 6;
+  string end_time = 7;
+  // Amount the customer prepaid in full when the booking was confirmed (VND).
+  int64 total_amount = 8;
+  string reservation_code = 9;
+  // "Hourly" or "Monthly" (a monthly pass covers every stay until end_time).
+  string booking_type = 10;
+  // True when the booking was priced with time-segmented peak pricing (its total already includes the peak
+  // surcharge of the booked time). False (also when an older Booking omits it) = booked before that rule: Session
+  // bills the stay with the old whole-stay rule.
+  bool segmented_pricing = 11;
+}
+
+message ExplainNoBookingResponse {
+  // OTHER_LOT, TOO_EARLY, ENDED, NOT_PAID, or empty when the plate has no booking near now.
+  string reason = 1;
+  // Vietnamese sentence for the gate staff; empty with the reason.
+  string message = 2;
+  string reservation_id = 3;
+  string reservation_code = 4;
+  string slot_id = 5;
+  string slot_code = 6;
+  string booking_type = 7;
+  string start_time = 8;
+}
+
+message GetLotLiveSlotBookingsRequest {
+  string parking_lot_id = 1;
+  string as_of_utc = 2;
+}
+
+message GetLotLiveSlotBookingsResponse {
+  repeated LiveSlotBookingItem bookings = 1;
+}
+
+message LiveSlotBookingItem {
+  string slot_id = 1;
+  string status = 2;
+  string start_time_utc = 3;
+  string end_time_utc = 4;
+  string hold_expires_at_utc = 5;
+}
+
+message GetLotOrderReferencesRequest {
+  string parking_lot_id = 1;
+}
+
+message GetLotOrderReferencesResponse {
+  repeated string reference_ids = 1;
+  repeated LotOrderReferenceDetail items = 2;
+}
+
+message LotOrderReferenceDetail {
+  string reference_id = 1;
+  string plate_number = 2;
+  string vehicle_type = 3;
+  string transaction_type = 4;
 }

@@ -2,8 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Identity.Domain.Entities;
 using SmartParking.Identity.Domain.Interfaces;
 
-using SmartParking.Identity.Persistence;
-
 namespace SmartParking.Identity.Persistence.Repositories;
 
 public class RoleRepository : IRoleRepository

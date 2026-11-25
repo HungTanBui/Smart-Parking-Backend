@@ -69,6 +69,9 @@ public interface IParkingSlotRepository
     /// </summary>
     Task<IReadOnlyList<string>> GetCodesIncludingDeletedAsync(Guid lotId, string codePrefix, CancellationToken cancellationToken = default);
 
+    /// <summary>Ghi lại lịch sử thay đổi trạng thái của ô đỗ xe vào DbContext.</summary>
+    Task AddStatusHistoryAsync(SlotStatusHistory history, CancellationToken cancellationToken = default);
+
     /// <summary>Cập nhật thông tin thực thể ô đỗ xe vào DbContext.</summary>
     Task UpdateAsync(ParkingSlot slot, CancellationToken cancellationToken = default);
 
@@ -80,4 +83,74 @@ public interface IParkingSlotRepository
 
     /// <summary>Trả về danh sách ParkingLotId trong <paramref name="lotIds"/> có chứa ô sạc EV (SlotType.EV).</summary>
     Task<IReadOnlySet<Guid>> GetLotIdsWithEvSlotsAsync(IReadOnlyCollection<Guid> lotIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves active slots currently in <see cref="SlotStatus.Reserved"/> whose hold expiration
+    /// timestamp (<see cref="ParkingSlot.ReservedUntil"/>) has elapsed at or before <paramref name="nowUtc"/>.
+    /// Manual holds without an expiration timestamp are excluded.
+    /// </summary>
+    /// <param name="nowUtc">Reference UTC timestamp.</param>
+    /// <param name="limit">Maximum number of slots to fetch per batch.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Tracked expired reserved slots with floor and zone navigation properties loaded.</returns>
+    Task<IReadOnlyList<ParkingSlot>> GetExpiredReservedSlotsAsync(DateTime nowUtc, int limit = 100, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically acquires or extends a reservation hold in SQL when the slot is free, expired, already held by the
+    /// same reservation, or uniquely matched by legacy owner/plate metadata.
+    /// </summary>
+    /// <param name="slotId">Target slot identifier.</param>
+    /// <param name="reservationId">Owning reservation or subscription identifier.</param>
+    /// <param name="userId">Customer user identifier.</param>
+    /// <param name="plateNumber">Vehicle plate number to record on the slot hold.</param>
+    /// <param name="expectedLegacyPlate">Exact existing plate stored on a legacy hold without reservation ownership.</param>
+    /// <param name="reservedUntilUtc">Hold expiration timestamp in UTC.</param>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if SQL updated one row, <c>false</c> if refused by ownership/status guard, or <c>null</c> when unsupported by the backing store.</returns>
+    Task<bool?> TryAcquireOrExtendHoldSqlAsync(
+        Guid slotId,
+        Guid? reservationId,
+        Guid userId,
+        string? plateNumber,
+        string? expectedLegacyPlate,
+        DateTime reservedUntilUtc,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically releases a held slot in SQL only when still in <see cref="SlotStatus.Reserved"/> and owned by the caller reservation or legacy plate.
+    /// </summary>
+    /// <param name="slotId">Target slot identifier.</param>
+    /// <param name="reservationId">Reservation identifier requesting release, if known.</param>
+    /// <param name="expectedLegacyPlate">Exact existing plate required when releasing a legacy hold without reservation ID.</param>
+    /// <param name="targetStatus">Target status (e.g., Available or queued Safety Switch status).</param>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if SQL updated one row, <c>false</c> if refused, or <c>null</c> when unsupported by the backing store.</returns>
+    Task<bool?> TryReleaseHoldSqlAsync(
+        Guid slotId,
+        Guid? reservationId,
+        string? expectedLegacyPlate,
+        SlotStatus targetStatus,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically releases an expired hold in SQL only if its owner reservation and expiration timestamp have not been renewed concurrently.
+    /// </summary>
+    /// <param name="slotId">Target slot identifier.</param>
+    /// <param name="expectedReservationId">Expected reservation owner at scan time (may be null for legacy holds).</param>
+    /// <param name="expectedReservedUntilUtc">Expected hold expiration timestamp observed at scan time.</param>
+    /// <param name="nowUtc">Cutoff UTC timestamp.</param>
+    /// <param name="targetStatus">Target status (Available or queued Safety Switch status).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if SQL updated one row, <c>false</c> if modified concurrently, or <c>null</c> when unsupported by the backing store.</returns>
+    Task<bool?> TryReleaseExpiredHoldSqlAsync(
+        Guid slotId,
+        Guid? expectedReservationId,
+        DateTime expectedReservedUntilUtc,
+        DateTime nowUtc,
+        SlotStatus targetStatus,
+        CancellationToken cancellationToken = default);
 }

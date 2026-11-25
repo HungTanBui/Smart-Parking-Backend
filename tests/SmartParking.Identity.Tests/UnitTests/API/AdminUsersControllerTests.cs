@@ -1,12 +1,10 @@
-using System.IdentityModel.Tokens.Jwt;
+﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using FluentAssertions;
+using System.Text.Json;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Moq;
 using SmartParking.Identity.API.Controllers;
-using SmartParking.Identity.API.Models;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateUser;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.DeleteUser;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.ToggleUserStatus;
@@ -17,7 +15,6 @@ using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetPagedUser
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserById;
 using SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserStats;
 using SmartParking.Identity.Application.Features.Auth.Commands.Logout;
-using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
 
@@ -96,8 +93,8 @@ public class AdminUsersControllerTests
     public async Task GetManagers_ShouldReturnOkWithManagersList()
     {
         // Arrange
-        var managerDto = CreateManagedUserDto(Guid.NewGuid(), "manager@gmail.com", "manager");
-        var list = new List<ManagedUserDto> { managerDto };
+        var managerId = Guid.NewGuid().ToString();
+        var list = new List<ManagerOptionDto> { new(managerId, "manager@gmail.com", "Manager One", true) };
 
         _senderMock
             .Setup(s => s.Send(It.IsAny<GetManagersQuery>(), It.IsAny<CancellationToken>()))
@@ -109,8 +106,15 @@ public class AdminUsersControllerTests
         // Assert
         var okResult = Assert.IsType<OkObjectResult>(result);
         okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
-        var response = Assert.IsType<ApiResponse<IReadOnlyList<ManagedUserDto>>>(okResult.Value);
+        var response = Assert.IsType<ApiResponse<IReadOnlyList<ManagerOptionDto>>>(okResult.Value);
         response.Data!.Should().HaveCount(1);
+        var item = JsonDocument.Parse(JsonSerializer.Serialize(response, new JsonSerializerOptions(JsonSerializerDefaults.Web)))
+            .RootElement.GetProperty("data")[0];
+        item.TryGetProperty("role", out _).Should().BeFalse();
+        item.TryGetProperty("createdAt", out _).Should().BeFalse();
+        item.TryGetProperty("roleName", out _).Should().BeFalse();
+        item.GetProperty("userId").GetString().Should().Be(managerId);
+        item.GetProperty("isActive").GetBoolean().Should().BeTrue();
     }
 
     /// <summary>

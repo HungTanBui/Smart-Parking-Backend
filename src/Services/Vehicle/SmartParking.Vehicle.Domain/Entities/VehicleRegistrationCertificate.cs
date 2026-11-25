@@ -48,9 +48,4 @@ public class VehicleRegistrationCertificate
             UploadedAt = DateTime.UtcNow
         };
     }
-
-    public void LinkToVehicle(Guid vehicleId)
-    {
-        VehicleId = vehicleId;
-    }
 }

@@ -5,9 +5,11 @@ EXPOSE 8080
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-# Copy project file for caching restore layer
+# Copy project files for caching restore layer
 COPY ["Directory.Packages.props", "./"]
 COPY ["src/ApiGateway/SmartParking.ApiGateway/SmartParking.ApiGateway.csproj", "src/ApiGateway/SmartParking.ApiGateway/"]
+COPY ["src/Shared/SmartParking.Shared.Contracts/SmartParking.Shared.Contracts.csproj", "src/Shared/SmartParking.Shared.Contracts/"]
+COPY ["src/Shared/SmartParking.Shared.Infrastructure/SmartParking.Shared.Infrastructure.csproj", "src/Shared/SmartParking.Shared.Infrastructure/"]
 RUN dotnet restore "src/ApiGateway/SmartParking.ApiGateway/SmartParking.ApiGateway.csproj"
 
 # Copy source code and build

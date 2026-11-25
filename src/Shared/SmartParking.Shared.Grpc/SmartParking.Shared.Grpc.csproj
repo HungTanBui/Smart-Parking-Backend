@@ -21,8 +21,11 @@
     <Protobuf Include="Protos\identity.proto" GrpcServices="Both" />
     <Protobuf Include="Protos\parking_lot.proto" GrpcServices="Both" />
     <Protobuf Include="Protos\booking.proto" GrpcServices="Both" />
+    <Protobuf Include="Protos\session.proto" GrpcServices="Both" />
     <Protobuf Include="Protos\vehicle.proto" GrpcServices="Both" />
     <Protobuf Include="Protos\payment.proto" GrpcServices="Both" />
+    <Protobuf Include="Protos\notification.proto" GrpcServices="Both" />
+    <Protobuf Include="Protos\workforce.proto" GrpcServices="Both" />
   </ItemGroup>
 
 </Project>

@@ -1,6 +1,6 @@
+using SmartParking.Shared.Contracts.Errors;
 using System.Text.RegularExpressions;
 using SmartParking.Parking.Application.Common.Constants;
-using SmartParking.Parking.Application.Common.Enums;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Application.Features.ParkingLots.Common;
 using SmartParking.Parking.Domain.Entities;
@@ -65,7 +65,7 @@ public static partial class StructureRules
 
     public static bool IsValidCodePart(string? value) => value != null && CodePart().IsMatch(value.Trim().ToUpperInvariant());
 
-    /// <summary>Slot type by name only (Standard, VIP, Handicap, EV, SubscriptionOnly), case-insensitive.</summary>
+    /// <summary>Slot type by name only (Standard, EV), case-insensitive.</summary>
     public static bool TryParseSlotType(string? value, out SlotType slotType)
     {
         slotType = SlotType.Standard;
@@ -119,9 +119,9 @@ public static partial class StructureRules
     public static async Task<ParkingLot> GetLotForUpdateAsync(IParkingLotRepository lots, Guid lotId, CancellationToken ct) =>
         await lots.GetForUpdateAsync(lotId, ct) ?? throw ParkingLotErrors.NotFound();
 
-    public static NotFoundException FloorNotFound() => new(ErrorCode.NotFound.ToString(), "floorId", ParkingStructureMessages.FloorNotFound);
-    public static NotFoundException ZoneNotFound() => new(ErrorCode.NotFound.ToString(), "zoneId", ParkingStructureMessages.ZoneNotFound);
-    public static NotFoundException SlotNotFound() => new(ErrorCode.NotFound.ToString(), "slotId", ParkingStructureMessages.SlotNotFound);
+    public static NotFoundException FloorNotFound() => new(CommonErrorCodes.NotFound, "floorId", ParkingStructureMessages.FloorNotFound);
+    public static NotFoundException ZoneNotFound() => new(CommonErrorCodes.NotFound, "zoneId", ParkingStructureMessages.ZoneNotFound);
+    public static NotFoundException SlotNotFound() => new(CommonErrorCodes.NotFound, "slotId", ParkingStructureMessages.SlotNotFound);
 
     [GeneratedRegex("^[A-Z0-9]{1,5}$")]
     private static partial Regex CodePart();

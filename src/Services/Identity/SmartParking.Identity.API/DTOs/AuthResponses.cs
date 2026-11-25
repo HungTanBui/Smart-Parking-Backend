@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SmartParking.Identity.API.DTOs;
 
 public record UserResponse(
@@ -8,21 +10,23 @@ public record UserResponse(
     string? AvatarUrl = null
 );
 
+/// <summary>A new account is always an unverified "User", so role and verification state are not sent.</summary>
 public record RegisterResponse(
     Guid UserId,
     string Email,
-    string FullName,
-    string Role,
-    bool IsEmailVerified
+    string FullName
 );
 
-/// <summary>Either a session (Login) or, for a new user VNeID gave no email for, a ticket to set up and verify an email.</summary>
+/// <summary>
+/// Either a session (Login) or, for a new user VNeID gave no email for, a ticket to set up and verify an email.
+/// Ticket fields are null, and so left out of the JSON, once the user is signed in.
+/// </summary>
 public record VneidLoginResponse(
     bool RequiresEmail,
-    string? Ticket,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ticket,
     LoginResponse? Login,
-    bool EmailCodeSent = false,
-    DateTimeOffset? TicketExpiresAt = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? EmailCodeSent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? TicketExpiresAt = null
 );
 
 public record LoginResponse(

@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Common.Models.Exceptions;
 using SmartParking.Identity.Application.Features.AdminUsers.DTOs;
 using SmartParking.Identity.Domain.Entities;
@@ -40,7 +41,7 @@ public class GetUserByIdHandler : IRequestHandler<GetUserByIdQuery, ManagedUserD
 
         if (user == null)
         {
-            throw new NotFoundException($"Không tìm thấy tài khoản người dùng: {request.UserId}");
+            throw new NotFoundException(AuthMessages.UserNotFound);
         }
 
         return new ManagedUserDto(

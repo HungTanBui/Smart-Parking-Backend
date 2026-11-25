@@ -1,13 +1,13 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SmartParking.Shared.Contracts.Auth;
 using StackExchange.Redis;
 
 namespace SmartParking.Shared.Infrastructure.Authentication;
 
 /// <summary>
-/// Reads the session Identity stores in Redis (<see cref="SessionKeys"/>).
-/// Identity's in-memory fallback lives inside the Identity process and is not visible
-/// here, so when Redis is down the result is <see cref="SessionValidationResult.Unavailable"/>.
+/// Reads the session Identity stores in Redis (<see cref="SessionCacheContract"/>).
+/// When Redis is down the result is <see cref="SessionValidationResult.Unavailable"/>.
 /// </summary>
 public class RedisSessionValidator : ISessionValidator
 {
@@ -30,7 +30,7 @@ public class RedisSessionValidator : ISessionValidator
         RedisValue value;
         try
         {
-            value = await _redis.GetDatabase().StringGetAsync(SessionKeys.ForUser(userId));
+            value = await _redis.GetDatabase().StringGetAsync(SessionCacheContract.ForUser(userId));
         }
         catch (Exception ex) when (ex is RedisException or TimeoutException)
         {

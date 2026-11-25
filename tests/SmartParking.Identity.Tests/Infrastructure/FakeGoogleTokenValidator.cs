@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 
 namespace SmartParking.Identity.Tests.Infrastructure;
@@ -26,6 +27,6 @@ public class FakeGoogleTokenValidator : IGoogleTokenValidator
             return Task.FromResult(info);
         }
 
-        throw new InvalidOperationException(AuthMessages.GoogleTokenInvalid);
+        throw new UnauthorizedException(ErrorCodes.GoogleTokenInvalid, AuthMessages.GoogleTokenInvalid);
     }
 }

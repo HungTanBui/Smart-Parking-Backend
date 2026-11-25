@@ -32,15 +32,48 @@
     <Project Path="src/Services/Session/SmartParking.Session.Persistence/SmartParking.Session.Persistence.csproj" />
     <Project Path="src/Services/Session/SmartParking.Session.Infrastructure/SmartParking.Session.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Services/Payment/">
+    <Project Path="src/Services/Payment/SmartParking.Payment.API/SmartParking.Payment.API.csproj" />
+    <Project Path="src/Services/Payment/SmartParking.Payment.Application/SmartParking.Payment.Application.csproj" />
+    <Project Path="src/Services/Payment/SmartParking.Payment.Domain/SmartParking.Payment.Domain.csproj" />
+    <Project Path="src/Services/Payment/SmartParking.Payment.Persistence/SmartParking.Payment.Persistence.csproj" />
+    <Project Path="src/Services/Payment/SmartParking.Payment.Infrastructure/SmartParking.Payment.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/Booking/">
+    <Project Path="src/Services/Booking/SmartParking.Booking.API/SmartParking.Booking.API.csproj" />
+    <Project Path="src/Services/Booking/SmartParking.Booking.Application/SmartParking.Booking.Application.csproj" />
+    <Project Path="src/Services/Booking/SmartParking.Booking.Domain/SmartParking.Booking.Domain.csproj" />
+    <Project Path="src/Services/Booking/SmartParking.Booking.Persistence/SmartParking.Booking.Persistence.csproj" />
+    <Project Path="src/Services/Booking/SmartParking.Booking.Infrastructure/SmartParking.Booking.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/Notification/">
+    <Project Path="src/Services/Notification/SmartParking.Notification.API/SmartParking.Notification.API.csproj" />
+    <Project Path="src/Services/Notification/SmartParking.Notification.Application/SmartParking.Notification.Application.csproj" />
+    <Project Path="src/Services/Notification/SmartParking.Notification.Domain/SmartParking.Notification.Domain.csproj" />
+    <Project Path="src/Services/Notification/SmartParking.Notification.Persistence/SmartParking.Notification.Persistence.csproj" />
+    <Project Path="src/Services/Notification/SmartParking.Notification.Infrastructure/SmartParking.Notification.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/Workforce/">
+    <Project Path="src/Services/Workforce/SmartParking.Workforce.API/SmartParking.Workforce.API.csproj" />
+    <Project Path="src/Services/Workforce/SmartParking.Workforce.Application/SmartParking.Workforce.Application.csproj" />
+    <Project Path="src/Services/Workforce/SmartParking.Workforce.Domain/SmartParking.Workforce.Domain.csproj" />
+    <Project Path="src/Services/Workforce/SmartParking.Workforce.Infrastructure/SmartParking.Workforce.Infrastructure.csproj" />
+    <Project Path="src/Services/Workforce/SmartParking.Workforce.Persistence/SmartParking.Workforce.Persistence.csproj" />
+  </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/SmartParking.Shared.Contracts/SmartParking.Shared.Contracts.csproj" />
     <Project Path="src/Shared/SmartParking.Shared.Grpc/SmartParking.Shared.Grpc.csproj" />
     <Project Path="src/Shared/SmartParking.Shared.Infrastructure/SmartParking.Shared.Infrastructure.csproj" />
+    <Project Path="src/Shared/SmartParking.Shared.Pricing/SmartParking.Shared.Pricing.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SmartParking.Identity.Tests/SmartParking.Identity.Tests.csproj" />
     <Project Path="tests/SmartParking.Parking.Tests/SmartParking.Parking.Tests.csproj" />
     <Project Path="tests/SmartParking.Vehicle.Tests/SmartParking.Vehicle.Tests.csproj" />
     <Project Path="tests/SmartParking.Session.Tests/SmartParking.Session.Tests.csproj" />
+    <Project Path="tests/SmartParking.Payment.Tests/SmartParking.Payment.Tests.csproj" />
+    <Project Path="tests/SmartParking.Notification.Tests/SmartParking.Notification.Tests.csproj" />
+    <Project Path="tests/SmartParking.Booking.Tests/SmartParking.Booking.Tests.csproj" />
+    <Project Path="tests/SmartParking.Workforce.Tests/SmartParking.Workforce.Tests.csproj" />
   </Folder>
 </Solution>

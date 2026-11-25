@@ -2,8 +2,32 @@ using SmartParking.Session.Domain.Entities;
 
 namespace SmartParking.Session.Domain.Interfaces;
 
+/// <summary>
+/// Minimal parking session metadata returned for payment revenue attribution and dashboard display.
+/// </summary>
+/// <param name="Id">Session identifier.</param>
+/// <param name="LicensePlate">Exit license plate when recorded, otherwise entry license plate.</param>
+/// <param name="VehicleType">Vehicle category (e.g. Car).</param>
+/// <param name="BodyType">Optional vehicle body or engine type.</param>
+/// <param name="EntryAutoAccepted">True if recognized automatically at entry; false when manually entered by staff.</param>
+/// <param name="HasReservation">True if the session was linked to a prepaid reservation.</param>
+public sealed record LotSessionReferenceMetadata(
+    Guid Id,
+    string LicensePlate,
+    string VehicleType,
+    string? BodyType,
+    bool EntryAutoAccepted,
+    bool HasReservation);
+
 public interface IParkingSessionRepository
 {
+    /// <summary>Checks an exact slot identifier within one lot.</summary>
+    /// <param name="parkingLotId">Lot owning the slot.</param>
+    /// <param name="slotCode">Canonical code or slot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Whether the slot has an active session.</returns>
+    Task<bool> HasActiveSessionOnSlotAsync(Guid parkingLotId, string slotCode, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Retrieves a parking session by its unique identifier.
     /// </summary>
@@ -29,6 +53,16 @@ public interface IParkingSessionRepository
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>The active parking session occupying the slot if found, otherwise null.</returns>
     Task<ParkingSession?> GetActiveBySlotCodeAsync(string slotCode, Guid? parkingLotId = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Finds the active session of a walk-in ticket number: the whole session code, or only its last six characters
+    /// when exactly one active session of the lot ends with them.
+    /// </summary>
+    /// <param name="ticketNumber">The ticket number cleaned by SessionTicketNumber.Normalize.</param>
+    /// <param name="parkingLotId">Optional parking lot ID to search in.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The active session, or null when none (or several, for the short form) match.</returns>
+    Task<ParkingSession?> GetActiveByTicketNumberAsync(string ticketNumber, Guid? parkingLotId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves the most recent active parking session in a parking lot.
@@ -73,6 +107,14 @@ public interface IParkingSessionRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Tells whether a session is already linked to a booking.
+    /// </summary>
+    /// <param name="reservationId">Booking id.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>True when a session holds this booking id.</returns>
+    Task<bool> ExistsByReservationIdAsync(Guid reservationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Adds a new parking session entity to the repository.
     /// </summary>
     /// <param name="session">The parking session entity to insert.</param>
@@ -87,6 +129,24 @@ public interface IParkingSessionRepository
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     Task UpdateAsync(ParkingSession session, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets distinct session identifiers associated with a parking lot for payment attribution.
+    /// </summary>
+    /// <param name="parkingLotId">The target parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A list of distinct session IDs for the parking lot.</returns>
+    Task<IReadOnlyList<Guid>> GetSessionIdsByLotAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets session identifiers with license plate, vehicle type, and manual/auto entry flags for a parking lot.
+    /// </summary>
+    /// <param name="parkingLotId">The target parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>List of distinct <see cref="LotSessionReferenceMetadata"/> items for the parking lot.</returns>
+    Task<IReadOnlyList<LotSessionReferenceMetadata>> GetSessionReferenceMetadataByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IUnitOfWork

@@ -1,7 +1,6 @@
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
-using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.ParkingLots.Common;
 using SmartParking.Parking.Domain.Interfaces;

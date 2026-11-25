@@ -1,7 +1,9 @@
+using SmartParking.Parking.Tests.Infrastructure;
 using SmartParking.Shared.Infrastructure.Configuration;
 
 namespace SmartParking.Parking.Tests.Shared;
 
+[Collection(ParkingApiCollection.Name)]
 public class DotEnvTests
 {
     [Fact]

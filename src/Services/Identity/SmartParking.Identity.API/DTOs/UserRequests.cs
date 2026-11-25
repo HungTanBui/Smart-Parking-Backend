@@ -119,7 +119,7 @@ public class FlexibleBlobJsonConverter : JsonConverter<byte[]?>
             }
             catch (FormatException ex)
             {
-                throw new JsonException("Invalid Base64 format for AvatarData blob.", ex);
+                throw new JsonException(SmartParking.Identity.Application.Common.Constants.UserMessages.InvalidAvatarData, ex);
             }
         }
 
@@ -139,12 +139,12 @@ public class FlexibleBlobJsonConverter : JsonConverter<byte[]?>
                 }
                 else
                 {
-                    throw new JsonException("Invalid byte value in AvatarData array.");
+                    throw new JsonException(SmartParking.Identity.Application.Common.Constants.UserMessages.InvalidAvatarData);
                 }
             }
         }
 
-        throw new JsonException($"Unexpected token {reader.TokenType} when parsing AvatarData blob.");
+        throw new JsonException(SmartParking.Identity.Application.Common.Constants.UserMessages.InvalidAvatarData);
     }
 
     public override void Write(Utf8JsonWriter writer, byte[]? value, JsonSerializerOptions options)

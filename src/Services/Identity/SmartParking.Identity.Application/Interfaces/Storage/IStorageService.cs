@@ -17,4 +17,12 @@ public interface IStorageService
     Task<bool> DeleteFileByUrlAsync(
         string fileUrl,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the file path inside the configured bucket when the URL points at the configured storage host;
+    /// returns null for any other URL, so callers can tell our own files from external links.
+    /// </summary>
+    /// <param name="fileUrl">The URL to inspect.</param>
+    /// <returns>The bucket-relative path, or null when the URL is not one of our stored files.</returns>
+    string? GetFilePathFromUrl(string? fileUrl);
 }

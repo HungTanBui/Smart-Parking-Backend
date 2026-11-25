@@ -1,0 +1,231 @@
+using FluentAssertions;
+using Grpc.Core;
+using MediatR;
+using Moq;
+using SmartParking.Payment.API.Grpc;
+using SmartParking.Payment.Application.Common.Services;
+using SmartParking.Payment.Application.Features.Payments.Commands.SettleReservationRefund;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Shared.Grpc.Payment;
+
+namespace SmartParking.Payment.Tests.UnitTests.Grpc;
+
+public class PaymentGrpcServiceTests
+{
+    private readonly Mock<IPaymentRepository> _paymentRepoMock;
+    private readonly Mock<ISender> _senderMock;
+    private readonly PaymentGrpcService _service;
+
+    public PaymentGrpcServiceTests()
+    {
+        _paymentRepoMock = new Mock<IPaymentRepository>();
+        _senderMock = new Mock<ISender>();
+        _service = new PaymentGrpcService(_senderMock.Object);
+    }
+
+    [Fact]
+    public async Task GetPaymentByBookingId_WithEmptyBookingId_ShouldThrowRpcException()
+    {
+        // Arrange
+        var request = new GetPaymentByBookingIdRequest { BookingId = "" };
+        var context = new TestServerCallContext();
+
+        // Act
+        var act = async () => await _service.GetPaymentByBookingId(request, context);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<RpcException>();
+        ex.Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
+    }
+
+    [Fact]
+    public async Task GetPaymentByBookingId_WhenNotFound_ShouldThrowRpcException()
+    {
+        // Arrange
+        var request = new GetPaymentByBookingIdRequest { BookingId = "SESSION_123" };
+        var context = new TestServerCallContext();
+
+        _senderMock.Setup(x => x.Send(It.Is<GetPaymentByBookingIdQuery>(q => q.BookingId == "SESSION_123"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PaymentByBookingResult?)null);
+
+        // Act
+        var act = async () => await _service.GetPaymentByBookingId(request, context);
+
+        // Assert
+        var ex = await act.Should().ThrowAsync<RpcException>();
+        ex.Which.StatusCode.Should().Be(StatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task GetPaymentByBookingId_WhenFound_ShouldReturnProtoResponse()
+    {
+        // Arrange
+        var transaction = PaymentTransaction.Create(
+            "TXN_BOOKING_FOUND",
+            35000m,
+            "Booking deposit",
+            paymentType: PaymentType.BookingDeposit,
+            orderReferenceId: "SESSION_456");
+        transaction.MarkAsCompleted("VNP999", "NCB", "B123", "ATM", "00", DateTime.UtcNow);
+
+        _paymentRepoMock.Setup(x => x.GetLatestByOrderReferenceIdAndTypeAsync("SESSION_456", PaymentType.BookingDeposit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(transaction);
+
+        var handler = new GetPaymentByBookingIdHandler(_paymentRepoMock.Object);
+        _senderMock.Setup(x => x.Send(It.IsAny<GetPaymentByBookingIdQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetPaymentByBookingIdQuery q, CancellationToken ct) => handler.Handle(q, ct));
+
+        var request = new GetPaymentByBookingIdRequest { BookingId = "SESSION_456" };
+        var context = new TestServerCallContext();
+
+        // Act
+        var response = await _service.GetPaymentByBookingId(request, context);
+
+        // Assert
+        response.Should().NotBeNull();
+        response.PaymentId.Should().Be(transaction.Id.ToString());
+        response.BookingId.Should().Be("SESSION_456");
+        response.Status.Should().Be("Completed");
+        response.Amount.Should().Be(35000.0);
+    }
+
+    [Fact]
+    public async Task GetPaymentStatus_WhenFound_ShouldReturnProtoResponse()
+    {
+        // Arrange
+        var transaction = PaymentTransaction.Create("TXN_STATUS_01", 20000m, "Test");
+        _paymentRepoMock.Setup(x => x.GetByReferenceAsync("TXN_STATUS_01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(transaction);
+
+        var handler = new GetPaymentStatusHandler(_paymentRepoMock.Object);
+        _senderMock.Setup(x => x.Send(It.IsAny<GetPaymentStatusQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetPaymentStatusQuery q, CancellationToken ct) => handler.Handle(q, ct));
+
+        var request = new GetPaymentStatusRequest { PaymentId = "TXN_STATUS_01" };
+        var context = new TestServerCallContext();
+
+        // Act
+        var response = await _service.GetPaymentStatus(request, context);
+
+        // Assert
+        response.Should().NotBeNull();
+        response.PaymentId.Should().Be(transaction.Id.ToString());
+        response.Status.Should().Be("Pending");
+    }
+
+    [Fact]
+    public async Task SettleReservationRefund_WhenValid_ShouldReturnMappedResponse()
+    {
+        var reservationId = Guid.NewGuid();
+        _senderMock
+            .Setup(x => x.Send(
+                It.Is<SettleReservationRefundCommand>(c => c.ReservationId == reservationId && c.RefundPercent == 100 && c.Reason == "cancel"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReservationRefundResult(50000m, 50000m, 0m));
+
+        var response = await _service.SettleReservationRefund(
+            new SettleReservationRefundRequest
+            {
+                ReservationId = reservationId.ToString(),
+                RefundPercent = 100,
+                Reason = "cancel"
+            },
+            new TestServerCallContext());
+
+        response.RefundedAmount.Should().Be(50000);
+        response.WalletRefundedAmount.Should().Be(50000);
+        response.CashRefundQueuedAmount.Should().Be(0);
+        response.RefundChannel.Should().Be("Wallet");
+    }
+
+    [Fact]
+    public async Task SettleReservationRefund_WithInvalidGuid_ShouldThrowInvalidArgument()
+    {
+        var act = async () => await _service.SettleReservationRefund(
+            new SettleReservationRefundRequest { ReservationId = "not-a-guid", RefundPercent = 100 },
+            new TestServerCallContext());
+
+        var ex = await act.Should().ThrowAsync<RpcException>();
+        ex.Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
+    }
+
+    [Fact]
+    public async Task SettleReservationRefund_WhenBookingUnavailable_ShouldThrowUnavailable()
+    {
+        var reservationId = Guid.NewGuid();
+        _senderMock
+            .Setup(x => x.Send(It.IsAny<SettleReservationRefundCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Booking unavailable"));
+
+        var act = async () => await _service.SettleReservationRefund(
+            new SettleReservationRefundRequest { ReservationId = reservationId.ToString(), RefundPercent = 100 },
+            new TestServerCallContext());
+
+        var ex = await act.Should().ThrowAsync<RpcException>();
+        ex.Which.StatusCode.Should().Be(StatusCode.Unavailable);
+    }
+
+    [Fact]
+    public async Task GetLotRevenue_WhenValidLot_ShouldReturnMappedProtoResponse()
+    {
+        var lotId = Guid.NewGuid();
+        var paidAt = DateTime.UtcNow;
+        var expected = new LotRevenueResult(
+            TotalRevenue: 150_000,
+            MonthlyRevenue: 150_000,
+            DailyRevenue: 50_000,
+            RangeRevenue: 150_000,
+            TotalRefunded: 10_000,
+            TotalTransactions: 2,
+            ByMethod: [new PaymentMethodRevenueItem("Wallet", 100_000, 1), new PaymentMethodRevenueItem("Cash", 50_000, 1)],
+            Payments: [new LotPaymentRecord(Guid.NewGuid(), "TXN-1", 110_000, 10_000, "Wallet", "BookingDeposit", "RES-1", paidAt, "Dat cho", "51A-123.45", "ev", "HourlyBooking")]);
+
+        _senderMock
+            .Setup(x => x.Send(It.Is<GetLotRevenueQuery>(q => q.ParkingLotId == lotId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        var response = await _service.GetLotRevenue(
+            new GetLotRevenueRequest { ParkingLotId = lotId.ToString(), RecentLimit = 25 },
+            new TestServerCallContext());
+
+        response.TotalRevenue.Should().Be(150_000);
+        response.MonthlyRevenue.Should().Be(150_000);
+        response.DailyRevenue.Should().Be(50_000);
+        response.TotalRefunded.Should().Be(10_000);
+        response.ByMethod.Should().HaveCount(2);
+        response.Payments.Should().ContainSingle(p =>
+            p.TransactionReference == "TXN-1"
+            && p.VehiclePlate == "51A-123.45"
+            && p.VehicleType == "ev"
+            && p.TransactionType == "HourlyBooking");
+    }
+}
+
+/// <summary>
+/// Minimal test implementation of ServerCallContext for Payment gRPC tests.
+/// </summary>
+public class TestServerCallContext : ServerCallContext
+{
+    private readonly Metadata _requestHeaders = new();
+    private readonly CancellationToken _cancellationToken = CancellationToken.None;
+
+    protected override string MethodCore => "TestMethod";
+    protected override string HostCore => "localhost";
+    protected override string PeerCore => "127.0.0.1";
+    protected override DateTime DeadlineCore => DateTime.MaxValue;
+    protected override Metadata RequestHeadersCore => _requestHeaders;
+    protected override CancellationToken CancellationTokenCore => _cancellationToken;
+    protected override Metadata ResponseTrailersCore => new();
+    protected override Status StatusCore { get; set; }
+    protected override WriteOptions? WriteOptionsCore { get; set; }
+    protected override AuthContext AuthContextCore => new(null, new Dictionary<string, List<AuthProperty>>());
+
+    protected override ContextPropagationToken CreatePropagationTokenCore(ContextPropagationOptions? options) => null!;
+    protected override Task WriteResponseHeadersAsyncCore(Metadata responseHeaders) => Task.CompletedTask;
+}
+

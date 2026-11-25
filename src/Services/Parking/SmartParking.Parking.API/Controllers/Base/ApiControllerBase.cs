@@ -2,7 +2,9 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.API.Authorization;
+using SmartParking.Parking.Application.Common.Security;
 
 namespace SmartParking.Parking.API.Controllers.Base
 {
@@ -43,7 +45,15 @@ namespace SmartParking.Parking.API.Controllers.Base
             var value = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
             return Guid.TryParse(value, out var userId)
                 ? userId
-                : throw new UnauthorizedAccessException("The access token does not contain a valid user id.");
+                : throw new UnauthorizedAccessException(ParkingLotMessages.InvalidAccessToken);
         }
+
+        /// <summary>The signed-in caller with the roles the per-lot checks need; only called on [Authorize] actions.</summary>
+        protected LotCaller GetLotCaller() =>
+            new(GetUserId(), User.IsInRole(AuthorizationPolicies.AdminRole), User.IsInRole(AuthorizationPolicies.ManagerRole), User.IsInRole("Staff"));
+
+        /// <summary>The signed-in caller, or null for an anonymous request.</summary>
+        protected LotCaller? GetLotCallerOrNull() =>
+            User.Identity?.IsAuthenticated == true ? GetLotCaller() : null;
     }
 }

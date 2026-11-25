@@ -1,4 +1,3 @@
-using FluentAssertions;
 using FluentValidation.TestHelper;
 using SmartParking.Parking.Application.Features.Navigation.Queries.GetParkingLotEta;
 

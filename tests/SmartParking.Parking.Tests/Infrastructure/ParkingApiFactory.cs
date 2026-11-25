@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using SmartParking.Parking.API.Controllers;
+using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Infrastructure.Persistence.Seed;
@@ -23,7 +24,7 @@ namespace SmartParking.Parking.Tests.Infrastructure;
 /// </summary>
 public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, IAsyncLifetime
 {
-    public const string TestDatabaseName = "SmartParking_Parking_Tests";
+    public static readonly string TestDatabaseName = ResolveTestDatabaseName();
 
     public static readonly string TestConnectionString =
         $@"Server=(localdb)\MSSQLLocalDB;Database={TestDatabaseName};Trusted_Connection=True;TrustServerCertificate=true;MultipleActiveResultSets=true";
@@ -31,10 +32,23 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
     public FakeSessionStore Sessions { get; } = new();
     public RecordingLotStatusNotifier Notifier { get; } = new();
     public FakeStaffDirectory StaffDirectory { get; } = new();
+    public FakeTimeProvider Clock { get; } = new();
+
+    /// <summary>Workforce service stand-in (shifts and attendance live in the Workforce service).</summary>
+    public RecordingWorkforceGateway Workforce { get; } = new();
+
+    /// <summary>Booking service snapshot stand-in for dashboard live slot reconciliation tests.</summary>
+    public FakeLotBookingSnapshotGateway BookingSnapshots { get; } = new();
+
+    /// <summary>Payment service stand-in for dashboard revenue tests.</summary>
+    public FakeLotRevenueGateway RevenueGateway { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        // Own signing key: do not depend on a .env file or on another test having loaded one first.
+        builder.UseSetting("JwtSettings:Secret", "parking-tests-signing-key-not-a-real-secret-0123456789");
+        builder.UseSetting("MqttSettings:Enabled", "false");
 
         builder.ConfigureTestServices(services =>
         {
@@ -57,6 +71,18 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
             // Staff names: no Identity gRPC in tests
             RemoveAll(services, typeof(IStaffDirectory));
             services.AddSingleton<IStaffDirectory>(StaffDirectory);
+
+            RemoveAll(services, typeof(TimeProvider));
+            services.AddSingleton<TimeProvider>(Clock);
+
+            RemoveAll(services, typeof(IWorkforceGateway));
+            services.AddSingleton<IWorkforceGateway>(Workforce);
+
+            RemoveAll(services, typeof(ILotBookingSnapshotGateway));
+            services.AddSingleton<ILotBookingSnapshotGateway>(BookingSnapshots);
+
+            RemoveAll(services, typeof(ILotRevenueGateway));
+            services.AddSingleton<ILotRevenueGateway>(RevenueGateway);
         });
     }
 
@@ -122,6 +148,28 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
             services.Remove(d);
         }
     }
+
+    /// <summary>
+    /// Resolves and validates the dedicated Parking integration-test database name.
+    /// </summary>
+    /// <returns>The safe test database name.</returns>
+    private static string ResolveTestDatabaseName()
+    {
+        var configuredName = Environment.GetEnvironmentVariable("PARKING_TEST_DB");
+        if (configuredName is null)
+        {
+            return "SmartParking_Parking_Tests";
+        }
+
+        if (!configuredName.StartsWith("SP_Parking_Tests", StringComparison.Ordinal) &&
+            !string.Equals(configuredName, "SmartParking_Parking_Tests", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "PARKING_TEST_DB must start with 'SP_Parking_Tests' or equal 'SmartParking_Parking_Tests'.");
+        }
+
+        return configuredName;
+    }
 }
 
 [CollectionDefinition(Name)]
@@ -138,4 +186,44 @@ public class ParkingApiCollection : ICollectionFixture<ParkingApiFactory>
 public class IsolatedDatabaseCollection
 {
     public const string Name = "Isolated LocalDB databases";
+}
+
+/// <summary>
+/// Configurable test double for Booking gRPC live slot snapshots.
+/// </summary>
+public sealed class FakeLotBookingSnapshotGateway : ILotBookingSnapshotGateway
+{
+    private readonly Dictionary<Guid, IReadOnlyList<LiveSlotBookingSnapshot>> _byLot = new();
+
+    public void SetBookings(Guid lotId, params LiveSlotBookingSnapshot[] snapshots) =>
+        _byLot[lotId] = snapshots;
+
+    public void Clear() => _byLot.Clear();
+
+    public Task<IReadOnlyList<LiveSlotBookingSnapshot>> GetLiveSlotBookingsAsync(
+        Guid parkingLotId,
+        DateTime asOfUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(_byLot.GetValueOrDefault(parkingLotId, Array.Empty<LiveSlotBookingSnapshot>()));
+}
+
+/// <summary>
+/// Configurable test double for Payment gRPC lot revenue metrics.
+/// </summary>
+public sealed class FakeLotRevenueGateway : ILotRevenueGateway
+{
+    private readonly Dictionary<Guid, DashboardRevenueDto?> _byLot = new();
+
+    public void SetRevenue(Guid lotId, DashboardRevenueDto? revenue) =>
+        _byLot[lotId] = revenue;
+
+    public void Clear() => _byLot.Clear();
+
+    public Task<DashboardRevenueDto?> GetLotRevenueAsync(
+        Guid parkingLotId,
+        DateTime? fromUtc = null,
+        DateTime? toUtc = null,
+        int recentLimit = 25,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(_byLot.GetValueOrDefault(parkingLotId));
 }

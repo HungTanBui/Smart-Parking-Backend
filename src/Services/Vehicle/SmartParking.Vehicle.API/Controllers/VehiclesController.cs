@@ -13,8 +13,15 @@ using SmartParking.Vehicle.Application.Features.Vehicles.Commands.UploadVehicleI
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetMyVehicles;
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetVehicleById;
 using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetVehicleImage;
+using SmartParking.Vehicle.Application.Features.Vehicles.Commands.ResendVehicleShare;
+using SmartParking.Vehicle.Application.Features.Vehicles.Commands.RevokeVehicleShare;
+using SmartParking.Vehicle.Application.Features.Vehicles.Commands.ShareVehicle;
+using SmartParking.Vehicle.Application.Features.Vehicles.Queries.GetVehicleShares;
+using SmartParking.Vehicle.Application.Features.Vehicles.Queries.CheckShareRecipient;
 
 using SmartParking.Vehicle.API.Controllers.Base;
+using SmartParking.Vehicle.Application.Common.Exceptions;
+using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Vehicle.API.Controllers;
 
@@ -77,7 +84,6 @@ public class VehiclesController : ApiControllerBase
     [HttpPost]
     [ProducesResponseType(typeof(ApiResponse<VehicleResponse>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateVehicle([FromBody] CreateVehicleRequest request, CancellationToken cancellationToken)
     {
         if (User.GetUserId() is not { } userId) return Unauthenticated();
@@ -109,7 +115,7 @@ public class VehiclesController : ApiControllerBase
     [ProducesResponseType(typeof(ApiResponse<VehicleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> UpdateVehicle(
         [FromRoute] Guid id,
         [FromBody] UpdateVehicleRequest request,
@@ -140,7 +146,7 @@ public class VehiclesController : ApiControllerBase
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> DeleteVehicle([FromRoute] Guid id, CancellationToken cancellationToken)
     {
         if (User.GetUserId() is not { } userId) return Unauthenticated();
@@ -152,15 +158,19 @@ public class VehiclesController : ApiControllerBase
 
     /// <summary>
     /// Read a registration certificate (cà-vẹt) image to pre-fill vehicle details.
-    /// Multipart field "file", JPG/PNG up to 5MB. 422 when nothing can be read.
+    /// Multipart field "file", JPG/PNG up to 5MB. The model field holds the Số loại (model code) printed on the card.
+    /// Returns 400 when nothing can be read.
     /// </summary>
+    /// <param name="request">The uploaded certificate image.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The extracted certificate values.</returns>
     [HttpPost("certificate/ocr")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxCertificateRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxCertificateRequestBytes)]
     [ProducesResponseType(typeof(ApiResponse<CertificateOcrResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> ReadCertificate(
         [FromForm] VehicleFileUploadRequest request,
         CancellationToken cancellationToken)
@@ -170,7 +180,7 @@ public class VehiclesController : ApiControllerBase
         var file = request.File;
         if (file == null || file.Length == 0)
         {
-            return BadRequest(ApiResponse.FailureResult(VehicleMessages.CertificateRequired));
+            throw new BusinessRuleException(VehicleMessages.CertificateRequired, CommonErrorCodes.ValidationError);
         }
 
         using var memoryStream = new MemoryStream();
@@ -184,7 +194,8 @@ public class VehiclesController : ApiControllerBase
             LicensePlate: ocrResult.LicensePlate,
             VehicleBrand: ocrResult.VehicleBrand,
             VehicleModel: ocrResult.VehicleModel,
-            VehicleColor: ocrResult.VehicleColor);
+            VehicleColor: ocrResult.VehicleColor,
+            NeedsReview: ocrResult.NeedsReview);
 
         return Ok(ApiResponse<CertificateOcrResponse>.Ok(response, "Đọc giấy đăng ký xe thành công."));
     }
@@ -199,7 +210,7 @@ public class VehiclesController : ApiControllerBase
     [ProducesResponseType(typeof(ApiResponse<VehicleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> UploadImage(
         [FromRoute] Guid id,
         [FromForm] VehicleFileUploadRequest request,
@@ -226,7 +237,7 @@ public class VehiclesController : ApiControllerBase
     [HttpGet("{id:guid}/image")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> GetImage([FromRoute] Guid id, CancellationToken cancellationToken)
     {
         if (User.GetUserId() is not { } userId) return Unauthenticated();
@@ -243,7 +254,7 @@ public class VehiclesController : ApiControllerBase
     [HttpDelete("{id:guid}/image")]
     [ProducesResponseType(typeof(ApiResponse<VehicleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> DeleteImage([FromRoute] Guid id, CancellationToken cancellationToken)
     {
         if (User.GetUserId() is not { } userId) return Unauthenticated();
@@ -253,6 +264,104 @@ public class VehiclesController : ApiControllerBase
         return Ok(ApiResponse<VehicleResponse>.Ok(VehicleResponse.From(result), "Đã xóa ảnh xe."));
     }
 
-    private IActionResult Unauthenticated() =>
-        Unauthorized(ApiResponse.FailureResult(VehicleMessages.Unauthenticated));
+    /// <summary>
+    /// Gets all active shares for a vehicle (Owner only, BR-VEH-03).
+    /// </summary>
+    [HttpGet("{id:guid}/shares")]
+    [ProducesResponseType(typeof(ApiResponse<List<VehicleShareResponse>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetVehicleShares([FromRoute] Guid id, CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId) return Unauthenticated();
+
+        var result = await _sender.Send(new GetVehicleSharesQuery(id, userId), cancellationToken);
+        var response = result.Select(VehicleShareResponse.From).ToList();
+        return Ok(ApiResponse<List<VehicleShareResponse>>.Ok(response, "Lấy danh sách chia sẻ xe thành công."));
+    }
+
+    /// <summary>
+    /// Checks if a recipient email is registered in Identity DB and eligible for vehicle sharing (Owner only, BR-VEH-03).
+    /// </summary>
+    [HttpGet("{id:guid}/shares/check-recipient")]
+    [ProducesResponseType(typeof(ApiResponse<CheckRecipientResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CheckShareRecipient(
+        [FromRoute] Guid id,
+        [FromQuery] string email,
+        CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId) return Unauthenticated();
+
+        var result = await _sender.Send(new CheckShareRecipientQuery(id, userId, email), cancellationToken);
+        return Ok(ApiResponse<CheckRecipientResponse>.Ok(CheckRecipientResponse.From(result), "Tìm thấy người dùng hợp lệ trong hệ thống."));
+    }
+
+    /// <summary>
+    /// Shares access to a vehicle with another registered user by email (Owner only, BR-VEH-03).
+    /// </summary>
+    [HttpPost("{id:guid}/shares")]
+    [ProducesResponseType(typeof(ApiResponse<VehicleShareResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ShareVehicle(
+        [FromRoute] Guid id,
+        [FromBody] ShareVehicleRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId) return Unauthenticated();
+
+        var result = await _sender.Send(new ShareVehicleCommand(
+            id,
+            userId,
+            request.RecipientEmail,
+            request.RecipientName), cancellationToken);
+
+        return Ok(ApiResponse<VehicleShareResponse>.Ok(VehicleShareResponse.From(result), "Chia sẻ quyền sử dụng xe thành công."));
+    }
+
+    /// <summary>
+    /// Revokes shared vehicle access from a user (Owner only, BR-VEH-03).
+    /// </summary>
+    [HttpDelete("{id:guid}/shares/{shareId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RevokeVehicleShare(
+        [FromRoute] Guid id,
+        [FromRoute] Guid shareId,
+        CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId) return Unauthenticated();
+
+        await _sender.Send(new RevokeVehicleShareCommand(id, shareId, userId), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Re-sends the share access notification to the recipient user (Owner only, BR-VEH-03).
+    /// </summary>
+    [HttpPost("{id:guid}/shares/{shareId:guid}/resend")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ResendVehicleShare(
+        [FromRoute] Guid id,
+        [FromRoute] Guid shareId,
+        CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId) return Unauthenticated();
+
+        await _sender.Send(new ResendVehicleShareCommand(id, shareId, userId), cancellationToken);
+        return NoContent();
+    }
+
+    // Thrown so the error middleware writes the 401 with an errorCode like every other error
+    private static IActionResult Unauthenticated() =>
+        throw new UnauthorizedException(VehicleMessages.Unauthenticated);
 }

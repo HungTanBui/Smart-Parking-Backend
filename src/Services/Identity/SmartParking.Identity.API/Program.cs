@@ -1,3 +1,5 @@
+using SmartParking.Shared.Contracts.Seed;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Identity.API.Extensions;
 using SmartParking.Identity.API.Grpc;
@@ -6,6 +8,7 @@ using SmartParking.Identity.Infrastructure;
 using SmartParking.Identity.Persistence;
 using SmartParking.Identity.Persistence.Seed;
 using SmartParking.Shared.Infrastructure.Configuration;
+using SmartParking.Shared.Infrastructure.Json;
 
 // Load local environment variables from .env if present
 DotEnv.Load();
@@ -15,6 +18,7 @@ var builder = WebApplication.CreateBuilder(args);
 // =============================================
 // 1. Clean Architecture – Infrastructure & Application layers
 // =============================================
+builder.Services.AddPersistenceServices(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
 
@@ -24,12 +28,43 @@ builder.Services.AddApplication();
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<InternalPortInterceptor>();
 });
 
 // =============================================
 // 4. REST API & Swagger UI
 // =============================================
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var errorsDict = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (key, value) in context.ModelState)
+            {
+                if (value.Errors.Count > 0)
+                {
+                    var camelKey = SmartParking.Identity.API.Middlewares.ErrorExceptionHandler.ToCamelCase(key);
+                    var errorMsgs = value.Errors
+                        .Select(_ => SmartParking.Identity.Application.Common.Constants.CommonMessages.InvalidInputValue)
+                        .ToArray();
+                    errorsDict[camelKey] = errorMsgs;
+                }
+            }
+
+            var response = new SmartParking.Identity.Application.Common.Models.Exceptions.ErrorMessage
+            {
+                Success = false,
+                Message = SmartParking.Identity.Application.Common.Constants.CommonMessages.ValidationFailed,
+                ErrorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.ValidationFailed,
+                Errors = errorsDict
+            };
+
+            return new BadRequestObjectResult(response);
+        };
+    });
 builder.Services.AddTransient<SmartParking.Identity.API.Middlewares.ExceptionHandlingMiddleware>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -124,23 +159,59 @@ if (jwtSettings != null && !string.IsNullOrEmpty(jwtSettings.Secret))
                 },
                 OnChallenge = async context =>
                 {
-                    if (context.AuthenticateFailure?.Message == "SESSION_TERMINATED")
+                    context.HandleResponse();
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    context.Response.ContentType = "application/json";
+
+                    var isSessionTerminated = context.AuthenticateFailure?.Message == "SESSION_TERMINATED";
+                    var errorCode = isSessionTerminated
+                        ? SmartParking.Identity.Application.Common.Constants.ErrorCodes.SessionTerminated
+                        : SmartParking.Identity.Application.Common.Constants.ErrorCodes.Unauthorized;
+                    var message = isSessionTerminated
+                        ? SmartParking.Identity.Application.Common.Constants.AuthMessages.SessionTerminated
+                        : SmartParking.Identity.Application.Common.Constants.AuthMessages.UnauthorizedAccess;
+
+                    var responsePayload = new
                     {
-                        context.HandleResponse();
-                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                        context.Response.ContentType = "application/json";
-                        var responsePayload = new
+                        success = false,
+                        message = message,
+                        errorCode = errorCode,
+                        errorDetails = new[]
                         {
-                            success = false,
-                            errorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.SessionTerminated,
-                            message = "Tài khoản của bạn đã được đăng nhập từ một thiết bị hoặc vị trí khác. Phiên làm việc này đã kết thúc."
-                        };
-                        await context.Response.WriteAsync(
-                            System.Text.Json.JsonSerializer.Serialize(responsePayload, new System.Text.Json.JsonSerializerOptions
-                            {
-                                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
-                            }), context.HttpContext.RequestAborted);
-                    }
+                            new { errorCode = errorCode, errorMessage = message, errorField = (string?)null }
+                        },
+                        errors = (object?)null
+                    };
+                    await context.Response.WriteAsync(
+                        System.Text.Json.JsonSerializer.Serialize(responsePayload, new System.Text.Json.JsonSerializerOptions
+                        {
+                            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                        }), context.HttpContext.RequestAborted);
+                },
+                OnForbidden = async context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    context.Response.ContentType = "application/json";
+
+                    var errorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.Forbidden;
+                    var message = SmartParking.Identity.Application.Common.Constants.AuthMessages.ForbiddenAccess;
+
+                    var responsePayload = new
+                    {
+                        success = false,
+                        message = message,
+                        errorCode = errorCode,
+                        errorDetails = new[]
+                        {
+                            new { errorCode = errorCode, errorMessage = message, errorField = (string?)null }
+                        },
+                        errors = (object?)null
+                    };
+                    await context.Response.WriteAsync(
+                        System.Text.Json.JsonSerializer.Serialize(responsePayload, new System.Text.Json.JsonSerializerOptions
+                        {
+                            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                        }), context.HttpContext.RequestAborted);
                 }
             };
         });
@@ -163,8 +234,21 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var dbContext = services.GetRequiredService<IdentityDbContext>();
+        var passwordHasher = services.GetRequiredService<SmartParking.Identity.Application.Interfaces.Auth.IPasswordHasher>();
         await dbContext.Database.MigrateAsync();
-        await IdentityDataSeeder.SeedAsync(dbContext, configuration);
+        await IdentityDataSeeder.SeedAsync(dbContext, configuration, passwordHasher);
+        if (DemoAccounts.IsEnabled(configuration[DemoAccounts.EnabledKey], app.Environment.IsDevelopment()))
+        {
+            // Lot B accounts carry their own local test password; the other demo accounts need DEMO_DATA_PASSWORD
+            var demoPassword = DemoAccounts.ResolvePassword(configuration[DemoAccounts.PasswordKey]);
+            if (demoPassword is null)
+            {
+                logger.LogInformation("DEMO_DATA_PASSWORD is empty; only the lot B demo accounts are seeded.");
+            }
+
+            var added = await DemoAccountSeeder.SeedAsync(dbContext, demoPassword, passwordHasher);
+            logger.LogInformation("Demo accounts seeded: {Count} new.", added);
+        }
         logger.LogInformation("Database migrated, roles and default admin seeded successfully.");
     }
     catch (Exception ex)

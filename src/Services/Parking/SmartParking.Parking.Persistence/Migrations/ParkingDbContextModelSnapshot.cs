@@ -74,8 +74,31 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<TimeOnly>("PeakEnd")
+                        .HasColumnType("time");
+
+                    b.Property<decimal>("PeakMultiplier")
+                        .HasPrecision(3, 2)
+                        .HasColumnType("decimal(3,2)");
+
+                    b.Property<TimeOnly>("PeakStart")
+                        .HasColumnType("time");
+
+                    b.Property<bool>("PeakWeekdaysOnly")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PeakWindows")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("PeakWindowsJson");
+
                     b.Property<int>("RoundingMinutes")
                         .HasColumnType("int");
+
+                    b.Property<TimeOnly?>("SecondPeakEnd")
+                        .HasColumnType("time");
+
+                    b.Property<TimeOnly?>("SecondPeakStart")
+                        .HasColumnType("time");
 
                     b.Property<int>("Version")
                         .HasColumnType("int");
@@ -274,6 +297,109 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.ToTable("ParkingLots", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ParkingPolicyAcceptance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AcceptedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("PolicyVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PolicyVersionId");
+
+                    b.HasIndex("UserId", "PolicyVersionId")
+                        .IsUnique();
+
+                    b.ToTable("ParkingPolicyAcceptances", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ParkingPolicyVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ClausesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("PublishedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("PublishedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("Status")
+                        .IsConcurrencyToken()
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParkingLotId", "Status")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ParkingPolicyVersions_ParkingLotId_Status_Current")
+                        .HasFilter("[Status] IN (1, 2)");
+
+                    b.HasIndex("ParkingLotId", "VersionNumber")
+                        .IsUnique();
+
+                    b.ToTable("ParkingPolicyVersions", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("7d4f2b1e-3c8a-4e6f-9b5d-1a2c3e4f5a60"),
+                            ClausesJson = "[{\"title\":\"Tốc độ di chuyển & Đèn khẩn cấp\",\"body\":\"Di chuyển **dưới 5 km/h** trong khuôn viên bãi đỗ xe và luôn bật **đèn cảnh báo nguy hiểm (hazard)** khi di chuyển tìm ô hoặc chuẩn bị lùi đỗ.\"},{\"title\":\"Khu vực đỗ xe & Phân bổ tự động\",\"body\":\"Đỗ xe đúng tại **khu vực được chỉ định**. Vị trí ô đỗ cụ thể được hệ thống camera AI **tự động phân bổ tại barrier** khi xe check-in vào bãi.\"},{\"title\":\"An toàn phòng cháy chữa cháy & Hàng cấm\",\"body\":\"**Nghiêm cấm tuyệt đối** mang theo chất dễ cháy nổ, vũ khí, hóa chất nguy hiểm hoặc hàng cấm trong xe khi gửi tại bãi.\"},{\"title\":\"Thời gian giữ chỗ & Quy tắc hủy tự động\",\"body\":\"Cho phép check-in sớm tối đa **15 phút**. Đơn đặt chỗ được bảo lưu tối đa **30 phút** kể từ giờ hẹn; quá thời gian này, hệ thống sẽ **tự động hủy và KHÔNG hoàn tiền**.\"},{\"title\":\"Phụ phí phạt quá giờ\",\"body\":\"Phương tiện đỗ quá khung giờ đã đặt trước sẽ bị tính **phí phạt quá giờ (gấp 2 lần giá giờ gốc)** tính theo block 60 phút và thanh toán tại barrier cổng ra.\"},{\"title\":\"Chính sách hủy đơn & Hoàn tiền\",\"body\":\"Áp dụng cho cả đặt chỗ theo giờ và vé tháng. Hủy trước giờ bắt đầu **hơn 60 phút** sẽ được **hoàn 100% tiền** vào ví SPACEIN (thanh toán tiền mặt hoàn tại quầy). Hủy trong khoảng **15 đến 60 phút** trước giờ bắt đầu vẫn được hủy nhưng **không hoàn tiền (0%)**. **Không thể hủy** trong vòng **15 phút** trước giờ bắt đầu, sau giờ bắt đầu hoặc sau khi xe đã vào bãi.\"},{\"title\":\"Tính năng Khóa xe thông minh (Lock Vehicle)\",\"body\":\"Để bảo vệ an toàn tối đa, bạn có thể bật tính năng **'Khóa xe' (Lock Vehicle)** trên app sau khi đỗ. Barrier cổng xuất sẽ **khóa giữ xe** cho đến khi bạn mở khóa trên ứng dụng.\"},{\"title\":\"Quy định chống spam đặt giữ chỗ\",\"body\":\"Nếu tài khoản hủy đơn đặt chỗ (chưa thanh toán) **quá 3 lần trong một ngày**, hệ thống sẽ kích hoạt cảnh báo vi phạm và **khóa tính năng đặt chỗ trong 24 giờ**.\"}]",
+                            ContentHash = "c90f9b4259c54f5d19ee6b480995a66dbf3d8483a139f05d1ad65b980b250ada",
+                            CreatedAtUtc = new DateTime(2026, 11, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            PublishedAtUtc = new DateTime(2026, 11, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Status = (byte)2,
+                            Title = "Quy định bãi đỗ xe & Chính sách SPACEIN",
+                            UpdatedAtUtc = new DateTime(2026, 11, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            VersionNumber = 1
+                        });
+                });
+
             modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ParkingSlot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -331,6 +457,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<float>("PositionZ")
                         .HasColumnType("real");
 
+                    b.Property<Guid?>("ReservedByReservationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("ReservedByUserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -372,6 +501,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ReservedByReservationId")
+                        .HasDatabaseName("IX_ParkingSlots_ReservedByReservationId");
 
                     b.HasIndex("ZoneId")
                         .HasDatabaseName("IX_ParkingSlots_ZoneId");
@@ -528,6 +660,27 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasForeignKey("ParkingLotId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("ParkingLot");
+                });
+
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ParkingPolicyAcceptance", b =>
+                {
+                    b.HasOne("SmartParking.Parking.Domain.Entities.ParkingPolicyVersion", "PolicyVersion")
+                        .WithMany()
+                        .HasForeignKey("PolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PolicyVersion");
+                });
+
+            modelBuilder.Entity("SmartParking.Parking.Domain.Entities.ParkingPolicyVersion", b =>
+                {
+                    b.HasOne("SmartParking.Parking.Domain.Entities.ParkingLot", "ParkingLot")
+                        .WithMany()
+                        .HasForeignKey("ParkingLotId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("ParkingLot");
                 });

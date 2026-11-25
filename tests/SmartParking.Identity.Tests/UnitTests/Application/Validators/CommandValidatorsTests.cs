@@ -1,12 +1,14 @@
-using FluentAssertions;
 using FluentValidation.TestHelper;
 using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Features.Auth.Commands.ForgotPassword;
 using SmartParking.Identity.Application.Features.Auth.Commands.GoogleLogin;
+using SmartParking.Identity.Application.Features.Auth.Commands.RefreshToken;
 using SmartParking.Identity.Application.Features.Auth.Commands.ResendCode;
+using SmartParking.Identity.Application.Features.Auth.Commands.ResetPassword;
 using SmartParking.Identity.Application.Features.Auth.Commands.VerifyEmail;
+using SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode;
 using SmartParking.Identity.Application.Features.Users.Commands.ChangePassword;
 using SmartParking.Identity.Application.Features.Users.Commands.UpdateProfile;
-using Xunit;
 
 namespace SmartParking.Identity.Tests.UnitTests.Application.Validators;
 
@@ -109,10 +111,10 @@ public class CommandValidatorsTests
         var valid = new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", null, Email: "john.doe@gmail.com");
         validator.TestValidate(valid).ShouldNotHaveAnyValidationErrors();
 
-        // Unsupported email domain rejected
-        validator.TestValidate(new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", null, Email: "john.doe@yahoo.com"))
-            .ShouldHaveValidationErrorFor(x => x.Email)
-            .WithErrorMessage(AuthMessages.EmailDomainNotSupported);
+        // Email is never changed by this command (the handler rejects a different one), so an existing
+        // seed address such as @spacein.local must not block editing the other fields.
+        validator.TestValidate(new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", null, Email: "demo.staff1@spacein.local"))
+            .ShouldNotHaveValidationErrorFor(x => x.Email);
 
         // Empty UserId
         validator.TestValidate(new UpdateProfileCommand(Guid.Empty, "John Doe", "0987654321", null))
@@ -134,5 +136,74 @@ public class CommandValidatorsTests
         var largeBytes = new byte[6 * 1024 * 1024];
         validator.TestValidate(new UpdateProfileCommand(Guid.NewGuid(), "John Doe", "0987654321", largeBytes))
             .ShouldHaveValidationErrorFor(x => x.AvatarData!.Length);
+    }
+
+    [Fact]
+    public void ForgotPasswordCommandValidator_ShouldValidateCorrectly()
+    {
+        var validator = new ForgotPasswordCommandValidator();
+
+        // Valid
+        validator.TestValidate(new ForgotPasswordCommand("test@gmail.com")).ShouldNotHaveAnyValidationErrors();
+        validator.TestValidate(new ForgotPasswordCommand("test@outlook.com")).ShouldNotHaveAnyValidationErrors();
+
+        // Invalid
+        validator.TestValidate(new ForgotPasswordCommand(""))
+            .ShouldHaveValidationErrorFor(x => x.Email)
+            .WithErrorMessage(AuthMessages.EmailRequired);
+
+        validator.TestValidate(new ForgotPasswordCommand("not-an-email"))
+            .ShouldHaveValidationErrorFor(x => x.Email)
+            .WithErrorMessage(AuthMessages.EmailInvalidFormat);
+
+        validator.TestValidate(new ForgotPasswordCommand("user@yahoo.com"))
+            .ShouldHaveValidationErrorFor(x => x.Email)
+            .WithErrorMessage(AuthMessages.EmailDomainNotSupported);
+    }
+
+    [Fact]
+    public void RefreshTokenCommandValidator_ShouldValidateCorrectly()
+    {
+        var validator = new RefreshTokenCommandValidator();
+
+        validator.TestValidate(new RefreshTokenCommand("valid-refresh-token")).ShouldNotHaveAnyValidationErrors();
+        validator.TestValidate(new RefreshTokenCommand("")).ShouldHaveValidationErrorFor(x => x.RefreshToken);
+    }
+
+    [Fact]
+    public void VerifyResetCodeCommandValidator_ShouldValidateCorrectly()
+    {
+        var validator = new VerifyResetCodeCommandValidator();
+
+        validator.TestValidate(new VerifyResetCodeCommand("test@gmail.com", "123456")).ShouldNotHaveAnyValidationErrors();
+
+        validator.TestValidate(new VerifyResetCodeCommand("", "123456"))
+            .ShouldHaveValidationErrorFor(x => x.Email);
+
+        validator.TestValidate(new VerifyResetCodeCommand("test@gmail.com", "12345"))
+            .ShouldHaveValidationErrorFor(x => x.Code);
+
+        validator.TestValidate(new VerifyResetCodeCommand("test@gmail.com", "12345a"))
+            .ShouldHaveValidationErrorFor(x => x.Code);
+    }
+
+    [Fact]
+    public void ResetPasswordCommandValidator_ShouldValidateCorrectly()
+    {
+        var validator = new ResetPasswordCommandValidator();
+
+        // Valid
+        validator.TestValidate(new ResetPasswordCommand("test@gmail.com", "123456", "SecurePass123!", "SecurePass123!"))
+            .ShouldNotHaveAnyValidationErrors();
+
+        // Passwords do not match
+        validator.TestValidate(new ResetPasswordCommand("test@gmail.com", "123456", "SecurePass123!", "MismatchPass123!"))
+            .ShouldHaveValidationErrorFor(x => x.ConfirmPassword)
+            .WithErrorMessage(AuthMessages.ConfirmPasswordMismatch);
+
+        // Password too short
+        validator.TestValidate(new ResetPasswordCommand("test@gmail.com", "123456", "Short1!", "Short1!"))
+            .ShouldHaveValidationErrorFor(x => x.NewPassword)
+            .WithErrorMessage(AuthMessages.PasswordMinLength);
     }
 }

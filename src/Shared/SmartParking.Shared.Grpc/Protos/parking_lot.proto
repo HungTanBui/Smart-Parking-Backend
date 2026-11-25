@@ -12,6 +12,19 @@ service ParkingLotGrpc {
   rpc ReleaseSlot (ReleaseSlotRequest) returns (ReleaseSlotResponse);
   rpc CheckStaffLotAssignment (CheckStaffLotAssignmentRequest) returns (CheckStaffLotAssignmentResponse);
   rpc GetActiveStaffAssignments (GetActiveStaffAssignmentsRequest) returns (GetActiveStaffAssignmentsResponse);
+  // Workforce: the staff currently on duty at one lot.
+  rpc ListLotStaffAssignments (ListLotStaffAssignmentsRequest) returns (GetActiveStaffAssignmentsResponse);
+  rpc GetLotPricing (GetLotPricingRequest) returns (GetLotPricingResponse);
+  rpc GetReservationById (GetReservationRequest) returns (GetReservationResponse);
+  rpc ConfirmReservation (ConfirmReservationRequest) returns (ConfirmReservationResponse);
+  rpc GetBookableSlot (GetBookableSlotRequest) returns (GetBookableSlotResponse);
+  rpc GetSlotsOfLot (GetSlotsOfLotRequest) returns (GetSlotsOfLotResponse);
+  rpc HoldSlot (HoldSlotRequest) returns (HoldSlotResponse);
+  rpc ReleaseSlotHold (ReleaseSlotHoldRequest) returns (ReleaseSlotHoldResponse);
+  // Parking policy: whether the customer accepted the policy in force at the lot (Booking checks it before a reservation).
+  rpc HasAcceptedLotPolicy (HasAcceptedLotPolicyRequest) returns (HasAcceptedLotPolicyResponse);
+  // Real-time dashboard refresh signal when lot revenue or payments change.
+  rpc NotifyLotRevenueChanged (NotifyLotRevenueChangedRequest) returns (NotifyLotRevenueChangedResponse);
 }
 
 message GetParkingLotByIdRequest {
@@ -25,6 +38,15 @@ message GetParkingLotByIdResponse {
   int32 total_slots = 4;
   int32 available_slots = 5;
   bool is_active = 6;
+  // Empty when the lot has no manager; lets other services check lot ownership.
+  string manager_user_id = 7;
+  // Workforce: lot code and coordinates for the attendance location check.
+  string code = 8;
+  double latitude = 9;
+  double longitude = 10;
+  bool has_entrance = 11;
+  double entrance_latitude = 12;
+  double entrance_longitude = 13;
 }
 
 message CheckSlotAvailabilityRequest {
@@ -84,6 +106,23 @@ message OccupySlotResponse {
   int64 extended_block_price_vnd = 13;
   string overnight_start = 14;
   string overnight_end = 15;
+  // Dynamic pricing (US-6.2) locked at check-in; 0 (older Parking) means 1.0.
+  // Peak multiplier at entry (<= cap) decided at check-in; 1.0 for a booked slot. How full the lot is no longer counts (25/11).
+  // Older Sessions keep billing with it, so it must stay correct during a mixed deploy.
+  double dynamic_multiplier = 16;
+  string dynamic_pricing_reason = 17;
+  reserved 18;                   // was occupancy_multiplier (occupancy surcharge removed 25/11)
+  reserved "occupancy_multiplier";
+  // Peak schedule of the tariff locked at check-in (also for a booked slot).
+  repeated PeakWindowMessage peak_windows = 19;
+}
+
+// Peak window of a lot's weekly schedule, Vietnam wall-clock time.
+message PeakWindowMessage {
+  string start = 1;              // "HH:mm", inclusive
+  string end = 2;                // "HH:mm", exclusive; end < start crosses midnight and belongs to the start day
+  repeated int32 iso_days = 3;   // days the window STARTS on: 1 = Monday ... 7 = Sunday
+  double multiplier = 4;         // window's own multiplier (or the tariff's shared one), capped by max_dynamic_multiplier, 2 dp
 }
 
 message ReleaseSlotRequest {
@@ -91,6 +130,7 @@ message ReleaseSlotRequest {
   string booking_id = 2;
   string slot_code = 3;
   string parking_lot_id = 4;
+  string license_plate = 5;
 }
 
 message ReleaseSlotResponse {
@@ -116,6 +156,12 @@ message StaffAssignmentInfo {
   string lot_name = 4;
   string lot_code = 5;
   string assigned_from = 6;
+  // Empty when the lot has no manager.
+  string lot_manager_user_id = 7;
+}
+
+message ListLotStaffAssignmentsRequest {
+  string parking_lot_id = 1;
 }
 
 message GetActiveStaffAssignmentsRequest {
@@ -124,4 +170,155 @@ message GetActiveStaffAssignmentsRequest {
 
 message GetActiveStaffAssignmentsResponse {
   repeated StaffAssignmentInfo assignments = 1;
+}
+
+// Tariff in force for a lot, for fee estimates without a slot.
+message GetLotPricingRequest {
+  string parking_lot_id = 1;
+  reserved 2;                    // was at_utc on the unmerged branch
+  reserved "at_utc";
+}
+
+message GetLotPricingResponse {
+  // False when the lot does not exist or is not active.
+  bool found = 1;
+  // False when the lot has no tariff version yet; the fields then hold the default tariff check-in also uses.
+  bool has_tariff = 2;
+  string parking_lot_id = 3;
+  int32 grace_minutes = 4;
+  int32 rounding_minutes = 5;
+  int32 first_block_minutes = 6;
+  int64 first_block_price_vnd = 7;
+  int64 hourly_price_vnd = 8;
+  int64 overnight_fee_vnd = 9;
+  int32 extended_block_minutes = 10;
+  int64 extended_block_price_vnd = 11;
+  string overnight_start = 12;
+  string overnight_end = 13;
+  double max_dynamic_multiplier = 14;
+  reserved 15;                   // was peak_multiplier_at on the unmerged branch
+  reserved "peak_multiplier_at";
+  // Weekly peak schedule of the same tariff as the prices above (legacy two-window tariffs converted). Empty = none.
+  repeated PeakWindowMessage peak_windows = 16;
+  int64 monthly_fee_vnd = 17;
+}
+
+message GetReservationRequest {
+  string reservation_id = 1;
+}
+
+message GetReservationResponse {
+  bool exists = 1;
+  string reservation_id = 2;
+  string reservation_code = 3;
+  string user_id = 4;
+  string parking_lot_id = 5;
+  string slot_id = 6;
+  string slot_code = 7;
+  string plate_number = 8;
+  string status = 9;
+  int64 total_amount = 10;
+  bool is_hold_expired = 11;
+  string hold_expires_at = 12;
+}
+
+message ConfirmReservationRequest {
+  string reservation_id = 1;
+  string payment_transaction_id = 2;
+}
+
+message ConfirmReservationResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message GetBookableSlotRequest {
+  string slot_id = 1;
+  string parking_lot_id = 2;
+}
+
+message GetBookableSlotResponse {
+  bool found = 1;
+  bool is_bookable = 2;
+  string slot_id = 3;
+  string slot_code = 4;
+  string floor_id = 5;
+  int32 floor_number = 6;
+  string zone_id = 7;
+  string vehicle_type = 8;
+  string current_status = 9;
+  string parking_lot_id = 10;
+  string parking_lot_name = 11;
+  string reason = 12;
+}
+
+message GetSlotsOfLotRequest {
+  string parking_lot_id = 1;
+  int32 floor_number = 2; // optional, <= 0 or not set means all
+}
+
+message SlotInfoItem {
+  string slot_id = 1;
+  string slot_code = 2;
+  string floor_id = 3;
+  int32 floor_number = 4;
+  string zone_id = 5;
+  string zone_name = 6;
+  string slot_type = 7;
+  string current_status = 8;
+  bool is_active = 9;
+}
+
+message GetSlotsOfLotResponse {
+  repeated SlotInfoItem slots = 1;
+  string parking_lot_id = 2;
+  string parking_lot_name = 3;
+}
+
+message HoldSlotRequest {
+  string slot_id = 1;
+  string reservation_id = 2;
+  string user_id = 3;
+  string plate_number = 4;
+  int64 reserved_until_unix_seconds = 5;
+}
+
+message HoldSlotResponse {
+  bool success = 1;
+  string message = 2;
+  string slot_code = 3;
+  string floor_id = 4;
+  string zone_id = 5;
+}
+
+message ReleaseSlotHoldRequest {
+  string slot_id = 1;
+  string reservation_id = 2;
+  // When set, the hold is released only if it is still held for this plate.
+  string plate_number = 3;
+}
+
+message ReleaseSlotHoldResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message HasAcceptedLotPolicyRequest {
+  string user_id = 1;
+  string lot_id = 2;
+}
+
+message HasAcceptedLotPolicyResponse {
+  // The policy in force is the lot's own published version, otherwise the SPACEIN default.
+  bool accepted = 1;
+  string policy_version_id = 2;
+}
+
+message NotifyLotRevenueChangedRequest {
+  string parking_lot_id = 1;
+  string reason = 2;
+}
+
+message NotifyLotRevenueChangedResponse {
+  bool notified = 1;
 }

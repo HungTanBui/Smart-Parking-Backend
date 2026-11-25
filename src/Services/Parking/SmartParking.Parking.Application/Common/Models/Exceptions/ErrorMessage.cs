@@ -1,21 +1,10 @@
-namespace SmartParking.Parking.Application.Common.Models.Exceptions
-{
-    /// <summary>
-    /// Standard Error Message following Project.CleanArchitecture template.
-    /// </summary>
-    public class ErrorMessage
-    {
-        public bool Success { get; set; } = false;
-        public string? Message { get; set; }
-        public string? ErrorCode { get; set; }
-        public List<ErrorDetail> ErrorDetails { get; set; } = [];
-        public Dictionary<string, string[]>? Errors { get; set; }
-    }
+using SmartParking.Shared.Contracts.Responses;
 
-    public class ErrorDetail
-    {
-        public string? ErrorMessage { get; set; }
-        public string? ErrorCode { get; set; }
-        public string? ErrorField { get; set; }
-    }
+namespace SmartParking.Parking.Application.Common.Models.Exceptions;
+
+/// <summary>
+/// Standard Error Message following Clean Architecture template without redundant errorDetails.
+/// </summary>
+public class ErrorMessage : ApiErrorResponse
+{
 }

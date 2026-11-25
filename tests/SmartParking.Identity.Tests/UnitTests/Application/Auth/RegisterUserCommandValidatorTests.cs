@@ -1,4 +1,3 @@
-using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Auth.Commands.Register;
 
 namespace SmartParking.Identity.Tests.UnitTests.Application.Auth;

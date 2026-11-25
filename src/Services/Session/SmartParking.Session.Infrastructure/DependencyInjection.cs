@@ -4,11 +4,14 @@ using Grpc.Net.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Session.Application.Common.Interfaces;
+using SmartParking.Session.Infrastructure.ExternalServices.Barrier;
 using SmartParking.Session.Infrastructure.ExternalServices.Vision;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Session.Infrastructure.Storage;
-using SmartParking.Session.Persistence;
+using SmartParking.Shared.Grpc.Booking;
+using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Grpc.Security;
 using SmartParking.Shared.Grpc.Vehicle;
 
 namespace SmartParking.Session.Infrastructure;
@@ -19,8 +22,6 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddSessionPersistence(configuration);
-
         // Vision AI Service HTTP Client (force IPv4 first so host.docker.internal works on Docker Desktop bridge networks)
         services.Configure<VisionServiceOptions>(
             configuration.GetSection(VisionServiceOptions.SectionName));
@@ -79,18 +80,44 @@ public static class DependencyInjection
 
         services.AddSingleton(_ =>
         {
-            var channel = GrpcChannel.ForAddress(parkingGrpcUrl);
-            return new ParkingLotGrpc.ParkingLotGrpcClient(channel);
+            var invoker = InternalGrpcChannelFactory.CreateCallInvoker(parkingGrpcUrl, configuration, "Session");
+            return new ParkingLotGrpc.ParkingLotGrpcClient(invoker);
         });
 
         services.AddSingleton(_ =>
         {
-            var channel = GrpcChannel.ForAddress(vehicleGrpcUrl);
-            return new VehicleGrpc.VehicleGrpcClient(channel);
+            var invoker = InternalGrpcChannelFactory.CreateCallInvoker(vehicleGrpcUrl, configuration, "Session");
+            return new VehicleGrpc.VehicleGrpcClient(invoker);
         });
 
         services.AddScoped<IParkingLotGrpcGateway, ParkingLotGrpcGateway>();
+        services.AddScoped<ILotPricingGateway, LotPricingGrpcGateway>();
         services.AddScoped<IVehicleGrpcGateway, VehicleGrpcGateway>();
+
+        // Prepaid bookings live in Booking Service (gRPC :5108); check-out deducts them from the fee.
+        var bookingGrpcUrl = configuration["GrpcServices:BookingUrl"] ?? "http://localhost:5108";
+        services.AddSingleton(_ => new BookingGrpc.BookingGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(bookingGrpcUrl, configuration, "Session")));
+        services.AddScoped<IPrepaidBookingLookup, PrepaidBookingGrpcLookup>();
+
+        // Check-in/out notifications go to Notification Service (:5109); the channel connects lazily, so startup never waits on it.
+        var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
+        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(notificationGrpcUrl, configuration, "Session")));
+        services.AddScoped<INotificationSender, NotificationGrpcSender>();
+
+        // Select entry barrier gateway by configuration: default to Simulated for IoT gate simulation unless Manual is configured.
+        services.Configure<BarrierOptions>(
+            configuration.GetSection(BarrierOptions.SectionName));
+        var barrierMode = configuration[$"{BarrierOptions.SectionName}:{nameof(BarrierOptions.Mode)}"];
+        if (string.Equals(barrierMode, "Manual", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddScoped<IBarrierGateway, ManualBarrierGateway>();
+        }
+        else
+        {
+            services.AddScoped<IBarrierGateway, SimulatedBarrierGateway>();
+        }
 
         return services;
     }
