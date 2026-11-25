@@ -229,6 +229,28 @@ public class MonthlySubscriptionTests
     }
 
     [Fact]
+    public async Task StayLookup_ActivePassWinsOverLaterHourlyBooking()
+    {
+        // A pass in force keeps the stay free; a later hourly booking of the same plate must not be charged against it.
+        var now = DateTime.UtcNow;
+        var (sub, order) = MonthlySubscription.CreatePending(
+            UserId, LotId, "Central Lot", SubscriptionPlanType.Random,
+            null, null, null, null, "51A-77777", "car4",
+            now.AddHours(-1), 1, PricingTerms.Default.MonthlyFee);
+        order.MarkAsPaid(Guid.NewGuid(), now);
+        sub.Activate(now);
+        _subRepo.Setup(r => r.GetActiveForPlateAtLotAsync("51A-77777", LotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sub);
+
+        var dto = await new CheckActiveBookingForCheckInHandler(_resRepo.Object, _subRepo.Object)
+            .Handle(new CheckActiveBookingForCheckInQuery("51A-77777", LotId, now, now.AddHours(3)), CancellationToken.None);
+
+        dto!.BookingType.Should().Be("Monthly");
+        _resRepo.Verify(r => r.GetConfirmedOverlappingForPlateAsync(
+            It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task GetQuote_ForRandomPlan_ShouldReturnRemainingQuota()
     {
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
