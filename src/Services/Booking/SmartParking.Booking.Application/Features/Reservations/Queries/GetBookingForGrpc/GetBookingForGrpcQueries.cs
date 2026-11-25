@@ -20,7 +20,10 @@ public sealed record BookingForGrpcDto(
     DateTime StartTime,
     DateTime EndTime,
     DateTime? CancelledAt = null,
-    int? CancellationRefundPercent = null);
+    int? CancellationRefundPercent = null,
+    string OrderKind = "Reservation",
+    Guid? ConfirmedPaymentTransactionId = null,
+    string BookingType = "Hourly");
 
 /// <summary>The booking a plate can enter a lot with now.</summary>
 /// <param name="ReservationId">Booking id.</param>
@@ -101,7 +104,10 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
                 entity.StartTime,
                 entity.EndTime,
                 entity.CancelledAt,
-                entity.CancellationRefundPercent);
+                entity.CancellationRefundPercent,
+                "Reservation",
+                entity.ConfirmedPaymentTransactionId,
+                entity.BookingType.ToString());
         }
 
         if (_subscriptionRepository == null)
@@ -110,65 +116,92 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
         }
 
         var order = await _subscriptionRepository.GetOrderByIdAsync(request.ReservationId, cancellationToken);
-        if (order == null)
+        if (order != null)
+        {
+            var sub = order.MonthlySubscription;
+            string effectiveStatus;
+            DateTime? cancelledAt = null;
+            int? cancellationRefundPercent = null;
+
+            if (sub.Status == SubscriptionStatus.Cancelled)
+            {
+                effectiveStatus = "Cancelled";
+                cancelledAt = sub.CancelledAt;
+                cancellationRefundPercent = order.Status == SubscriptionOrderStatus.Paid
+                    ? sub.CancellationRefundPercent
+                    : 100;
+            }
+            else if (order.Status == SubscriptionOrderStatus.Paid)
+            {
+                effectiveStatus = "Confirmed";
+            }
+            else if (order.Status == SubscriptionOrderStatus.Cancelled)
+            {
+                effectiveStatus = "Cancelled";
+                cancelledAt = order.UpdatedAt ?? sub.CancelledAt;
+                cancellationRefundPercent = 100;
+            }
+            else if (order.Status == SubscriptionOrderStatus.Expired)
+            {
+                effectiveStatus = "Expired";
+            }
+            else if (order.Status == SubscriptionOrderStatus.Failed)
+            {
+                effectiveStatus = "Cancelled";
+                cancelledAt = order.UpdatedAt;
+                cancellationRefundPercent = 100;
+            }
+            else
+            {
+                effectiveStatus = order.Status.ToString();
+            }
+
+            return new BookingForGrpcDto(
+                order.Id,
+                order.OrderCode,
+                sub.UserId,
+                sub.ParkingLotId,
+                sub.SlotId ?? Guid.Empty,
+                sub.SlotCode ?? string.Empty,
+                sub.PlateNumber,
+                effectiveStatus,
+                order.Amount,
+                order.IsHoldExpired(now),
+                order.HoldExpiresAt,
+                sub.StartDate,
+                order.NewEndDate,
+                cancelledAt,
+                cancellationRefundPercent,
+                "SubscriptionOrder",
+                order.PaymentTransactionId,
+                "Monthly");
+        }
+
+        var subscription = await _subscriptionRepository.GetByIdAsync(request.ReservationId, cancellationToken);
+        if (subscription == null)
         {
             return null;
         }
 
-        var sub = order.MonthlySubscription;
-        string effectiveStatus;
-        DateTime? cancelledAt = null;
-        int? cancellationRefundPercent = null;
-
-        if (sub.Status == SubscriptionStatus.Cancelled)
-        {
-            effectiveStatus = "Cancelled";
-            cancelledAt = sub.CancelledAt;
-            cancellationRefundPercent = order.Status == SubscriptionOrderStatus.Paid
-                ? sub.CancellationRefundPercent
-                : 100;
-        }
-        else if (order.Status == SubscriptionOrderStatus.Paid)
-        {
-            effectiveStatus = "Confirmed";
-        }
-        else if (order.Status == SubscriptionOrderStatus.Cancelled)
-        {
-            effectiveStatus = "Cancelled";
-            cancelledAt = order.UpdatedAt ?? sub.CancelledAt;
-            cancellationRefundPercent = 100;
-        }
-        else if (order.Status == SubscriptionOrderStatus.Expired)
-        {
-            effectiveStatus = "Expired";
-        }
-        else if (order.Status == SubscriptionOrderStatus.Failed)
-        {
-            effectiveStatus = "Cancelled";
-            cancelledAt = order.UpdatedAt;
-            cancellationRefundPercent = 100;
-        }
-        else
-        {
-            effectiveStatus = order.Status.ToString();
-        }
-
         return new BookingForGrpcDto(
-            order.Id,
-            order.OrderCode,
-            sub.UserId,
-            sub.ParkingLotId,
-            sub.SlotId ?? Guid.Empty,
-            sub.SlotCode ?? string.Empty,
-            sub.PlateNumber,
-            effectiveStatus,
-            order.Amount,
-            order.IsHoldExpired(now),
-            order.HoldExpiresAt,
-            sub.StartDate,
-            order.NewEndDate,
-            cancelledAt,
-            cancellationRefundPercent);
+            subscription.Id,
+            subscription.SubscriptionCode,
+            subscription.UserId,
+            subscription.ParkingLotId,
+            subscription.SlotId ?? Guid.Empty,
+            subscription.SlotCode ?? string.Empty,
+            subscription.PlateNumber,
+            subscription.Status.ToString(),
+            subscription.TotalAmount,
+            subscription.HoldExpiresAt <= now,
+            subscription.HoldExpiresAt,
+            subscription.StartDate,
+            subscription.EndDate,
+            subscription.CancelledAt,
+            null,
+            "MonthlySubscription",
+            null,
+            "Monthly");
     }
 }
 

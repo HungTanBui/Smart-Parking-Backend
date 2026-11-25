@@ -457,6 +457,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<float>("PositionZ")
                         .HasColumnType("real");
 
+                    b.Property<Guid?>("ReservedByReservationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("ReservedByUserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -498,6 +501,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ReservedByReservationId")
+                        .HasDatabaseName("IX_ParkingSlots_ReservedByReservationId");
 
                     b.HasIndex("ZoneId")
                         .HasDatabaseName("IX_ParkingSlots_ZoneId");

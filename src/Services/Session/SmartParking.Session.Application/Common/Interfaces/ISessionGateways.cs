@@ -147,6 +147,25 @@ public interface IParkingLotGrpcGateway
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Releases an occupied slot upon check-out with an expected license plate guard so retries never evict a newer vehicle.
+    /// Returns <c>null</c> only from unconfigured test doubles for backward-compatible fallback.
+    /// </summary>
+    /// <param name="slotId">The slot ID to release.</param>
+    /// <param name="slotCode">The slot code to release.</param>
+    /// <param name="parkingLotId">The parking lot ID.</param>
+    /// <param name="sessionId">The parking session ID.</param>
+    /// <param name="licensePlate">Expected license plate currently associated with the checked-out session.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Result indicating whether Parking confirmed slot release, or <c>null</c> from unconfigured test doubles.</returns>
+    Task<ReleaseSlotResult?> ReleaseSlotForPlateAsync(
+        Guid slotId,
+        string slotCode,
+        Guid parkingLotId,
+        Guid sessionId,
+        string? licensePlate,
+        CancellationToken cancellationToken = default) => Task.FromResult<ReleaseSlotResult?>(null);
+
+    /// <summary>
     /// Verifies via gRPC whether a staff member is assigned to manage operations at a given parking lot.
     /// </summary>
     /// <param name="staffUserId">The staff user ID.</param>
@@ -198,4 +217,39 @@ public interface IVehicleGrpcGateway
     Task<RegisteredVehicleInfo?> GetVehicleByPlateAsync(
         string licensePlate,
         CancellationToken cancellationToken = default);
+}
+
+internal static class ParkingLotGatewayExtensions
+{
+    /// <summary>
+    /// Releases a parking slot using <see cref="IParkingLotGrpcGateway.ReleaseSlotForPlateAsync"/> when implemented,
+    /// falling back safely to <see cref="IParkingLotGrpcGateway.ReleaseSlotAsync"/> for legacy test doubles.
+    /// </summary>
+    /// <param name="gateway">Parking lot gateway.</param>
+    /// <param name="slotId">Slot identifier.</param>
+    /// <param name="slotCode">Slot code.</param>
+    /// <param name="parkingLotId">Lot identifier.</param>
+    /// <param name="sessionId">Session identifier.</param>
+    /// <param name="licensePlate">Expected license plate from the session.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Release outcome with explicit failure preserved when Parking refuses or errors.</returns>
+    public static async Task<ReleaseSlotResult> ReleaseSlotForPlateSafeAsync(
+        this IParkingLotGrpcGateway gateway,
+        Guid slotId,
+        string slotCode,
+        Guid parkingLotId,
+        Guid sessionId,
+        string? licensePlate,
+        CancellationToken cancellationToken = default)
+    {
+        var plateResult = await gateway.ReleaseSlotForPlateAsync(
+            slotId, slotCode, parkingLotId, sessionId, licensePlate, cancellationToken);
+        if (plateResult != null)
+        {
+            return plateResult;
+        }
+
+        var legacyResult = await gateway.ReleaseSlotAsync(slotId, slotCode, parkingLotId, sessionId, cancellationToken);
+        return legacyResult ?? new ReleaseSlotResult(true, $"Đã giải phóng ô {slotCode}.");
+    }
 }

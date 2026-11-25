@@ -1,3 +1,4 @@
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Shared.Grpc.Booking;
@@ -12,6 +13,11 @@ public class BookingServiceGateway : IBookingServiceGateway
     private readonly BookingGrpc.BookingGrpcClient _bookingClient;
     private readonly ILogger<BookingServiceGateway> _logger;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="BookingServiceGateway"/>.
+    /// </summary>
+    /// <param name="bookingClient">Generated Booking gRPC client.</param>
+    /// <param name="logger">Logger.</param>
     public BookingServiceGateway(
         BookingGrpc.BookingGrpcClient bookingClient,
         ILogger<BookingServiceGateway> logger)
@@ -20,7 +26,12 @@ public class BookingServiceGateway : IBookingServiceGateway
         _logger = logger;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Fetches booking or subscription order details from Booking Service via gRPC.
+    /// </summary>
+    /// <param name="bookingId">Reservation or subscription order identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Booking details if found; otherwise <c>null</c>.</returns>
     public async Task<BookingDetails?> GetBookingDetailsAsync(Guid bookingId, CancellationToken cancellationToken = default)
     {
         try
@@ -33,6 +44,11 @@ public class BookingServiceGateway : IBookingServiceGateway
             {
                 return null;
             }
+
+            Guid? confirmedTxId = Guid.TryParse(response.ConfirmedPaymentTransactionId, out var parsedConfirmedId)
+                ? parsedConfirmedId
+                : null;
+            var orderKind = string.IsNullOrWhiteSpace(response.OrderKind) ? "Reservation" : response.OrderKind;
 
             return new BookingDetails(
                 Id: Guid.Parse(response.ReservationId),
@@ -47,7 +63,9 @@ public class BookingServiceGateway : IBookingServiceGateway
                 IsHoldExpired: response.IsHoldExpired,
                 HoldExpiresAt: DateTime.TryParse(response.HoldExpiresAt, out var expires) ? expires : DateTime.MinValue,
                 CancelledAt: DateTime.TryParse(response.CancelledAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var cancelled) ? cancelled : null,
-                CancellationRefundPercent: response.HasCancellationRefundPercent ? response.CancellationRefundPercent : null);
+                CancellationRefundPercent: response.HasCancellationRefundPercent ? response.CancellationRefundPercent : null,
+                OrderKind: orderKind,
+                ConfirmedPaymentTransactionId: confirmedTxId);
         }
         catch (Exception ex)
         {
@@ -56,8 +74,42 @@ public class BookingServiceGateway : IBookingServiceGateway
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Confirms a booking or subscription order with Booking Service over gRPC.
+    /// </summary>
+    /// <param name="bookingId">Booking or subscription order identifier.</param>
+    /// <param name="paymentTransactionId">Payment transaction identifier.</param>
+    /// <param name="amount">Paid amount in VND.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if confirmed; otherwise <c>false</c>.</returns>
     public async Task<bool> ConfirmBookingAsync(Guid bookingId, Guid paymentTransactionId, long amount, CancellationToken cancellationToken = default)
+    {
+        var result = await ConfirmBookingWithOutcomeAsync(
+            bookingId,
+            paymentTransactionId,
+            amount,
+            "BookingDeposit",
+            cancellationToken);
+
+        return result.Status == BookingConfirmationStatus.Confirmed;
+    }
+
+    /// <summary>
+    /// Calls Booking gRPC ConfirmBooking and classifies the result into Confirmed, Rejected, or Uncertain
+    /// so transport timeouts do not prematurely trigger refunds.
+    /// </summary>
+    /// <param name="bookingId">Booking or subscription order identifier.</param>
+    /// <param name="paymentTransactionId">Payment transaction identifier.</param>
+    /// <param name="amount">Paid amount in VND.</param>
+    /// <param name="paymentType">Payment type (<c>BookingDeposit</c> or <c>MonthlySubscription</c>).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Classified confirmation outcome.</returns>
+    public async Task<BookingConfirmationResult> ConfirmBookingWithOutcomeAsync(
+        Guid bookingId,
+        Guid paymentTransactionId,
+        long amount,
+        string paymentType = "BookingDeposit",
+        CancellationToken cancellationToken = default)
     {
         try
         {
@@ -67,16 +119,28 @@ public class BookingServiceGateway : IBookingServiceGateway
                     ReservationId = bookingId.ToString(),
                     PaymentTransactionId = paymentTransactionId.ToString(),
                     Amount = amount,
-                    PaymentType = "BookingDeposit"
+                    PaymentType = string.IsNullOrWhiteSpace(paymentType) ? "BookingDeposit" : paymentType
                 },
                 cancellationToken: cancellationToken);
 
-            return response.Success;
+            return response.Success
+                ? new BookingConfirmationResult(BookingConfirmationStatus.Confirmed, response.Message)
+                : new BookingConfirmationResult(BookingConfirmationStatus.Rejected, response.Message);
+        }
+        catch (RpcException ex) when (ex.StatusCode is StatusCode.InvalidArgument or StatusCode.FailedPrecondition or StatusCode.NotFound)
+        {
+            _logger.LogWarning(ex, "Booking Service gRPC từ chối xác nhận {BookingId} ({StatusCode}).", bookingId, ex.StatusCode);
+            return new BookingConfirmationResult(BookingConfirmationStatus.Rejected, ex.Status.Detail);
+        }
+        catch (RpcException ex)
+        {
+            _logger.LogError(ex, "Lỗi transport gRPC ({StatusCode}) khi xác nhận đặt chỗ {BookingId}.", ex.StatusCode, bookingId);
+            return new BookingConfirmationResult(BookingConfirmationStatus.Uncertain, ex.Status.Detail);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Lỗi khi gọi Booking Service gRPC ConfirmBooking cho {BookingId}.", bookingId);
-            return false;
+            _logger.LogError(ex, "Lỗi không xác định khi gọi Booking Service gRPC ConfirmBooking cho {BookingId}.", bookingId);
+            return new BookingConfirmationResult(BookingConfirmationStatus.Uncertain, ex.Message);
         }
     }
 

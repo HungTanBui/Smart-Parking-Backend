@@ -42,8 +42,8 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
     }
 
     /// <summary>
-    /// Consumes <see cref="PaymentSucceededEvent"/>, confirming pending reservations or subscription orders,
-    /// or requesting refund settlement on rejection.
+    /// Consumes <see cref="PaymentSucceededEvent"/>, confirming pending reservations or monthly subscription orders
+    /// idempotently, or requesting refund settlement on rejection.
     /// </summary>
     /// <param name="context">MassTransit consume context.</param>
     /// <returns>A task representing the asynchronous consume operation.</returns>
@@ -94,7 +94,9 @@ public sealed class PaymentSucceededReservationConsumer : IConsumer<PaymentSucce
         {
             try
             {
-                await _sender.Send(new ConfirmReservationCommand(targetId, message.Amount), context.CancellationToken);
+                await _sender.Send(
+                    new ConfirmReservationCommand(targetId, message.Amount, message.PaymentId, message.PaymentType),
+                    context.CancellationToken);
                 _logger.LogInformation(
                     "Confirmed reservation {ReservationId} via PaymentSucceededEvent ({PaymentId})",
                     targetId, message.PaymentId);

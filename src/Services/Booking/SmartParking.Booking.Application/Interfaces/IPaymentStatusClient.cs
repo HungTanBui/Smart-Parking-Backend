@@ -1,12 +1,19 @@
 namespace SmartParking.Booking.Application.Interfaces;
 
 /// <summary>
-/// The latest payment status for a reservation from Payment Service.
+/// The latest or matching payment status evidence for a reservation or subscription order from Payment Service.
 /// </summary>
 /// <param name="Status">Payment status name (e.g., Pending, Completed, Failed).</param>
 /// <param name="Amount">Amount paid in VND.</param>
 /// <param name="PaidAt">When it was paid (UTC).</param>
-public sealed record PaymentStatusInfo(string Status, long Amount, DateTime? PaidAt)
+/// <param name="PaymentId">Optional PaymentTransaction identifier.</param>
+/// <param name="PaymentType">Optional payment category (e.g., BookingDeposit, MonthlySubscription).</param>
+public sealed record PaymentStatusInfo(
+    string Status,
+    long Amount,
+    DateTime? PaidAt,
+    Guid? PaymentId = null,
+    string? PaymentType = null)
 {
     /// <summary>
     /// Gets whether the payment has completed successfully.
@@ -39,6 +46,22 @@ public interface IPaymentStatusClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Payment status info or null if no payment exists.</returns>
     Task<PaymentStatusInfo?> GetLatestForReservationAsync(Guid reservationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves payment evidence for a reservation or subscription order filtered by expected payment type
+    /// and optional specific payment transaction identifier.
+    /// </summary>
+    /// <param name="orderReferenceId">Reservation or subscription order identifier.</param>
+    /// <param name="expectedPaymentType">Expected payment category (BookingDeposit or MonthlySubscription).</param>
+    /// <param name="paymentTransactionId">Optional specific payment transaction ID to verify.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Matching payment evidence info, or <c>null</c> when not found.</returns>
+    Task<PaymentStatusInfo?> GetPaymentEvidenceAsync(
+        Guid orderReferenceId,
+        string expectedPaymentType,
+        Guid? paymentTransactionId = null,
+        CancellationToken cancellationToken = default) =>
+        GetLatestForReservationAsync(orderReferenceId, cancellationToken);
 
     /// <summary>
     /// Synchronously asks Payment Service to settle deposits held for a reservation when called over gRPC.

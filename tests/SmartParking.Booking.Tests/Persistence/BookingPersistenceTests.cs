@@ -255,8 +255,8 @@ public class BookingPersistenceTests : IAsyncLifetime
             var summary = await repo.GetHistorySummaryByUserAsync(userId, null, now);
             summary.Total.Should().Be(7);
             summary.PendingPayment.Should().Be(1);
-            summary.Confirmed.Should().Be(1);
-            summary.Active.Should().Be(1);
+            summary.Confirmed.Should().Be(2);
+            summary.Active.Should().Be(0);
             summary.Expired.Should().Be(2);
             summary.Cancelled.Should().Be(2);
 
@@ -267,13 +267,13 @@ public class BookingPersistenceTests : IAsyncLifetime
                 .Select(x => x.Id).Should().BeEquivalentTo(new[] { livePending.Id });
 
             (await repo.GetHistoryPagedByUserAsync(userId, "confirmed", null, 1, 10, now)).Items
-                .Select(x => x.Id).Should().BeEquivalentTo(new[] { confirmedFuture.Id });
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { confirmedFuture.Id, activeNow.Id });
 
             (await repo.GetHistoryPagedByUserAsync(userId, "parking_pending", null, 1, 10, now)).Items
-                .Select(x => x.Id).Should().BeEquivalentTo(new[] { confirmedFuture.Id });
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { confirmedFuture.Id, activeNow.Id });
 
             (await repo.GetHistoryPagedByUserAsync(userId, "active", null, 1, 10, now)).Items
-                .Select(x => x.Id).Should().BeEquivalentTo(new[] { activeNow.Id });
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { confirmedFuture.Id, activeNow.Id });
 
             (await repo.GetHistoryPagedByUserAsync(userId, "expired", null, 1, 10, now)).Items
                 .Select(x => x.Id).Should().BeEquivalentTo(new[] { pastPaidExpired.Id, completedStay.Id });

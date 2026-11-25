@@ -60,6 +60,7 @@ public class GetLotPricingGrpcTests
         Assert.Equal("23:00", response.OvernightStart);
         Assert.Equal("06:00", response.OvernightEnd);
         Assert.Equal(1.4, response.MaxDynamicMultiplier, 3);
+        Assert.Equal(terms.MonthlyFee, response.MonthlyFeeVnd);
     }
 
     [Fact]
@@ -76,6 +77,7 @@ public class GetLotPricingGrpcTests
         Assert.Equal(10_000, response.HourlyPriceVnd);
         Assert.Equal("22:00", response.OvernightStart);
         Assert.Equal(1.5, response.MaxDynamicMultiplier, 3);
+        Assert.Equal(PricingTerms.Default.MonthlyFee, response.MonthlyFeeVnd);
     }
 
     [Fact]

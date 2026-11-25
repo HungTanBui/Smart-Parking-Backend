@@ -25,9 +25,9 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
     }
 
     /// <summary>
-    /// Gets payment transaction details by booking/session reference ID.
+    /// Gets payment transaction details by booking/session/subscription order reference ID.
     /// </summary>
-    /// <param name="request">Request containing booking_id.</param>
+    /// <param name="request">Request containing booking_id and optional payment_type / payment_id filters.</param>
     /// <param name="context">Server call context.</param>
     /// <returns>Payment details response.</returns>
     public override async Task<GetPaymentByBookingIdResponse> GetPaymentByBookingId(
@@ -39,7 +39,12 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             throw new RpcException(new Status(StatusCode.InvalidArgument, "BookingId cannot be empty."));
         }
 
-        var result = await _sender.Send(new GetPaymentByBookingIdQuery(request.BookingId), context.CancellationToken);
+        var paymentType = string.IsNullOrWhiteSpace(request.PaymentType) ? null : request.PaymentType.Trim();
+        Guid? paymentId = Guid.TryParse(request.PaymentId, out var parsedPaymentId) ? parsedPaymentId : null;
+
+        var result = await _sender.Send(
+            new GetPaymentByBookingIdQuery(request.BookingId.Trim(), paymentType, paymentId),
+            context.CancellationToken);
         if (result == null)
         {
             throw new RpcException(new Status(StatusCode.NotFound, $"Payment not found for BookingId '{request.BookingId}'."));
@@ -52,7 +57,8 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             Status = result.Status,
             Amount = (double)result.Amount,
             PaymentMethod = result.PaymentMethod,
-            PaidAt = result.PaidAt?.ToString("o") ?? string.Empty
+            PaidAt = result.PaidAt?.ToString("o") ?? string.Empty,
+            PaymentType = result.PaymentType
         };
     }
 

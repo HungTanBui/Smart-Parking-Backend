@@ -618,7 +618,7 @@ public class SessionDeepBranchCoverageTests
             .Throws(new RpcException(new Status(StatusCode.Unavailable, "Down")));
 
         var relFail = await gateway.ReleaseSlotAsync(Guid.Empty, "A-10", Guid.Empty, Guid.NewGuid(), ct);
-        relFail.Success.Should().BeTrue();
+        relFail.Success.Should().BeFalse();
 
         // 4. CheckStaffLotAssignmentAsync: success & exception
         mockClient.Setup(c => c.CheckStaffLotAssignmentAsync(It.IsAny<CheckStaffLotAssignmentRequest>(), null, null, ct))
@@ -734,7 +734,17 @@ public class SessionDeepBranchCoverageTests
         result1.Plate.Should().Be("51K-882.99");
         result1.AutoAccepted.Should().BeTrue();
 
-        // 2. HTTP Exception triggers fallback with extractable plate from ASCII bytes
+        // 2. HTTP Exception triggers fallback with extractable plate from ASCII bytes when fallback is enabled
+        var fallbackService = new VisionServiceClient(
+            client,
+            Options.Create(new VisionServiceOptions
+            {
+                BaseUrl = "http://vision-service",
+                ApiKey = "api-key-test",
+                AllowSimulatedMetadataFallback = true
+            }),
+            NullLogger<VisionServiceClient>.Instance);
+
         mockHttp.Protected()
             .Setup<Task<HttpResponseMessage>>(
                 "SendAsync",
@@ -743,13 +753,13 @@ public class SessionDeepBranchCoverageTests
             .ThrowsAsync(new HttpRequestException("Vision offline"));
 
         var plateBytes = Encoding.ASCII.GetBytes("Prefix metadata 51K-882.99 Suffix text");
-        var resultFallback = await service.RecognizePlateAsync(plateBytes, "");
+        var resultFallback = await fallbackService.RecognizePlateAsync(plateBytes, "");
         resultFallback.Success.Should().BeTrue();
         resultFallback.Plate.Should().Be("51K-882.99");
 
         // 3. Fallback with simulated low-confidence tag (SIM_CONF:65)
         var lowConfBytes = Encoding.ASCII.GetBytes("PLATE:51K-882.99 SIM_CONF:65");
-        var resultLowConf = await service.RecognizePlateAsync(lowConfBytes, "image/jpeg");
+        var resultLowConf = await fallbackService.RecognizePlateAsync(lowConfBytes, "image/jpeg");
         resultLowConf.Success.Should().BeTrue();
         resultLowConf.Plate.Should().Be("51K-882.99");
         resultLowConf.AutoAccepted.Should().BeFalse();
@@ -757,13 +767,13 @@ public class SessionDeepBranchCoverageTests
 
         // 4. Fallback with unreadable simulator tag (SIM_CONF:0) returns PLATE_NOT_READ
         var unreadableBytes = Encoding.ASCII.GetBytes("PLATE:51K-882.99 SIM_CONF:0");
-        var resultUnreadable = await service.RecognizePlateAsync(unreadableBytes, "image/jpeg");
+        var resultUnreadable = await fallbackService.RecognizePlateAsync(unreadableBytes, "image/jpeg");
         resultUnreadable.Success.Should().BeFalse();
         resultUnreadable.ErrorCode.Should().Be("PLATE_NOT_READ");
 
         // 5. Fallback when no plate pattern in bytes
         var randomBytes = new byte[] { 0, 1, 2, 3, 4, 5 };
-        var resultFail = await service.RecognizePlateAsync(randomBytes, "image/png");
+        var resultFail = await fallbackService.RecognizePlateAsync(randomBytes, "image/png");
         resultFail.Success.Should().BeFalse();
         resultFail.ErrorCode.Should().Be("PLATE_NOT_READ");
     }

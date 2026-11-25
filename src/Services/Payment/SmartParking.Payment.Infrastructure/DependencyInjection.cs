@@ -12,6 +12,7 @@ using SmartParking.Payment.Infrastructure.Consumers;
 using SmartParking.Payment.Infrastructure.Services;
 using SmartParking.Shared.Grpc.Identity;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Grpc.Security;
 
 namespace SmartParking.Payment.Infrastructure;
 
@@ -141,32 +142,32 @@ public static class DependencyInjection
         var bookingGrpcUrl = configuration["GrpcServices:BookingUrl"] ?? "http://localhost:5108";
         services.AddSingleton(_ =>
         {
-            var channel = GrpcChannel.ForAddress(bookingGrpcUrl);
-            return new SmartParking.Shared.Grpc.Booking.BookingGrpc.BookingGrpcClient(channel);
+            var invoker = InternalGrpcChannelFactory.CreateCallInvoker(bookingGrpcUrl, configuration, "Payment");
+            return new SmartParking.Shared.Grpc.Booking.BookingGrpc.BookingGrpcClient(invoker);
         });
 
         // gRPC Client to Parking Service (:5102)
         var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5102";
         services.AddSingleton(_ =>
         {
-            var channel = GrpcChannel.ForAddress(parkingGrpcUrl);
-            return new ParkingLotGrpc.ParkingLotGrpcClient(channel);
+            var invoker = InternalGrpcChannelFactory.CreateCallInvoker(parkingGrpcUrl, configuration, "Payment");
+            return new ParkingLotGrpc.ParkingLotGrpcClient(invoker);
         });
 
         // gRPC Client to Session Service (:5104)
         var sessionGrpcUrl = configuration["GrpcServices:SessionUrl"] ?? "http://localhost:5104";
         services.AddSingleton(_ =>
         {
-            var channel = GrpcChannel.ForAddress(sessionGrpcUrl);
-            return new SmartParking.Shared.Grpc.Session.SessionGrpc.SessionGrpcClient(channel);
+            var invoker = InternalGrpcChannelFactory.CreateCallInvoker(sessionGrpcUrl, configuration, "Payment");
+            return new SmartParking.Shared.Grpc.Session.SessionGrpc.SessionGrpcClient(invoker);
         });
 
         // gRPC Client to Identity Service (:5101)
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
         services.AddSingleton(_ =>
         {
-            var channel = GrpcChannel.ForAddress(identityGrpcUrl);
-            return new IdentityGrpc.IdentityGrpcClient(channel);
+            var invoker = InternalGrpcChannelFactory.CreateCallInvoker(identityGrpcUrl, configuration, "Payment");
+            return new IdentityGrpc.IdentityGrpcClient(invoker);
         });
 
         services.AddScoped<IBookingServiceGateway, BookingServiceGateway>();
@@ -241,6 +242,7 @@ public static class DependencyInjection
 
         // Background worker checking for expired transactions (> 15 minutes)
         services.AddHostedService<PaymentExpirationWorker>();
+        services.AddHostedService<WalletBookingReconciliationWorker>();
 
         return services;
     }

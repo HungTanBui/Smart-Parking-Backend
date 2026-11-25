@@ -72,6 +72,18 @@ public class ParkingSession
     // Booking this stay was prepaid under; unique when set, so one booking opens at most one session.
     public Guid? ReservationId { get; private set; }
 
+    /// <summary>Gets whether check-out completed with Booking unavailable and fee pending asynchronous reconciliation.</summary>
+    public bool FeePendingReconciliation { get; private set; }
+
+    /// <summary>Gets the UTC timestamp when a pending check-out fee was finalized, if any.</summary>
+    public DateTime? FeeReconciledAtUtc { get; private set; }
+
+    /// <summary>Gets whether Parking confirmed the slot release for this session.</summary>
+    public bool SlotReleased { get; private set; }
+
+    /// <summary>Gets whether Booking acknowledged reservation completion (or skipped for monthly pass).</summary>
+    public bool BookingCompleted { get; private set; }
+
     public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
 
     private ParkingSession() { }
@@ -208,8 +220,8 @@ public class ParkingSession
     }
 
     /// <summary>
-    /// Closes the session: records the exit and the fee (computed from the snapshot unless overridden) and the peak
-    /// surcharge of the computed fee (none when a manager set the fee by hand).
+    /// Closes the session: records the exit, duration, and fee (computed from the snapshot unless overridden or
+    /// flagged for offline reconciliation) and records the computed peak surcharge when not overridden/pending.
     /// </summary>
     /// <param name="exitLicensePlate">Plate read at exit.</param>
     /// <param name="exitFullImagePath">Exit image path.</param>
@@ -220,6 +232,7 @@ public class ParkingSession
     /// <param name="exitTimeUtc">Exit time; now when null or before entry.</param>
     /// <param name="overriddenFeeVnd">Fee to charge instead of the computed one (prepaid booking, pass, staff).</param>
     /// <param name="notes">Note stored on the session.</param>
+    /// <param name="feePendingReconciliation">True when Booking lookup failed transiently and final fee must be reconciled asynchronously against <paramref name="exitTimeUtc"/>.</param>
     /// <param name="feeSetManually">True when a manager typed the fee; the computed surcharge is then not recorded.</param>
     public void CompleteCheckOut(
         string exitLicensePlate,
@@ -231,6 +244,7 @@ public class ParkingSession
         DateTime? exitTimeUtc = null,
         long? overriddenFeeVnd = null,
         string? notes = null,
+        bool feePendingReconciliation = false,
         bool feeSetManually = false)
     {
         if (Status != ParkingSessionStatus.Active)
@@ -263,11 +277,73 @@ public class ParkingSession
         CheckOutStaffId = checkOutStaffId;
         CheckOutStaffName = checkOutStaffName?.Trim();
         TotalDurationMinutes = fee.TotalMinutes;
-        TotalFeeVnd = overriddenFeeVnd.HasValue && overriddenFeeVnd.Value >= 0 ? overriddenFeeVnd.Value : fee.FeeVnd;
-        // SEC-SEG-04: a hand-set fee no longer contains the computed surcharge, so showing it would mislead staff.
+        FeePendingReconciliation = feePendingReconciliation;
+        FeeReconciledAtUtc = null;
+        TotalFeeVnd = feePendingReconciliation
+            ? 0
+            : (overriddenFeeVnd.HasValue && overriddenFeeVnd.Value >= 0 ? overriddenFeeVnd.Value : fee.FeeVnd);
+        // SEC-SEG-04: a hand-set or pending-reconciliation fee no longer contains the computed surcharge, so showing it would mislead staff.
         // The schedule snapshot (PeakWindowsJson) is kept for reconciliation.
-        PeakSurchargeVnd = feeSetManually ? null : fee.PeakSurchargeVnd;
-        Notes = notes?.Trim();
+        PeakSurchargeVnd = feeSetManually || feePendingReconciliation ? null : fee.PeakSurchargeVnd;
+        Notes = feePendingReconciliation
+            ? (string.IsNullOrWhiteSpace(notes)
+                ? "Đang đối soát quyền lợi đặt trước/vé tháng từ Booking Service theo thời điểm xe ra."
+                : notes.Trim())
+            : notes?.Trim();
         Status = ParkingSessionStatus.Completed;
+    }
+
+    /// <summary>
+    /// Finalizes the session fee once Booking Service availability recovers, preserving the original exit timestamp.
+    /// Returns <c>false</c> when the session was not pending reconciliation so retries are idempotent.
+    /// </summary>
+    /// <param name="finalFeeVnd">Final collectible fee in VND computed using original check-out time and prepaid evidence.</param>
+    /// <param name="resolvedReservationId">Optional matched reservation identifier for legacy unlinked sessions.</param>
+    /// <param name="note">Optional updated billing explanation note.</param>
+    /// <param name="reconciledAtUtc">UTC timestamp when reconciliation completed.</param>
+    /// <returns><c>true</c> if the pending fee was applied; <c>false</c> if already reconciled.</returns>
+    public bool ApplyReconciledFee(long finalFeeVnd, Guid? resolvedReservationId, string? note, DateTime reconciledAtUtc)
+    {
+        if (!FeePendingReconciliation)
+        {
+            return false;
+        }
+
+        TotalFeeVnd = Math.Max(0, finalFeeVnd);
+        FeePendingReconciliation = false;
+        FeeReconciledAtUtc = reconciledAtUtc;
+        if ((!ReservationId.HasValue || ReservationId.Value == Guid.Empty) &&
+            resolvedReservationId is { } resId &&
+            resId != Guid.Empty)
+        {
+            ReservationId = resId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            Notes = note.Trim();
+        }
+        else if (Notes == "Đang đối soát quyền lợi đặt trước/vé tháng từ Booking Service theo thời điểm xe ra.")
+        {
+            Notes = null;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Marks that Parking Service confirmed slot release for this session.
+    /// </summary>
+    public void MarkSlotReleased()
+    {
+        SlotReleased = true;
+    }
+
+    /// <summary>
+    /// Marks that Booking Service completion (or intentional monthly pass preservation) succeeded for this session.
+    /// </summary>
+    public void MarkBookingCompleted()
+    {
+        BookingCompleted = true;
     }
 }

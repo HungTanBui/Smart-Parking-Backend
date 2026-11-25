@@ -53,6 +53,8 @@ services:
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__VehicleUrl=http://vehicle-service:5103
       - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
       - GoogleSettings__ClientId=${GOOGLE_CLIENT_ID}
       - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL}
       - MailSettings__Password=${MAIL_PASSWORD}
@@ -83,6 +85,8 @@ services:
       - ConnectionStrings__ParkingDb=Server=sqlserver;Database=SmartParking_Parking;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GoogleMaps__ApiKey=${GOOGLE_MAPS_API_KEY:-}
       - GoogleMaps__CacheMinutes=${GOOGLE_MAPS_CACHE_MINUTES:-10}
@@ -126,6 +130,8 @@ services:
       - ConnectionStrings__VehicleDb=Server=sqlserver;Database=SmartParking_Vehicle;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
       - VisionService__ApiKey=${VISION_API_KEY:-}
@@ -158,6 +164,8 @@ services:
       - ConnectionStrings__SessionDb=Server=sqlserver;Database=SmartParking_Session;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__VehicleUrl=http://vehicle-service:5103
@@ -193,6 +201,8 @@ services:
       - ConnectionStrings__PaymentDb=Server=sqlserver;Database=SmartParking_Payment;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - PAYMENT_ALLOWED_RETURN_ORIGINS=${PAYMENT_ALLOWED_RETURN_ORIGINS:-http://localhost:5173}
       - Payos__ClientId=${PAYOS_CLIENT_ID:-}
@@ -240,6 +250,8 @@ services:
       - ConnectionStrings__NotificationDb=Server=sqlserver;Database=SmartParking_Notification;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GrpcServices__IdentityUrl=http://identity-service:5101
       - Notification__AppBaseUrl=${NOTIFICATION_APP_BASE_URL:-http://localhost:5173}
@@ -268,12 +280,15 @@ services:
       - ConnectionStrings__BookingDb=Server=sqlserver;Database=SmartParking_Booking;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__PaymentUrl=http://payment-service:5107
       - GrpcServices__NotificationUrl=http://notification-service:5109
       - GrpcServices__VehicleUrl=http://vehicle-service:5103
       - GrpcServices__SessionUrl=http://session-service:5104
+      - GrpcServices__IdentityUrl=http://identity-service:5101
       # Payment publishes payment events that Booking consumes; both must share one broker or the events are lost.
       - MessageBroker__Provider=${MESSAGE_BROKER_PROVIDER:-RabbitMQ}
       - MessageBroker__Host=rabbitmq
@@ -304,6 +319,8 @@ services:
       - ConnectionStrings__WorkforceDb=Server=sqlserver;Database=SmartParking_Workforce;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
       - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__IdentityUrl=http://identity-service:5101

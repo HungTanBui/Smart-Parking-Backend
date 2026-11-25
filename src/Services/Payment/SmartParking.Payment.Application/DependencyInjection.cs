@@ -28,6 +28,7 @@ public static class DependencyInjection
         });
         services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
         services.AddScoped<ILoyaltyAwardService, LoyaltyAwardService>();
+        services.AddScoped<IWalletBookingReconciliationService, WalletBookingReconciliationService>();
         services.AddValidatorsFromAssembly(assembly);
 
         return services;

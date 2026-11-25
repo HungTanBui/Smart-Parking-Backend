@@ -17,6 +17,7 @@ namespace SmartParking.Session.Application.Features.Sessions.Queries.LookupBooki
 /// <param name="IsParkedInOtherLot">True when the plate currently has an active parking session in another lot.</param>
 /// <param name="ActiveLotName">Display name of the other lot where the vehicle is currently parked, if known.</param>
 /// <param name="ActiveSlotCode">Slot code occupied in that other lot, if applicable.</param>
+/// <param name="BookingWarningCode">Structured warning code when no active booking matches (e.g. TOO_EARLY).</param>
 /// <param name="BookingMessage">Reason no booking matched, when available.</param>
 public sealed record BookingCheckInLookupDto(
     bool HasActiveBooking,
@@ -26,6 +27,7 @@ public sealed record BookingCheckInLookupDto(
     bool IsParkedInOtherLot = false,
     string? ActiveLotName = null,
     string? ActiveSlotCode = null,
+    string? BookingWarningCode = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingMessage = null);
 
 /// <summary>
@@ -99,16 +101,31 @@ public sealed class LookupBookingForCheckInQueryHandler(
         }
 
         var formattedPlate = LicensePlateNormalizer.FormatDisplay(request.Plate);
+        var nowUtc = DateTime.UtcNow;
         var booking = await prepaidBookings.FindAsync(
             formattedPlate,
             lotId,
-            DateTime.UtcNow,
+            nowUtc,
             cancellationToken);
 
         if (booking == null)
         {
-            var message = await prepaidBookings.ExplainNoBookingAsync(formattedPlate, lotId, DateTime.UtcNow, cancellationToken);
-            return new BookingCheckInLookupDto(false, null, null, null, BookingMessage: message);
+            var explanation = await prepaidBookings.ExplainNoBookingSafeAsync(
+                formattedPlate,
+                lotId,
+                nowUtc,
+                cancellationToken);
+            var isTooEarly = PrepaidBookingLookupExtensions.IsTooEarlyReason(explanation?.Reason, explanation?.Message);
+            var warningCode = isTooEarly
+                ? "TOO_EARLY"
+                : explanation?.Reason;
+            return new BookingCheckInLookupDto(
+                HasActiveBooking: false,
+                ReservationId: isTooEarly ? explanation?.ReservationId : null,
+                SlotCode: isTooEarly && !string.IsNullOrWhiteSpace(explanation?.SlotCode) ? explanation.SlotCode : null,
+                TicketType: isTooEarly ? explanation.ResolveEarlyTicketType() : null,
+                BookingWarningCode: string.IsNullOrWhiteSpace(warningCode) ? null : warningCode,
+                BookingMessage: string.IsNullOrWhiteSpace(explanation?.Message) ? null : explanation.Message);
         }
 
         return new BookingCheckInLookupDto(

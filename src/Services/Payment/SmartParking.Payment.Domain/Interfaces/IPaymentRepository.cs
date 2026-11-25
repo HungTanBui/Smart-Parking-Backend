@@ -102,6 +102,14 @@ public interface IPaymentRepository
     void Update(PaymentTransaction transaction);
 
     /// <summary>
+    /// Gets completed transactions awaiting booking confirmation reconciliation, oldest first.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Transactions needing Booking confirmation/refund reconciliation.</returns>
+    Task<IReadOnlyList<PaymentTransaction>> GetTransactionsNeedingBookingReconciliationAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Finds completed or existing payment transactions belonging to a user matching any reference in <paramref name="references"/>
     /// against either <c>TransactionReference</c> or <c>OrderReferenceId</c>.
     /// </summary>

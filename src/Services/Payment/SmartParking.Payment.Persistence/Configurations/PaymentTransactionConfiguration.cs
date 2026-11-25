@@ -91,6 +91,13 @@ public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentT
 
         builder.Property(x => x.ExpiredAtUtc);
 
+        builder.Property(x => x.NeedsBookingReconciliation)
+            .HasDefaultValue(false);
+
+        builder.HasIndex(x => x.NeedsBookingReconciliation)
+            .HasFilter("[NeedsBookingReconciliation] = 1")
+            .HasDatabaseName("IX_PaymentTransactions_NeedsBookingReconciliation");
+
         builder.Property(x => x.CreatedAt)
             .IsRequired();
     }

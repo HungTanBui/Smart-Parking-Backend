@@ -32,6 +32,10 @@ public class ParkingSlot
     // Dynamic State
     public string? CurrentPlateNumber { get; private set; }
     public Guid? ReservedByUserId { get; private set; }
+
+    /// <summary>Identifier of the reservation or monthly subscription currently holding this slot.</summary>
+    public Guid? ReservedByReservationId { get; private set; }
+
     public DateTime? ReservedUntil { get; private set; }
     public DateTime LastStatusChangedAt { get; private set; } = DateTime.UtcNow;
 
@@ -114,12 +118,21 @@ public class ParkingSlot
         };
     }
 
-    public void UpdateStatus(SlotStatus newStatus, string? plateNumber = null, Guid? reservedBy = null, DateTime? reservedUntil = null)
+    /// <summary>
+    /// Updates the operational status and optional reservation/plate ownership metadata of the slot.
+    /// </summary>
+    /// <param name="newStatus">Target operational status.</param>
+    /// <param name="plateNumber">Optional license plate currently occupying or holding the slot.</param>
+    /// <param name="reservedBy">Optional user identifier owning a reservation hold.</param>
+    /// <param name="reservedUntil">Optional hold expiration timestamp in UTC.</param>
+    /// <param name="reservationId">Optional owning reservation identifier when <paramref name="newStatus"/> is <see cref="SlotStatus.Reserved"/>.</param>
+    public void UpdateStatus(SlotStatus newStatus, string? plateNumber = null, Guid? reservedBy = null, DateTime? reservedUntil = null, Guid? reservationId = null)
     {
         Status = newStatus;
         PendingStatus = null;
         CurrentPlateNumber = plateNumber?.Trim();
         ReservedByUserId = reservedBy;
+        ReservedByReservationId = newStatus == SlotStatus.Reserved ? reservationId : null;
         ReservedUntil = reservedUntil;
         LastStatusChangedAt = DateTime.UtcNow;
     }
@@ -156,6 +169,7 @@ public class ParkingSlot
         {
             CurrentPlateNumber = null;
             ReservedByUserId = null;
+            ReservedByReservationId = null;
             ReservedUntil = null;
         }
 
@@ -171,21 +185,33 @@ public class ParkingSlot
         SlotType = slotType.Normalize();
     }
 
-    public void MarkAsReserved(Guid userId, string? plateNumber, DateTime reservedUntil)
+    /// <summary>
+    /// Transitions the slot into <see cref="SlotStatus.Reserved"/> for a specific reservation, user, and plate.
+    /// </summary>
+    /// <param name="userId">Customer user identifier.</param>
+    /// <param name="plateNumber">Normalized vehicle plate number.</param>
+    /// <param name="reservedUntil">Hold expiration timestamp in UTC.</param>
+    /// <param name="reservationId">Optional owning reservation identifier.</param>
+    public void MarkAsReserved(Guid userId, string? plateNumber, DateTime reservedUntil, Guid? reservationId = null)
     {
         Status = SlotStatus.Reserved;
         ReservedByUserId = userId;
+        ReservedByReservationId = reservationId;
         CurrentPlateNumber = plateNumber?.Trim();
         ReservedUntil = reservedUntil;
         LastStatusChangedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Releases the slot back to <see cref="SlotStatus.Available"/> and clears reservation hold metadata.
+    /// </summary>
     public void MarkAsAvailable()
     {
         Status = SlotStatus.Available;
         PendingStatus = null;
         CurrentPlateNumber = null;
         ReservedByUserId = null;
+        ReservedByReservationId = null;
         ReservedUntil = null;
         LastStatusChangedAt = DateTime.UtcNow;
     }

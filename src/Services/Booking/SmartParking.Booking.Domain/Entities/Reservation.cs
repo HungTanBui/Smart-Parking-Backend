@@ -120,6 +120,11 @@ public class Reservation
     public DateTime? ConfirmedAt { get; private set; }
 
     /// <summary>
+    /// Mã giao dịch thanh toán đã xác nhận lượt đặt chỗ này.
+    /// </summary>
+    public Guid? ConfirmedPaymentTransactionId { get; private set; }
+
+    /// <summary>
     /// Thời điểm hủy giữ chỗ (UTC).
     /// </summary>
     public DateTime? CancelledAt { get; private set; }
@@ -227,15 +232,17 @@ public class Reservation
     }
 
     /// <summary>
-    /// Đánh dấu đặt chỗ đã được thanh toán 100% tiền bãi đỗ thành công.
+    /// Đánh dấu đặt chỗ đã được thanh toán 100% tiền bãi đỗ thành công và lưu mã giao dịch thanh toán.
     /// </summary>
-    public void MarkAsConfirmed()
+    /// <param name="paymentTransactionId">Optional verified payment transaction ID from Payment service.</param>
+    public void MarkAsConfirmed(Guid? paymentTransactionId = null)
     {
         if (Status != ReservationStatus.Pending)
         {
             throw new InvalidOperationException($"Chỉ có thể xác nhận lượt đặt chỗ ở trạng thái Pending (hiện tại: {Status}).");
         }
         Status = ReservationStatus.Confirmed;
+        ConfirmedPaymentTransactionId = paymentTransactionId;
         ConfirmedAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
     }

@@ -21,13 +21,15 @@ namespace SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotSta
 /// <param name="Reason">Free-text reason kept in the history.</param>
 /// <param name="LotId">Lot of the slot; required when the code exists in several lots.</param>
 /// <param name="Caller">The signed-in person changing the slot by hand, or null for an internal caller.</param>
+/// <param name="ExpectedCurrentPlate">Optional expected plate guard used by retryable check-out release so newer cars or holds are not evicted.</param>
 public record UpdateSlotStatusCommand(
     string SlotCode,
     SlotStatus NewStatus,
     string? PlateNumber = null,
     string? Reason = null,
     Guid? LotId = null,
-    LotCaller? Caller = null
+    LotCaller? Caller = null,
+    string? ExpectedCurrentPlate = null
 ) : IRequest<ParkingSlotDto>;
 
 /// <summary>
@@ -150,6 +152,29 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
 
             var hasActiveReservation = slot.ReservedByUserId.HasValue && slot.ReservedUntil > now;
 
+            if (request.NewStatus == SlotStatus.Available && !string.IsNullOrWhiteSpace(request.ExpectedCurrentPlate))
+            {
+                if (slot.Status == SlotStatus.Available)
+                {
+                    return ParkingSlotDto.From(slot);
+                }
+
+                if (slot.Status == SlotStatus.Occupied &&
+                    !string.IsNullOrWhiteSpace(slot.CurrentPlateNumber) &&
+                    !SamePlate(slot.CurrentPlateNumber, request.ExpectedCurrentPlate))
+                {
+                    return ParkingSlotDto.From(slot);
+                }
+
+                if (slot.Status == SlotStatus.Reserved &&
+                    hasActiveReservation &&
+                    !string.IsNullOrWhiteSpace(slot.CurrentPlateNumber) &&
+                    !SamePlate(slot.CurrentPlateNumber, request.ExpectedCurrentPlate))
+                {
+                    return ParkingSlotDto.From(slot);
+                }
+            }
+
             // STF-03: a vehicle other than the booked one must not take a slot held by a live booking.
             // shortcut: a hold without a stored plate cannot be checked, so it is allowed; HoldSlot always stores the plate.
             if (request.NewStatus == SlotStatus.Occupied &&
@@ -193,7 +218,7 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
                 var finalStatus = keepReserved ? SlotStatus.Reserved : request.NewStatus;
                 if (keepReserved)
                 {
-                    slot.UpdateStatus(SlotStatus.Reserved, null, slot.ReservedByUserId, slot.ReservedUntil);
+                    slot.UpdateStatus(SlotStatus.Reserved, slot.CurrentPlateNumber, slot.ReservedByUserId, slot.ReservedUntil, slot.ReservedByReservationId);
                 }
                 else
                 {
