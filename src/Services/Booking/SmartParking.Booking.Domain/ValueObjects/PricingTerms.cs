@@ -1,3 +1,5 @@
+using SmartParking.Shared.Pricing;
+
 namespace SmartParking.Booking.Domain.ValueObjects;
 
 /// <summary>
@@ -43,4 +45,13 @@ public sealed record PricingTerms(
         OvernightStart: new TimeOnly(22, 0),
         OvernightEnd: new TimeOnly(6, 0),
         MonthlyFee: 1_600_000);
+
+    /// <summary>
+    /// Weekly peak schedule of the lot's tariff, multipliers already capped by Parking; empty = no peak hours (also
+    /// when Parking cannot be reached).
+    /// </summary>
+    public IReadOnlyList<PeakWindowSpec> PeakWindows { get; init; } = [];
+
+    /// <summary>Lot cap of any multiplier; the calculator never goes above <see cref="SegmentedFeeCalculator.AbsoluteMaxMultiplier"/>.</summary>
+    public decimal MaxDynamicMultiplier { get; init; } = SegmentedFeeCalculator.AbsoluteMaxMultiplier;
 }

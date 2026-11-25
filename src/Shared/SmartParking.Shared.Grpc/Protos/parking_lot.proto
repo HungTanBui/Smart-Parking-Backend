@@ -107,8 +107,23 @@ message OccupySlotResponse {
   string overnight_start = 14;
   string overnight_end = 15;
   // Dynamic pricing (US-6.2) locked at check-in; 0 (older Parking) means 1.0.
+  // Unchanged meaning: combined multiplier decided at check-in (max(peak at entry, nearly full) <= cap); 1.0 for a booked slot.
+  // Older Sessions keep billing with it, so it must stay correct during a mixed deploy.
   double dynamic_multiplier = 16;
   string dynamic_pricing_reason = 17;
+  // Nearly-full multiplier at check-in, capped; 1.0 when not nearly full or booked slot. Always >= 1.0 from this
+  // version on, so 0 (absent) tells Session the Parking is older and has no peak_windows.
+  double occupancy_multiplier = 18;
+  // Peak schedule of the tariff locked at check-in (also for a booked slot).
+  repeated PeakWindowMessage peak_windows = 19;
+}
+
+// Peak window of a lot's weekly schedule, Vietnam wall-clock time.
+message PeakWindowMessage {
+  string start = 1;              // "HH:mm", inclusive
+  string end = 2;                // "HH:mm", exclusive; end < start crosses midnight and belongs to the start day
+  repeated int32 iso_days = 3;   // days the window STARTS on: 1 = Monday ... 7 = Sunday
+  double multiplier = 4;         // window's own multiplier (or the tariff's shared one), capped by max_dynamic_multiplier, 2 dp
 }
 
 message ReleaseSlotRequest {
@@ -160,6 +175,8 @@ message GetActiveStaffAssignmentsResponse {
 // Tariff in force for a lot, for fee estimates without a slot.
 message GetLotPricingRequest {
   string parking_lot_id = 1;
+  reserved 2;                    // was at_utc on the unmerged branch
+  reserved "at_utc";
 }
 
 message GetLotPricingResponse {
@@ -179,6 +196,10 @@ message GetLotPricingResponse {
   string overnight_start = 12;
   string overnight_end = 13;
   double max_dynamic_multiplier = 14;
+  reserved 15;                   // was peak_multiplier_at on the unmerged branch
+  reserved "peak_multiplier_at";
+  // Weekly peak schedule of the same tariff as the prices above (legacy two-window tariffs converted). Empty = none.
+  repeated PeakWindowMessage peak_windows = 16;
 }
 
 message GetReservationRequest {

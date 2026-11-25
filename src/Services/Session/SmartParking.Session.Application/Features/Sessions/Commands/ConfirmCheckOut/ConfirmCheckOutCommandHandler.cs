@@ -154,7 +154,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
 
         // 2. Complete session in Domain
         var exitTimeUtc = _time.GetUtcNow().UtcDateTime;
-        var computedFeeVnd = session.EstimateFeeAt(exitTimeUtc).FeeVnd;
+        // Fee of the whole stay from the snapshot (peak hours by time segment when the schedule was captured at entry)
+        var computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
         var overrideFeeVnd = ResolveFeeOverride(request);
         var overrideReason = overrideFeeVnd.HasValue ? request.FeeOverrideReason!.Trim() : null;
         var notes = overrideReason != null ? $"Lý do chỉnh phí: {overrideReason}" : null;
@@ -188,6 +189,13 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 }
             }
 
+            if (prepaid is { SegmentedPricing: false } && session.PeakWindowsJson != null)
+            {
+                // Booked before time-segmented peak pricing: the stay keeps the old rule (decision 20/11, H2)
+                session.UseWholeStayPricing();
+                computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
+            }
+
             if (prepaid is { IsMonthly: true })
             {
                 // US-5.1: a monthly pass makes the stay free while in force; only the time after it ends is charged.
@@ -216,7 +224,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             checkOutStaffName: request.StaffName,
             exitTimeUtc: exitTimeUtc,
             overriddenFeeVnd: overrideFeeVnd,
-            notes: notes);
+            notes: notes,
+            feeSetManually: overrideReason != null);
 
         await _sessionRepository.UpdateAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

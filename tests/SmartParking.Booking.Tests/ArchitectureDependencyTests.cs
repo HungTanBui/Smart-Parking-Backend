@@ -81,6 +81,20 @@ public class ArchitectureDependencyTests
         Assert.True(result.IsSuccessful, Describe(result));
     }
 
+    /// <summary>
+    /// The shared pricing project depends only on the base class library (no MediatR, gRPC or EF).
+    /// </summary>
+    [Fact]
+    public void SharedPricing_Should_Depend_Only_On_The_Bcl()
+    {
+        var referenced = typeof(SmartParking.Shared.Pricing.SegmentedFeeCalculator).Assembly
+            .GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToList();
+
+        Assert.All(referenced, n => Assert.True(
+            n.StartsWith("System", StringComparison.Ordinal) || n == "netstandard" || n == "mscorlib",
+            $"Unexpected reference: {n}"));
+    }
+
     private static string Describe(TestResult result) =>
         "Architecture violation: " + string.Join(", ", result.FailingTypeNames ?? []);
 }

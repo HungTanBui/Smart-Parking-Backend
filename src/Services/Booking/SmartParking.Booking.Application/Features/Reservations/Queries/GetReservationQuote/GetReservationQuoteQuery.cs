@@ -1,9 +1,11 @@
 using FluentValidation;
 using MediatR;
+using SmartParking.Booking.Application.Common.Time;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
+using SmartParking.Booking.Application.Features.Reservations.Common;
+using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Application.Interfaces;
-using SmartParking.Booking.Domain.ValueObjects;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
 
@@ -32,19 +34,31 @@ public record GetReservationQuoteQuery(
 public class GetReservationQuoteQueryValidator : AbstractValidator<GetReservationQuoteQuery>
 {
     /// <summary>
-    /// Initializes validation rules.
+    /// Initializes validation rules: the same time limits as <see cref="CreatePendingReservationCommandValidator"/>, so
+    /// a quote is only given for a booking that can be made, and its cost stays bounded (SEC-SEG-01).
     /// </summary>
     public GetReservationQuoteQueryValidator()
     {
         RuleFor(x => x.ParkingLotId).NotEmpty().WithMessage("ID bãi đỗ xe không được để trống.");
-        RuleFor(x => x.EndTime).GreaterThan(x => x.StartTime).WithMessage("Thời gian kết thúc phải lớn hơn thời gian bắt đầu.")
-            .When(x => !x.IsMonthly);
-        // Same cap as booking: an unbounded range overflows the minute count and loops the overnight counter (QA-02 / SEC-03).
+
+        RuleFor(x => x.StartTime)
+            .Must(CreatePendingReservationCommandValidator.BeValidStartTime)
+            .WithMessage("Thời gian bắt đầu đặt chỗ không được ở quá xa trong quá khứ.")
+            .Must(start => start <= DateTime.UtcNow.AddDays(CreatePendingReservationCommandValidator.MaxAdvanceDays))
+            .WithMessage($"Chỉ đặt trước tối đa {CreatePendingReservationCommandValidator.MaxAdvanceDays} ngày.");
+
         RuleFor(x => x)
             .Must(x => x.EndTime - x.StartTime <= TimeSpan.FromHours(CreatePendingReservationCommandValidator.MaxHourlyDurationHours))
             .When(x => !x.IsMonthly && x.EndTime > x.StartTime)
             .WithName(nameof(GetReservationQuoteQuery.EndTime))
             .WithMessage($"Mỗi lượt đặt theo giờ tối đa {CreatePendingReservationCommandValidator.MaxHourlyDurationHours / 24} ngày; đặt dài hơn hãy chọn gói tháng.");
+
+        RuleFor(x => x.EndTime).GreaterThan(x => x.StartTime).WithMessage("Thời gian kết thúc phải lớn hơn thời gian bắt đầu.")
+            .When(x => !x.IsMonthly);
+
+        RuleFor(x => x.BookingType)
+            .Must(t => string.IsNullOrWhiteSpace(t) || Enum.TryParse<BookingType>(t, ignoreCase: true, out _))
+            .WithMessage("Loại đặt chỗ chỉ nhận Hourly hoặc Monthly.");
     }
 }
 
@@ -65,17 +79,21 @@ public class GetReservationQuoteQueryHandler : IRequestHandler<GetReservationQuo
     }
 
     /// <summary>
-    /// Calculates pricing quote for the given lot and time range.
+    /// Calculates pricing quote for the given lot and time range. An hourly booking is priced on its own times by the
+    /// same function CreatePendingReservation charges with (peak hours by time segment), so quote and charge agree;
+    /// times are read with the same UTC rule.
     /// </summary>
     /// <param name="request">The quote query request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Price quote DTO.</returns>
     public async Task<ReservationQuoteDto> Handle(GetReservationQuoteQuery request, CancellationToken cancellationToken)
     {
-        var pricingTerms = await _parkingSlotGateway.GetLotPricingAsync(request.ParkingLotId, cancellationToken);
+        request = request with { StartTime = ReservationTime.ToUtc(request.StartTime), EndTime = ReservationTime.ToUtc(request.EndTime) };
 
         if (request.IsMonthly)
         {
+            // Monthly passes have a flat price, never a peak surcharge
+            var monthlyTerms = await _parkingSlotGateway.GetLotPricingAsync(request.ParkingLotId, cancellationToken);
             var endTime = request.StartTime.AddMonths(1);
             var hours = (endTime - request.StartTime).TotalHours;
             return new ReservationQuoteDto(
@@ -83,19 +101,30 @@ public class GetReservationQuoteQueryHandler : IRequestHandler<GetReservationQuo
                 request.StartTime,
                 endTime,
                 "Monthly",
-                pricingTerms.MonthlyFee,
+                monthlyTerms.MonthlyFee,
                 hours,
-                pricingTerms.HourlyPrice);
+                monthlyTerms.HourlyPrice,
+                BaseAmount: monthlyTerms.MonthlyFee,
+                PeakLines: [],
+                Blocks: []);
         }
 
-        var calc = ReservationFeeCalculator.Calculate(request.StartTime, request.EndTime, pricingTerms);
+        var (pricingTerms, fee) = await ReservationPricing.PriceHourlyAsync(
+            _parkingSlotGateway, request.ParkingLotId, request.StartTime, request.EndTime, cancellationToken);
         return new ReservationQuoteDto(
             request.ParkingLotId,
             request.StartTime,
             request.EndTime,
             "Hourly",
-            calc.TotalAmount,
-            calc.TotalMinutes / 60.0,
-            pricingTerms.HourlyPrice);
+            fee.Total,
+            fee.RawMinutes / 60.0,
+            pricingTerms.HourlyPrice,
+            BaseAmount: fee.BaseTimeFee,
+            PeakSurcharge: fee.PeakSurcharge,
+            OvernightAmount: fee.OvernightFee,
+            PeakMinutes: fee.PeakMinutes,
+            OvernightPeriods: fee.OvernightPeriods,
+            PeakLines: fee.PeakLines.Select(PeakLineDto.From).ToList(),
+            Blocks: fee.Blocks.Select(FeeBlockDto.From).ToList());
     }
 }

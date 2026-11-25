@@ -88,6 +88,23 @@ public class Reservation
     public long TotalAmount { get; private set; }
 
     /// <summary>
+    /// Peak-hour surcharge already included in <see cref="TotalAmount"/>, whole VND. NULL = booked before
+    /// time-segmented peak pricing (its stay keeps the old rule at check-out); every new booking stores a value, 0 when
+    /// no minute falls in a peak window.
+    /// </summary>
+    public long? PeakSurchargeVnd { get; private set; }
+
+    /// <summary>
+    /// Minutes of the booking billed inside peak windows (the Peak lines of the fee); NULL like <see cref="PeakSurchargeVnd"/>.
+    /// </summary>
+    public int? PeakMinutes { get; private set; }
+
+    /// <summary>
+    /// Whether the price was computed with time-segmented peak pricing (false for bookings made before it).
+    /// </summary>
+    public bool IsSegmentedPriced => PeakSurchargeVnd.HasValue;
+
+    /// <summary>
     /// Thời điểm tạo yêu cầu đặt chỗ (UTC).
     /// </summary>
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
@@ -147,7 +164,10 @@ public class Reservation
     /// <param name="holdDurationMinutes">Số phút tạm giữ (mặc định 15 phút).</param>
     /// <param name="bookingType">Loại đặt chỗ (Hourly hoặc Monthly).</param>
     /// <param name="parkingLotName">Tên bãi đỗ xe snapshot.</param>
+    /// <param name="peakSurchargeVnd">Peak-hour surcharge already included in <paramref name="totalAmount"/>, whole VND.</param>
+    /// <param name="peakMinutes">Minutes billed inside peak windows.</param>
     /// <returns>Thực thể <see cref="Reservation"/> vừa khởi tạo.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">When the surcharge is negative or above the total, or the minutes are negative.</exception>
     public static Reservation CreatePending(
         Guid parkingLotId,
         Guid floorId,
@@ -162,8 +182,22 @@ public class Reservation
         long totalAmount,
         int holdDurationMinutes = 15,
         BookingType bookingType = BookingType.Hourly,
-        string? parkingLotName = null)
+        string? parkingLotName = null,
+        long peakSurchargeVnd = 0,
+        int peakMinutes = 0)
     {
+        // The surcharge is a part of the total; anything else means a pricing bug upstream, not a price to charge
+        if (peakSurchargeVnd < 0 || peakSurchargeVnd > totalAmount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(peakSurchargeVnd), peakSurchargeVnd,
+                "Peak surcharge must be between 0 and the total amount.");
+        }
+
+        if (peakMinutes < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(peakMinutes), peakMinutes, "Peak minutes must not be negative.");
+        }
+
         var now = DateTime.UtcNow;
         var code = GenerateReservationCode(now);
 
@@ -185,6 +219,8 @@ public class Reservation
             HoldExpiresAt = now.AddMinutes(holdDurationMinutes),
             Status = ReservationStatus.Pending,
             TotalAmount = Math.Max(0, totalAmount),
+            PeakSurchargeVnd = peakSurchargeVnd,
+            PeakMinutes = peakMinutes,
             BookingType = bookingType,
             CreatedAt = now
         };

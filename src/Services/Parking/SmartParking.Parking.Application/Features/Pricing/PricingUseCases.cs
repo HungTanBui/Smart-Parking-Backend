@@ -154,6 +154,8 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
     public const int MaxBlockMinutes = 1440;
     public const int MaxExtendedBlockMinutes = 10_080; // 7 days
     public const decimal MinMultiplier = 1.0m;
+    // Keep equal to SmartParking.Shared.Pricing.SegmentedFeeCalculator.AbsoluteMaxMultiplier: Booking and Session cap
+    // every multiplier at that value, so a higher cap here would be cut silently (SEC-PEAK-07). Change both together.
     public const decimal MaxMultiplier = 1.5m;
     public const int MinOccupancyThreshold = 70;
     public const int MaxOccupancyThreshold = 95;

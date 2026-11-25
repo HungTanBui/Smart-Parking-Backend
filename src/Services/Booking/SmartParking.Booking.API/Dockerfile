@@ -14,6 +14,7 @@ COPY ["src/Services/Booking/SmartParking.Booking.Persistence/SmartParking.Bookin
 COPY ["src/Services/Booking/SmartParking.Booking.Infrastructure/SmartParking.Booking.Infrastructure.csproj", "src/Services/Booking/SmartParking.Booking.Infrastructure/"]
 COPY ["src/Shared/SmartParking.Shared.Contracts/SmartParking.Shared.Contracts.csproj", "src/Shared/SmartParking.Shared.Contracts/"]
 COPY ["src/Shared/SmartParking.Shared.Grpc/SmartParking.Shared.Grpc.csproj", "src/Shared/SmartParking.Shared.Grpc/"]
+COPY ["src/Shared/SmartParking.Shared.Pricing/SmartParking.Shared.Pricing.csproj", "src/Shared/SmartParking.Shared.Pricing/"]
 COPY ["src/Shared/SmartParking.Shared.Infrastructure/SmartParking.Shared.Infrastructure.csproj", "src/Shared/SmartParking.Shared.Infrastructure/"]
 
 RUN dotnet restore "src/Services/Booking/SmartParking.Booking.API/SmartParking.Booking.API.csproj"

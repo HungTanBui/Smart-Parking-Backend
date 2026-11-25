@@ -351,6 +351,12 @@ namespace SmartParking.Booking.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int?>("PeakMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("PeakSurchargeVnd")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("PlateNumber")
                         .IsRequired()
                         .HasMaxLength(20)

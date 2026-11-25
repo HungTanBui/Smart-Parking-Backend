@@ -73,6 +73,8 @@ public class GetReservationQueriesTests
         result!.SlotCode.Should().Be("A-01");
     }
 
+    /// <summary>The quote of a two-hour hourly booking uses the lot tariff and returns the expected fee.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task GetReservationQuote_ShouldCalculateAccurateFee()
     {

@@ -107,7 +107,7 @@ public class SessionDynamicPricingTests
 
         session.DynamicMultiplier.Should().Be(1.5m);
         session.GetPricingSnapshot().DynamicMultiplier.Should().Be(1.5m);
-        session.EstimateFeeAt(Vn(4, 20, 30)).FeeVnd.Should().Be(75_000);
+        session.CalculateFeeAt(Vn(4, 20, 30)).FeeVnd.Should().Be(75_000);
     }
 
     [Fact]
