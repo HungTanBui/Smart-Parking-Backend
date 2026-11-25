@@ -37,7 +37,7 @@ public class ParkingLotPricingController : ApiControllerBase
     /// </summary>
     /// <param name="lotId">Lot id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Whether the multiplier applies now, its value and reason, the peak window, the occupancy rate and threshold.</returns>
+    /// <returns>Whether the multiplier applies now, its value and reason, the peak window and the occupancy rate.</returns>
     [HttpGet("/api/v1/parking-lots/{lotId:guid}/dynamic-pricing")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<DynamicPricingStatusDto>), StatusCodes.Status200OK)]
@@ -77,12 +77,10 @@ public class ParkingLotPricingController : ApiControllerBase
             request.MaxDynamicMultiplier,
             request.PeakStart,
             request.PeakEnd,
-            request.OccupancyThresholdPercent,
             request.SecondPeakStart,
             request.SecondPeakEnd,
             request.PeakWeekdaysOnly,
             request.PeakMultiplier,
-            request.OccupancyMultiplier,
             request.PeakWindows?.Select(w => new PeakWindowInput(w.Start, w.End, w.Days, w.Multiplier)).ToList()), cancellationToken);
         return Ok(ApiResponse<PricingPolicyDto>.Ok(result, PricingMessages.PricingUpdated));
     }

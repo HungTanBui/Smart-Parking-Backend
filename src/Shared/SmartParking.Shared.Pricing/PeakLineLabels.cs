@@ -11,16 +11,17 @@ public static class PeakLineLabels
 
     /// <summary>
     /// Label of a line. Peak: "Giờ cao điểm 17:00–19:00 (T2 23/11)" with the day and date the window occurrence STARTED
-    /// (Vietnam time; a window crossing midnight started the day before its early-morning part). Occupancy: "Bãi gần đầy".
+    /// (Vietnam time; a window crossing midnight started the day before its early-morning part); "Giờ cao điểm" when the
+    /// line has no configured window times.
     /// </summary>
     /// <param name="line">The line.</param>
     /// <returns>The label.</returns>
     public static string Vietnamese(PeakLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        if (line.Kind == PeakLineKind.Occupancy || line.ScheduleStart is not { } start || line.ScheduleEnd is not { } end)
+        if (line.ScheduleStart is not { } start || line.ScheduleEnd is not { } end)
         {
-            return "Bãi gần đầy";
+            return "Giờ cao điểm";
         }
 
         var local = DateTime.SpecifyKind(line.WindowStartUtc, DateTimeKind.Utc) + VietnamOffset;

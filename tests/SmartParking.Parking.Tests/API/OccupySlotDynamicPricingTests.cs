@@ -41,19 +41,29 @@ public class OccupySlotDynamicPricingTests
             .ReturnsAsync(ParkingSlotDto.From(slot));
     }
 
-    private void Tariff(TimeOnly peakStart, TimeOnly peakEnd, decimal multiplier = 1.5m, int threshold = 85)
+    /// <summary>
+    /// Sets the lot's tariff to one peak window every day.
+    /// </summary>
+    /// <param name="peakStart">Window start, Vietnam time.</param>
+    /// <param name="peakEnd">Window end, Vietnam time.</param>
+    /// <param name="multiplier">Peak multiplier and cap.</param>
+    private void Tariff(TimeOnly peakStart, TimeOnly peakEnd, decimal multiplier = 1.5m)
     {
-        // One window, every day, both triggers at the same multiplier: the tests do not depend on the weekday
+        // One window, every day: the tests do not depend on the weekday
         var terms = PricingTerms.Default with
         {
             PeakStart = peakStart, PeakEnd = peakEnd, SecondPeakStart = null, SecondPeakEnd = null, PeakWeekdaysOnly = false,
-            PeakMultiplier = multiplier, OccupancyMultiplier = multiplier, MaxDynamicMultiplier = multiplier,
-            OccupancyThresholdPercent = threshold
+            PeakMultiplier = multiplier, MaxDynamicMultiplier = multiplier
         };
         _pricing.Setup(r => r.GetEffectiveAsync(_lot.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(LotPricingPolicy.Create(_lot.Id, 2, DateTime.UtcNow.AddDays(-1), null, terms));
     }
 
+    /// <summary>
+    /// Sets the lot's slot counts and records when they are read.
+    /// </summary>
+    /// <param name="occupied">Occupied slots.</param>
+    /// <param name="total">All slots.</param>
     private void Counts(int occupied, int total = 20)
     {
         _slots.Setup(r => r.GetStatusCountsByLotsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -103,30 +113,36 @@ public class OccupySlotDynamicPricingTests
         Assert.Equal(nameof(DynamicPricingReason.PeakHour), response.DynamicPricingReason);
     }
 
+    /// <summary>Team decision 25/11: a full lot outside peak hours no longer raises the price.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
-    public async Task LotMoreThan85PercentFull_SendsTheLotMultiplier_CountedBeforeTheCarTakesItsSlot()
+    public async Task LotNearlyFull_OffPeak_SendsMultiplier1()
     {
         var (start, end) = WindowAroundNow(containsNow: false);
         Tariff(start, end);
-        Counts(occupied: 18); // 90% before this car
+        Counts(occupied: 20); // 100% before this car
 
         var response = await OccupyAsync();
 
-        Assert.Equal(1.5, response.DynamicMultiplier, 3);
-        Assert.Equal(nameof(DynamicPricingReason.HighOccupancy), response.DynamicPricingReason);
-        Assert.Equal(["counts", "occupy"], _calls);
+        Assert.True(response.Success);
+        Assert.Equal(1.0, response.DynamicMultiplier);
+        Assert.Equal(nameof(DynamicPricingReason.None), response.DynamicPricingReason);
     }
 
-    [Theory]
-    [InlineData(70, 1.5)] // 75% is above the lot's 70%
-    [InlineData(85, 1.0)] // 75% is below the default 85%
-    public async Task LotThreshold_DecidesWhenTheLotIsNearlyFull(int threshold, double expected)
+    /// <summary>A full lot in peak hours gets only the peak multiplier, and the slot counts are not even read.</summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task LotNearlyFull_InPeak_SendsOnlyThePeakMultiplier()
     {
-        var (start, end) = WindowAroundNow(containsNow: false);
-        Tariff(start, end, threshold: threshold);
-        Counts(occupied: 15); // 75%
+        var (start, end) = WindowAroundNow(containsNow: true);
+        Tariff(start, end, multiplier: 1.2m);
+        Counts(occupied: 19);
 
-        Assert.Equal(expected, (await OccupyAsync()).DynamicMultiplier, 3);
+        var response = await OccupyAsync();
+
+        Assert.Equal(1.2, response.DynamicMultiplier, 3);
+        Assert.Equal(nameof(DynamicPricingReason.PeakHour), response.DynamicPricingReason);
+        Assert.DoesNotContain("counts", _calls);
     }
 
     [Fact]
@@ -145,57 +161,5 @@ public class OccupySlotDynamicPricingTests
         Assert.True(response.Success);
         Assert.Equal(1.0, response.DynamicMultiplier);
         Assert.Equal(nameof(DynamicPricingReason.None), response.DynamicPricingReason);
-    }
-
-    [Fact]
-    public async Task LotRememberedAsNearlyFull_StaysSurged_Until80Percent()
-    {
-        var (start, end) = WindowAroundNow(containsNow: false);
-        Tariff(start, end);
-        typeof(ParkingLot).GetProperty(nameof(ParkingLot.OccupancySurgeActive))!.SetValue(_lot, true);
-
-        Counts(occupied: 17); // 85%: above the 80% release point
-        Assert.Equal(1.5, (await OccupyAsync()).DynamicMultiplier, 3);
-        _lots.Verify(r => r.SetOccupancySurgeAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
-
-        Counts(occupied: 16); // 80%: released
-        Assert.Equal(1.0, (await OccupyAsync()).DynamicMultiplier);
-        _lots.Verify(r => r.SetOccupancySurgeAsync(_lot.Id, false, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task LotCrossingTheThreshold_StoresTheNearlyFullState()
-    {
-        var (start, end) = WindowAroundNow(containsNow: false);
-        Tariff(start, end);
-        Counts(occupied: 18);
-
-        await OccupyAsync();
-
-        _lots.Verify(r => r.SetOccupancySurgeAsync(_lot.Id, true, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task CountingFails_CheckInStillSucceedsAtTheNormalPrice()
-    {
-        var (start, end) = WindowAroundNow(containsNow: false);
-        Tariff(start, end);
-        _slots.Setup(r => r.GetStatusCountsByLotsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("db down"));
-
-        var response = await OccupyAsync();
-
-        Assert.True(response.Success);
-        Assert.Equal(1.0, response.DynamicMultiplier);
-    }
-
-    [Fact]
-    public async Task Exactly85PercentBeforeTheCar_SendsMultiplier1()
-    {
-        var (start, end) = WindowAroundNow(containsNow: false);
-        Tariff(start, end);
-        Counts(occupied: 17);
-
-        Assert.Equal(1.0, (await OccupyAsync()).DynamicMultiplier);
     }
 }

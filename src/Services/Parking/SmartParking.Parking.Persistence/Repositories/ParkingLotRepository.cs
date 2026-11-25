@@ -110,18 +110,6 @@ public class ParkingLotRepository : IParkingLotRepository
     public Task<bool> IsManagedByAsync(Guid lotId, Guid managerId, CancellationToken cancellationToken = default) =>
         _context.ParkingLots.AnyAsync(x => x.Id == lotId && x.ManagerId == managerId, cancellationToken);
 
-    /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<Guid, bool>> GetOccupancySurgeStatesAsync(CancellationToken cancellationToken = default) =>
-        await _context.ParkingLots.AsNoTracking()
-            .Where(x => x.IsActive)
-            .ToDictionaryAsync(x => x.Id, x => x.OccupancySurgeActive, cancellationToken);
-
-    /// <inheritdoc />
-    public Task SetOccupancySurgeAsync(Guid lotId, bool active, CancellationToken cancellationToken = default) =>
-        _context.ParkingLots
-            .Where(x => x.Id == lotId)
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.OccupancySurgeActive, active), cancellationToken);
-
     public async Task<(IReadOnlyList<ParkingLot> Items, int TotalCount)> SearchAsync(
         ParkingLotSearchCriteria criteria, CancellationToken cancellationToken = default)
     {

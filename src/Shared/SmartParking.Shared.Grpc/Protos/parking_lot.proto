@@ -107,13 +107,12 @@ message OccupySlotResponse {
   string overnight_start = 14;
   string overnight_end = 15;
   // Dynamic pricing (US-6.2) locked at check-in; 0 (older Parking) means 1.0.
-  // Unchanged meaning: combined multiplier decided at check-in (max(peak at entry, nearly full) <= cap); 1.0 for a booked slot.
+  // Peak multiplier at entry (<= cap) decided at check-in; 1.0 for a booked slot. How full the lot is no longer counts (25/11).
   // Older Sessions keep billing with it, so it must stay correct during a mixed deploy.
   double dynamic_multiplier = 16;
   string dynamic_pricing_reason = 17;
-  // Nearly-full multiplier at check-in, capped; 1.0 when not nearly full or booked slot. Always >= 1.0 from this
-  // version on, so 0 (absent) tells Session the Parking is older and has no peak_windows.
-  double occupancy_multiplier = 18;
+  reserved 18;                   // was occupancy_multiplier (occupancy surcharge removed 25/11)
+  reserved "occupancy_multiplier";
   // Peak schedule of the tariff locked at check-in (also for a booked slot).
   repeated PeakWindowMessage peak_windows = 19;
 }
@@ -131,6 +130,7 @@ message ReleaseSlotRequest {
   string booking_id = 2;
   string slot_code = 3;
   string parking_lot_id = 4;
+  string license_plate = 5;
 }
 
 message ReleaseSlotResponse {
@@ -200,6 +200,7 @@ message GetLotPricingResponse {
   reserved "peak_multiplier_at";
   // Weekly peak schedule of the same tariff as the prices above (legacy two-window tariffs converted). Empty = none.
   repeated PeakWindowMessage peak_windows = 16;
+  int64 monthly_fee_vnd = 17;
 }
 
 message GetReservationRequest {

@@ -20,6 +20,7 @@ public static class PersistenceDependencyInjection
             options.UseSqlServer(connectionString));
 
         services.AddScoped<IParkingSessionRepository, ParkingSessionRepository>();
+        services.AddScoped<ICheckoutSyncTaskRepository, CheckoutSyncTaskRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         return services;

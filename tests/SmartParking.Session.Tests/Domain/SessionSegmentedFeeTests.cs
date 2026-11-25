@@ -17,13 +17,12 @@ namespace SmartParking.Session.Tests.Domain;
 public class SessionSegmentedFeeTests
 {
     /// <summary>
-    /// Builds a snapshot with windows and the nearly-full multiplier.
+    /// Builds a snapshot with windows.
     /// </summary>
     /// <param name="windows">Windows; null keeps the old whole-stay rule.</param>
-    /// <param name="occupancy">Nearly-full multiplier at entry.</param>
     /// <returns>The snapshot.</returns>
-    private static SessionPricingSnapshot Snap(IReadOnlyList<PeakWindowSpec>? windows, decimal? occupancy = 1.0m) =>
-        SessionPricingSnapshot.Default with { PeakWindows = windows, OccupancyMultiplier = occupancy };
+    private static SessionPricingSnapshot Snap(IReadOnlyList<PeakWindowSpec>? windows) =>
+        SessionPricingSnapshot.Default with { PeakWindows = windows };
 
     /// <summary>
     /// Creates an active session with the snapshot.
@@ -47,7 +46,7 @@ public class SessionSegmentedFeeTests
         IReadOnlyList<PeakWindowSpec> windows = c.MaxMultiplier < 1.5m
             ? c.Windows.Select(w => new PeakWindowSpec(w.Start, w.End, w.Days, Math.Min(w.Multiplier, c.MaxMultiplier))).ToList()
             : c.Windows;
-        var snapshot = Snap(windows, c.OccupancyMultiplier) with
+        var snapshot = Snap(windows) with
         {
             FirstBlockPriceVnd = c.Tariff.FirstBlockPrice, HourlyPriceVnd = c.Tariff.HourlyPrice,
             ExtendedBlockPriceVnd = c.Tariff.ExtendedBlockPrice, OvernightFeeVnd = c.Tariff.OvernightFee
@@ -117,7 +116,7 @@ public class SessionSegmentedFeeTests
     [Fact]
     public void EmptyWindows_DoNotApplyTheOldMultiplier()
     {
-        var snapshot = Snap([], null) with { DynamicMultiplier = 1.3m };
+        var snapshot = Snap([]) with { DynamicMultiplier = 1.3m };
 
         var fee = SessionFeeCalculator.CalculateDetailed(Vn(23, 16, 45), Vn(23, 18, 45), snapshot);
 
@@ -132,18 +131,15 @@ public class SessionSegmentedFeeTests
         var entry = Vn(23, 16, 45);
 
         var old = NewSession(SessionPricingSnapshot.Default, entry);
-        var none = NewSession(Snap([], 1.0m), entry);
-        var with = NewSession(Snap([K1], 1.3m), entry);
+        var none = NewSession(Snap([]), entry);
+        var with = NewSession(Snap([K1]), entry);
 
         old.PeakWindowsJson.Should().BeNull();
-        old.OccupancyMultiplier.Should().BeNull();
         old.GetPricingSnapshot().PeakWindows.Should().BeNull();
         none.PeakWindowsJson.Should().Be("[]");
         none.GetPricingSnapshot().PeakWindows.Should().NotBeNull().And.BeEmpty();
         with.PeakWindowsJson.Should().Be(PeakWindowJson.Serialize([K1]));
-        with.OccupancyMultiplier.Should().Be(1.3m);
         var back = with.GetPricingSnapshot();
-        back.OccupancyMultiplier.Should().Be(1.3m);
         back.PeakWindows!.Single().IsoDays.Should().Equal(1, 2, 3, 4, 5);
         back.PeakWindows!.Single().Multiplier.Should().Be(1.2m);
     }
@@ -158,18 +154,18 @@ public class SessionSegmentedFeeTests
         session.GetPricingSnapshot().PeakWindows.Should().NotBeNull().And.BeEmpty();
     }
 
-    /// <summary>A booked slot (occupancy 1.0) pays the segmented peak fee and has no nearly-full surcharge.</summary>
+    /// <summary>Team decision 25/11: only peak minutes are surcharged; every line is a peak line.</summary>
     [Fact]
-    public void CalculateFeeAt_BookedSlotHasNoOccupancy()
+    public void CalculateFeeAt_OnlyPeakLines()
     {
         var entry = Vn(23, 17, 0);
-        var session = NewSession(Snap([K1], 1.0m), entry);
+        var session = NewSession(Snap([K1]), entry);
 
         var detail = session.CalculateFeeAt(Vn(23, 19, 0));
 
         detail.FeeVnd.Should().Be(48_000);
         detail.TotalMinutes.Should().Be(120);
-        detail.PeakLines!.Should().NotContain(l => l.Kind == PeakLineKind.Occupancy);
+        detail.PeakLines!.Should().OnlyContain(l => l.Kind == PeakLineKind.Peak);
     }
 
     /// <summary>Check-out records the surcharge of the time fee and the segmented total; unset before exit.</summary>
@@ -222,7 +218,7 @@ public class SessionSegmentedFeeTests
         stillValid.Should().Be(0);
     }
 
-    /// <summary>The new columns are nullable without a default, and the nearly-full one has precision (3,2) like DynamicMultiplier (DB review 20/11).</summary>
+    /// <summary>The peak snapshot columns are nullable without a default (DB review 20/11); the occupancy column is gone (25/11).</summary>
     [Fact]
     public void Model_HasNullablePeakSnapshotColumns()
     {
@@ -230,14 +226,13 @@ public class SessionSegmentedFeeTests
         using var context = new SessionDbContext(options);
         var entity = context.Model.FindEntityType(typeof(ParkingSession))!;
 
-        foreach (var name in new[] { nameof(ParkingSession.PeakWindowsJson), nameof(ParkingSession.OccupancyMultiplier), nameof(ParkingSession.PeakSurchargeVnd) })
+        foreach (var name in new[] { nameof(ParkingSession.PeakWindowsJson), nameof(ParkingSession.PeakSurchargeVnd) })
         {
             var p = entity.FindProperty(name)!;
             p.IsNullable.Should().BeTrue(name);
             p.GetDefaultValue().Should().BeNull(name);
         }
 
-        entity.FindProperty(nameof(ParkingSession.OccupancyMultiplier))!.GetPrecision().Should().Be(3);
-        entity.FindProperty(nameof(ParkingSession.OccupancyMultiplier))!.GetScale().Should().Be(2);
+        entity.FindProperty("OccupancyMultiplier").Should().BeNull();
     }
 }

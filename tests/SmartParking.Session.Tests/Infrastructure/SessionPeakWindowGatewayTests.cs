@@ -49,59 +49,49 @@ public class SessionPeakWindowGatewayTests
     /// Maps a tariff with the default numbers and the given peak data.
     /// </summary>
     /// <param name="dynamic">dynamic_multiplier.</param>
-    /// <param name="occupancy">occupancy_multiplier.</param>
-    /// <param name="windows">Windows.</param>
+    /// <param name="windows">Windows; null = a caller that has no schedule.</param>
     /// <returns>The snapshot.</returns>
-    private static SessionPricingSnapshot Map(double dynamic, double occupancy, IEnumerable<PeakWindowMessage>? windows) =>
+    private static SessionPricingSnapshot Map(double dynamic, IEnumerable<PeakWindowMessage>? windows) =>
         SessionPricingSnapshotMapper.FromTariff(15, 15, 90, 30_000, 10_000, 50_000, 720, 75_000, "22:00", "06:00",
-            dynamicMultiplier: dynamic, occupancyMultiplier: occupancy, peakWindows: windows);
+            dynamicMultiplier: dynamic, peakWindows: windows);
 
-    /// <summary>An occupancy_multiplier of 0, NaN or below means an older Parking: NULL windows, NULL occupancy.</summary>
-    /// <param name="occupancy">Value sent.</param>
-    [Theory]
-    [InlineData(0.0)]
-    [InlineData(-1.0)]
-    [InlineData(double.NaN)]
-    public void FromTariff_OlderParking_GivesNullPeakData(double occupancy)
+    /// <summary>A caller without a schedule (slot availability, quotes) keeps NULL windows: the old whole-stay rule.</summary>
+    [Fact]
+    public void FromTariff_WithoutSchedule_GivesNullWindows()
     {
-        var snapshot = Map(1.2, occupancy, [Msg("17:00", "19:00", 1.2, 1)]);
+        var snapshot = Map(1.2, null);
 
         snapshot.PeakWindows.Should().BeNull();
-        snapshot.OccupancyMultiplier.Should().BeNull();
         snapshot.DynamicMultiplier.Should().Be(1.2m);
     }
 
-    /// <summary>A new Parking with no windows gives an empty list (not NULL) and the occupancy value.</summary>
+    /// <summary>A lot with no windows gives an empty list (not NULL): billed by segment, with nothing to surcharge.</summary>
     [Fact]
-    public void FromTariff_NewParkingWithoutWindows_GivesEmptyList()
+    public void FromTariff_EmptySchedule_GivesEmptyList()
     {
-        var snapshot = Map(1.0, 1.0, null);
+        var snapshot = Map(1.0, []);
 
         snapshot.PeakWindows.Should().NotBeNull().And.BeEmpty();
-        snapshot.OccupancyMultiplier.Should().Be(1.0m);
     }
 
-    /// <summary>Windows are parsed, bad ones skipped, occupancy rounded to 2 decimals and capped at 1.5.</summary>
+    /// <summary>Windows are parsed and bad ones skipped.</summary>
     [Fact]
-    public void FromTariff_ParsesWindows_ClampsOccupancy()
+    public void FromTariff_ParsesWindows_SkipsBadOnes()
     {
-        var snapshot = Map(1.3, 2.0, [Msg("17:00", "19:00", 1.2, 1, 2, 3, 4, 5), Msg("xx", "19:00", 1.2, 1)]);
-        var rounded = Map(1.3, 1.256, []);
+        var snapshot = Map(1.3, [Msg("17:00", "19:00", 1.2, 1, 2, 3, 4, 5), Msg("xx", "19:00", 1.2, 1)]);
 
         snapshot.PeakWindows.Should().ContainSingle().Which.IsoDays.Should().Equal(1, 2, 3, 4, 5);
-        snapshot.OccupancyMultiplier.Should().Be(1.5m);
-        rounded.OccupancyMultiplier.Should().Be(1.26m);
     }
 
-    /// <summary>OccupySlot maps the new fields into the snapshot and keeps dynamic_multiplier's meaning.</summary>
+    /// <summary>OccupySlot maps the peak windows into the snapshot and keeps dynamic_multiplier's meaning.</summary>
     /// <returns>The completed test.</returns>
     [Fact]
-    public async Task OccupySlot_MapsPeakWindowsAndOccupancy()
+    public async Task OccupySlot_MapsPeakWindows()
     {
         var response = new OccupySlotResponse
         {
             Success = true, FirstBlockMinutes = 90, FirstBlockPriceVnd = 30_000, HourlyPriceVnd = 10_000, OvernightFeeVnd = 50_000,
-            DynamicMultiplier = 1.3, OccupancyMultiplier = 1.3
+            DynamicMultiplier = 1.3
         };
         response.PeakWindows.Add(Msg("17:00", "19:00", 1.2, 1, 2, 3, 4, 5));
         var client = new Mock<ParkingLotGrpc.ParkingLotGrpcClient>();
@@ -112,14 +102,16 @@ public class SessionPeakWindowGatewayTests
         var result = await gateway.OccupySlotAsync(LotId, "A01", "51A-12345", Guid.NewGuid());
 
         result.Pricing.DynamicMultiplier.Should().Be(1.3m);
-        result.Pricing.OccupancyMultiplier.Should().Be(1.3m);
         result.Pricing.PeakWindows.Should().ContainSingle().Which.Multiplier.Should().Be(1.2m);
     }
 
-    /// <summary>An older Parking's OccupySlot response (no occupancy field) gives NULL windows so the old rule still bills.</summary>
+    /// <summary>
+    /// An OccupySlot response without windows (the lot has none) gives an empty schedule: the stay is billed by segment
+    /// with no surcharge. Every Parking in service sends its schedule since the occupancy surcharge was removed (25/11).
+    /// </summary>
     /// <returns>The completed test.</returns>
     [Fact]
-    public async Task OccupySlot_OlderParking_GivesNullWindows()
+    public async Task OccupySlot_WithoutWindows_GivesEmptySchedule()
     {
         var client = new Mock<ParkingLotGrpc.ParkingLotGrpcClient>();
         client.Setup(c => c.OccupySlotAsync(It.IsAny<OccupySlotRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
@@ -128,7 +120,7 @@ public class SessionPeakWindowGatewayTests
 
         var result = await gateway.OccupySlotAsync(LotId, "A01", "51A-12345", Guid.NewGuid());
 
-        result.Pricing.PeakWindows.Should().BeNull();
+        result.Pricing.PeakWindows.Should().NotBeNull().And.BeEmpty();
         result.Pricing.DynamicMultiplier.Should().Be(1.2m);
     }
 
@@ -178,7 +170,7 @@ public class SessionPeakWindowGatewayTests
 
         dto.FeeVnd.Should().Be(47_000);
         dto.FeeVnd.Should().Be(SessionFeeCalculator.Calculate(
-            c.EntryUtc, c.ExitUtc, SessionPricingSnapshot.Default with { PeakWindows = [K1], OccupancyMultiplier = 1.0m }).FeeVnd);
+            c.EntryUtc, c.ExitUtc, SessionPricingSnapshot.Default with { PeakWindows = [K1] }).FeeVnd);
         dto.PeakLines.Should().ContainSingle().Which.Amount.Should().Be(7_000);
         dto.Breakdown.PeakSurchargeVnd.Should().Be(7_000);
         dto.Breakdown.PeakMinutes.Should().Be(105);
@@ -204,18 +196,5 @@ public class SessionPeakWindowGatewayTests
         {
             breakdown.TryGetProperty(key, out _).Should().BeTrue(key);
         }
-    }
-
-    /// <summary>A nearly-full state is unknown before entry, so the estimate never adds it and ignores the old multiplier.</summary>
-    /// <returns>The completed test.</returns>
-    [Fact]
-    public async Task Estimate_NeverAddsNearlyFull()
-    {
-        var c = Get("12");
-
-        var dto = await Estimate([K1], c.EntryUtc, c.ExitUtc);
-
-        dto.FeeVnd.Should().Be(47_000);
-        dto.PeakLines.Should().OnlyContain(l => l.Kind == "Peak");
     }
 }

@@ -300,5 +300,95 @@ public class SessionPersistenceTests : IDisposable
             Assert.Equal(1, countAfter);
         }
     }
+
+    /// <summary>
+    /// Verifies that <see cref="CheckoutSyncTask"/> persists in the same transaction as <see cref="ParkingSession"/>,
+    /// supports due-task filtering, and clears pending status after reconciliation completes.
+    /// </summary>
+    [Fact]
+    public async Task CheckoutSyncTask_ShouldPersistAtomicallyWithSession_AndFilterDueTasks()
+    {
+        var lotId = Guid.NewGuid();
+        var reservationId = Guid.NewGuid();
+        var entryUtc = new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc);
+        var exitUtc = entryUtc.AddHours(2);
+        var session = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "B05", "51H-555.66",
+            "/img/entry.jpg", null, 98.0, true, SessionPricingSnapshot.Default,
+            entryTimeUtc: entryUtc, reservationId: reservationId);
+
+        using (var setupCtx = new SessionDbContext(_options))
+        {
+            var setupRepo = new ParkingSessionRepository(setupCtx);
+            await setupRepo.AddAsync(session);
+            await setupCtx.SaveChangesAsync();
+        }
+
+        using (var txCtx = new SessionDbContext(_options))
+        {
+            var sessionRepo = new ParkingSessionRepository(txCtx);
+            var syncRepo = new CheckoutSyncTaskRepository(txCtx);
+            var uow = new UnitOfWork(txCtx);
+
+            var activeSession = await sessionRepo.GetByIdAsync(session.Id);
+            Assert.NotNull(activeSession);
+            activeSession!.CompleteCheckOut("51H-555.66", null, null, 98.0, exitTimeUtc: exitUtc, feePendingReconciliation: true);
+            var task = CheckoutSyncTask.Create(
+                activeSession.Id, lotId, activeSession.SlotId, activeSession.SlotCode, activeSession.EntryLicensePlate,
+                reservationId, needsFeeReconciliation: true, needsSlotRelease: true, needsBookingCompletion: true, createdAtUtc: exitUtc);
+
+            await sessionRepo.UpdateAsync(activeSession);
+            await syncRepo.AddAsync(task);
+            await uow.SaveChangesAsync();
+        }
+
+        using (var queryCtx = new SessionDbContext(_options))
+        {
+            var sessionRepo = new ParkingSessionRepository(queryCtx);
+            var syncRepo = new CheckoutSyncTaskRepository(queryCtx);
+            var uow = new UnitOfWork(queryCtx);
+
+            var loadedSession = await sessionRepo.GetByIdAsync(session.Id);
+            Assert.NotNull(loadedSession);
+            Assert.True(loadedSession!.FeePendingReconciliation);
+            Assert.Equal(exitUtc, loadedSession.ExitTimeUtc);
+
+            var beforeDue = await syncRepo.GetDueTasksAsync(exitUtc.AddSeconds(-1));
+            Assert.Empty(beforeDue);
+
+            var dueTasks = await syncRepo.GetDueTasksAsync(exitUtc);
+            var loadedTask = Assert.Single(dueTasks);
+            Assert.Equal(session.Id, loadedTask.SessionId);
+
+            loadedSession.ApplyReconciledFee(10_000, reservationId, "Reconciled", exitUtc.AddMinutes(1));
+            loadedSession.MarkSlotReleased();
+            loadedSession.MarkBookingCompleted();
+
+            loadedTask.MarkFeeReconciled();
+            loadedTask.MarkSlotReleased();
+            loadedTask.MarkBookingCompleted();
+            loadedTask.MarkAllCompleted(exitUtc.AddMinutes(1));
+
+            await sessionRepo.UpdateAsync(loadedSession);
+            await syncRepo.UpdateAsync(loadedTask);
+            await uow.SaveChangesAsync();
+        }
+
+        using (var verifyCtx = new SessionDbContext(_options))
+        {
+            var syncRepo = new CheckoutSyncTaskRepository(verifyCtx);
+            var sessionRepo = new ParkingSessionRepository(verifyCtx);
+
+            var remainingDue = await syncRepo.GetDueTasksAsync(exitUtc.AddHours(1));
+            Assert.Empty(remainingDue);
+
+            var finalSession = await sessionRepo.GetByIdAsync(session.Id);
+            Assert.NotNull(finalSession);
+            Assert.False(finalSession!.FeePendingReconciliation);
+            Assert.Equal(10_000, finalSession.TotalFeeVnd);
+            Assert.True(finalSession.SlotReleased);
+            Assert.True(finalSession.BookingCompleted);
+        }
+    }
 }
 

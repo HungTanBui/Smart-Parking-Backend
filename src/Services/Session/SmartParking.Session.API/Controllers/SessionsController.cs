@@ -255,9 +255,13 @@ public class SessionsController : ApiControllerBase
                 LostTicketReason: request.LostTicketReason),
             cancellationToken);
 
-        return Ok(ApiResponse<ParkingSessionDto>.Ok(
-            session,
-            $"Đã cho xe {session.ExitLicensePlate} ra bãi • {session.TotalFeeVnd:N0} ₫"));
+        var message = session.FeePendingReconciliation == true
+            ? $"Đã cho xe {session.ExitLicensePlate} ra bãi. Đang đối soát phí đặt trước/vé tháng (Booking Service tạm gián đoạn)."
+            : (session.SlotReleased == false
+                ? $"Đã cho xe {session.ExitLicensePlate} ra bãi • {session.TotalFeeVnd:N0} ₫ (Đang chờ đồng bộ giải phóng ô đỗ)."
+                : $"Đã cho xe {session.ExitLicensePlate} ra bãi • {session.TotalFeeVnd:N0} ₫");
+
+        return Ok(ApiResponse<ParkingSessionDto>.Ok(session, message));
     }
 
     /// <summary>

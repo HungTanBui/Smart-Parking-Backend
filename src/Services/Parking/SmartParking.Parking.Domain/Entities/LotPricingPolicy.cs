@@ -41,9 +41,6 @@ public class LotPricingPolicy
     /// <summary>Local (Vietnam) end of the peak window (exclusive); before <see cref="PeakStart"/> = crosses midnight.</summary>
     public TimeOnly PeakEnd { get; private set; }
 
-    /// <summary>Dynamic pricing applies when strictly more than this percentage of usable slots is in use.</summary>
-    public int OccupancyThresholdPercent { get; private set; }
-
     /// <summary>Optional second peak window (both null = none).</summary>
     public TimeOnly? SecondPeakStart { get; private set; }
 
@@ -54,9 +51,6 @@ public class LotPricingPolicy
 
     /// <summary>Multiplier for entering during a peak window.</summary>
     public decimal PeakMultiplier { get; private set; }
-
-    /// <summary>Multiplier for entering while the lot is nearly full.</summary>
-    public decimal OccupancyMultiplier { get; private set; }
 
     /// <summary>
     /// Weekly peak-hour schedule; null for versions saved before it existed (their two legacy windows apply).
@@ -102,12 +96,10 @@ public class LotPricingPolicy
             MaxDynamicMultiplier = terms.MaxDynamicMultiplier,
             PeakStart = terms.PeakStart,
             PeakEnd = terms.PeakEnd,
-            OccupancyThresholdPercent = terms.OccupancyThresholdPercent,
             SecondPeakStart = terms.SecondPeakStart,
             SecondPeakEnd = terms.SecondPeakEnd,
             PeakWeekdaysOnly = terms.PeakWeekdaysOnly,
             PeakMultiplier = terms.PeakMultiplier,
-            OccupancyMultiplier = terms.OccupancyMultiplier,
             PeakWindows = terms.PeakWindows?.ToList()
         };
     }
@@ -123,8 +115,8 @@ public class LotPricingPolicy
     public PricingTerms Terms => new(
         GraceMinutes, RoundingMinutes, FirstBlockMinutes, FirstBlockPrice, HourlyPrice,
         ExtendedBlockMinutes, ExtendedBlockPrice, OvernightFee, OvernightStart, OvernightEnd,
-        MonthlyFee, MaxDynamicMultiplier, PeakStart, PeakEnd, OccupancyThresholdPercent,
-        SecondPeakStart, SecondPeakEnd, PeakWeekdaysOnly, PeakMultiplier, OccupancyMultiplier)
+        MonthlyFee, MaxDynamicMultiplier, PeakStart, PeakEnd,
+        SecondPeakStart, SecondPeakEnd, PeakWeekdaysOnly, PeakMultiplier)
     {
         PeakWindows = PeakWindows
     };

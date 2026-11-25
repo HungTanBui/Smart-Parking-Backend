@@ -158,7 +158,9 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
             bool confirmed;
             try
             {
-                confirmed = await _bookingGateway.ConfirmBookingAsync(bookingId, payment.Id, (long)request.Amount, cancellationToken);
+                var outcome = await _bookingGateway.ConfirmWithOutcomeSafeAsync(
+                    bookingId, payment.Id, (long)request.Amount, request.PaymentType.ToString(), cancellationToken);
+                confirmed = outcome.Status == BookingConfirmationStatus.Confirmed;
             }
             catch (Exception ex)
             {

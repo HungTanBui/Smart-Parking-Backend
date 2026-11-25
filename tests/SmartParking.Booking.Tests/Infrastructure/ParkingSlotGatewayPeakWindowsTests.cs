@@ -3,6 +3,7 @@ using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Domain.ValueObjects;
 using SmartParking.Booking.Infrastructure.GrpcClients;
 using SmartParking.Shared.Grpc.ParkingLot;
@@ -172,19 +173,18 @@ public class ParkingSlotGatewayPeakWindowsTests
         terms.FirstBlockMinutes.Should().Be(90);
     }
 
-    /// <summary>Lot not found or Parking down: the default tariff without windows.</summary>
+    /// <summary>Lot not found or Parking down: fails closed with <see cref="ServiceUnavailableException"/> so no wrong tariff is billed.</summary>
     /// <returns>The completed test.</returns>
     [Fact]
-    public async Task GetLotPricing_NotFoundOrDown_ReturnsDefault()
+    public async Task GetLotPricing_NotFoundOrDown_ThrowsServiceUnavailable()
     {
         GivenParking(new GetLotPricingResponse { Found = false });
-        (await _gateway.GetLotPricingAsync(Guid.NewGuid(), CancellationToken.None)).Should().Be(PricingTerms.Default);
+        await FluentActions.Invoking(() => _gateway.GetLotPricingAsync(Guid.NewGuid(), CancellationToken.None))
+            .Should().ThrowAsync<ServiceUnavailableException>();
 
         _client.Setup(c => c.GetLotPricingAsync(It.IsAny<GetLotPricingRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Throws(new RpcException(new Status(StatusCode.Unavailable, "down")));
-        var terms = await _gateway.GetLotPricingAsync(Guid.NewGuid(), CancellationToken.None);
-
-        terms.Should().Be(PricingTerms.Default);
-        terms.PeakWindows.Should().BeEmpty();
+        await FluentActions.Invoking(() => _gateway.GetLotPricingAsync(Guid.NewGuid(), CancellationToken.None))
+            .Should().ThrowAsync<ServiceUnavailableException>();
     }
 }

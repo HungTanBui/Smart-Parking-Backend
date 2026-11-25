@@ -1,5 +1,6 @@
 using FluentValidation;
 using MediatR;
+using SmartParking.Booking.Application.Common;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Interfaces;
@@ -57,7 +58,7 @@ public class GetSlotAvailabilityQueryHandler : IRequestHandler<GetSlotAvailabili
     }
 
     /// <summary>
-    /// Computes available bookable slots for the target parking lot and time window.
+    /// Finds bookable slots for the target window while excluding slots still physically occupied.
     /// </summary>
     /// <param name="request">The query request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -67,19 +68,12 @@ public class GetSlotAvailabilityQueryHandler : IRequestHandler<GetSlotAvailabili
         var allSlots = await _parkingSlotGateway.GetSlotsOfLotAsync(request.ParkingLotId, request.FloorNumber, cancellationToken);
         var busySlotIds = await _reservationRepository.GetBusySlotIdsAsync(request.ParkingLotId, request.StartTime, request.EndTime, cancellationToken);
 
-        var now = DateTime.UtcNow;
-        // Immediate bookings (starting within 15 minutes) must not target physically Occupied or Reserved slots.
-        // Future bookings (> 15 minutes ahead) evaluate only reservation interval overlaps so currently parked
-        // or currently held slots remain bookable for later time windows.
-        var startsSoon = request.StartTime <= now.AddMinutes(15);
+        var startsSoon = request.StartTime <= DateTime.UtcNow.AddMinutes(15);
 
         return allSlots
             .Where(s => (!request.FloorNumber.HasValue || s.FloorNumber == request.FloorNumber.Value) &&
                         !busySlotIds.Contains(s.SlotId) &&
-                        s.IsActive &&
-                        !string.Equals(s.CurrentStatus, "Maintenance", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(s.CurrentStatus, "Unavailable", StringComparison.OrdinalIgnoreCase) &&
-                        (!startsSoon || string.Equals(s.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase)))
+                        SlotBookingEligibility.CanReserve(s, startsSoon))
             .OrderBy(s => s.FloorNumber)
             .ThenBy(s => s.SlotCode, StringComparer.Ordinal)
             .Select(s => new BookableSlotDto(

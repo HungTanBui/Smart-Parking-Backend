@@ -72,22 +72,24 @@ public class AdditionalQueriesAndCommandsTests
         validator.TestValidate(invalidTime).ShouldHaveValidationErrorFor(x => x.EndTime);
     }
 
+    /// <summary>Excludes occupied slots from a future window until Parking reports checkout.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
-    public async Task GetSlotAvailabilityQueryHandler_ShouldFilterBusyAndInactiveSlots()
+    public async Task GetSlotAvailabilityQueryHandler_ShouldFilterBusyInactiveAndOccupiedSlotsUntilCheckout()
     {
         var lotId = Guid.NewGuid();
         var start = DateTime.UtcNow.AddHours(1);
         var end = DateTime.UtcNow.AddHours(3);
         var busySlotId = Guid.NewGuid();
         var availableSlotId = Guid.NewGuid();
-        var currentlyOccupiedFreeLaterSlotId = Guid.NewGuid();
+        var occupiedSlotId = Guid.NewGuid();
         var maintenanceSlotId = Guid.NewGuid();
         var inactiveSlotId = Guid.NewGuid();
 
         var allSlots = new List<BookableSlotInfo>
         {
             new(availableSlotId, "A-01", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", lotId, "Central Lot", true, true, ""),
-            new(currentlyOccupiedFreeLaterSlotId, "A-05", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Occupied", lotId, "Central Lot", true, false, ""),
+            new(occupiedSlotId, "A-05", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Occupied", lotId, "Central Lot", true, false, ""),
             new(busySlotId, "A-02", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", lotId, "Central Lot", true, true, ""),
             new(maintenanceSlotId, "A-03", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Maintenance", lotId, "Central Lot", true, false, ""),
             new(inactiveSlotId, "A-04", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "Car4To7", "Available", lotId, "Central Lot", false, false, "")
@@ -99,10 +101,15 @@ public class AdditionalQueriesAndCommandsTests
                  .ReturnsAsync(new HashSet<Guid> { busySlotId });
 
         var handler = new GetSlotAvailabilityQueryHandler(_slotGatewayMock.Object, _repoMock.Object);
-        var result = await handler.Handle(new GetSlotAvailabilityQuery(lotId, start, end), CancellationToken.None);
+        var query = new GetSlotAvailabilityQuery(lotId, start, end);
+        var result = await handler.Handle(query, CancellationToken.None);
 
-        result.Should().HaveCount(2);
-        result.Select(s => s.Id).Should().BeEquivalentTo(new[] { availableSlotId, currentlyOccupiedFreeLaterSlotId });
+        result.Select(s => s.Id).Should().Equal(availableSlotId);
+
+        allSlots[1] = allSlots[1] with { CurrentStatus = "Available", IsBookable = true };
+        var afterCheckout = await handler.Handle(query, CancellationToken.None);
+
+        afterCheckout.Select(s => s.Id).Should().Equal(availableSlotId, occupiedSlotId);
     }
 
     [Fact]
@@ -271,7 +278,8 @@ public class AdditionalQueriesAndCommandsTests
 
         ReservationDto.FromEntity(livePending, now).Status.Should().Be("Pending");
         ReservationDto.FromEntity(confirmedFuture, now).Status.Should().Be("Confirmed");
-        ReservationDto.FromEntity(activeNow, now).Status.Should().Be("Active");
+        ReservationDto.FromEntity(activeNow, now, isCheckedIn: false).Status.Should().Be("Confirmed");
+        ReservationDto.FromEntity(activeNow, now, isCheckedIn: true).Status.Should().Be("Active");
         ReservationDto.FromEntity(expiredAfterEnd, now).Status.Should().Be("Expired");
         ReservationDto.FromEntity(completedStay, now).Status.Should().Be("Expired");
         ReservationDto.FromEntity(cancelled, now).Status.Should().Be("Cancelled");

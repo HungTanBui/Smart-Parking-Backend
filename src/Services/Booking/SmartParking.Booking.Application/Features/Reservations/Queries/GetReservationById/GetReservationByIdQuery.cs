@@ -3,6 +3,7 @@ using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Interfaces;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationById;
@@ -26,20 +27,26 @@ public class GetReservationByIdQueryHandler : IRequestHandler<GetReservationById
 {
     private readonly IReservationRepository _reservationRepository;
     private readonly LotAccess _lotAccess;
+    private readonly ICustomerProfileClient? _customerProfileClient;
 
     /// <summary>
     /// Initializes a new instance of <see cref="GetReservationByIdQueryHandler"/>.
     /// </summary>
     /// <param name="reservationRepository">Reservation repository.</param>
     /// <param name="lotAccess">Per-lot permission checks.</param>
-    public GetReservationByIdQueryHandler(IReservationRepository reservationRepository, LotAccess lotAccess)
+    /// <param name="customerProfileClient">Optional Identity gateway used to attach booker contact details.</param>
+    public GetReservationByIdQueryHandler(
+        IReservationRepository reservationRepository,
+        LotAccess lotAccess,
+        ICustomerProfileClient? customerProfileClient = null)
     {
         _reservationRepository = reservationRepository;
         _lotAccess = lotAccess;
+        _customerProfileClient = customerProfileClient;
     }
 
     /// <summary>
-    /// Executes the query and returns reservation details.
+    /// Executes the query and returns reservation details including booker contact details when available.
     /// </summary>
     /// <param name="request">The query request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -54,6 +61,20 @@ public class GetReservationByIdQueryHandler : IRequestHandler<GetReservationById
             throw new NotFoundException(ErrorCodes.MSG_RESERVATION_NOT_FOUND, ErrorCodes.CODE_NOT_FOUND);
         }
 
-        return ReservationDto.FromEntity(reservation);
+        var dto = ReservationDto.FromEntity(reservation);
+        if (_customerProfileClient == null)
+        {
+            return dto;
+        }
+
+        var customer = await _customerProfileClient.GetByUserIdAsync(reservation.UserId, cancellationToken);
+        return customer == null
+            ? dto
+            : dto with
+            {
+                CustomerName = customer.FullName,
+                CustomerPhone = customer.PhoneNumber,
+                CustomerEmail = customer.Email,
+            };
     }
 }

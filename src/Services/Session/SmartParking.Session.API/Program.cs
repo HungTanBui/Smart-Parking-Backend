@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Session.API.BackgroundServices;
 using SmartParking.Session.API.Grpc;
 using SmartParking.Session.API.Middlewares;
 using SmartParking.Session.Application;
@@ -87,6 +88,7 @@ builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: 
 
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization();
+builder.Services.AddHostedService<CheckoutSyncWorker>();
 
 var app = builder.Build();
 

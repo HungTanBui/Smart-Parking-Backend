@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
+using SmartParking.Booking.Application.Common.Services;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
@@ -83,7 +84,9 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
         }
 
         var payment = await _payments.GetLatestForReservationAsync(reservation.Id, cancellationToken);
-        var paidInFull = payment is { IsCompleted: true } && payment.Amount == reservation.TotalAmount;
+        var paidInFull = payment is { IsCompleted: true }
+            && (string.IsNullOrWhiteSpace(payment.PaymentType) || string.Equals(payment.PaymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase))
+            && payment.Amount == reservation.TotalAmount;
 
         if (reservation.Status == ReservationStatus.Expired)
         {
@@ -96,16 +99,12 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
             throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_NOT_PENDING, ErrorCodes.CODE_RESERVATION_NOT_PENDING);
         }
 
-        if (payment == null || !payment.IsCompleted)
-        {
-            throw new BusinessRuleException(ErrorCodes.MSG_PAYMENT_NOT_COMPLETED, ErrorCodes.CODE_PAYMENT_NOT_COMPLETED);
-        }
-
-        if (!paidInFull)
+        if (payment != null && payment.IsCompleted && payment.Amount != reservation.TotalAmount)
         {
             _logger.LogWarning("Reservation {ReservationId} paid {Paid} VND but costs {Total} VND", reservation.Id, payment.Amount, reservation.TotalAmount);
-            throw new BusinessRuleException(ErrorCodes.MSG_PAYMENT_AMOUNT_MISMATCH, ErrorCodes.CODE_PAYMENT_AMOUNT_MISMATCH);
         }
+
+        var verifiedPaymentId = PaymentEvidenceVerifier.VerifyCompletedPayment(payment, reservation.TotalAmount, "BookingDeposit");
 
         // If hold has lapsed, check if someone else booked an overlapping window
         if (reservation.HoldExpiresAt <= DateTime.UtcNow &&
@@ -116,7 +115,7 @@ public class ConfirmReservationPaymentCommandHandler : IRequestHandler<ConfirmRe
             throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_EXPIRED_PAID, ErrorCodes.CODE_RESERVATION_EXPIRED_PAID);
         }
 
-        reservation.MarkAsConfirmed();
+        reservation.MarkAsConfirmed(verifiedPaymentId);
         _reservationRepository.Update(reservation);
 
         // Hold in Parking until EndTime only when the window is about to start; a later booking is held

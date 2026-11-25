@@ -339,43 +339,40 @@ public class CreatePendingReservationHandlerTests
         sender.Verify(s => s.Send(It.IsAny<SmartParking.Booking.Application.Features.Reservations.Commands.ExpirePendingReservations.ExpirePendingReservationsCommand>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    /// <summary>A later booking on a slot occupied now but free in the booked window succeeds without a physical hold.</summary>
+    /// <summary>Rejects future reservations while the requested or only slot is still occupied.</summary>
+    /// <param name="chooseSpecificSlot">Whether the customer picked the slot explicitly.</param>
     /// <returns>The completed test.</returns>
-    [Fact]
-    public async Task Handle_WhenFutureBookingOnCurrentlyOccupiedSlotWithoutOverlap_ShouldSucceedWithoutPhysicalHold()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_WhenOnlySlotIsOccupied_ShouldRejectFutureBooking(bool chooseSpecificSlot)
     {
         var userId = Guid.NewGuid();
         var lotId = Guid.NewGuid();
         var slotId = Guid.NewGuid();
-        var floorId = Guid.NewGuid();
-        var zoneId = Guid.NewGuid();
-
-        _reservationRepoMock
-            .Setup(r => r.HasActivePendingReservationAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        var occupiedSlot = new BookableSlotInfo(
+            slotId, "A-01", Guid.NewGuid(), 1, Guid.NewGuid(), "Zone A", "car4", "Occupied",
+            lotId, "Bãi A", true, false, "Ô đỗ hiện không ở trạng thái sẵn sàng.");
 
         _slotGatewayMock
             .Setup(g => g.GetBookableSlotAsync(slotId, lotId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new BookableSlotInfo(
-                slotId, "A-01", floorId, 1, zoneId, "Zone A", "car4", "Occupied", lotId, "Bãi A", true, false, "Ô đỗ hiện không ở trạng thái sẵn sàng."));
-
-        _reservationRepoMock
-            .Setup(r => r.HasOverlappingReservationAsync(slotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
+            .ReturnsAsync(occupiedSlot);
         _slotGatewayMock
-            .Setup(g => g.GetLotPricingAsync(lotId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(PricingTerms.Default);
+            .Setup(g => g.GetSlotsOfLotAsync(lotId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { occupiedSlot });
+        _reservationRepoMock
+            .Setup(r => r.GetBusySlotIdsAsync(lotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
 
         var cmd = new CreatePendingReservationCommand(
-            userId, lotId, slotId, "51A-12345", "car4",
+            userId, lotId, chooseSpecificSlot ? slotId : null, "51A-12345", "car4",
             DateTime.UtcNow.AddHours(3), DateTime.UtcNow.AddHours(5));
 
-        var result = await _handler.Handle(cmd, CancellationToken.None);
+        var act = () => _handler.Handle(cmd, CancellationToken.None);
 
-        result.Should().NotBeNull();
-        result.Status.Should().Be("Pending");
-        result.SlotCode.Should().Be("A-01");
+        var error = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
+        error.ErrorCode.Should().Be(chooseSpecificSlot ? ErrorCodes.CODE_SLOT_NOT_AVAILABLE : ErrorCodes.CODE_NO_SLOT_AVAILABLE);
+        _reservationRepoMock.Verify(r => r.AddAsync(It.IsAny<Reservation>(), It.IsAny<CancellationToken>()), Times.Never);
         _slotGatewayMock.Verify(
             g => g.HoldSlotAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);

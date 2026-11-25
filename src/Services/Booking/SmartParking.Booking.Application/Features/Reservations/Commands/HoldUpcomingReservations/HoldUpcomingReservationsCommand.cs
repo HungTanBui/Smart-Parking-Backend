@@ -94,15 +94,24 @@ public class HoldUpcomingReservationsHandler(
         return result.Success;
     }
 
+    /// <summary>
+    /// Reassigns a confirmed reservation whose original slot is still busy to a free, vehicle-compatible slot
+    /// in the same lot and notifies the customer.
+    /// </summary>
+    /// <param name="reservation">Confirmed reservation requiring reassignment.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if a compatible slot was held and persisted; otherwise <c>false</c>.</returns>
     private async Task<bool> MoveToFreeSlotAsync(Reservation reservation, CancellationToken cancellationToken)
     {
         var slots = await parkingSlotGateway.GetSlotsOfLotAsync(reservation.ParkingLotId, null, cancellationToken);
         var busy = await reservationRepository.GetBusySlotIdsAsync(reservation.ParkingLotId, reservation.StartTime, reservation.EndTime, cancellationToken);
+        var isMonthly = reservation.BookingType == BookingType.Monthly;
         var free = slots
             .Where(s => s.SlotId != reservation.SlotId && !busy.Contains(s.SlotId) && s.IsActive
                         && string.Equals(s.CurrentStatus, "Available", StringComparison.OrdinalIgnoreCase)
-                        && IsSlotCompatibleForMove(s.VehicleType, reservation.VehicleType))
-            .OrderBy(s => s.FloorNumber)
+                        && SlotBookingEligibility.IsCompatibleForAutoAssign(s.VehicleType, reservation.VehicleType, isMonthly))
+            .OrderBy(s => SlotBookingEligibility.AutoAssignPriority(s.VehicleType, reservation.VehicleType))
+            .ThenBy(s => s.FloorNumber)
             .ThenBy(s => s.SlotCode, StringComparer.Ordinal);
 
         foreach (var slot in free)
@@ -125,23 +134,5 @@ public class HoldUpcomingReservationsHandler(
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// Checks whether a candidate replacement slot is compatible with the reservation's stored vehicle/engine type.
-    /// EV slots require EV or Hybrid vehicles; Standard slots accept all engine types.
-    /// </summary>
-    /// <param name="slotType">Candidate slot type string (<c>Standard</c> or <c>EV</c>).</param>
-    /// <param name="reservationVehicleType">Vehicle or engine type recorded on the reservation.</param>
-    /// <returns><c>true</c> if the slot can host the reservation; otherwise <c>false</c>.</returns>
-    private static bool IsSlotCompatibleForMove(string? slotType, string? reservationVehicleType)
-    {
-        if (SlotCompatibility.IsEvSlot(slotType))
-        {
-            return SlotCompatibility.CanUseEvSlot(reservationVehicleType);
-        }
-
-        return string.Equals(slotType, "Standard", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(slotType, reservationVehicleType, StringComparison.OrdinalIgnoreCase);
     }
 }

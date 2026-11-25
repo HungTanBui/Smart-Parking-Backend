@@ -18,7 +18,21 @@ public sealed record ExplainNoBookingForEntryQuery(string PlateNumber, Guid Park
 /// <summary>Why a plate cannot use a booking at the gate.</summary>
 /// <param name="Reason">OTHER_LOT, TOO_EARLY, USED, ENDED, NOT_PAID, or empty when the plate has no booking near now.</param>
 /// <param name="Message">Vietnamese sentence for the gate staff; empty with the reason.</param>
-public sealed record NoBookingReasonDto(string Reason, string Message)
+/// <param name="ReservationId">Matched future reservation ID when <see cref="Reason"/> is TOO_EARLY.</param>
+/// <param name="ReservationCode">Matched future reservation code when <see cref="Reason"/> is TOO_EARLY.</param>
+/// <param name="SlotId">Reserved slot ID when <see cref="Reason"/> is TOO_EARLY.</param>
+/// <param name="SlotCode">Reserved slot code when <see cref="Reason"/> is TOO_EARLY.</param>
+/// <param name="BookingType">Booking type ("Hourly" or "Monthly") when <see cref="Reason"/> is TOO_EARLY.</param>
+/// <param name="StartTimeUtc">Scheduled start time (UTC) when <see cref="Reason"/> is TOO_EARLY.</param>
+public sealed record NoBookingReasonDto(
+    string Reason,
+    string Message,
+    Guid? ReservationId = null,
+    string? ReservationCode = null,
+    Guid? SlotId = null,
+    string? SlotCode = null,
+    string? BookingType = null,
+    DateTime? StartTimeUtc = null)
 {
     /// <summary>The plate has no booking near now: a plain walk-in.</summary>
     public static readonly NoBookingReasonDto None = new(string.Empty, string.Empty);
@@ -66,8 +80,15 @@ public sealed class ExplainNoBookingForEntryHandler : IRequestHandler<ExplainNoB
         if (here.Where(r => r.Status == ReservationStatus.Confirmed && r.StartTime > now.AddMinutes(EarlyEntryMinutes))
                 .OrderBy(r => r.StartTime).FirstOrDefault() is { } later)
         {
-            return new("TOO_EARLY",
-                $"{Name(later)} {later.ReservationCode} bắt đầu lúc {Local(later.StartTime)}; xe chỉ được vào sớm tối đa {EarlyEntryMinutes} phút.");
+            return new(
+                "TOO_EARLY",
+                $"{Name(later)} {later.ReservationCode} bắt đầu lúc {Local(later.StartTime)}; xe chỉ được vào sớm tối đa {EarlyEntryMinutes} phút.",
+                ReservationId: later.Id,
+                ReservationCode: later.ReservationCode,
+                SlotId: later.SlotId,
+                SlotCode: later.SlotCode,
+                BookingType: later.BookingType.ToString(),
+                StartTimeUtc: DateTime.SpecifyKind(later.StartTime, DateTimeKind.Utc));
         }
 
         if (here.FirstOrDefault(r => r.Status == ReservationStatus.Pending && r.EndTime >= now) is { } unpaid)

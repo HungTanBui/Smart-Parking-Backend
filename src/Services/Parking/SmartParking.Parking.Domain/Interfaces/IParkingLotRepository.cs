@@ -40,12 +40,6 @@ public interface IParkingLotRepository
     /// <summary>True when the lot exists (active or not) and is assigned to this manager.</summary>
     Task<bool> IsManagedByAsync(Guid lotId, Guid managerId, CancellationToken cancellationToken = default);
 
-    /// <summary>Id and dynamic pricing nearly-full state of every active lot.</summary>
-    Task<IReadOnlyDictionary<Guid, bool>> GetOccupancySurgeStatesAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>Stores a lot's nearly-full state with a bulk update (does not touch tracked entities).</summary>
-    Task SetOccupancySurgeAsync(Guid lotId, bool active, CancellationToken cancellationToken = default);
-
     Task<(IReadOnlyList<ParkingLot> Items, int TotalCount)> SearchAsync(ParkingLotSearchCriteria criteria, CancellationToken cancellationToken = default);
 
     /// <summary>Tất cả bãi đỗ xe thoả mãn tiêu chí tìm kiếm cơ bản (không phân trang), phục vụ lọc và sắp xếp nâng cao.</summary>

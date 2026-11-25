@@ -419,6 +419,11 @@ namespace SmartParking.Payment.Persistence.Migrations
                     b.Property<Guid?>("LotId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("NeedsBookingReconciliation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("OrderInfo")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -471,6 +476,10 @@ namespace SmartParking.Payment.Persistence.Migrations
                         .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NeedsBookingReconciliation")
+                        .HasDatabaseName("IX_PaymentTransactions_NeedsBookingReconciliation")
+                        .HasFilter("[NeedsBookingReconciliation] = 1");
 
                     b.HasIndex("OrderReferenceId");
 

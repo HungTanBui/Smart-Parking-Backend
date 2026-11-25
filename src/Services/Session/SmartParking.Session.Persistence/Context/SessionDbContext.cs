@@ -12,6 +12,9 @@ public class SessionDbContext : DbContext
 
     public DbSet<ParkingSession> ParkingSessions => Set<ParkingSession>();
 
+    /// <summary>Gets the outbox table storing pending check-out synchronization tasks.</summary>
+    public DbSet<CheckoutSyncTask> CheckoutSyncTasks => Set<CheckoutSyncTask>();
+
     /// <summary>
     /// Configures global conventions for entity properties.
     /// </summary>

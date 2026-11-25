@@ -6,6 +6,7 @@ using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Images;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
+using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Enums;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
@@ -25,6 +26,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     private readonly ILogger<ConfirmCheckOutCommandHandler> _logger;
     private readonly TimeProvider _time;
     private readonly IPrepaidBookingLookup? _prepaidBookings;
+    private readonly ICheckoutSyncTaskRepository? _syncTaskRepository;
     private readonly IAuditTrail? _auditTrail;
 
     /// <summary>
@@ -37,6 +39,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     /// <param name="logger">Audit and compensation log.</param>
     /// <param name="timeProvider">Clock for the exit time; defaults to the system clock.</param>
+    /// <param name="prepaidBookings">Optional Booking lookup used to resolve prepaid deductions and completions.</param>
+    /// <param name="syncTaskRepository">Optional outbox repository storing retryable check-out synchronization tasks.</param>
     /// <param name="prepaidBookings">Prepaid booking lookup.</param>
     /// <param name="auditTrail">Audit trail for fee overrides.</param>
     public ConfirmCheckOutCommandHandler(
@@ -48,10 +52,12 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         ILogger<ConfirmCheckOutCommandHandler> logger,
         TimeProvider? timeProvider = null,
         IPrepaidBookingLookup? prepaidBookings = null,
+        ICheckoutSyncTaskRepository? syncTaskRepository = null,
         IAuditTrail? auditTrail = null)
     {
         _auditTrail = auditTrail;
         _prepaidBookings = prepaidBookings;
+        _syncTaskRepository = syncTaskRepository;
         _logger = logger;
         _time = timeProvider ?? TimeProvider.System;
         _notifications = notifications;
@@ -104,15 +110,17 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             throw new ConflictException(SessionMessages.PlateMismatch, ErrorCodes.PlateMismatch);
         }
 
-        // A booked stay is linked at check-in; any other stay is matched by plate to find a monthly pass.
+        // A booked stay is linked at check-in; an early-entry stay overlapping its booking window is credited too.
+        var checkOutNowUtc = _time.GetUtcNow().UtcDateTime;
+        PrepaidBookingLookupResult? plateLookup = null;
         PrepaidBookingInfo? plateBooking = null;
-        var plateBookingLooked = false;
         if (session.ReservationId == null && _prepaidBookings != null)
         {
-            // A stay that ran into its booking window counts as that booking (early entry), not as a walk-in.
-            plateBooking = await _prepaidBookings.FindForStayAsync(
-                session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, _time.GetUtcNow().UtcDateTime, cancellationToken);
-            plateBookingLooked = true;
+            plateLookup = await _prepaidBookings.LookupForSessionSafeAsync(session, cancellationToken, untilUtc: checkOutNowUtc);
+            if (plateLookup.Status == PrepaidLookupStatus.Found)
+            {
+                plateBooking = plateLookup.Booking;
+            }
         }
 
         var lostTicketReason = ExitTicketCheck.Verify(session, plateBooking, request.ExitTicketCode, request.LostTicketReason);
@@ -166,52 +174,91 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         var overrideReason = overrideFeeVnd.HasValue ? request.FeeOverrideReason!.Trim() : null;
         var notes = overrideReason != null ? $"Lý do chỉnh phí: {overrideReason}" : null;
 
-        // A manager's override is final; otherwise a booking paid in full at reservation time is deducted.
-        // Sessions linked at check-in carry ReservationId; older ones are still matched by plate + lot + entry time.
+        // A manager's override is final; otherwise check prepaid coverage prioritizing the session-linked booking ID.
+        // If Booking cannot be reached when a fee > 0 is computed, preserve ExitTimeUtc and defer to outbox reconciliation.
         PrepaidBookingInfo? prepaid = null;
-        if (!overrideFeeVnd.HasValue && computedFeeVnd > 0 && _prepaidBookings != null)
-        {
-            prepaid = plateBookingLooked
-                ? plateBooking
-                : await _prepaidBookings.FindAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
-            if (prepaid != null && session.ReservationId is { } linkedId && linkedId != prepaid.ReservationId)
-            {
-                _logger.LogWarning(
-                    "Booking found by plate differs from the one linked at check-in; not deducting. SessionId={SessionId} Linked={Linked} Found={Found}",
-                    session.Id, linkedId, prepaid.ReservationId);
-                prepaid = null;
-            }
+        var feePendingReconciliation = false;
+        var needsBookingCompletion = false;
+        Guid? targetReservationId = session.ReservationId;
 
-            if (prepaid is { IsMonthly: false } && session.ReservationId == null)
+        if (!overrideFeeVnd.HasValue && _prepaidBookings != null)
+        {
+            if (computedFeeVnd == 0 && session.ReservationId is { } graceLinkedId)
             {
-                if (await _sessionRepository.ExistsByReservationIdAsync(prepaid.ReservationId, cancellationToken))
+                var graceLookup = await _prepaidBookings.LookupByReservationIdAsync(graceLinkedId, cancellationToken);
+                if (graceLookup != null)
                 {
-                    _logger.LogWarning("Reservation {ReservationId} is already linked to a session; not deducting.", prepaid.ReservationId);
-                    prepaid = null;
+                    if (graceLookup.Status == PrepaidLookupStatus.Found && graceLookup.Booking is { IsMonthly: true })
+                    {
+                        prepaid = graceLookup.Booking;
+                        needsBookingCompletion = false;
+                    }
+                    else if (graceLookup.Status is PrepaidLookupStatus.Found or PrepaidLookupStatus.ServiceUnavailable)
+                    {
+                        prepaid = graceLookup.Booking;
+                        needsBookingCompletion = true;
+                    }
                 }
                 else
                 {
-                    session.LinkReservation(prepaid.ReservationId);
+                    // Unconfigured test double without LookupByReservationIdAsync: preserve legacy grace-period completion.
+                    needsBookingCompletion = true;
                 }
             }
+            else if (computedFeeVnd > 0)
+            {
+                var lookupResult = plateLookup ?? await _prepaidBookings.LookupForSessionSafeAsync(session, cancellationToken, untilUtc: exitTimeUtc);
+                if (lookupResult.Status == PrepaidLookupStatus.ServiceUnavailable)
+                {
+                    feePendingReconciliation = true;
+                    needsBookingCompletion = true;
+                }
+                else if (lookupResult.Status == PrepaidLookupStatus.Found && lookupResult.Booking != null)
+                {
+                    prepaid = lookupResult.Booking;
+                    if (prepaid is { IsMonthly: false } && session.ReservationId == null)
+                    {
+                        if (await _sessionRepository.ExistsByReservationIdAsync(prepaid.ReservationId, cancellationToken))
+                        {
+                            _logger.LogWarning("Reservation {ReservationId} is already linked to a session; not deducting.", prepaid.ReservationId);
+                            prepaid = null;
+                        }
+                        else
+                        {
+                            session.LinkReservation(prepaid.ReservationId);
+                        }
+                    }
 
-            if (prepaid is { SegmentedPricing: false } && session.PeakWindowsJson != null)
-            {
-                // Booked before time-segmented peak pricing: the stay keeps the old rule (decision 20/11, H2)
-                session.UseWholeStayPricing();
-                computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
-            }
+                    if (prepaid != null)
+                    {
+                        if (prepaid is { SegmentedPricing: false } && session.PeakWindowsJson != null)
+                        {
+                            // Booked before time-segmented peak pricing: the stay keeps the old rule (decision 20/11, H2)
+                            session.UseWholeStayPricing();
+                            computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
+                        }
 
-            if (prepaid is { IsMonthly: true })
-            {
-                // US-5.1: a monthly pass makes the stay free while in force; only the time after it ends is charged.
-                overrideFeeVnd = MonthlyPassFee.Owed(session.EntryTimeUtc, exitTimeUtc, prepaid, session.GetPricingSnapshot());
-                notes = MonthlyPassFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
-            }
-            else if (prepaid is { PrepaidAmountVnd: > 0 })
-            {
-                overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc);
-                notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
+                        targetReservationId ??= prepaid.ReservationId;
+
+                        if (prepaid.IsMonthly)
+                        {
+                            // US-5.1: a monthly pass makes the stay free while in force; only the time after it ends is charged.
+                            overrideFeeVnd = MonthlyPassFee.Owed(session.EntryTimeUtc, exitTimeUtc, prepaid, session.GetPricingSnapshot());
+                            notes = MonthlyPassFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
+                            needsBookingCompletion = false;
+                        }
+                        else if (prepaid.PrepaidAmountVnd > 0)
+                        {
+                            overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc);
+                            notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
+                            needsBookingCompletion = true;
+                        }
+                        else if (session.ReservationId.HasValue)
+                        {
+                            needsBookingCompletion = true;
+                        }
+                    }
+                }
             }
         }
 
@@ -231,7 +278,25 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             exitTimeUtc: exitTimeUtc,
             overriddenFeeVnd: overrideFeeVnd,
             notes: notes,
+            feePendingReconciliation: feePendingReconciliation,
             feeSetManually: overrideReason != null);
+
+        CheckoutSyncTask? syncTask = null;
+        if (_syncTaskRepository != null)
+        {
+            syncTask = CheckoutSyncTask.Create(
+                sessionId: session.Id,
+                parkingLotId: session.ParkingLotId,
+                slotId: session.SlotId,
+                slotCode: session.SlotCode,
+                entryLicensePlate: session.EntryLicensePlate,
+                reservationId: targetReservationId,
+                needsFeeReconciliation: feePendingReconciliation,
+                needsSlotRelease: true,
+                needsBookingCompletion: needsBookingCompletion,
+                createdAtUtc: exitTimeUtc);
+            await _syncTaskRepository.AddAsync(syncTask, cancellationToken);
+        }
 
         if (overrideReason != null)
         {
@@ -246,30 +311,50 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         await _sessionRepository.UpdateAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        if (prepaid is { IsMonthly: true })
+        string? syncFailure = null;
+        if (feePendingReconciliation)
+        {
+            syncFailure = "Booking Service tạm thời không phản hồi khi kiểm tra bằng chứng trả trước.";
+        }
+        else if (prepaid is { IsMonthly: true })
         {
             // The pass keeps covering stays until it ends, so it is never completed at check-out.
+            session.MarkBookingCompleted();
+            syncTask?.SkipBookingCompletion();
             _logger.LogInformation(
                 "Check-out covered by a monthly pass. SessionId={SessionId} ReservationId={ReservationId} ComputedFeeVnd={ComputedFee} FinalFeeVnd={FinalFee}",
                 session.Id, prepaid.ReservationId, computedFeeVnd, session.TotalFeeVnd);
         }
-        else if (prepaid is { PrepaidAmountVnd: > 0 })
+        else if (needsBookingCompletion && targetReservationId is { } completeResId && completeResId != Guid.Empty && _prepaidBookings != null)
         {
-            _logger.LogInformation(
-                "Check-out deducted a prepaid booking. SessionId={SessionId} ReservationId={ReservationId} ComputedFeeVnd={ComputedFee} PrepaidVnd={Prepaid} FinalFeeVnd={FinalFee}",
-                session.Id, prepaid.ReservationId, computedFeeVnd, prepaid.PrepaidAmountVnd, session.TotalFeeVnd);
+            if (prepaid is { PrepaidAmountVnd: > 0 })
+            {
+                _logger.LogInformation(
+                    "Check-out deducted a prepaid booking. SessionId={SessionId} ReservationId={ReservationId} ComputedFeeVnd={ComputedFee} PrepaidVnd={Prepaid} FinalFeeVnd={FinalFee}",
+                    session.Id, prepaid.ReservationId, computedFeeVnd, prepaid.PrepaidAmountVnd, session.TotalFeeVnd);
+            }
 
-            // One prepayment covers one stay: Booking stops offering it after this call (failure is only logged by the client).
-            await _prepaidBookings!.CompleteReservationAsync(session.ReservationId ?? prepaid.ReservationId, session.Id, cancellationToken);
+            var completionResult = await _prepaidBookings.CompleteReservationSafeAsync(completeResId, session.Id, cancellationToken);
+            if (completionResult.Success)
+            {
+                session.MarkBookingCompleted();
+                syncTask?.MarkBookingCompleted();
+            }
+            else if (completionResult.IsTransientFailure)
+            {
+                syncFailure ??= completionResult.Message ?? "Không thể kết nối Booking Service để hoàn tất đặt chỗ.";
+            }
+            else
+            {
+                syncTask?.SkipBookingCompletion();
+            }
         }
-        else if (session.ReservationId is { } linkedReservationId && _prepaidBookings != null)
+        else
         {
-            // The booked car came and left inside the free grace period (fee 0, nothing deducted); the booking
-            // was still used, so it must not stay Confirmed and cover another stay or hold the slot (F2).
-            await _prepaidBookings.CompleteReservationAsync(linkedReservationId, session.Id, cancellationToken);
+            syncTask?.SkipBookingCompletion();
         }
 
-        if (prepaid is not { PrepaidAmountVnd: > 0 } && overrideFeeVnd.HasValue)
+        if (!feePendingReconciliation && prepaid is not { PrepaidAmountVnd: > 0 } && overrideFeeVnd.HasValue)
         {
             _logger.LogWarning(
                 "Check-out fee overridden. UserId={UserId} Role={Role} SessionId={SessionId} ComputedFeeVnd={ComputedFee} FinalFeeVnd={FinalFee} Reason={Reason}",
@@ -291,15 +376,44 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         }
 
         // 3. Release slot in Parking Service via gRPC (triggers SignalR broadcast to 3D/2D map)
-        await _parkingLotGateway.ReleaseSlotAsync(
+        var releaseResult = await _parkingLotGateway.ReleaseSlotForPlateSafeAsync(
             session.SlotId,
             session.SlotCode,
             session.ParkingLotId,
             session.Id,
+            session.EntryLicensePlate,
             cancellationToken);
 
-        // Notify last so a slow or failing send never delays freeing the slot on the live map.
-        if (SessionNotifications.CheckedOut(session) is { } notification)
+        if (releaseResult.Success)
+        {
+            session.MarkSlotReleased();
+            syncTask?.MarkSlotReleased();
+        }
+        else
+        {
+            syncFailure ??= string.IsNullOrWhiteSpace(releaseResult.Message)
+                ? $"Parking Service chưa giải phóng được ô {session.SlotCode}."
+                : releaseResult.Message;
+        }
+
+        if (_syncTaskRepository != null && syncTask != null)
+        {
+            if (syncTask.IsFullySynced)
+            {
+                syncTask.MarkAllCompleted(_time.GetUtcNow().UtcDateTime);
+            }
+            else if (!string.IsNullOrWhiteSpace(syncFailure))
+            {
+                syncTask.RecordFailure(syncFailure, _time.GetUtcNow().UtcDateTime);
+            }
+
+            await _sessionRepository.UpdateAsync(session, cancellationToken);
+            await _syncTaskRepository.UpdateAsync(syncTask, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        // Notify last only once a final fee has been determined; pending-fee check-outs notify after reconciliation.
+        if (!session.FeePendingReconciliation && SessionNotifications.CheckedOut(session) is { } notification)
         {
             await _notifications.SendAsync(notification, cancellationToken);
         }

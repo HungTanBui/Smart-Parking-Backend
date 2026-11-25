@@ -14,7 +14,7 @@ namespace SmartParking.Parking.Tests.API;
 
 /// <summary>
 /// Parking sends its weekly peak schedule instead of a multiplier at one instant: GetLotPricingResponse.peak_windows
-/// (legacy two-window tariffs converted, capped), OccupySlotResponse.occupancy_multiplier and peak_windows, with
+/// (legacy two-window tariffs converted, capped) and OccupySlotResponse.peak_windows, with
 /// dynamic_multiplier keeping its meaning for Session versions that do not know the new fields.
 /// </summary>
 public class PeakWindowsGrpcTests
@@ -204,21 +204,22 @@ public class PeakWindowsGrpcTests
         Assert.Null(GetLotPricingRequest.Descriptor.FindFieldByNumber(2));
         Assert.Null(GetLotPricingResponse.Descriptor.FindFieldByNumber(15));
         Assert.Equal("peak_windows", GetLotPricingResponse.Descriptor.FindFieldByNumber(16).Name);
-        Assert.Equal("occupancy_multiplier", OccupySlotResponse.Descriptor.FindFieldByNumber(18).Name);
+        // occupancy_multiplier (18) was removed with the occupancy surcharge and stays reserved
+        Assert.Null(OccupySlotResponse.Descriptor.FindFieldByNumber(18));
         Assert.Equal("peak_windows", OccupySlotResponse.Descriptor.FindFieldByNumber(19).Name);
     }
 
-    /// <summary>Walk-in at a peak window, lot not nearly full: dynamic 1.3 as before, occupancy 1.0, schedule sent.</summary>
+    /// <summary>Walk-in at a peak window in a nearly full lot: dynamic is the peak 1.3 only, schedule sent.</summary>
     /// <returns>The completed test.</returns>
     [Fact]
-    public async Task OccupySlot_InPeakNotFull_OccupancyIsOne_DynamicKeepsItsMeaning()
+    public async Task OccupySlot_InPeakNearlyFull_SendsOnlyThePeakMultiplier()
     {
         var (start, end) = WindowAroundNow(containsNow: true);
         GivenTariff(PricingTerms.Default with
         {
-            PeakWindows = [new PeakWindow(start, end, PeakDays.All, 1.3m)], OccupancyMultiplier = 1.4m, MaxDynamicMultiplier = 1.5m
+            PeakWindows = [new PeakWindow(start, end, PeakDays.All, 1.3m)], MaxDynamicMultiplier = 1.5m
         });
-        Counts(occupied: 10);
+        Counts(occupied: 19);
         _slots.Setup(r => r.GetByCodeInLotAsync(_lot.Id, "A01", It.IsAny<CancellationToken>()))
             .ReturnsAsync(ParkingSlot.Create(_lot.Id, Guid.NewGuid(), Guid.NewGuid(), "A01", 1, 0, 0, 0, 0, SlotType.Standard, false));
 
@@ -226,34 +227,13 @@ public class PeakWindowsGrpcTests
 
         Assert.True(response.Success);
         Assert.Equal(1.3, response.DynamicMultiplier, 3);
-        Assert.Equal(1.0, response.OccupancyMultiplier, 3);
         Assert.Single(response.PeakWindows);
     }
 
-    /// <summary>Nearly full: occupancy_multiplier is the tariff's value capped; dynamic is the larger of peak and occupancy.</summary>
+    /// <summary>A booked slot: dynamic 1.0, but the schedule is sent.</summary>
     /// <returns>The completed test.</returns>
     [Fact]
-    public async Task OccupySlot_NearlyFull_SendsCappedOccupancy()
-    {
-        var (start, end) = WindowAroundNow(containsNow: false);
-        GivenTariff(PricingTerms.Default with
-        {
-            PeakWindows = [new PeakWindow(start, end, PeakDays.All, 1.2m)], OccupancyMultiplier = 1.4m, MaxDynamicMultiplier = 1.25m
-        });
-        Counts(occupied: 18);
-        _slots.Setup(r => r.GetByCodeInLotAsync(_lot.Id, "A01", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ParkingSlot.Create(_lot.Id, Guid.NewGuid(), Guid.NewGuid(), "A01", 1, 0, 0, 0, 0, SlotType.Standard, false));
-
-        var response = await OccupyAsync();
-
-        Assert.Equal(1.25, response.OccupancyMultiplier, 3);
-        Assert.Equal(1.25, response.DynamicMultiplier, 3);
-    }
-
-    /// <summary>A booked slot: occupancy 1.0 (never 0, so Session knows Parking is new), dynamic 1.0, but the schedule is sent.</summary>
-    /// <returns>The completed test.</returns>
-    [Fact]
-    public async Task OccupySlot_BookedSlot_OccupancyOne_StillSendsSchedule()
+    public async Task OccupySlot_BookedSlot_StillSendsSchedule()
     {
         var (start, end) = WindowAroundNow(containsNow: true);
         GivenTariff(PricingTerms.Default with { PeakWindows = [new PeakWindow(start, end, PeakDays.All, 1.3m)] });
@@ -266,11 +246,10 @@ public class PeakWindowsGrpcTests
 
         Assert.True(response.Success);
         Assert.Equal(1.0, response.DynamicMultiplier);
-        Assert.Equal(1.0, response.OccupancyMultiplier);
         Assert.Single(response.PeakWindows);
     }
 
-    /// <summary>Review L3: a lot that cannot be resolved gets no schedule (normal price, as in Sprint5), occupancy 1.0.</summary>
+    /// <summary>Review L3: a lot that cannot be resolved gets no schedule (normal price, as in Sprint5).</summary>
     /// <returns>The completed test.</returns>
     [Fact]
     public async Task OccupySlot_UnknownLot_SendsNoPeakWindows()
@@ -283,23 +262,5 @@ public class PeakWindowsGrpcTests
 
         Assert.True(response.Success);
         Assert.Empty(response.PeakWindows);
-        Assert.Equal(1.0, response.OccupancyMultiplier);
-    }
-
-    /// <summary>When counting fails the check-in succeeds with occupancy 1.0 (not 0) and the schedule.</summary>
-    /// <returns>The completed test.</returns>
-    [Fact]
-    public async Task OccupySlot_CountingFails_OccupancyStillOne()
-    {
-        var (start, end) = WindowAroundNow(containsNow: false);
-        GivenTariff(PricingTerms.Default with { PeakWindows = [new PeakWindow(start, end, PeakDays.All, 1.3m)] });
-        _slots.Setup(r => r.GetStatusCountsByLotsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("db down"));
-
-        var response = await OccupyAsync();
-
-        Assert.True(response.Success);
-        Assert.Equal(1.0, response.OccupancyMultiplier);
-        Assert.Equal(1.0, response.DynamicMultiplier);
     }
 }

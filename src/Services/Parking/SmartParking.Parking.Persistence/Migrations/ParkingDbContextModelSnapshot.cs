@@ -62,13 +62,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<long>("MonthlyFee")
                         .HasColumnType("bigint");
 
-                    b.Property<decimal>("OccupancyMultiplier")
-                        .HasPrecision(3, 2)
-                        .HasColumnType("decimal(3,2)");
-
-                    b.Property<int>("OccupancyThresholdPercent")
-                        .HasColumnType("int");
-
                     b.Property<TimeOnly>("OvernightEnd")
                         .HasColumnType("time");
 
@@ -258,9 +251,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
-
-                    b.Property<bool>("OccupancySurgeActive")
-                        .HasColumnType("bit");
 
                     b.Property<TimeOnly?>("OpenTime")
                         .HasColumnType("time");
@@ -467,6 +457,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<float>("PositionZ")
                         .HasColumnType("real");
 
+                    b.Property<Guid?>("ReservedByReservationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("ReservedByUserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -508,6 +501,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ReservedByReservationId")
+                        .HasDatabaseName("IX_ParkingSlots_ReservedByReservationId");
 
                     b.HasIndex("ZoneId")
                         .HasDatabaseName("IX_ParkingSlots_ZoneId");
