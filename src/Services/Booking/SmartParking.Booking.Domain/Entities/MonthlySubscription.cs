@@ -72,6 +72,11 @@ public class MonthlySubscription
     /// <summary>Timestamp when the subscription was cancelled (UTC).</summary>
     public DateTime? CancelledAt { get; private set; }
 
+    /// <summary>
+    /// Refund percentage (0-100) decided when the subscription was cancelled; null when not cancelled.
+    /// </summary>
+    public int? CancellationRefundPercent { get; private set; }
+
     /// <summary>Reason for cancellation or failure, if any.</summary>
     public string? FailureReason { get; private set; }
 
@@ -291,10 +296,12 @@ public class MonthlySubscription
     /// </summary>
     /// <param name="nowUtc">Current UTC timestamp.</param>
     /// <param name="reason">Optional cancellation reason.</param>
-    public void Cancel(DateTime nowUtc, string? reason = null)
+    /// <param name="refundPercent">Optional refund percentage (0-100) decided at cancellation time.</param>
+    public void Cancel(DateTime nowUtc, string? reason = null, int? refundPercent = null)
     {
         Status = SubscriptionStatus.Cancelled;
         CancelledAt = nowUtc;
+        CancellationRefundPercent = refundPercent is null ? null : Math.Clamp(refundPercent.Value, 0, 100);
         FailureReason = reason;
         UpdatedAt = nowUtc;
     }

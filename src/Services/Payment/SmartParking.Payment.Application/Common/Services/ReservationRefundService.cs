@@ -87,8 +87,15 @@ public sealed class ReservationRefundService(
     /// <returns>Detailed <see cref="ReservationRefundResult"/>.</returns>
     public async Task<ReservationRefundResult> SettleWithDetailsAsync(Guid reservationId, int percent, string reason, CancellationToken cancellationToken = default)
     {
-        var deposits = await payments.GetCompletedByOrderReferenceIdAsync(reservationId.ToString(), PaymentType.BookingDeposit, cancellationToken);
-        if (deposits is not { Count: > 0 })
+        var orderRef = reservationId.ToString();
+        var bookingDeposits = await payments.GetCompletedByOrderReferenceIdAsync(orderRef, PaymentType.BookingDeposit, cancellationToken);
+        var subscriptionDeposits = await payments.GetCompletedByOrderReferenceIdAsync(orderRef, PaymentType.MonthlySubscription, cancellationToken);
+        var deposits = (bookingDeposits ?? Array.Empty<PaymentTransaction>())
+            .Concat(subscriptionDeposits ?? Array.Empty<PaymentTransaction>())
+            .DistinctBy(d => d.Id)
+            .OrderBy(d => d.PayDate ?? d.CreatedAt)
+            .ToList();
+        if (deposits.Count == 0)
         {
             return new ReservationRefundResult(0m, 0m, 0m);
         }

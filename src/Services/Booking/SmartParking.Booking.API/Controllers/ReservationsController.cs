@@ -367,8 +367,4 @@ public class ReservationsController : ApiControllerBase
         var result = await _sender.Send(new GetStaffReservationsQuery(lotId, GetLotCaller(), page, pageSize, search), cancellationToken);
         return Ok(ApiResponse<PagedResult<ReservationDto>>.Ok(result));
     }
-
-    /// <summary>The signed-in caller with the roles the per-lot checks need.</summary>
-    private LotCaller GetLotCaller() =>
-        new(GetUserId(), IsAdmin(), User.IsInRole("Manager"), User.IsInRole("Staff"));
 }
