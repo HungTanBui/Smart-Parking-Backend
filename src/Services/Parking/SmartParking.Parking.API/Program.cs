@@ -12,6 +12,7 @@ using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Infrastructure.Persistence.Seed;
 using SmartParking.Parking.Persistence;
 using SmartParking.Shared.Infrastructure.Authentication;
+using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Configuration;
 using SmartParking.Shared.Infrastructure.Json;
 
@@ -83,6 +84,7 @@ builder.Services.AddGrpc(options =>
 
 // Authentication: JWT issued by Identity + single-session check in Redis (shared with Vehicle).
 // Registered before Infrastructure so its Redis connection (short timeouts) is the one used.
+builder.Services.AddAuditTrail<SmartParking.Parking.Infrastructure.Persistence.Context.ParkingDbContext>();
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization(options =>
 {

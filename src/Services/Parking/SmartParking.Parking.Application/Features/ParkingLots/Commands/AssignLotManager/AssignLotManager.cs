@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using FluentValidation;
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
@@ -25,12 +26,14 @@ public class AssignLotManagerCommandValidator : AbstractValidator<AssignLotManag
 
 public class AssignLotManagerHandler : IRequestHandler<AssignLotManagerCommand, ParkingLotDto>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IParkingLotRepository _lotRepository;
     private readonly IParkingSlotRepository _slotRepository;
     private readonly IUnitOfWork _unitOfWork;
 
-    public AssignLotManagerHandler(IParkingLotRepository lotRepository, IParkingSlotRepository slotRepository, IUnitOfWork unitOfWork)
+    public AssignLotManagerHandler(IParkingLotRepository lotRepository, IParkingSlotRepository slotRepository, IUnitOfWork unitOfWork, IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _lotRepository = lotRepository;
         _slotRepository = slotRepository;
         _unitOfWork = unitOfWork;
@@ -41,7 +44,14 @@ public class AssignLotManagerHandler : IRequestHandler<AssignLotManagerCommand, 
         var lot = await _lotRepository.GetForUpdateAsync(request.LotId, cancellationToken)
             ?? throw ParkingLotErrors.NotFound();
 
+        var previousManagerId = lot.ManagerId;
         lot.AssignManager(request.ManagerId, request.AdminId);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Parking, AuditActions.LotManagerAssign, "ParkingLot", lot.Id.ToString())
+        {
+            LotId = lot.Id,
+            Before = new { managerId = previousManagerId },
+            After = new { managerId = request.ManagerId }
+        });
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var counts = await _slotRepository.GetStatusCountsByLotsAsync([lot.Id], cancellationToken);

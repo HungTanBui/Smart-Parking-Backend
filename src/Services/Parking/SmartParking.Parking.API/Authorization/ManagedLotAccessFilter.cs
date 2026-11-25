@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.IsLotManagedBy;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Parking.API.Authorization;
 
@@ -44,6 +45,16 @@ public class ManagedLotAccessFilter : IAsyncActionFilter
 
         if (!isOwner)
         {
+            // A manager probing other lots is worth a trace; best-effort so the 404 is never replaced by a 500.
+            if (http.RequestServices?.GetService(typeof(IAuditTrail)) is IAuditTrail audit)
+            {
+                await audit.WriteNowAsync(new AuditEntry(AuditModules.Parking, AuditActions.AccessDenied, "ParkingLot", lotId.ToString())
+                {
+                    LotId = lotId,
+                    Outcome = AuditOutcome.Denied
+                }, http.RequestAborted);
+            }
+
             context.Result = new NotFoundObjectResult(new ErrorMessage
             {
                 Success = false,
