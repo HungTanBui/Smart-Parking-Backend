@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Shared.Contracts.Seed;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
 using SmartParking.Shared.Infrastructure.Json;
@@ -79,6 +80,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 // Authentication: JWT issued by Identity + single-session check in Redis (same as the other services).
+builder.Services.AddAuditTrail<SmartParking.Workforce.Persistence.Context.WorkforceDbContext>();
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization(options =>
 {

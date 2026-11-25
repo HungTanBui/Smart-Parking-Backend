@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using System.Globalization;
 using System.Text;
 using FluentValidation;
@@ -366,7 +367,8 @@ public sealed class AdjustPayslipHandler(
     PayrollRunner runner,
     IStaffDirectory directory,
     IUnitOfWork unitOfWork,
-    TimeProvider time) : IRequestHandler<AdjustPayslipCommand, PayrollPeriodDto>
+    TimeProvider time,
+    IAuditTrail? auditTrail = null) : IRequestHandler<AdjustPayslipCommand, PayrollPeriodDto>
 {
     /// <summary>
     /// Stores the adjustment and recomputes the draft (the deduction cap is checked by the calculation).
@@ -382,8 +384,16 @@ public sealed class AdjustPayslipHandler(
         var slip = period.Payslips.FirstOrDefault(p => p.Id == request.PayslipId)
             ?? throw new NotFoundException(PayrollMessages.PayslipNotFoundCode, "payslipId", PayrollMessages.PayslipNotFound);
         var adjustments = period.Payslips.ToDictionary(p => p.StaffUserId, p => p.Adjustments);
+        var previous = slip.Adjustments;
         adjustments[slip.StaffUserId] = new PayrollAdjustment(request.Bonus, request.Advance, request.Deduction, request.Note);
         await runner.RunAsync(period, adjustments, time.GetUtcNow(), cancellationToken);
+        auditTrail?.Record(new AuditEntry(AuditModules.Workforce, AuditActions.PayrollAdjust, "Payslip", request.PayslipId.ToString())
+        {
+            LotId = request.LotId,
+            Reason = request.Note,
+            Before = new { bonus = previous?.Bonus, advance = previous?.Advance, deduction = previous?.Deduction },
+            After = new { bonus = request.Bonus, advance = request.Advance, deduction = request.Deduction }
+        });
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return await PayrollAccess.ToDtoAsync(period, directory, cancellationToken);
     }
@@ -415,7 +425,7 @@ public sealed class ChangePayrollPeriodValidator : AbstractValidator<ChangePayro
 /// <param name="payroll">Payroll storage.</param>
 /// <param name="unitOfWork">Unit of work.</param>
 /// <param name="time">Server clock.</param>
-public sealed class ChangePayrollPeriodHandler(IPayrollRepository payroll, IUnitOfWork unitOfWork, TimeProvider time)
+public sealed class ChangePayrollPeriodHandler(IPayrollRepository payroll, IUnitOfWork unitOfWork, TimeProvider time, IAuditTrail? auditTrail = null)
     : IRequestHandler<ChangePayrollPeriodCommand, PayrollPeriodSummaryDto>
 {
     /// <summary>
@@ -453,6 +463,18 @@ public sealed class ChangePayrollPeriodHandler(IPayrollRepository payroll, IUnit
             throw new BusinessRuleException(PayrollMessages.PeriodState, PayrollMessages.PeriodStateCode);
         }
 
+        var action = request.Action switch
+        {
+            PayrollPeriodAction.Approve => AuditActions.PayrollApprove,
+            PayrollPeriodAction.Reopen => AuditActions.PayrollReopen,
+            PayrollPeriodAction.Finalize => AuditActions.PayrollFinalize,
+            _ => AuditActions.PayrollMarkPaid
+        };
+        auditTrail?.Record(new AuditEntry(AuditModules.Workforce, action, "PayrollPeriod", period.Id.ToString())
+        {
+            LotId = request.LotId,
+            After = new { paidOn = request.PaidOn }
+        });
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return PayrollPeriodSummaryDto.From(period);
     }
