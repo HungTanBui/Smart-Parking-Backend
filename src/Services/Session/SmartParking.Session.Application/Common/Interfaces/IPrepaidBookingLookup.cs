@@ -102,6 +102,15 @@ public interface IPrepaidBookingLookup
     /// <returns>The booking, or null when there is none or Booking cannot be reached (the gate must not block).</returns>
     Task<PrepaidBookingInfo?> FindAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, CancellationToken cancellationToken = default);
 
+    /// <summary>Finds a booking at entry or overlapping the stay.</summary>
+    /// <param name="plate">Entry plate.</param>
+    /// <param name="parkingLotId">Parking lot.</param>
+    /// <param name="entryTimeUtc">Stay start in UTC.</param>
+    /// <param name="untilUtc">Stay end in UTC.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The booking, or null if none exists or Booking is unreachable.</returns>
+    Task<PrepaidBookingInfo?> FindForStayAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, DateTime untilUtc, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Queries Booking Service by known reservation or monthly subscription ID with tri-state outage awareness.
     /// Returns <c>null</c> only from unconfigured test doubles for backward-compatible fallback.
@@ -123,6 +132,23 @@ public interface IPrepaidBookingLookup
     /// <returns>Lookup result distinguishing found, absent, and transient unavailability.</returns>
     Task<PrepaidBookingLookupResult?> LookupAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, CancellationToken cancellationToken = default) =>
         Task.FromResult<PrepaidBookingLookupResult?>(null);
+
+    /// <summary>
+    /// Queries Booking Service by plate, lot, entry timestamp, and stay end timestamp with tri-state outage awareness.
+    /// </summary>
+    /// <param name="plate">Entry plate of the session.</param>
+    /// <param name="parkingLotId">Lot of the session.</param>
+    /// <param name="entryTimeUtc">When the vehicle entered (UTC).</param>
+    /// <param name="untilUtc">When the stay ended (UTC).</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Lookup result distinguishing found, absent, and transient unavailability.</returns>
+    async Task<PrepaidBookingLookupResult?> LookupForStayAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, DateTime untilUtc, CancellationToken cancellationToken = default)
+    {
+        var stay = await FindForStayAsync(plate, parkingLotId, entryTimeUtc, untilUtc, cancellationToken);
+        return stay != null
+            ? new PrepaidBookingLookupResult(PrepaidLookupStatus.Found, stay)
+            : await LookupAsync(plate, parkingLotId, entryTimeUtc, cancellationToken);
+    }
 
     /// <summary>
     /// Tells Booking the prepayment was used by a stay, so the booking cannot be deducted again at a later check-out.
@@ -205,28 +231,53 @@ internal static class PrepaidBookingLookupExtensions
             ? "Vé tháng"
             : "Đặt trước";
     }
+
+    /// <summary>
+    /// Explains why a plate has no active booking, falling back to <see cref="IPrepaidBookingLookup.ExplainNoBookingAsync"/>
+    /// when legacy test doubles do not override <see cref="IPrepaidBookingLookup.ExplainNoBookingDetailAsync"/>.
+    /// </summary>
+    /// <param name="lookup">The Booking service client.</param>
+    /// <param name="plate">Entry license plate.</param>
+    /// <param name="parkingLotId">Target parking lot identifier.</param>
+    /// <param name="atUtc">Arrival timestamp in UTC.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Structured explanation if any reason was returned; otherwise <c>null</c>.</returns>
+    public static async Task<NoBookingExplanation?> ExplainNoBookingSafeAsync(
+        this IPrepaidBookingLookup lookup, string plate, Guid parkingLotId, DateTime atUtc, CancellationToken cancellationToken)
+    {
+        var detail = await lookup.ExplainNoBookingDetailAsync(plate, parkingLotId, atUtc, cancellationToken);
+        if (detail != null)
+        {
+            return string.IsNullOrWhiteSpace(detail.Message) ? null : detail;
+        }
+
+        var message = await lookup.ExplainNoBookingAsync(plate, parkingLotId, atUtc, cancellationToken);
+        return string.IsNullOrWhiteSpace(message) ? null : new NoBookingExplanation(string.Empty, message);
+    }
     /// <summary>Finds the booking at entry time and checks it against any reservation already linked to the session.</summary>
     /// <param name="lookup">The optional Booking service client.</param>
     /// <param name="session">The parking session being looked up.</param>
     /// <param name="cancellationToken">Cancellation token for the lookup.</param>
+    /// <param name="untilUtc">Optional end of the stay.</param>
     /// <returns>The matching reservation, or null when it cannot be verified.</returns>
     public static async Task<PrepaidBookingInfo?> FindMatchingAsync(
-        this IPrepaidBookingLookup? lookup, ParkingSession session, CancellationToken cancellationToken)
+        this IPrepaidBookingLookup? lookup, ParkingSession session, CancellationToken cancellationToken, DateTime? untilUtc = null)
     {
-        var outcome = await lookup.LookupForSessionSafeAsync(session, cancellationToken);
+        var outcome = await lookup.LookupForSessionSafeAsync(session, cancellationToken, untilUtc);
         return outcome.Status == PrepaidLookupStatus.Found ? outcome.Booking : null;
     }
 
     /// <summary>
     /// Looks up prepaid booking coverage prioritizing the session's linked reservation ID and falling back
-    /// cleanly to plate/lot/entry lookup for legacy unlinked sessions and test doubles.
+    /// cleanly to stay/entry lookup for legacy unlinked or early-entry sessions and test doubles.
     /// </summary>
     /// <param name="lookup">The optional Booking service client.</param>
     /// <param name="session">The parking session being evaluated.</param>
     /// <param name="cancellationToken">Cancellation token for the lookup.</param>
+    /// <param name="untilUtc">Optional end of the stay to match early-entry overlapping bookings.</param>
     /// <returns>Tri-state lookup result indicating found, confirmed absent, or service unavailable.</returns>
     public static async Task<PrepaidBookingLookupResult> LookupForSessionSafeAsync(
-        this IPrepaidBookingLookup? lookup, ParkingSession session, CancellationToken cancellationToken)
+        this IPrepaidBookingLookup? lookup, ParkingSession session, CancellationToken cancellationToken, DateTime? untilUtc = null)
     {
         if (lookup == null)
         {
@@ -242,8 +293,9 @@ internal static class PrepaidBookingLookupExtensions
             }
         }
 
-        var byPlate = await lookup.LookupAsync(
-            session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+        var byPlate = session.ReservationId == null && untilUtc.HasValue
+            ? await lookup.LookupForStayAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, untilUtc.Value, cancellationToken)
+            : await lookup.LookupAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
         if (byPlate != null)
         {
             if (session.ReservationId is { } expectedId && expectedId != Guid.Empty &&
@@ -255,8 +307,9 @@ internal static class PrepaidBookingLookupExtensions
             return byPlate;
         }
 
-        var legacy = await lookup.FindAsync(
-            session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+        var legacy = session.ReservationId == null && untilUtc.HasValue
+            ? await lookup.FindForStayAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, untilUtc.Value, cancellationToken)
+            : await lookup.FindAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
         if (session.ReservationId is { } legacyExpectedId && legacyExpectedId != Guid.Empty &&
             legacy?.ReservationId != legacyExpectedId)
         {

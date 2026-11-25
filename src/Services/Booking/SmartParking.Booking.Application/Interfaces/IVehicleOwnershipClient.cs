@@ -6,13 +6,13 @@ namespace SmartParking.Booking.Application.Interfaces;
 public interface IVehicleOwnershipClient
 {
     /// <summary>
-    /// True when the plate is registered to the user; false when it is unknown, belongs to someone else,
+    /// True when the plate is owned by or shared with the user; false when it is unknown, inaccessible to the user,
     /// or Vehicle cannot be reached (fail closed: the plate is personal data).
     /// </summary>
     /// <param name="userId">Booking customer identifier.</param>
     /// <param name="plateNumber">Vehicle license plate.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns><c>true</c> if owned by the user; otherwise <c>false</c>.</returns>
+    /// <returns><c>true</c> if owned by or shared with the user; otherwise <c>false</c>.</returns>
     Task<bool> IsPlateOwnedByAsync(Guid userId, string plateNumber, CancellationToken cancellationToken = default);
 
     /// <summary>

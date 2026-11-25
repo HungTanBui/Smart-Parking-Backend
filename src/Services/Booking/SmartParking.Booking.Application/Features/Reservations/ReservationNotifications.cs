@@ -54,6 +54,22 @@ public static class ReservationNotifications
         sendEmail: false);
 
     /// <summary>
+    /// Builds notification message for a cancelled monthly subscription.
+    /// </summary>
+    /// <param name="s">The monthly subscription entity.</param>
+    /// <returns>A configured notification message.</returns>
+    public static NotificationMessage SubscriptionCancelled(MonthlySubscription s) =>
+        new(
+            s.UserId,
+            Category,
+            "Vé tháng đã bị huỷ",
+            $"Vé tháng {Bold(s.SubscriptionCode)} ({Bold(s.PlateNumber)}) đã được huỷ.",
+            "/subscriptions",
+            s.Id.ToString(),
+            $"subscription:{s.Id}:cancelled",
+            SendEmail: false);
+
+    /// <summary>
     /// Builds notification message for an expired reservation.
     /// </summary>
     /// <param name="r">The reservation entity.</param>

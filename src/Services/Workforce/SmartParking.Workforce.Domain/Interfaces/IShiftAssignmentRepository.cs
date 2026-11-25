@@ -55,4 +55,11 @@ public interface IShiftAssignmentRepository
     /// <summary>Removes an assignment from the current unit of work.</summary>
     /// <param name="assignment">The assignment to remove.</param>
     void Remove(ShiftAssignment assignment);
+
+    /// <summary>Gets assignments across all lots whose start timestamp falls in <c>(from, to]</c>, including their shifts.</summary>
+    /// <param name="from">The exclusive start of the window.</param>
+    /// <param name="to">The inclusive end of the window.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The matching assignments ordered by start time.</returns>
+    Task<IReadOnlyList<ShiftAssignment>> GetStartedInWindowAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
 }

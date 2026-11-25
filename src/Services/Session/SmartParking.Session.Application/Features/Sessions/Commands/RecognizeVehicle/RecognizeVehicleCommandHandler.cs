@@ -142,7 +142,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
             if (matchingBooking == null && existingSession == null && !string.IsNullOrWhiteSpace(detectedPlate) &&
                 request.ParkingLotId is { } explainLotId && explainLotId != Guid.Empty && _prepaidBookings != null)
             {
-                var explanation = await _prepaidBookings.ExplainNoBookingDetailAsync(detectedPlate, explainLotId, nowUtc, cancellationToken);
+                var explanation = await _prepaidBookings.ExplainNoBookingSafeAsync(detectedPlate, explainLotId, nowUtc, cancellationToken);
                 bookingMessage = string.IsNullOrWhiteSpace(explanation?.Message) ? null : explanation.Message;
                 isTooEarlyBooking = PrepaidBookingLookupExtensions.IsTooEarlyReason(explanation?.Reason, explanation?.Message);
                 bookingWarningCode = isTooEarlyBooking ? "TOO_EARLY" : null;
@@ -389,7 +389,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         {
             var (entryDateStr, entryTimeStr) = ParkingSessionDto.FormatVietnamDateTime(activeSession.EntryTimeUtc);
             var (_, baseFeeVnd, formattedDuration) = activeSession.EstimateFeeAt(nowUtc);
-            var lookupResult = await _prepaidBookings.LookupForSessionSafeAsync(activeSession, cancellationToken);
+            var lookupResult = await _prepaidBookings.LookupForSessionSafeAsync(activeSession, cancellationToken, untilUtc: nowUtc);
             var feePendingReconciliation = lookupResult.Status == PrepaidLookupStatus.ServiceUnavailable && baseFeeVnd > 0;
             var prepaid = lookupResult.Status == PrepaidLookupStatus.Found ? lookupResult.Booking : null;
             long? estimatedFeeVnd = feePendingReconciliation

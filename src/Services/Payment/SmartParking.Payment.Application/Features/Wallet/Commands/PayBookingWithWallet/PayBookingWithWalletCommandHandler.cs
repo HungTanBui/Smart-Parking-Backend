@@ -53,8 +53,8 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
     }
 
     /// <summary>
-    /// Processes a wallet payment for a reservation or monthly subscription order, marking uncertain confirmation
-    /// outcomes for durable background reconciliation rather than blindly refunding.
+    /// Processes a wallet payment for a reservation or monthly subscription order, enforcing limits, PIN verification,
+    /// double-payment guards, and marking uncertain confirmation outcomes for durable background reconciliation.
     /// </summary>
     /// <param name="request">Wallet payment command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -170,7 +170,12 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         }
 
         // A gateway or earlier payment may already have completed while Booking still shows Pending (F3).
-        if (existingCompleted is { Count: > 0 })
+        var alternatePaymentType = paymentType == PaymentType.BookingDeposit
+            ? PaymentType.MonthlySubscription
+            : PaymentType.BookingDeposit;
+        var existingOtherType = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            bookingRef, alternatePaymentType, cancellationToken);
+        if ((existingCompleted is { Count: > 0 }) || (existingOtherType is { Count: > 0 }))
         {
             throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
         }

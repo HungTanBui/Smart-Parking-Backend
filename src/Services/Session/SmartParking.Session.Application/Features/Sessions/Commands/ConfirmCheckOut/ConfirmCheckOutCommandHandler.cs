@@ -104,12 +104,13 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             throw new ConflictException(SessionMessages.PlateMismatch, ErrorCodes.PlateMismatch);
         }
 
-        // A booked stay is linked at check-in; any other stay is matched by plate to find a monthly pass.
+        // A booked stay is linked at check-in; an early-entry stay overlapping its booking window is credited too.
+        var checkOutNowUtc = _time.GetUtcNow().UtcDateTime;
         PrepaidBookingLookupResult? plateLookup = null;
         PrepaidBookingInfo? plateBooking = null;
         if (session.ReservationId == null && _prepaidBookings != null)
         {
-            plateLookup = await _prepaidBookings.LookupForSessionSafeAsync(session, cancellationToken);
+            plateLookup = await _prepaidBookings.LookupForSessionSafeAsync(session, cancellationToken, untilUtc: checkOutNowUtc);
             if (plateLookup.Status == PrepaidLookupStatus.Found)
             {
                 plateBooking = plateLookup.Booking;
@@ -199,7 +200,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             }
             else if (computedFeeVnd > 0)
             {
-                var lookupResult = plateLookup ?? await _prepaidBookings.LookupForSessionSafeAsync(session, cancellationToken);
+                var lookupResult = plateLookup ?? await _prepaidBookings.LookupForSessionSafeAsync(session, cancellationToken, untilUtc: exitTimeUtc);
                 if (lookupResult.Status == PrepaidLookupStatus.ServiceUnavailable)
                 {
                     feePendingReconciliation = true;
@@ -208,24 +209,40 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 else if (lookupResult.Status == PrepaidLookupStatus.Found && lookupResult.Booking != null)
                 {
                     prepaid = lookupResult.Booking;
-                    targetReservationId ??= prepaid.ReservationId;
+                    if (prepaid is { IsMonthly: false } && session.ReservationId == null)
+                    {
+                        if (await _sessionRepository.ExistsByReservationIdAsync(prepaid.ReservationId, cancellationToken))
+                        {
+                            _logger.LogWarning("Reservation {ReservationId} is already linked to a session; not deducting.", prepaid.ReservationId);
+                            prepaid = null;
+                        }
+                        else
+                        {
+                            session.LinkReservation(prepaid.ReservationId);
+                        }
+                    }
 
-                    if (prepaid.IsMonthly)
+                    if (prepaid != null)
                     {
-                        // US-5.1: a monthly pass makes the stay free while in force; only the time after it ends is charged.
-                        overrideFeeVnd = MonthlyPassFee.Owed(session.EntryTimeUtc, exitTimeUtc, prepaid, session.GetPricingSnapshot());
-                        notes = MonthlyPassFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
-                        needsBookingCompletion = false;
-                    }
-                    else if (prepaid.PrepaidAmountVnd > 0)
-                    {
-                        overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc);
-                        notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
-                        needsBookingCompletion = true;
-                    }
-                    else if (session.ReservationId.HasValue)
-                    {
-                        needsBookingCompletion = true;
+                        targetReservationId ??= prepaid.ReservationId;
+
+                        if (prepaid.IsMonthly)
+                        {
+                            // US-5.1: a monthly pass makes the stay free while in force; only the time after it ends is charged.
+                            overrideFeeVnd = MonthlyPassFee.Owed(session.EntryTimeUtc, exitTimeUtc, prepaid, session.GetPricingSnapshot());
+                            notes = MonthlyPassFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
+                            needsBookingCompletion = false;
+                        }
+                        else if (prepaid.PrepaidAmountVnd > 0)
+                        {
+                            overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc);
+                            notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
+                            needsBookingCompletion = true;
+                        }
+                        else if (session.ReservationId.HasValue)
+                        {
+                            needsBookingCompletion = true;
+                        }
                     }
                 }
             }

@@ -98,9 +98,63 @@ public sealed record SwapShiftDto(Guid AssignmentId, string ShiftName, string Wo
 public sealed record SwapDto(Guid Id, Guid RequesterId, string? RequesterName, SwapShiftDto? RequesterShift, Guid ColleagueId, string? ColleagueName,
     SwapShiftDto? ColleagueShift, string Message, string Status, string? ReviewNote, DateTimeOffset CreatedAt);
 
+/// <summary>A shift that an open leave request would remove if approved.</summary>
+/// <param name="AssignmentId">The shift assignment identifier.</param>
+/// <param name="ShiftId">The shift template identifier.</param>
+/// <param name="ShiftName">The shift name.</param>
+/// <param name="WorkDate">The Vietnam work date formatted as yyyy-MM-dd.</param>
+/// <param name="StartsAt">The shift start timestamp.</param>
+/// <param name="EndsAt">The shift end timestamp.</param>
+/// <param name="PositionName">The assigned duty position name.</param>
+public sealed record LeaveImpactDto(
+    Guid AssignmentId,
+    Guid ShiftId,
+    string ShiftName,
+    string WorkDate,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,
+    string PositionName);
+
+/// <summary>An inline staff replacement to apply to one impacted shift when approving leave.</summary>
+/// <param name="AssignmentId">The impacted shift assignment identifier.</param>
+/// <param name="StaffUserId">The replacement staff member identifier.</param>
+public sealed record LeaveReplacement(Guid AssignmentId, Guid StaffUserId);
+
 /// <summary>Shared lookups of the request handlers.</summary>
 internal static class RequestSupport
 {
+    /// <summary>
+    /// Returns the unstarted, not clocked-in shifts at the leave's lot during the leave date range.
+    /// Shared by leave impact preview and leave approval so the two can never diverge.
+    /// </summary>
+    /// <param name="assignments">The shift assignment repository.</param>
+    /// <param name="attendances">The attendance repository.</param>
+    /// <param name="leave">The leave request.</param>
+    /// <param name="now">The current server timestamp.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The affected shift assignments ordered by start time.</returns>
+    public static async Task<IReadOnlyList<ShiftAssignment>> GetAffectedShiftsAsync(
+        IShiftAssignmentRepository assignments,
+        IAttendanceRepository attendances,
+        LeaveRequest leave,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var shifts = (await assignments.GetByStaffAndDateRangeAsync(leave.StaffUserId, leave.FromDate, leave.ToDate, ct))
+            .Where(s => s.ParkingLotId == leave.ParkingLotId && s.StartsAt > now)
+            .OrderBy(s => s.StartsAt)
+            .ToList();
+        if (shifts.Count == 0)
+        {
+            return [];
+        }
+
+        var clocked = (await attendances.GetByAssignmentIdsAsync(shifts.Select(s => s.Id).ToList(), ct))
+            .Where(a => a.ClockInAt != null)
+            .Select(a => a.ShiftAssignmentId)
+            .ToHashSet();
+        return shifts.Where(s => !clocked.Contains(s.Id)).ToList();
+    }
     /// <summary>
     /// Loads a shift owned by the caller.
     /// </summary>
@@ -574,13 +628,66 @@ public sealed class GetLotLeaveHandler(IStaffRequestRepository requests, IStaffD
     }
 }
 
+/// <summary>Lists the shifts at the lot that approving a leave request would affect.</summary>
+/// <param name="LotId">The parking lot identifier.</param>
+/// <param name="RequestId">The leave request identifier.</param>
+public sealed record GetLeaveImpactQuery(Guid LotId, Guid RequestId) : IRequest<IReadOnlyList<LeaveImpactDto>>;
+
+/// <summary>Handles <see cref="GetLeaveImpactQuery"/>.</summary>
+/// <param name="requests">Staff requests repository.</param>
+/// <param name="assignments">Shift assignments repository.</param>
+/// <param name="attendances">Attendance repository.</param>
+/// <param name="time">Server clock.</param>
+public sealed class GetLeaveImpactHandler(
+    IStaffRequestRepository requests,
+    IShiftAssignmentRepository assignments,
+    IAttendanceRepository attendances,
+    TimeProvider time) : IRequestHandler<GetLeaveImpactQuery, IReadOnlyList<LeaveImpactDto>>
+{
+    /// <summary>
+    /// Returns the unstarted, not clocked-in shifts at the lot during the leave period.
+    /// </summary>
+    /// <param name="request">The query.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The impacted shifts.</returns>
+    /// <exception cref="NotFoundException">No such leave request at the lot.</exception>
+    public async Task<IReadOnlyList<LeaveImpactDto>> Handle(GetLeaveImpactQuery request, CancellationToken cancellationToken)
+    {
+        var leave = await requests.GetLeaveAsync(request.RequestId, cancellationToken);
+        if (leave == null || leave.ParkingLotId != request.LotId)
+        {
+            throw new NotFoundException(PayrollMessages.LeaveNotFoundCode, "requestId", PayrollMessages.LeaveNotFound);
+        }
+
+        var affected = await RequestSupport.GetAffectedShiftsAsync(
+            assignments, attendances, leave, time.GetUtcNow(), cancellationToken);
+        return affected
+            .Select(s => new LeaveImpactDto(
+                s.Id,
+                s.ShiftId,
+                s.Shift?.Name ?? string.Empty,
+                ShiftFormat.Date(s.WorkDate),
+                s.StartsAt,
+                s.EndsAt,
+                s.PositionName))
+            .ToList();
+    }
+}
+
 /// <summary>The lot manager approves or rejects a leave request.</summary>
 /// <param name="LotId">The lot.</param>
 /// <param name="RequestId">The request.</param>
 /// <param name="Approve">True to approve.</param>
 /// <param name="ManagerId">The manager.</param>
 /// <param name="Note">Note (required to reject).</param>
-public sealed record ReviewLeaveCommand(Guid LotId, Guid RequestId, bool Approve, Guid ManagerId, string? Note) : IRequest<LeaveDto>;
+/// <param name="Replacements">Optional replacements to reassign impacted shifts instead of creating vacancies.</param>
+public sealed record ReviewLeaveCommand(
+    Guid LotId,
+    Guid RequestId,
+    bool Approve,
+    Guid ManagerId,
+    string? Note,
+    IReadOnlyList<LeaveReplacement>? Replacements = null) : IRequest<LeaveDto>;
 
 /// <summary>Validates <see cref="ReviewLeaveCommand"/>.</summary>
 public sealed class ReviewLeaveValidator : ReviewValidator<ReviewLeaveCommand>
@@ -589,6 +696,13 @@ public sealed class ReviewLeaveValidator : ReviewValidator<ReviewLeaveCommand>
     public ReviewLeaveValidator()
     {
         NoteRules(x => x.Approve, x => x.Note);
+        RuleForEach(x => x.Replacements)
+            .ChildRules(r =>
+            {
+                r.RuleFor(x => x.AssignmentId).NotEmpty();
+                r.RuleFor(x => x.StaffUserId).NotEmpty();
+            })
+            .When(x => x.Approve && x.Replacements != null);
     }
 }
 
@@ -597,6 +711,10 @@ public sealed class ReviewLeaveValidator : ReviewValidator<ReviewLeaveCommand>
 /// <param name="assignments">Shifts.</param>
 /// <param name="attendances">Attendance (a shift already clocked into is kept).</param>
 /// <param name="locks">Locks.</param>
+/// <param name="lots">Parking lot gateway (active lot staff).</param>
+/// <param name="vacancies">Shift vacancy repository.</param>
+/// <param name="replacementLogs">Shift replacement log repository.</param>
+/// <param name="notifications">Notification sender.</param>
 /// <param name="unitOfWork">Unit of work.</param>
 /// <param name="time">Server clock.</param>
 public sealed class ReviewLeaveHandler(
@@ -604,17 +722,24 @@ public sealed class ReviewLeaveHandler(
     IShiftAssignmentRepository assignments,
     IAttendanceRepository attendances,
     IAttendancePeriodLockRepository locks,
+    IParkingLotGateway lots,
+    IShiftVacancyRepository vacancies,
+    IShiftReplacementLogRepository replacementLogs,
+    INotificationSender notifications,
     IUnitOfWork unitOfWork,
     TimeProvider time) : IRequestHandler<ReviewLeaveCommand, LeaveDto>
 {
+    private const string LeaveReplacementReason = "Thay ca nghỉ phép";
+
     /// <summary>
-    /// Approving takes the person off their unstarted, not clocked-in shifts at the lot during the leave.
+    /// Approving reassigns any impacted shifts included in <see cref="ReviewLeaveCommand.Replacements"/> and removes the
+    /// remaining impacted shifts while recording open vacancies. If any replacement is invalid, nothing is saved.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The request.</returns>
     /// <exception cref="NotFoundException">No such request at the lot.</exception>
-    /// <exception cref="BusinessRuleException">A leave day is locked, or the request was already reviewed.</exception>
+    /// <exception cref="BusinessRuleException">A leave day is locked, the request was already reviewed, or a replacement is invalid.</exception>
     public async Task<LeaveDto> Handle(ReviewLeaveCommand request, CancellationToken cancellationToken)
     {
         var leave = await requests.GetLeaveAsync(request.RequestId, cancellationToken);
@@ -628,32 +753,159 @@ public sealed class ReviewLeaveHandler(
             throw new BusinessRuleException(ShiftMessages.AttendancePeriodLocked, ShiftMessages.AttendancePeriodLockedCode);
         }
 
-        var now = time.GetUtcNow();
-        RequestSupport.Decide(() =>
+        if (leave.Status != RequestStatus.Pending)
         {
-            if (request.Approve)
-            {
-                leave.Approve(request.ManagerId, now, request.Note);
-            }
-            else
-            {
-                leave.Reject(request.ManagerId, now, request.Note!);
-            }
-        });
+            throw new BusinessRuleException(PayrollMessages.RequestReviewed, PayrollMessages.RequestReviewedCode);
+        }
 
-        if (request.Approve)
+        var now = time.GetUtcNow();
+        if (!request.Approve)
         {
-            var shifts = (await assignments.GetByStaffAndDateRangeAsync(leave.StaffUserId, leave.FromDate, leave.ToDate, cancellationToken))
-                .Where(s => s.ParkingLotId == leave.ParkingLotId && s.StartsAt > now).ToList();
-            var clocked = (await attendances.GetByAssignmentIdsAsync(shifts.Select(s => s.Id).ToList(), cancellationToken))
-                .Where(a => a.ClockInAt != null).Select(a => a.ShiftAssignmentId).ToHashSet();
-            foreach (var shift in shifts.Where(s => !clocked.Contains(s.Id)))
+            RequestSupport.Decide(() => leave.Reject(request.ManagerId, now, request.Note!));
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+
+            await notifications.SendAsync(
+                new NotificationMessage(
+                    leave.StaffUserId,
+                    "Shift",
+                    "Đơn nghỉ phép bị từ chối",
+                    $"Đơn nghỉ {ShiftReplacementSupport.FormatShortDate(leave.FromDate)}-{ShiftReplacementSupport.FormatShortDate(leave.ToDate)} bị từ chối: {leave.ReviewNote}",
+                    "/staff/shifts",
+                    leave.Id.ToString(),
+                    $"workforce-leave-{leave.Id}-rejected",
+                    SendEmail: false),
+                cancellationToken);
+
+            return LeaveDto.From(leave);
+        }
+
+        var affected = await RequestSupport.GetAffectedShiftsAsync(assignments, attendances, leave, now, cancellationToken);
+        var replacements = request.Replacements ?? [];
+        var affectedById = affected.ToDictionary(s => s.Id);
+        var replacedIds = new HashSet<Guid>();
+        var planned = new List<(ShiftAssignment Assignment, Guid NewStaffUserId)>(replacements.Count);
+
+        foreach (var item in replacements)
+        {
+            if (!replacedIds.Add(item.AssignmentId) || !affectedById.TryGetValue(item.AssignmentId, out var target))
             {
-                assignments.Remove(shift);
+                throw new BusinessRuleException(
+                    PayrollMessages.LeaveReplacementNotAffected,
+                    PayrollMessages.LeaveReplacementNotAffectedCode);
             }
+
+            if (item.StaffUserId == target.StaffUserId)
+            {
+                throw new BusinessRuleException(ShiftMessages.ShiftSameStaff, ShiftMessages.ShiftSameStaffCode);
+            }
+
+            planned.Add((target, item.StaffUserId));
+        }
+
+        if (planned.Count > 0)
+        {
+            var activeStaffIds = (await lots.GetActiveAssignmentsByLotIdAsync(leave.ParkingLotId, cancellationToken))
+                .Select(x => x.StaffUserId)
+                .ToHashSet();
+
+            foreach (var (target, newStaffId) in planned)
+            {
+                if (!activeStaffIds.Contains(newStaffId))
+                {
+                    throw new BusinessRuleException(ShiftMessages.StaffNotOnLot, ShiftMessages.StaffNotOnLotCode);
+                }
+
+                var overlapsDb = await assignments.GetByStaffAndTimeRangeAsync(
+                    newStaffId, target.StartsAt, target.EndsAt, cancellationToken);
+                if (overlapsDb.Any(x => x.Id != target.Id) ||
+                    planned.Any(other =>
+                        other.NewStaffUserId == newStaffId &&
+                        other.Assignment.Id != target.Id &&
+                        ShiftClock.Overlaps(other.Assignment.StartsAt, other.Assignment.EndsAt, target.StartsAt, target.EndsAt)))
+                {
+                    throw new BusinessRuleException(ShiftMessages.ShiftOverlap, ShiftMessages.ShiftOverlapCode);
+                }
+
+                var staffLeaves = await requests.GetOpenLeaveOverlappingAsync(
+                    newStaffId, target.WorkDate, target.WorkDate, cancellationToken);
+                if (staffLeaves.Count > 0)
+                {
+                    throw new BusinessRuleException(ShiftMessages.ReplacementOnLeave, ShiftMessages.ReplacementOnLeaveCode);
+                }
+            }
+
+            var changes = planned
+                .GroupBy(x => x.NewStaffUserId)
+                .Select(g => new ScheduleChange(g.Key, Who: null, g.Select(x => x.Assignment).ToList(), GivingAway: []))
+                .ToList();
+            await ScheduleGuard.EnsureAllowedAsync(assignments, changes, cancellationToken);
+        }
+
+        RequestSupport.Decide(() => leave.Approve(request.ManagerId, now, request.Note));
+
+        var logNotifications = new List<(ShiftAssignment Assignment, ShiftReplacementLog Log)>(planned.Count);
+        foreach (var (target, newStaffId) in planned)
+        {
+            var oldStaffId = target.StaffUserId;
+            target.Reassign(newStaffId, request.ManagerId, now);
+            var log = ShiftReplacementLog.Create(
+                target.Id,
+                target.ParkingLotId,
+                oldStaffId,
+                newStaffId,
+                LeaveReplacementReason,
+                request.ManagerId,
+                now);
+            await replacementLogs.AddAsync(log, cancellationToken);
+            logNotifications.Add((target, log));
+        }
+
+        var createdVacancies = new List<ShiftVacancy>();
+        foreach (var shift in affected.Where(s => !replacedIds.Contains(s.Id)))
+        {
+            createdVacancies.Add(ShiftVacancy.FromAssignment(
+                shift,
+                shift.Shift?.Name ?? string.Empty,
+                VacancyReason.Leave,
+                leave.Id,
+                request.ManagerId,
+                now));
+            assignments.Remove(shift);
+        }
+
+        if (createdVacancies.Count > 0)
+        {
+            await vacancies.AddRangeAsync(createdVacancies, cancellationToken);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notifications.SendAsync(
+            new NotificationMessage(
+                leave.StaffUserId,
+                "Shift",
+                "Đơn nghỉ phép đã được duyệt",
+                $"Đơn nghỉ {ShiftReplacementSupport.FormatShortDate(leave.FromDate)}-{ShiftReplacementSupport.FormatShortDate(leave.ToDate)} đã được duyệt",
+                "/staff/shifts",
+                leave.Id.ToString(),
+                $"workforce-leave-{leave.Id}-approved",
+                SendEmail: false),
+            cancellationToken);
+
+        foreach (var (assignment, log) in logNotifications)
+        {
+            await ShiftReplacementSupport.NotifyAssignedReplacementAsync(
+                notifications,
+                log.ToStaffUserId,
+                assignment.Id,
+                assignment.Shift?.Name ?? string.Empty,
+                assignment.WorkDate,
+                assignment.StartsAt,
+                assignment.EndsAt,
+                $"workforce-replace-{log.Id}-new",
+                cancellationToken);
+        }
+
         return LeaveDto.From(leave);
     }
 }

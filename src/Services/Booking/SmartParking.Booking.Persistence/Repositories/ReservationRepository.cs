@@ -85,6 +85,19 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
+    public async Task<Reservation?> GetConfirmedOverlappingForPlateAsync(string plateNumber, Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken ct = default)
+    {
+        var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
+        return await _context.Reservations
+            .Where(r => r.ParkingLotId == lotId &&
+                        r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+                        r.Status == ReservationStatus.Confirmed &&
+                        r.StartTime <= toUtc && r.EndTime >= fromUtc)
+            .OrderBy(r => r.StartTime)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<Reservation>> GetNearForPlateAsync(string plateNumber, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
     {
         // Same separator-free comparison as GetActiveConfirmedForPlateAsync.
