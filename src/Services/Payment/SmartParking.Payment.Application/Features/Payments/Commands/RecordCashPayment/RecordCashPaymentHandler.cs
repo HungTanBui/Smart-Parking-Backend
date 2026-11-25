@@ -8,6 +8,7 @@ using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Payment.Application.Features.Payments.Commands.RecordCashPayment;
 
@@ -23,6 +24,7 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISender? _sender;
     private readonly ILoyaltyAwardService? _loyaltyAwardService;
+    private readonly IAuditTrail? _auditTrail;
     private readonly ILogger<RecordCashPaymentHandler> _logger;
 
     /// <summary>
@@ -36,7 +38,8 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         IUnitOfWork unitOfWork,
         ILogger<RecordCashPaymentHandler> logger,
         ISender? sender = null,
-        ILoyaltyAwardService? loyaltyAwardService = null)
+        ILoyaltyAwardService? loyaltyAwardService = null,
+        IAuditTrail? auditTrail = null)
     {
         _paymentRepository = paymentRepository;
         _bookingGateway = bookingGateway;
@@ -46,6 +49,7 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         _logger = logger;
         _sender = sender;
         _loyaltyAwardService = loyaltyAwardService;
+        _auditTrail = auditTrail;
     }
 
     /// <summary>
@@ -130,6 +134,12 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
             payDate: now);
 
         await _paymentRepository.AddAsync(payment, cancellationToken);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Payment, AuditActions.PaymentCashRecord, "PaymentTransaction", payment.Id.ToString())
+        {
+            LotId = payment.LotId,
+            Reason = request.Note,
+            After = new { amountVnd = payment.Amount, paymentId = payment.Id }
+        });
         try
         {
             await _unitOfWork.SaveChangesAsync(cancellationToken);
