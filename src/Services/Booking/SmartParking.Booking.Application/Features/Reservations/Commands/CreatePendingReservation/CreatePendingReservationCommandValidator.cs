@@ -18,6 +18,9 @@ public class CreatePendingReservationCommandValidator : AbstractValidator<Create
     /// <summary>Furthest start date accepted (B-05). Assumption: 30 days, the horizon of the monthly plan.</summary>
     public const int MaxAdvanceDays = 30;
 
+    /// <summary>How far in the past a start may be (clock drift / user think time); shared with the quote validator.</summary>
+    public const int MaxPastStartMinutes = 10;
+
     /// <param name="vehicles">Vehicle ownership lookup (B-04).</param>
     public CreatePendingReservationCommandValidator(IVehicleOwnershipClient vehicles)
     {
@@ -58,9 +61,14 @@ public class CreatePendingReservationCommandValidator : AbstractValidator<Create
             .WithMessage("Loại đặt chỗ chỉ nhận Hourly hoặc Monthly.");
     }
 
-    private static bool BeValidStartTime(DateTime startTime)
+    /// <summary>
+    /// Whether a start is not too far in the past (shared with the quote so both accept the same bookings).
+    /// </summary>
+    /// <param name="startTime">Requested start, UTC.</param>
+    /// <returns>True when the start is at most <see cref="MaxPastStartMinutes"/> minutes ago.</returns>
+    internal static bool BeValidStartTime(DateTime startTime)
     {
-        // Allow up to 10 minutes clock drift / user think time
-        return startTime >= DateTime.UtcNow.AddMinutes(-10);
+        // Allow some clock drift / user think time
+        return startTime >= DateTime.UtcNow.AddMinutes(-MaxPastStartMinutes);
     }
 }

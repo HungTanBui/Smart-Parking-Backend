@@ -32,6 +32,8 @@ public sealed record BookingForGrpcDto(
 /// <param name="TotalAmount">Amount prepaid (VND).</param>
 /// <param name="ReservationCode">Code shown to the customer.</param>
 /// <param name="BookingType">"Hourly" or "Monthly".</param>
+/// <param name="SegmentedPricing">Whether the price was computed with time-segmented peak pricing (false for bookings
+/// made before it).</param>
 public sealed record ActiveBookingForCheckInDto(
     Guid ReservationId,
     Guid SlotId,
@@ -41,7 +43,8 @@ public sealed record ActiveBookingForCheckInDto(
     DateTime EndTime,
     long TotalAmount = 0,
     string ReservationCode = "",
-    string BookingType = "Hourly");
+    string BookingType = "Hourly",
+    bool SegmentedPricing = false);
 
 public sealed record GetBookingForGrpcQuery(Guid ReservationId) : IRequest<BookingForGrpcDto?>;
 
@@ -237,7 +240,9 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
             subscription.EndDate,
             subscription.TotalAmount,
             subscription.SubscriptionCode,
-            "Monthly");
+            "Monthly",
+            // A pass has no locked peak price; the time after it ends is billed like any stay of today
+            SegmentedPricing: true);
     }
 
     /// <summary>Maps a reservation to the check-in lookup result.</summary>
@@ -253,7 +258,8 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
             booking.EndTime,
             booking.TotalAmount,
             booking.ReservationCode,
-            booking.BookingType.ToString());
+            booking.BookingType.ToString(),
+            booking.IsSegmentedPriced);
 }
 
 public sealed class HasActiveBookingByPlateHandler : IRequestHandler<HasActiveBookingByPlateQuery, bool>

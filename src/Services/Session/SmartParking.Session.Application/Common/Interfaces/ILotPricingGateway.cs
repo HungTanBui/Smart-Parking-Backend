@@ -1,17 +1,20 @@
 using SmartParking.Session.Domain.ValueObjects;
+using SmartParking.Shared.Pricing;
 
 namespace SmartParking.Session.Application.Common.Interfaces;
 
 /// <summary>
 /// Tariff in force for a lot as Parking reports it. <see cref="HasTariff"/> is false when the lot has no tariff version
 /// yet; <see cref="Pricing"/> then holds the default tariff, which check-in would also lock.
+/// <see cref="PeakWindows"/> is the lot's weekly peak schedule (empty or null when none / older Parking).
 /// </summary>
 public sealed record LotPricingResult(
     bool Found,
     bool HasTariff,
     Guid ParkingLotId,
     SessionPricingSnapshot Pricing,
-    decimal MaxDynamicMultiplier);
+    decimal MaxDynamicMultiplier,
+    IReadOnlyList<PeakWindowSpec>? PeakWindows = null);
 
 /// <summary>
 /// Reads a lot's tariff from the Parking service without touching any slot, for fee estimates.
