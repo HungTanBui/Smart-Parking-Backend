@@ -37,7 +37,7 @@ public class SendNotificationCommandValidator : AbstractValidator<SendNotificati
             .WithMessage("userId phải là Guid hợp lệ.");
         RuleFor(x => x.Category)
             .Must(BeKnownCategory)
-            .WithMessage("category phải là Booking, Payment hoặc Session.");
+            .WithMessage("category phải là Booking, Payment, Session hoặc Shift.");
         RuleFor(x => x.Title).NotEmpty().MaximumLength(200);
         RuleFor(x => x.Body).NotEmpty().MaximumLength(1000);
         RuleFor(x => x.DedupKey).NotEmpty().MaximumLength(200);

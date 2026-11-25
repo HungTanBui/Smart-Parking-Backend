@@ -68,8 +68,12 @@ public sealed record AssignmentDto(
     bool IsLate,
     int LateMinutes,
     bool IsEarlyLeave,
-    int EarlyLeaveMinutes)
+    int EarlyLeaveMinutes,
+    bool IsMissingClockIn = false)
 {
+    /// <summary>Minutes after the shift start without a clock-in before <see cref="IsMissingClockIn"/> turns on.</summary>
+    public const int MissingClockInAfterMinutes = 15;
+
     /// <summary>Builds the DTO; <paramref name="shiftName"/> / <paramref name="lotName"/> come from the caller's lookups.</summary>
     public static AssignmentDto From(
         ShiftAssignment assignment,
@@ -79,6 +83,8 @@ public sealed record AssignmentDto(
         string? lotName = null)
     {
         var state = ShiftClock.Evaluate(assignment, attendance, now);
+        // Not clocked in 15+ minutes after the start of a shift that is still running: the manager is alerted and the calendar marks it red.
+        var isMissingClockIn = attendance?.ClockInAt == null && now >= assignment.StartsAt.AddMinutes(MissingClockInAfterMinutes) && now < assignment.EndsAt;
         return new AssignmentDto(
             assignment.Id,
             assignment.ShiftId,
@@ -100,7 +106,8 @@ public sealed record AssignmentDto(
             state.IsLate,
             state.LateMinutes,
             state.IsEarlyLeave,
-            state.EarlyLeaveMinutes);
+            state.EarlyLeaveMinutes,
+            isMissingClockIn);
     }
 
     public static AttendanceSummaryDto SummaryOf(ShiftAssignment assignment, Attendance attendance)
