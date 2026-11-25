@@ -9,14 +9,16 @@ namespace SmartParking.Identity.Tests.UnitTests.API;
 public class HttpContextExtensionsTests
 {
     [Fact]
-    public void GetClientIpAddress_WhenForwardedHeaderPresent_ShouldReturnFirstIp()
+    public void GetClientIpAddress_WhenForwardedHeaderPresent_ShouldIgnoreRawHeader()
     {
+        // Forwarded headers are applied by UseForwardedHeaders for trusted proxies only; a raw header must not win.
         var context = new DefaultHttpContext();
         context.Request.Headers["X-Forwarded-For"] = "203.0.113.195, 70.41.3.18";
+        context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("10.0.0.5");
 
         var ip = context.GetClientIpAddress();
 
-        ip.Should().Be("203.0.113.195");
+        ip.Should().Be("10.0.0.5");
     }
 
     [Fact]

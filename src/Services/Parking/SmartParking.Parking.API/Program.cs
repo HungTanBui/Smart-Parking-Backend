@@ -118,15 +118,8 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
-{
-    // XForwardedHost: links built by the API (e.g. Location on 201) point to the gateway, not to :5002
-    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+// XForwardedHost: links built by the API (e.g. Location on 201) point to the gateway, not to :5002
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: true);
 
 var app = builder.Build();
 
