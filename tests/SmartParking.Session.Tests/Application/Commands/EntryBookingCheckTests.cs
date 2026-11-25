@@ -141,7 +141,7 @@ public class EntryBookingCheckTests
         _vision.Setup(v => v.RecognizePlateAsync(Image, "image/jpeg", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new VisionPlateRecognitionResult(true, "51K-882.99", true, 96.5, "Car", "Sedan", null, null, "OK"));
         _sessions.Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", _lotId, It.IsAny<CancellationToken>())).ReturnsAsync(session);
-        _bookings.Setup(b => b.FindAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<CancellationToken>()))
+        _bookings.Setup(b => b.FindForStayAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Pass(DateTime.UtcNow.AddDays(3)));
 
         var result = await Recognizer().Handle(new RecognizeVehicleCommand(Image, "image/jpeg", "checkout", _lotId, null), default);
@@ -193,7 +193,7 @@ public class EntryBookingCheckTests
     private async Task<long> CheckOutAsync(ParkingSession session, PrepaidBookingInfo pass)
     {
         _sessions.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
-        _bookings.Setup(p => p.FindAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<CancellationToken>())).ReturnsAsync(pass);
+        _bookings.Setup(p => p.FindForStayAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(pass);
         var handler = new ConfirmCheckOutCommandHandler(_sessions.Object, _unitOfWork.Object, _images.Object, _parkingLot.Object,
             _notifications.Object, NullLogger<ConfirmCheckOutCommandHandler>.Instance, FixedTimeProvider.Daytime, _bookings.Object);
         var result = await handler.Handle(new ConfirmCheckOutCommand(

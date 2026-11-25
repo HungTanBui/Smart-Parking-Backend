@@ -161,6 +161,37 @@ public class EntryBookingCheckTests
         invalid.Reason.Should().BeEmpty();
         sender.Verify(s => s.Send(It.Is<ExplainNoBookingForEntryQuery>(q => q.ParkingLotId == Lot && q.AtUtc == Now), It.IsAny<CancellationToken>()), Times.Once);
     }
+    [Fact]
+    public async Task StayOverlap_ReturnsConfirmedBooking_WhenEntryHasNoMatch()
+    {
+        var booking = Booking(Lot, Now.AddHours(1), Now.AddHours(2));
+        _repo.Setup(r => r.GetConfirmedOverlappingForPlateAsync("51H-611.01", Lot, Now, Now.AddHours(2), It.IsAny<CancellationToken>())).ReturnsAsync(booking);
+        var handler = new CheckActiveBookingForCheckInHandler(_repo.Object);
+        var result = await handler.Handle(new CheckActiveBookingForCheckInQuery("51H-611.01", Lot, Now, Now.AddHours(2)), default);
+        result!.ReservationId.Should().Be(booking.Id);
+    }
+
+    [Fact]
+    public async Task BookingOpenAtEntry_DoesNotSearchForOverlap()
+    {
+        var booking = Booking(Lot, Now, Now.AddHours(1));
+        _repo.Setup(r => r.GetActiveConfirmedForPlateAsync("51H-611.01", Lot, Now, It.IsAny<CancellationToken>())).ReturnsAsync(booking);
+        var result = await new CheckActiveBookingForCheckInHandler(_repo.Object)
+            .Handle(new CheckActiveBookingForCheckInQuery("51H-611.01", Lot, Now, Now.AddHours(2)), default);
+        result!.ReservationId.Should().Be(booking.Id);
+        _repo.Verify(r => r.GetConfirmedOverlappingForPlateAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task NoStayEnd_DoesNotSearchForOverlap()
+    {
+        var handler = new CheckActiveBookingForCheckInHandler(_repo.Object);
+        var result = await handler.Handle(new CheckActiveBookingForCheckInQuery("51H-611.01", Lot, Now), default);
+        result.Should().BeNull();
+        _repo.Verify(r => r.GetConfirmedOverlappingForPlateAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+
 }
 
 /// <summary>Reads a plate's bookings around a time from SQL Server (LocalDB), like the other repository tests.</summary>
@@ -210,6 +241,31 @@ public class NearBookingsRepositoryTests : IAsyncLifetime
             var near = await new ReservationRepository(db).GetNearForPlateAsync("51H 611.01", at.AddDays(-7), at.AddDays(1));
 
             near.Select(r => r.Id).Should().Equal(elsewhere.Id, here.Id);
+        }
+    }
+    [Fact]
+    public async Task Overlap_FiltersLotStatusAndPlate_AndReturnsEarliest()
+    {
+        var lot = Guid.NewGuid();
+        var at = new DateTime(2026, 11, 19, 3, 0, 0, DateTimeKind.Utc);
+        Reservation Make(Guid parkingLotId, string plate, DateTime start, DateTime end) => Reservation.CreatePending(parkingLotId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A-01", Guid.NewGuid(), plate, "car4", start, end, 1);
+        var earliest = Make(lot, "51H-611.01", at.AddHours(1), at.AddHours(2));
+        var later = Make(lot, "51H-611.01", at.AddHours(2), at.AddHours(3));
+        var otherLot = Make(Guid.NewGuid(), "51H-611.01", at, at.AddHours(1));
+        var pending = Make(lot, "51H-611.01", at, at.AddHours(1));
+        earliest.MarkAsConfirmed(); later.MarkAsConfirmed(); otherLot.MarkAsConfirmed();
+        await using (var db = NewContext())
+        {
+            db.Reservations.AddRange(earliest, later, otherLot, pending);
+            await db.SaveChangesAsync();
+        }
+        await using (var db = NewContext())
+        {
+            var found = await new ReservationRepository(db).GetConfirmedOverlappingForPlateAsync("51H 611.01", lot, at, at.AddHours(3));
+            found!.Id.Should().Be(earliest.Id);
+            // A car that left before the booking window began did not use it.
+            (await new ReservationRepository(db).GetConfirmedOverlappingForPlateAsync("51H-611.01", lot, at, at.AddMinutes(30)))
+                .Should().BeNull();
         }
     }
 }

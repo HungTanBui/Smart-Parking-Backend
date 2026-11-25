@@ -137,6 +137,16 @@ public class ParkingSession
     public (int TotalMinutes, long FeeVnd, string FormattedDuration) EstimateFeeAt(DateTime checkOutTimeUtc) =>
         SessionFeeCalculator.Calculate(EntryTimeUtc, checkOutTimeUtc, GetPricingSnapshot());
 
+    /// <summary>Links an overlapping booking to a walk-in stay for prepaid credit.</summary>
+    /// <param name="reservationId">Reservation to link.</param>
+    public void LinkReservation(Guid reservationId)
+    {
+        if (ReservationId == null && reservationId != Guid.Empty)
+        {
+            ReservationId = reservationId;
+        }
+    }
+
     public void CompleteCheckOut(
         string exitLicensePlate,
         string? exitFullImagePath,

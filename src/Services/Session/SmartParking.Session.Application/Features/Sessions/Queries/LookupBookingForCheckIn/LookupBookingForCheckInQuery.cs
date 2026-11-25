@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediatR;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
@@ -16,6 +17,7 @@ namespace SmartParking.Session.Application.Features.Sessions.Queries.LookupBooki
 /// <param name="IsParkedInOtherLot">True when the plate currently has an active parking session in another lot.</param>
 /// <param name="ActiveLotName">Display name of the other lot where the vehicle is currently parked, if known.</param>
 /// <param name="ActiveSlotCode">Slot code occupied in that other lot, if applicable.</param>
+/// <param name="BookingMessage">Reason no booking matched, when available.</param>
 public sealed record BookingCheckInLookupDto(
     bool HasActiveBooking,
     Guid? ReservationId,
@@ -23,7 +25,8 @@ public sealed record BookingCheckInLookupDto(
     string? TicketType,
     bool IsParkedInOtherLot = false,
     string? ActiveLotName = null,
-    string? ActiveSlotCode = null);
+    string? ActiveSlotCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingMessage = null);
 
 /// <summary>
 /// Query to check whether a typed or recognized plate has an active booking at the parking lot.
@@ -104,7 +107,8 @@ public sealed class LookupBookingForCheckInQueryHandler(
 
         if (booking == null)
         {
-            return new BookingCheckInLookupDto(false, null, null, null);
+            var message = await prepaidBookings.ExplainNoBookingAsync(formattedPlate, lotId, DateTime.UtcNow, cancellationToken);
+            return new BookingCheckInLookupDto(false, null, null, null, BookingMessage: message);
         }
 
         return new BookingCheckInLookupDto(
