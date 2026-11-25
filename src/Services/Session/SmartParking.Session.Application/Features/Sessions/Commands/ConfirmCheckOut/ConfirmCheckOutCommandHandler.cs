@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.Session.Application.Common.Constants;
@@ -24,6 +25,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     private readonly ILogger<ConfirmCheckOutCommandHandler> _logger;
     private readonly TimeProvider _time;
     private readonly IPrepaidBookingLookup? _prepaidBookings;
+    private readonly IAuditTrail? _auditTrail;
 
     /// <summary>
     /// Creates the handler.
@@ -35,6 +37,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     /// <param name="notifications">Best-effort notification sender, called after commit.</param>
     /// <param name="logger">Audit and compensation log.</param>
     /// <param name="timeProvider">Clock for the exit time; defaults to the system clock.</param>
+    /// <param name="prepaidBookings">Prepaid booking lookup.</param>
+    /// <param name="auditTrail">Audit trail for fee overrides.</param>
     public ConfirmCheckOutCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
@@ -43,8 +47,10 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         INotificationSender notifications,
         ILogger<ConfirmCheckOutCommandHandler> logger,
         TimeProvider? timeProvider = null,
-        IPrepaidBookingLookup? prepaidBookings = null)
+        IPrepaidBookingLookup? prepaidBookings = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _prepaidBookings = prepaidBookings;
         _logger = logger;
         _time = timeProvider ?? TimeProvider.System;
@@ -227,6 +233,16 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             notes: notes,
             feeSetManually: overrideReason != null);
 
+        if (overrideReason != null)
+        {
+            _auditTrail?.Record(new AuditEntry(AuditModules.Session, AuditActions.SessionFeeOverride, "ParkingSession", session.Id.ToString())
+            {
+                LotId = session.ParkingLotId,
+                Reason = overrideReason,
+                Before = new { computedFeeVnd },
+                After = new { chargedFeeVnd = session.TotalFeeVnd, plate = session.EntryLicensePlate }
+            });
+        }
         await _sessionRepository.UpdateAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

@@ -35,7 +35,6 @@ public static class AuditActions
 
     // Session
     public const string SessionFeeOverride = "session.fee.override";
-    public const string SessionManualCheckIn = "session.manual_checkin";
 
     // Payment
     public const string PaymentCashRecord = "payment.cash.record";

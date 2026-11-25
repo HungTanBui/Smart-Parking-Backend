@@ -10,6 +10,7 @@ namespace SmartParking.Identity.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/audit-logs/identity")]
+[Route("api/audit-logs/identity")]
 [Authorize(Roles = Roles.Admin)]
 public class AuditLogsController(IAuditLogReader reader) : ControllerBase
 {

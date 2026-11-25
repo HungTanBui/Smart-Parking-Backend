@@ -7,6 +7,7 @@ using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Infrastructure;
 using SmartParking.Session.Persistence;
 using SmartParking.Session.Persistence.Context;
+using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
 using SmartParking.Shared.Infrastructure.Json;
@@ -17,6 +18,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSessionApplication();
 builder.Services.AddSessionPersistence(builder.Configuration);
+builder.Services.AddAuditTrail<SessionDbContext>();
 builder.Services.AddSessionInfrastructure(builder.Configuration);
 
 builder.Services.AddGrpc(options =>
