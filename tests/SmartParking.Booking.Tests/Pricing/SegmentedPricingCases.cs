@@ -22,11 +22,11 @@ public enum GraceMode
 /// <summary>
 /// One display line the calculator must produce (contract 1.9, column "Dòng hiển thị").
 /// </summary>
-/// <param name="Kind">Peak or Occupancy.</param>
+/// <param name="Kind">Always Peak.</param>
 /// <param name="StartUtc">Start of the first attributed minute.</param>
 /// <param name="EndUtc">End of the last attributed minute.</param>
-/// <param name="ScheduleStart">Configured window start, "HH:mm"; null for Occupancy.</param>
-/// <param name="ScheduleEnd">Configured window end, "HH:mm"; null for Occupancy.</param>
+/// <param name="ScheduleStart">Configured window start, "HH:mm".</param>
+/// <param name="ScheduleEnd">Configured window end, "HH:mm".</param>
 /// <param name="Minutes">Attributed minutes.</param>
 /// <param name="Multiplier">Effective multiplier.</param>
 /// <param name="Amount">Amount in whole VND.</param>
@@ -57,9 +57,6 @@ public sealed record SegmentedCase
 
     /// <summary>Peak windows sent with the stay.</summary>
     public IReadOnlyList<PeakWindowSpec> Windows { get; init; } = [];
-
-    /// <summary>Nearly-full multiplier; 1.0 for bookings and booked slots.</summary>
-    public decimal OccupancyMultiplier { get; init; } = 1.0m;
 
     /// <summary>Lot cap passed to the calculator.</summary>
     public decimal MaxMultiplier { get; init; } = 1.5m;
@@ -189,11 +186,11 @@ public static class SegmentedPricingCases
     }
 
     /// <summary>
-    /// Rows that a booking can price: no grace and no nearly-full surcharge.
+    /// Rows that a booking can price: no grace.
     /// </summary>
     /// <returns>Rows of (id) for xUnit.</returns>
     public static IEnumerable<object[]> BookingRowIds() =>
-        All.Where(c => c.Grace != GraceMode.WithGraceOnly && c.OccupancyMultiplier == 1.0m).Select(c => new object[] { c.Id });
+        All.Where(c => c.Grace != GraceMode.WithGraceOnly).Select(c => new object[] { c.Id });
 
     /// <summary>
     /// Rows that Session prices with its 15-minute grace.
@@ -223,18 +220,6 @@ public static class SegmentedPricingCases
     private static ExpectedLine Peak(
         DateTime startUtc, DateTime endUtc, string scheduleStart, string scheduleEnd, int minutes, decimal multiplier, long amount) =>
         new(PeakLineKind.Peak, startUtc, endUtc, scheduleStart, scheduleEnd, minutes, multiplier, amount);
-
-    /// <summary>
-    /// Builds an Occupancy display line.
-    /// </summary>
-    /// <param name="startUtc">First attributed minute start.</param>
-    /// <param name="endUtc">Last attributed minute end.</param>
-    /// <param name="minutes">Attributed minutes.</param>
-    /// <param name="multiplier">Effective multiplier.</param>
-    /// <param name="amount">Amount in VND.</param>
-    /// <returns>The expected line.</returns>
-    private static ExpectedLine Occupancy(DateTime startUtc, DateTime endUtc, int minutes, decimal multiplier, long amount) =>
-        new(PeakLineKind.Occupancy, startUtc, endUtc, null, null, minutes, multiplier, amount);
 
     /// <summary>
     /// Builds every row of the contract table (1.9).
@@ -377,18 +362,7 @@ public static class SegmentedPricingCases
             ]
         },
 
-        // 12: Session walk-in, nearly full x1.3 on top of K1 x1.2: x1.3 for every minute, two display lines.
-        new SegmentedCase
-        {
-            Id = "12", EntryUtc = Vn(23, 16, 45), ExitUtc = Vn(23, 18, 45), Windows = [K1], OccupancyMultiplier = 1.3m,
-            ExpectedRaw = 120, ExpectedBilled = 120, ExpectedBase = 40_000, ExpectedSurchargeRaw = 12_000, ExpectedSurcharge = 12_000,
-            ExpectedBasis = 120, ExpectedTotal = 52_000, ExpectedSurchargeBlocks = [9_000, 3_000],
-            ExpectedLines =
-            [
-                Peak(Vn(23, 17, 0), Vn(23, 18, 45), "17:00", "19:00", 105, 1.2m, 7_000),
-                Occupancy(Vn(23, 16, 45), Vn(23, 18, 45), 120, 1.3m, 5_000)
-            ]
-        },
+        // 12: removed with the occupancy surcharge (25/11); it was the nearly-full case.
 
         // 13: Saturday 17:00-19:00: K1 is Monday-Friday only.
         new SegmentedCase

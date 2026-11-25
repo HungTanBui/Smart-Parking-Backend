@@ -6,14 +6,14 @@ namespace SmartParking.Session.Application.DTOs;
 /// <summary>
 /// One peak surcharge line (same JSON shape as Booking's).
 /// </summary>
-/// <param name="Kind"><c>Peak</c> or <c>Occupancy</c> (nearly full, whole stay).</param>
-/// <param name="Label">Vietnamese label, e.g. "Giờ cao điểm 17:00–19:00 (T2 23/11)" or "Bãi gần đầy".</param>
+/// <param name="Kind">Always <c>Peak</c>.</param>
+/// <param name="Label">Vietnamese label, e.g. "Giờ cao điểm 17:00–19:00 (T2 23/11)".</param>
 /// <param name="Start">Start of the first minute attributed to the line (UTC).</param>
 /// <param name="End">End of the last minute attributed to the line (UTC).</param>
-/// <param name="ScheduleStart">Configured window start "HH:mm"; null for <c>Occupancy</c>.</param>
-/// <param name="ScheduleEnd">Configured window end "HH:mm"; null for <c>Occupancy</c>.</param>
+/// <param name="ScheduleStart">Configured window start "HH:mm".</param>
+/// <param name="ScheduleEnd">Configured window end "HH:mm".</param>
 /// <param name="Minutes">Minutes attributed to the line.</param>
-/// <param name="Multiplier">Multiplier of the window or of the nearly-full state, e.g. 1.2.</param>
+/// <param name="Multiplier">Multiplier of the window, e.g. 1.2.</param>
 /// <param name="Amount">Surcharge of the line, VND; the lines add up to the peak surcharge.</param>
 public sealed record PeakLineDto(
     string Kind,

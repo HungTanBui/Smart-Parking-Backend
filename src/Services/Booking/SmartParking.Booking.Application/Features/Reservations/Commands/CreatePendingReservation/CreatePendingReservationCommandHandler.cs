@@ -196,7 +196,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         }
 
         // 4. Fetch pricing and calculate total fee with the quote's function: an hourly booking pays the time inside peak
-        // windows by segment, locked now (the booked slot is checked in at nearly-full x1.0, so nothing is charged twice).
+        // windows by segment, locked now (the booked slot is checked in at x1.0, so nothing is charged twice).
         // Monthly passes keep their flat price.
         long totalAmount;
         long peakSurchargeVnd = 0;

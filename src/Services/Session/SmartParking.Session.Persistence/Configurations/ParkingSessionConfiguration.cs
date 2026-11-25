@@ -117,9 +117,6 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
             .HasColumnType("nvarchar(max)")
             .IsRequired(false);
 
-        builder.Property(x => x.OccupancyMultiplier)
-            .HasPrecision(3, 2)
-            .IsRequired(false);
 
         builder.Property(x => x.PeakSurchargeVnd)
             .IsRequired(false);

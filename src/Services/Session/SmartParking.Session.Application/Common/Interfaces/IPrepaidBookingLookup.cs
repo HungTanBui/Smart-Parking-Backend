@@ -38,7 +38,7 @@ public sealed record PrepaidBookingInfo(
     /// <returns>The pricing to bill with.</returns>
     public static SessionPricingSnapshot PricingFor(PrepaidBookingInfo? booking, SessionPricingSnapshot pricing) =>
         booking is { SegmentedPricing: false } && pricing.PeakWindows is not null
-            ? pricing with { PeakWindows = null, OccupancyMultiplier = null }
+            ? pricing with { PeakWindows = null }
             : pricing;
 }
 

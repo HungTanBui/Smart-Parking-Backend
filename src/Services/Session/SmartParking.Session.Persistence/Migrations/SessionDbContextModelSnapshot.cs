@@ -131,10 +131,6 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<decimal?>("OccupancyMultiplier")
-                        .HasPrecision(3, 2)
-                        .HasColumnType("decimal(3,2)");
-
                     b.Property<string>("OvernightEnd")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

@@ -4,7 +4,7 @@ namespace SmartParking.Booking.Domain.ValueObjects;
 
 /// <summary>
 /// Domain service calculating 100% reservation parking fees according to the pricing policy. A thin layer over the
-/// shared <see cref="SegmentedFeeCalculator"/>: no grace, no nearly-full surcharge, peak hours billed by time segment.
+/// shared <see cref="SegmentedFeeCalculator"/>: no grace, peak hours billed by time segment.
 /// </summary>
 public static class ReservationFeeCalculator
 {
@@ -20,7 +20,7 @@ public static class ReservationFeeCalculator
     {
         ArgumentNullException.ThrowIfNull(pricing);
         return SegmentedFeeCalculator.Calculate(
-            startTimeUtc, endTimeUtc, ToTariff(pricing), pricing.PeakWindows, 1.0m, pricing.MaxDynamicMultiplier);
+            startTimeUtc, endTimeUtc, ToTariff(pricing), pricing.PeakWindows, pricing.MaxDynamicMultiplier);
     }
 
     /// <summary>

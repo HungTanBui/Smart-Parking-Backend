@@ -4,7 +4,5 @@ namespace SmartParking.Parking.Domain.Enums;
 public enum DynamicPricingReason
 {
     None = 0,
-    PeakHour = 1,
-    HighOccupancy = 2,
-    PeakHourAndHighOccupancy = 3
+    PeakHour = 1
 }

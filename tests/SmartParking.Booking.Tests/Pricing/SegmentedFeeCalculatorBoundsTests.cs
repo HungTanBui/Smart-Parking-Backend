@@ -34,7 +34,7 @@ public class SegmentedFeeCalculatorBoundsTests
         var exit = DateTime.SpecifyKind(DateTime.MaxValue, kind);
         var watch = Stopwatch.StartNew();
 
-        var act = () => SegmentedFeeCalculator.Calculate(entry, exit, TariffSpec.Default, EveryDay, 1.3m, 1.5m);
+        var act = () => SegmentedFeeCalculator.Calculate(entry, exit, TariffSpec.Default, EveryDay, 1.5m);
 
         var fee = act.Should().NotThrow().Subject;
         watch.Stop();
@@ -60,7 +60,7 @@ public class SegmentedFeeCalculatorBoundsTests
 
         foreach (var (entry, exit) in cases)
         {
-            var act = () => SegmentedFeeCalculator.Calculate(entry, exit, TariffSpec.Default, EveryDay, 1.0m, 1.5m);
+            var act = () => SegmentedFeeCalculator.Calculate(entry, exit, TariffSpec.Default, EveryDay, 1.5m);
             act.Should().NotThrow();
             var overnight = () => SegmentedFeeCalculator.CountOvernightPeriods(entry, exit, new TimeOnly(22, 0), new TimeOnly(6, 0));
             overnight.Should().NotThrow();
@@ -77,8 +77,8 @@ public class SegmentedFeeCalculatorBoundsTests
         var entry = Vn(23, 8, 0);
         var cap = SegmentedFeeCalculator.MaxBilledMinutes;
 
-        var atCap = SegmentedFeeCalculator.Calculate(entry, entry.AddMinutes(cap), TariffSpec.Default, EveryDay, 1.0m, 1.5m);
-        var twoYears = SegmentedFeeCalculator.Calculate(entry, entry.AddDays(730), TariffSpec.Default, EveryDay, 1.0m, 1.5m);
+        var atCap = SegmentedFeeCalculator.Calculate(entry, entry.AddMinutes(cap), TariffSpec.Default, EveryDay, 1.5m);
+        var twoYears = SegmentedFeeCalculator.Calculate(entry, entry.AddDays(730), TariffSpec.Default, EveryDay, 1.5m);
 
         twoYears.PeakSurcharge.Should().Be(atCap.PeakSurcharge);
         twoYears.BilledMinutes.Should().Be(730 * 1440);
@@ -98,7 +98,7 @@ public class SegmentedFeeCalculatorBoundsTests
     public void TwoYears_IsFast_AndMemoryIsBounded()
     {
         var entry = Vn(23, 8, 0);
-        _ = SegmentedFeeCalculator.Calculate(entry, entry.AddDays(2), TariffSpec.Default, EveryDay, 1.0m, 1.5m);
+        _ = SegmentedFeeCalculator.Calculate(entry, entry.AddDays(2), TariffSpec.Default, EveryDay, 1.5m);
 
         var best = long.MaxValue;
         var allocated = long.MaxValue;
@@ -107,7 +107,7 @@ public class SegmentedFeeCalculatorBoundsTests
         {
             var before = GC.GetAllocatedBytesForCurrentThread();
             var watch = Stopwatch.StartNew();
-            fee = SegmentedFeeCalculator.Calculate(entry, entry.AddDays(730), TariffSpec.Default, EveryDay, 1.3m, 1.5m);
+            fee = SegmentedFeeCalculator.Calculate(entry, entry.AddDays(730), TariffSpec.Default, EveryDay, 1.5m);
             watch.Stop();
             allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
             best = Math.Min(best, watch.ElapsedMilliseconds);

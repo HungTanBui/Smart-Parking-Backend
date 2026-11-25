@@ -68,7 +68,7 @@ public class PeakWindowScheduleTests
     {
         // Friday 18:30 is inside both 17:00-19:00 (x1.2, shared) and 18:00-23:00 (x1.3)
         DynamicPricingPolicy.PeakMultiplierAt(MallSchedule(), Vn(13, 18, 30)).Should().Be(1.3m);
-        DynamicPricingPolicy.Evaluate(MallSchedule(), Vn(13, 18, 30), nearlyFull: false)
+        DynamicPricingPolicy.Evaluate(MallSchedule(), Vn(13, 18, 30))
             .Should().Be(new DynamicPricingDecision(1.3m, DynamicPricingReason.PeakHour));
     }
 
@@ -100,17 +100,17 @@ public class PeakWindowScheduleTests
         DynamicPricingPolicy.IsPeakHour(terms, Vn(day, hour, minute)).Should().Be(expected);
     }
 
-    /// <summary>The peak multiplier is compared with the nearly-full one, then capped.</summary>
+    /// <summary>The peak multiplier is capped by the lot's maximum.</summary>
     [Fact]
-    public void Peak_IsComparedWithNearlyFull_ThenCapped()
+    public void Peak_IsCapped()
     {
-        var terms = MallSchedule() with { OccupancyMultiplier = 1.3m, MaxDynamicMultiplier = 1.35m };
+        var terms = MallSchedule() with { MaxDynamicMultiplier = 1.35m };
 
-        // Saturday noon: weekend window x1.4 vs nearly full x1.3 -> 1.4, capped at 1.35
-        DynamicPricingPolicy.Evaluate(terms, Vn(14, 12), nearlyFull: true)
-            .Should().Be(new DynamicPricingDecision(1.35m, DynamicPricingReason.PeakHourAndHighOccupancy));
-        // Monday 08:00: x1.2 vs x1.3 -> 1.3
-        DynamicPricingPolicy.Evaluate(terms, Vn(9, 8), nearlyFull: true).Multiplier.Should().Be(1.3m);
+        // Saturday noon: weekend window x1.4, capped at 1.35
+        DynamicPricingPolicy.Evaluate(terms, Vn(14, 12))
+            .Should().Be(new DynamicPricingDecision(1.35m, DynamicPricingReason.PeakHour));
+        // Monday 08:00: x1.2 stays under the cap
+        DynamicPricingPolicy.Evaluate(terms, Vn(9, 8)).Multiplier.Should().Be(1.2m);
     }
 
     /// <summary>An empty schedule never raises the price for peak hours.</summary>
@@ -120,7 +120,7 @@ public class PeakWindowScheduleTests
         var terms = PricingTerms.Default with { PeakWindows = [] };
 
         DynamicPricingPolicy.IsPeakHour(terms, Vn(9, 8)).Should().BeFalse();
-        DynamicPricingPolicy.Evaluate(terms, Vn(9, 8), nearlyFull: false).Should().Be(DynamicPricingDecision.Standard);
+        DynamicPricingPolicy.Evaluate(terms, Vn(9, 8)).Should().Be(DynamicPricingDecision.Standard);
     }
 
     /// <summary>A window with multiplier 1.0 does not raise the price.</summary>
@@ -129,7 +129,7 @@ public class PeakWindowScheduleTests
     {
         var terms = PricingTerms.Default with { PeakWindows = [Window("07:00", "09:00", PeakDays.All, 1.0m)] };
 
-        DynamicPricingPolicy.Evaluate(terms, Vn(9, 8), nearlyFull: false).Should().Be(DynamicPricingDecision.Standard);
+        DynamicPricingPolicy.Evaluate(terms, Vn(9, 8)).Should().Be(DynamicPricingDecision.Standard);
     }
 
     /// <summary>A window that starts and ends at the same time never matches.</summary>

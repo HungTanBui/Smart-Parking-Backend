@@ -11,8 +11,8 @@ namespace SmartParking.Booking.Application.Features.Reservations.Common;
 public static class ReservationPricing
 {
     /// <summary>
-    /// Prices an hourly booking on [startUtc, endUtc) with the lot's tariff and weekly peak schedule: no grace, no
-    /// nearly-full surcharge (unknown in advance), peak hours billed by time segment.
+    /// Prices an hourly booking on [startUtc, endUtc) with the lot's tariff and weekly peak schedule: no grace, peak
+    /// hours billed by time segment.
     /// </summary>
     /// <param name="gateway">Parking gateway giving the tariff and schedule.</param>
     /// <param name="parkingLotId">Lot.</param>
