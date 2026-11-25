@@ -71,6 +71,20 @@ public sealed record MarkPayrollPaidRequest(DateOnly PaidOn);
 /// <param name="Note">Note (required to reject).</param>
 public sealed record ReviewStaffRequest(bool Approve, string? Note);
 
+/// <summary>One replacement assignment provided when approving a leave request.</summary>
+/// <param name="AssignmentId">The impacted shift assignment identifier.</param>
+/// <param name="StaffUserId">The replacement staff member identifier.</param>
+public sealed record LeaveReplacementRequest(Guid AssignmentId, Guid StaffUserId);
+
+/// <summary>Body of a manager's decision on a leave request, optionally specifying shift replacements.</summary>
+/// <param name="Approve">True to approve, false to reject.</param>
+/// <param name="Note">Note (required to reject).</param>
+/// <param name="Replacements">Optional shift replacements applied atomically when approving.</param>
+public sealed record ReviewLeaveRequest(
+    bool Approve,
+    string? Note,
+    IReadOnlyList<LeaveReplacementRequest>? Replacements = null);
+
 /// <summary>Body of an overtime request.</summary>
 /// <param name="AssignmentId">The shift it extends.</param>
 /// <param name="StartsAt">Start of the overtime.</param>

@@ -141,11 +141,34 @@ public class UserScopedHandlerTests
     [Theory]
     [InlineData("Booking", true)]
     [InlineData("session", true)]
+    [InlineData("Shift", true)]
+    [InlineData("shift", true)]
     [InlineData("Marketing", false)]
     [InlineData("1", false)]
     [InlineData(null, false)]
     public void BeKnownCategory_ShouldAcceptOnlyNames(string? category, bool expected) =>
         SendNotificationCommandValidator.BeKnownCategory(category).Should().Be(expected);
+
+    [Fact]
+    public void Validator_WhenCategoryIsInvalid_ShouldFailWithShiftIncluded()
+    {
+        var result = new SendNotificationCommandValidator().Validate(
+            new SendNotificationCommand(Guid.NewGuid().ToString(), "Marketing", "t", "b", null, null, "k", false));
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e =>
+            e.PropertyName == "Category" &&
+            e.ErrorMessage == "category phải là Booking, Payment, Session hoặc Shift.");
+    }
+
+    [Fact]
+    public void Validator_WhenCategoryIsShift_ShouldPass()
+    {
+        var result = new SendNotificationCommandValidator().Validate(
+            new SendNotificationCommand(Guid.NewGuid().ToString(), "Shift", "t", "b", "/staff/shifts", null, "k", false));
+
+        result.IsValid.Should().BeTrue();
+    }
 
     [Fact]
     public void Validator_WhenUserIdIsNotGuid_ShouldFail()

@@ -12,7 +12,10 @@ public enum NotificationCategory
     Payment,
 
     /// <summary>Vehicle check-in and check-out.</summary>
-    Session
+    Session,
+
+    /// <summary>Work shifts: changes, replacements, leave decisions, absence alerts.</summary>
+    Shift
 }
 
 /// <summary>

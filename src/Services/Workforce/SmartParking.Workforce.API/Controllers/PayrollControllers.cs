@@ -297,15 +297,32 @@ public sealed class ManagerPayrollController : ApiControllerBase
     public async Task<IActionResult> GetLeave(Guid lotId, [FromQuery] RequestStatus? status, CancellationToken ct) =>
         Ok(ApiResponse<IReadOnlyList<LeaveDto>>.Ok(await Sender.Send(new GetLotLeaveQuery(lotId, status), ct)));
 
-    /// <summary>Approves (the person's upcoming shifts on those days are removed) or rejects a leave request.</summary>
+    /// <summary>Lists the unstarted, not clocked-in shifts that approving this leave request would affect.</summary>
+    /// <param name="lotId">The lot.</param>
+    /// <param name="id">The leave request.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The affected shifts.</returns>
+    [HttpGet("leave/{id:guid}/impact")]
+    public async Task<IActionResult> GetLeaveImpact(Guid lotId, Guid id, CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<LeaveImpactDto>>.Ok(await Sender.Send(new GetLeaveImpactQuery(lotId, id), ct)));
+
+    /// <summary>Approves (optionally reassigning impacted shifts and creating vacancies for the rest) or rejects a leave request.</summary>
     /// <param name="lotId">The lot.</param>
     /// <param name="id">The request.</param>
-    /// <param name="body">The decision.</param>
+    /// <param name="body">The decision and optional replacements.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The request.</returns>
     [HttpPost("leave/{id:guid}/review")]
-    public async Task<IActionResult> ReviewLeave(Guid lotId, Guid id, [FromBody] ReviewStaffRequest body, CancellationToken ct) =>
-        Ok(ApiResponse<LeaveDto>.Ok(await Sender.Send(new ReviewLeaveCommand(lotId, id, body.Approve, GetUserId(), body.Note), ct)));
+    public async Task<IActionResult> ReviewLeave(Guid lotId, Guid id, [FromBody] ReviewLeaveRequest body, CancellationToken ct) =>
+        Ok(ApiResponse<LeaveDto>.Ok(await Sender.Send(
+            new ReviewLeaveCommand(
+                lotId,
+                id,
+                body.Approve,
+                GetUserId(),
+                body.Note,
+                body.Replacements?.Select(r => new LeaveReplacement(r.AssignmentId, r.StaffUserId)).ToList()),
+            ct)));
 
     /// <summary>Lists the lot's shift swaps.</summary>
     /// <param name="lotId">The lot.</param>

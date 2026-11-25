@@ -28,6 +28,7 @@ public static class PayrollMessages
     public const string LeaveOverlapCode = "LEAVE_OVERLAP";
     public const string LeaveBalanceCode = "LEAVE_BALANCE_EXCEEDED";
     public const string LeaveLimitCode = "LEAVE_LIMIT_EXCEEDED";
+    public const string LeaveReplacementNotAffectedCode = "LEAVE_REPLACEMENT_NOT_AFFECTED";
     public const string SwapNotFoundCode = "SHIFT_SWAP_NOT_FOUND";
     public const string SwapInvalidCode = "SHIFT_SWAP_INVALID";
     public const string SwapBusyCode = "SHIFT_SWAP_BUSY";
@@ -60,6 +61,7 @@ public static class PayrollMessages
     public const string LeaveOverlap = "Bạn đã có đơn nghỉ trùng khoảng ngày này.";
     public const string LeaveBalance = "Số ngày phép năm còn lại không đủ.";
     public const string LeaveLimit = "Loại nghỉ này vượt số ngày có lương luật cho phép.";
+    public const string LeaveReplacementNotAffected = "Phân công ca không nằm trong danh sách ca bị ảnh hưởng của đơn nghỉ này.";
     public const string SwapNotFound = "Không tìm thấy yêu cầu đổi ca.";
     public const string SwapInvalid = "Chỉ đổi được ca chưa bắt đầu, của hai nhân viên cùng bãi.";
     public const string SwapBusy = "Sau khi đổi, một người sẽ có hai ca trùng giờ.";
