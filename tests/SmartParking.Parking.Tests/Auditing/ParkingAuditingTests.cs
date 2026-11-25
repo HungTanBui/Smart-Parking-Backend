@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.API.Controllers;
 using SmartParking.Parking.Application.Common.Interfaces;
 using SmartParking.Parking.Application.Common.Security;
@@ -89,5 +90,18 @@ public class ParkingAuditingTests
 
         (await Controller("Manager").Get(5, default)).Should().BeOfType<NotFoundObjectResult>();
         (await Controller("Admin").Get(5, default)).Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public void DeniedAccess_IsAuditedOncePerManagerLotAndMinute()
+    {
+        var manager = Guid.NewGuid();
+        var lot = Guid.NewGuid();
+        var now = new DateTime(2026, 11, 25, 8, 0, 0, DateTimeKind.Utc);
+
+        ManagedLotAccessFilter.ShouldAuditDenied(manager, lot, now).Should().BeTrue();
+        ManagedLotAccessFilter.ShouldAuditDenied(manager, lot, now.AddSeconds(30)).Should().BeFalse();
+        ManagedLotAccessFilter.ShouldAuditDenied(manager, Guid.NewGuid(), now.AddSeconds(30)).Should().BeTrue();
+        ManagedLotAccessFilter.ShouldAuditDenied(manager, lot, now.AddMinutes(2)).Should().BeTrue();
     }
 }
