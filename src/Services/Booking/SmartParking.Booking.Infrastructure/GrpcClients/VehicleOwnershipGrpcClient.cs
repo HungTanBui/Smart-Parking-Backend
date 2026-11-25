@@ -22,7 +22,22 @@ public sealed class VehicleOwnershipGrpcClient(
                 new GetVehicleByPlateRequest { LicensePlate = plateNumber.Trim() },
                 deadline: DateTime.UtcNow.Add(CallTimeout),
                 cancellationToken: cancellationToken);
-            return vehicle.IsActive && Guid.TryParse(vehicle.OwnerUserId, out var owner) && owner == userId;
+            if (!vehicle.IsActive)
+            {
+                return false;
+            }
+
+            if (Guid.TryParse(vehicle.OwnerUserId, out var owner) && owner == userId)
+            {
+                return true;
+            }
+
+            // Shared users may book; Vehicle owns the share rules. Its IsOwner means "owner or active share".
+            var response = await client.ValidateVehicleOwnershipAsync(
+                new ValidateVehicleOwnershipRequest { VehicleId = vehicle.VehicleId, UserId = userId.ToString() },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+            return response.IsOwner;
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
         {
