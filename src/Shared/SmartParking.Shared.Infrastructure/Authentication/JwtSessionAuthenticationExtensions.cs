@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
@@ -10,12 +11,13 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using SmartParking.Shared.Contracts.Responses;
 using StackExchange.Redis;
 
 namespace SmartParking.Shared.Infrastructure.Authentication;
 
 /// <summary>
-/// JWT authentication for services other than Identity: validates tokens issued by Identity
+/// Registers JWT bearer authentication for services that share the Identity signing key
 /// (same JwtSettings) and checks that the token's session is still the user's current
 /// session in Redis (single active session per user), exactly like Identity does.
 /// </summary>
@@ -30,7 +32,11 @@ public static class JwtSessionAuthenticationExtensions
     private const string SessionUnavailableMessage =
         "Không kiểm tra được phiên đăng nhập. Vui lòng thử lại sau.";
 
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     public static IServiceCollection AddSessionValidatedJwtBearer(this IServiceCollection services, IConfiguration configuration)
     {
@@ -74,7 +80,8 @@ public static class JwtSessionAuthenticationExtensions
                 options.Events = new JwtBearerEvents
                 {
                     OnTokenValidated = ValidateSessionAsync,
-                    OnChallenge = WriteSessionErrorAsync
+                    OnChallenge = WriteChallengeErrorAsync,
+                    OnForbidden = WriteForbiddenErrorAsync
                 };
             });
 
@@ -125,25 +132,41 @@ public static class JwtSessionAuthenticationExtensions
         }
     }
 
-    private static async Task WriteSessionErrorAsync(JwtBearerChallengeContext context)
+    private static async Task WriteChallengeErrorAsync(JwtBearerChallengeContext context)
     {
+        context.HandleResponse();
         var failure = context.AuthenticateFailure?.Message;
-        if (failure != SessionTerminatedCode && failure != SessionUnavailableCode)
+
+        if (failure == SessionTerminatedCode)
         {
-            return; // default 401 challenge
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            context.Response.ContentType = "application/json";
+            var payload = ApiErrorResponse.Fail(SessionTerminatedMessage, SessionTerminatedCode);
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload, JsonOptions));
+            return;
         }
 
-        context.HandleResponse();
-        var terminated = failure == SessionTerminatedCode;
-        context.Response.StatusCode = terminated ? StatusCodes.Status401Unauthorized : StatusCodes.Status503ServiceUnavailable;
-        context.Response.ContentType = "application/json";
-
-        var payload = new
+        if (failure == SessionUnavailableCode)
         {
-            success = false,
-            errorCode = failure,
-            message = terminated ? SessionTerminatedMessage : SessionUnavailableMessage
-        };
+            // Allowed codes constraint: 500 Internal Server Error instead of 503
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.ContentType = "application/json";
+            var payload = ApiErrorResponse.Fail(SessionUnavailableMessage, SessionUnavailableCode);
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload, JsonOptions));
+            return;
+        }
+
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        context.Response.ContentType = "application/json";
+        var defaultPayload = ApiErrorResponse.Fail("Chưa xác thực quyền truy cập.", "UNAUTHORIZED");
+        await context.Response.WriteAsync(JsonSerializer.Serialize(defaultPayload, JsonOptions));
+    }
+
+    private static async Task WriteForbiddenErrorAsync(ForbiddenContext context)
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        context.Response.ContentType = "application/json";
+        var payload = ApiErrorResponse.Fail("Không có quyền truy cập tài nguyên này.", "FORBIDDEN");
         await context.Response.WriteAsync(JsonSerializer.Serialize(payload, JsonOptions));
     }
 }

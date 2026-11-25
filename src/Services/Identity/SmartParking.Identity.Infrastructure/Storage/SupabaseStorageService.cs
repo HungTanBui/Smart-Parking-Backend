@@ -71,7 +71,7 @@ public class SupabaseStorageService : IStorageService
             return false;
         }
 
-        var filePath = ExtractFilePathFromUrl(fileUrl, _settings.StorageBucket);
+        var filePath = GetFilePathFromUrl(fileUrl);
         if (string.IsNullOrWhiteSpace(filePath))
         {
             _logger.LogInformation("URL '{Url}' không thuộc bucket '{Bucket}' trên Supabase Storage, bỏ qua việc xóa.",
@@ -119,32 +119,48 @@ public class SupabaseStorageService : IStorageService
         return $"{uri.Scheme}://{uri.Authority}".TrimEnd('/');
     }
 
-    public static string? ExtractFilePathFromUrl(string? fileUrl, string bucket)
+    /// <inheritdoc />
+    public string? GetFilePathFromUrl(string? fileUrl) =>
+        ExtractFilePathFromUrl(fileUrl, _settings.StorageBucket, _baseUrl);
+
+    /// <summary>
+    /// Extracts the bucket-relative file path from a Supabase Storage URL, only when the URL is on the configured
+    /// storage origin and inside the given bucket.
+    /// </summary>
+    /// <param name="fileUrl">The URL to inspect.</param>
+    /// <param name="bucket">The bucket the file must belong to.</param>
+    /// <param name="storageBaseUrl">The configured Supabase origin (scheme + host); empty means nothing matches.</param>
+    /// <returns>The relative path, or null when the URL is foreign, outside the bucket or unsafe.</returns>
+    public static string? ExtractFilePathFromUrl(string? fileUrl, string bucket, string? storageBaseUrl)
     {
-        if (string.IsNullOrWhiteSpace(fileUrl) || string.IsNullOrWhiteSpace(bucket))
+        if (string.IsNullOrWhiteSpace(fileUrl) || string.IsNullOrWhiteSpace(bucket) || string.IsNullOrWhiteSpace(storageBaseUrl))
             return null;
 
-        if (!Uri.TryCreate(fileUrl, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(fileUrl, UriKind.Absolute, out var uri) ||
+            !Uri.TryCreate(storageBaseUrl, UriKind.Absolute, out var baseUri))
+            return null;
+
+        // The delete call runs with the service role key, so a look-alike URL on another host must never map to a path.
+        if (!string.Equals(uri.Scheme, baseUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(uri.Authority, baseUri.Authority, StringComparison.OrdinalIgnoreCase))
             return null;
 
         var path = uri.AbsolutePath;
-        var publicPrefix = $"/storage/v1/object/public/{bucket}/";
-        var standardPrefix = $"/storage/v1/object/{bucket}/";
-
-        int index = path.IndexOf(publicPrefix, StringComparison.OrdinalIgnoreCase);
-        if (index >= 0)
+        foreach (var prefix in new[] { $"/storage/v1/object/public/{bucket}/", $"/storage/v1/object/{bucket}/" })
         {
-            var relative = path[(index + publicPrefix.Length)..];
-            return string.IsNullOrWhiteSpace(relative) ? null : Uri.UnescapeDataString(relative);
-        }
-
-        index = path.IndexOf(standardPrefix, StringComparison.OrdinalIgnoreCase);
-        if (index >= 0)
-        {
-            var relative = path[(index + standardPrefix.Length)..];
-            return string.IsNullOrWhiteSpace(relative) ? null : Uri.UnescapeDataString(relative);
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var relative = Uri.UnescapeDataString(path[prefix.Length..]);
+                return IsSafeRelativePath(relative) ? relative : null;
+            }
         }
 
         return null;
     }
+
+    private static bool IsSafeRelativePath(string relative) =>
+        !string.IsNullOrWhiteSpace(relative) &&
+        !relative.StartsWith('/') &&
+        !relative.Contains('\\') &&
+        !relative.Split('/').Any(segment => segment is ".." or ".");
 }

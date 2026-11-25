@@ -32,6 +32,10 @@ public class ParkingSlot
     // Dynamic State
     public string? CurrentPlateNumber { get; private set; }
     public Guid? ReservedByUserId { get; private set; }
+
+    /// <summary>Identifier of the reservation or monthly subscription currently holding this slot.</summary>
+    public Guid? ReservedByReservationId { get; private set; }
+
     public DateTime? ReservedUntil { get; private set; }
     public DateTime LastStatusChangedAt { get; private set; } = DateTime.UtcNow;
 
@@ -50,6 +54,27 @@ public class ParkingSlot
 
     private ParkingSlot() { }
 
+    /// <summary>
+    /// Creates a new <see cref="ParkingSlot"/> instance with normalized slot type and formatting.
+    /// </summary>
+    /// <param name="parkingLotId">Parent parking lot identifier.</param>
+    /// <param name="floorId">Parent floor identifier.</param>
+    /// <param name="zoneId">Parent zone identifier.</param>
+    /// <param name="slotCode">Human-readable slot code.</param>
+    /// <param name="slotNumber">Sequential slot number within the zone.</param>
+    /// <param name="x">3D X coordinate.</param>
+    /// <param name="y">3D Y coordinate.</param>
+    /// <param name="z">3D Z coordinate.</param>
+    /// <param name="rotationY">3D Y rotation in radians.</param>
+    /// <param name="slotType">Parking slot type (normalized to Standard or EV).</param>
+    /// <param name="isNearElevator">Whether the slot is located near an elevator.</param>
+    /// <param name="status">Initial operational status.</param>
+    /// <param name="row">Optional 2D grid row.</param>
+    /// <param name="col">Optional 2D grid column.</param>
+    /// <param name="orientation">2D orientation (vertical or horizontal).</param>
+    /// <param name="width">2D/3D width in meters.</param>
+    /// <param name="height">2D/3D length in meters.</param>
+    /// <returns>The created <see cref="ParkingSlot"/>.</returns>
     public static ParkingSlot Create(
         Guid parkingLotId,
         Guid floorId,
@@ -81,7 +106,7 @@ public class ParkingSlot
             PositionY = y,
             PositionZ = z,
             RotationY = rotationY,
-            SlotType = slotType,
+            SlotType = slotType.Normalize(),
             IsNearElevator = isNearElevator,
             Status = status,
             Row = row,
@@ -93,12 +118,21 @@ public class ParkingSlot
         };
     }
 
-    public void UpdateStatus(SlotStatus newStatus, string? plateNumber = null, Guid? reservedBy = null, DateTime? reservedUntil = null)
+    /// <summary>
+    /// Updates the operational status and optional reservation/plate ownership metadata of the slot.
+    /// </summary>
+    /// <param name="newStatus">Target operational status.</param>
+    /// <param name="plateNumber">Optional license plate currently occupying or holding the slot.</param>
+    /// <param name="reservedBy">Optional user identifier owning a reservation hold.</param>
+    /// <param name="reservedUntil">Optional hold expiration timestamp in UTC.</param>
+    /// <param name="reservationId">Optional owning reservation identifier when <paramref name="newStatus"/> is <see cref="SlotStatus.Reserved"/>.</param>
+    public void UpdateStatus(SlotStatus newStatus, string? plateNumber = null, Guid? reservedBy = null, DateTime? reservedUntil = null, Guid? reservationId = null)
     {
         Status = newStatus;
         PendingStatus = null;
         CurrentPlateNumber = plateNumber?.Trim();
         ReservedByUserId = reservedBy;
+        ReservedByReservationId = newStatus == SlotStatus.Reserved ? reservationId : null;
         ReservedUntil = reservedUntil;
         LastStatusChangedAt = DateTime.UtcNow;
     }
@@ -135,39 +169,49 @@ public class ParkingSlot
         {
             CurrentPlateNumber = null;
             ReservedByUserId = null;
+            ReservedByReservationId = null;
             ReservedUntil = null;
         }
 
         LastStatusChangedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Updates the slot type, normalizing any unsupported legacy value to <see cref="SlotType.Standard"/>.
+    /// </summary>
+    /// <param name="slotType">The requested slot type.</param>
     public void UpdateSlotType(SlotType slotType)
     {
-        SlotType = slotType;
+        SlotType = slotType.Normalize();
     }
 
-    public void MarkAsOccupied(string plateNumber)
-    {
-        Status = SlotStatus.Occupied;
-        CurrentPlateNumber = plateNumber.Trim();
-        LastStatusChangedAt = DateTime.UtcNow;
-    }
-
-    public void MarkAsReserved(Guid userId, string? plateNumber, DateTime reservedUntil)
+    /// <summary>
+    /// Transitions the slot into <see cref="SlotStatus.Reserved"/> for a specific reservation, user, and plate.
+    /// </summary>
+    /// <param name="userId">Customer user identifier.</param>
+    /// <param name="plateNumber">Normalized vehicle plate number.</param>
+    /// <param name="reservedUntil">Hold expiration timestamp in UTC.</param>
+    /// <param name="reservationId">Optional owning reservation identifier.</param>
+    public void MarkAsReserved(Guid userId, string? plateNumber, DateTime reservedUntil, Guid? reservationId = null)
     {
         Status = SlotStatus.Reserved;
         ReservedByUserId = userId;
+        ReservedByReservationId = reservationId;
         CurrentPlateNumber = plateNumber?.Trim();
         ReservedUntil = reservedUntil;
         LastStatusChangedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Releases the slot back to <see cref="SlotStatus.Available"/> and clears reservation hold metadata.
+    /// </summary>
     public void MarkAsAvailable()
     {
         Status = SlotStatus.Available;
         PendingStatus = null;
         CurrentPlateNumber = null;
         ReservedByUserId = null;
+        ReservedByReservationId = null;
         ReservedUntil = null;
         LastStatusChangedAt = DateTime.UtcNow;
     }
@@ -175,7 +219,20 @@ public class ParkingSlot
     /// <summary>Occupied or Reserved slots cannot be deleted (OR-LOT-03).</summary>
     public bool IsInUse => Status is SlotStatus.Occupied or SlotStatus.Reserved;
 
-    /// <summary>Admin edit of the slot layout; null coordinates keep the current values.</summary>
+    /// <summary>
+    /// Updates the slot type and optional 2D/3D layout properties; null coordinates preserve existing values.
+    /// </summary>
+    /// <param name="slotType">Target slot type (normalized to Standard or EV).</param>
+    /// <param name="isNearElevator">Whether the slot is near an elevator.</param>
+    /// <param name="x">Optional 3D X coordinate.</param>
+    /// <param name="y">Optional 3D Y coordinate.</param>
+    /// <param name="z">Optional 3D Z coordinate.</param>
+    /// <param name="rotationY">Optional 3D Y rotation.</param>
+    /// <param name="row">Optional 2D grid row.</param>
+    /// <param name="col">Optional 2D grid column.</param>
+    /// <param name="orientation">Optional 2D orientation.</param>
+    /// <param name="width">Optional slot width.</param>
+    /// <param name="height">Optional slot length.</param>
     public void UpdateLayout(
         SlotType slotType,
         bool isNearElevator,
@@ -189,7 +246,7 @@ public class ParkingSlot
         float? width = null,
         float? height = null)
     {
-        SlotType = slotType;
+        SlotType = slotType.Normalize();
         IsNearElevator = isNearElevator;
         PositionX = x ?? PositionX;
         PositionY = y ?? PositionY;
@@ -227,16 +284,32 @@ public class ParkingSlot
     public static SlotStatus EffectiveStatus(SlotStatus status, FloorStatus floorStatus) =>
         floorStatus == FloorStatus.Maintenance && status == SlotStatus.Available ? SlotStatus.Maintenance : status;
 
+    /// <summary>
+    /// Computes effective slot status taking expired <c>ReservedUntil</c> holds into account alongside floor maintenance.
+    /// </summary>
+    /// <param name="status">Persisted slot status.</param>
+    /// <param name="floorStatus">Parent floor status.</param>
+    /// <param name="reservedUntilUtc">Optional hold expiration timestamp in UTC.</param>
+    /// <param name="nowUtc">Current evaluation UTC timestamp.</param>
+    /// <returns>Effective <see cref="SlotStatus"/>.</returns>
+    public static SlotStatus EffectiveStatus(
+        SlotStatus status,
+        FloorStatus floorStatus,
+        DateTime? reservedUntilUtc,
+        DateTime nowUtc)
+    {
+        var baseStatus = status == SlotStatus.Reserved && reservedUntilUtc.HasValue && reservedUntilUtc.Value <= nowUtc
+            ? SlotStatus.Available
+            : status;
+        return EffectiveStatus(baseStatus, floorStatus);
+    }
+
     /// <summary><see cref="EffectiveStatus(SlotStatus, FloorStatus)"/> using the loaded floor (raw status when it is not loaded).</summary>
     public SlotStatus GetEffectiveStatus() => EffectiveStatus(Status, Floor?.Status ?? FloorStatus.Open);
 
-    public void MarkAsMaintenance()
-    {
-        Status = SlotStatus.Maintenance;
-        PendingStatus = null;
-        CurrentPlateNumber = null;
-        ReservedByUserId = null;
-        ReservedUntil = null;
-        LastStatusChangedAt = DateTime.UtcNow;
-    }
+    /// <summary><see cref="EffectiveStatus(SlotStatus, FloorStatus, DateTime?, DateTime)"/> using the loaded floor and current UTC time.</summary>
+    /// <param name="nowUtc">Evaluation UTC timestamp for checking hold expiration.</param>
+    /// <returns>Effective <see cref="SlotStatus"/>.</returns>
+    public SlotStatus GetEffectiveStatus(DateTime nowUtc) =>
+        EffectiveStatus(Status, Floor?.Status ?? FloorStatus.Open, ReservedUntil, nowUtc);
 }

@@ -12,6 +12,8 @@ public static class ParkingStructureMessages
     public const string FloorHasActiveSlots = "Không thể xóa tầng còn ô đỗ đang hoạt động. Hãy xóa các ô trong tầng trước.";
     public const string ZoneHasActiveSlots = "Không thể xóa khu còn ô đỗ đang hoạt động. Hãy xóa các ô trong khu trước.";
     public const string SlotInUse = "Không thể xóa ô đang có xe đỗ hoặc đã được đặt trước.";
+    public const string SlotReservedForAnotherPlate = "Ô này đang được giữ cho một lượt đặt chỗ của xe khác. Vui lòng chọn ô đỗ khác.";
+    public const string SlotHasActiveReservation = "Ô này đang được giữ cho một lượt đặt chỗ đã thanh toán, chưa thể chuyển về trống. Hãy hủy lượt đặt chỗ trước.";
     public const string SlotCodesTaken = "Mã ô đã tồn tại: {0}. Hãy chọn số bắt đầu khác hoặc bỏ trống để hệ thống tự chọn.";
     public const string SlotCodeConflict = "Mã ô vừa được tạo bởi thao tác khác. Vui lòng thử lại.";
     public const string SlotNumberOverflow = "Số thứ tự ô vượt quá 999. Hãy giảm số lượng hoặc số bắt đầu.";
@@ -48,7 +50,7 @@ public static class ParkingStructureMessages
     public const string SlotCountInvalid = "Số ô tạo mỗi lần phải từ 1 đến 200.";
     public const string StartNumberInvalid = "Số bắt đầu phải từ 1 đến 999.";
     public const string SlotTypeRequired = "Vui lòng chọn loại ô.";
-    public const string SlotTypeInvalid = "Loại ô phải là Standard, VIP, Handicap, EV hoặc SubscriptionOnly.";
+    public const string SlotTypeInvalid = "Loại ô phải là Standard hoặc EV.";
     public const string SlotStatusInvalid = "Trạng thái ô phải là Available, Reserved, Occupied, Maintenance hoặc Unavailable.";
     public const string SlotIdsRequired = "Vui lòng chọn ít nhất một ô đỗ.";
     public const string BatchChangeRequired = "Vui lòng chọn loại ô hoặc trạng thái cần cập nhật.";
@@ -57,4 +59,15 @@ public static class ParkingStructureMessages
     public const string FloorStatusRequired = "Vui lòng chọn trạng thái tầng.";
     public const string FloorStatusInvalid = "Trạng thái tầng phải là Open hoặc Maintenance.";
     public const string FloorStatusReasonTooLong = "Lý do tối đa 500 ký tự.";
+
+    // IoT Sensor & MQTT Simulation
+    public const string SensorSimulatedSuccess = "Giả lập tín hiệu cảm biến ô đỗ thành công.";
+    public const string SensorBatchSimulatedSuccess = "Giả lập hàng loạt tín hiệu cảm biến thành công.";
+    public const string SensorAutoSimConfiguredSuccess = "Cập nhật chế độ tự động giả lập cảm biến thành công.";
+    public const string SensorStatusRetrievedSuccess = "Lấy trạng thái kết nối cảm biến MQTT thành công.";
+    public const string SensorTelemetryIngestedSuccess = "Tiếp nhận tín hiệu cảm biến ô đỗ thành công.";
+    public const string SensorTelemetryEventsRetrievedSuccess = "Lấy nhật ký tín hiệu cảm biến ô đỗ thành công.";
+    public const string SensorTelemetrySignalRequired = "Vui lòng cung cấp trạng thái cảm biến hợp lệ (occupied, status hoặc distanceCm).";
+    public const string SensorTelemetrySignalInvalid = "Tín hiệu cảm biến không hợp lệ. Chỉ chấp nhận \"Có xe\", \"Trống\", boolean hoặc khoảng cách distanceCm >= 0.";
+    public const string AutoSimulationRequiresLotForManager = "Quản lý bãi xe phải chỉ định bãi đỗ cụ thể để bật hoặc tắt chế độ tự động giả lập.";
 }

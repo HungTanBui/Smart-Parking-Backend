@@ -7,6 +7,7 @@ public class VehicleDbContext : DbContext
 {
     public DbSet<Domain.Entities.Vehicle> Vehicles => Set<Domain.Entities.Vehicle>();
     public DbSet<VehicleRegistrationCertificate> Certificates => Set<VehicleRegistrationCertificate>();
+    public DbSet<VehicleShare> VehicleShares => Set<VehicleShare>();
 
     public VehicleDbContext(DbContextOptions<VehicleDbContext> options) : base(options)
     {

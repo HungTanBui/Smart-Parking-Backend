@@ -77,13 +77,14 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
 
         var fullLot = await _lotRepository.GetFullFacilityDetailsAsync(lot.Id, cancellationToken) ?? lot;
 
-        // Effective status: free slots of a floor under maintenance are not available
+        // Effective status: free slots of a floor under maintenance are not available, and expired holds revert to Available
+        var nowUtc = DateTime.UtcNow;
         var totalCapacity = allSlots.Count > 0 ? allSlots.Count : lot.TotalCapacity;
-        var availableCount = allSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Available);
-        var occupiedCount = allSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Occupied);
-        var reservedCount = allSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Reserved);
-        var maintenanceCount = allSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Maintenance);
-        var unavailableCount = allSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Unavailable);
+        var availableCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Available);
+        var occupiedCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Occupied);
+        var reservedCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Reserved);
+        var maintenanceCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Maintenance);
+        var unavailableCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Unavailable);
 
         var floorSummaries = fullLot.Floors.OrderBy(f => f.FloorNumber).Select(f =>
         {
@@ -92,7 +93,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
                 f.FloorNumber,
                 f.Name,
                 floorSlots.Count,
-                floorSlots.Count(s => s.GetEffectiveStatus() == SlotStatus.Available)
+                floorSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Available)
             );
         }).ToList();
 

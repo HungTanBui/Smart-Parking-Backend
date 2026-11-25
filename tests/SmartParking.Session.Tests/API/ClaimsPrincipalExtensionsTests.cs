@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using FluentAssertions;
 using SmartParking.Session.API.Extensions;
-using Xunit;
 
 namespace SmartParking.Session.Tests.API;
 

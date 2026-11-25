@@ -1,5 +1,3 @@
-using FluentAssertions;
-using Moq;
 using SmartParking.Vehicle.Application.Common.Access;
 using SmartParking.Vehicle.Application.Common.Constants;
 using SmartParking.Vehicle.Application.Common.Exceptions;
@@ -13,9 +11,7 @@ using SmartParking.Vehicle.Application.Features.Vehicles.Commands.UploadVehicleI
 using SmartParking.Vehicle.Application.Interfaces;
 using SmartParking.Vehicle.Domain.Enums;
 using SmartParking.Vehicle.Domain.Interfaces;
-using SmartParking.Vehicle.Domain.ValueObjects;
 using VehicleEntity = SmartParking.Vehicle.Domain.Entities.Vehicle;
-using Xunit;
 
 namespace SmartParking.Vehicle.Tests;
 
@@ -258,11 +254,45 @@ public class HandlerEdgeCasesTests
 
         VehicleTypeParser.TryParseSupported("1", out var parsedType).Should().BeTrue();
         parsedType.Should().Be(VehicleType.Car);
+    }
 
-        var validPlate = LicensePlate.FromNormalized("51K88299");
-        validPlate.ToString().Should().Be("51K88299");
+    [Fact]
+    public async Task GrpcVehicleUsageChecker_ShouldQuerySessionAndBookingClients()
+    {
+        var userId = Guid.NewGuid();
+        var vehicle = VehicleEntity.Create(userId, "51K-882.99", "51K88299", "veh-1");
+        _vehicleRepositoryMock
+            .Setup(r => r.GetByIdAsync(vehicle.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(vehicle);
 
-        var invalidFromNormalized = () => LicensePlate.FromNormalized("BAD-PLATE");
-        invalidFromNormalized.Should().Throw<ArgumentException>();
+        var sessionClientMock = new Mock<SmartParking.Shared.Grpc.Session.SessionGrpc.SessionGrpcClient>();
+        var bookingClientMock = new Mock<SmartParking.Shared.Grpc.Booking.BookingGrpc.BookingGrpcClient>();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<SmartParking.Vehicle.Infrastructure.Usage.GrpcVehicleUsageChecker>.Instance;
+
+        var checker = new SmartParking.Vehicle.Infrastructure.Usage.GrpcVehicleUsageChecker(
+            _vehicleRepositoryMock.Object,
+            sessionClientMock.Object,
+            bookingClientMock.Object,
+            logger);
+
+        // Missing vehicle returns false without gRPC calls
+        var missingResult = await checker.IsInUseAsync(Guid.NewGuid(), CancellationToken.None);
+        missingResult.Should().BeFalse();
+
+        // Active session returns true
+        sessionClientMock
+            .Setup(c => c.HasActiveSessionByPlateAsync(
+                It.Is<SmartParking.Shared.Grpc.Session.HasActiveSessionByPlateRequest>(r => r.PlateNumber == "51K-882.99"),
+                null,
+                null,
+                It.IsAny<CancellationToken>()))
+            .Returns(new Grpc.Core.AsyncUnaryCall<SmartParking.Shared.Grpc.Session.HasActiveSessionByPlateResponse>(
+                Task.FromResult(new SmartParking.Shared.Grpc.Session.HasActiveSessionByPlateResponse { HasActiveSession = true }),
+                Task.FromResult(new Grpc.Core.Metadata()),
+                () => Grpc.Core.Status.DefaultSuccess,
+                () => new Grpc.Core.Metadata(),
+                () => { }));
+
+        (await checker.IsInUseAsync(vehicle.Id, CancellationToken.None)).Should().BeTrue();
     }
 }

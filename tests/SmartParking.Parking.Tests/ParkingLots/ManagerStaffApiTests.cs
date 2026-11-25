@@ -54,7 +54,7 @@ public class ManagerStaffApiTests : ParkingApiTestBase
         var first = result.Data.Staff[0];
         first.Should().BeEquivalentTo(new { StaffUserId = an, PhoneNumber = "0900000002", IsActive = true, Note = "Ca sáng" });
         first.AssignedFrom.Should().Be(since.UtcDateTime);
-        result.Body.Should().Contain("\"assignedFrom\":\"2026-10-28T04:26:33Z\"", "times are UTC with a Z");
+        result.Body.Should().Contain("\"assignedFrom\":\"2026-10-28T04:26:33.000Z\"", "times are UTC with a Z");
         result.Body.Should().NotContain("email", "the manager only needs the name and phone");
     }
 

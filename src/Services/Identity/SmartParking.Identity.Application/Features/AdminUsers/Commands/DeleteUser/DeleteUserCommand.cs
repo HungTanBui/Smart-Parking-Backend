@@ -1,13 +1,14 @@
 using MediatR;
+using SmartParking.Identity.Application.Common.Interfaces;
 
 namespace SmartParking.Identity.Application.Features.AdminUsers.Commands.DeleteUser;
 
 /// <summary>
-/// Command xóa tài khoản người dùng khỏi hệ thống.
+/// Command deleting a user account permanently from the system and revoking active sessions.
 /// </summary>
-/// <param name="UserId">Mã định danh Guid (chuỗi) hoặc email của tài khoản cần xóa</param>
-/// <param name="CurrentAdminId">Mã định danh của Admin đang thực hiện request (dùng cho safeguard)</param>
+/// <param name="UserId">Target user identifier (GUID or email address).</param>
+/// <param name="CurrentAdminId">Identifier of the executing administrator (for self-deletion safeguard).</param>
 public record DeleteUserCommand(
     string UserId,
     Guid? CurrentAdminId = null
-) : IRequest;
+) : IRequest, ITransactionalCommand;

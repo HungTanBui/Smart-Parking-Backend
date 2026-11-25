@@ -17,6 +17,12 @@ public class VisionServiceOptions
     public string BaseUrl { get; set; } = "http://localhost:5005";
     public string ApiKey { get; set; } = string.Empty;
     public int TimeoutSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// Enables embedded ASCII metadata fallback (<c>SIM_CONF</c>/plate regex) when Vision is unreachable.
+    /// Defaults to <c>true</c> so the Staff IoT gate simulator works out-of-the-box.
+    /// </summary>
+    public bool AllowSimulatedMetadataFallback { get; set; } = true;
 }
 
 public class VisionServiceClient : IVisionPlateRecognizer
@@ -40,6 +46,14 @@ public class VisionServiceClient : IVisionPlateRecognizer
         _logger = logger;
     }
 
+    /// <summary>
+    /// Calls the external AI Vision API to detect a license plate. Only falls back to embedded
+    /// simulator metadata when <see cref="VisionServiceOptions.AllowSimulatedMetadataFallback"/> is explicitly enabled.
+    /// </summary>
+    /// <param name="imageBytes">Raw JPEG or PNG image bytes.</param>
+    /// <param name="contentType">Image MIME content type.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The recognized plate details and real confidence score.</returns>
     public async Task<VisionPlateRecognitionResult> RecognizePlateAsync(
         byte[] imageBytes,
         string contentType,
@@ -70,15 +84,25 @@ public class VisionServiceClient : IVisionPlateRecognizer
             {
                 var data = parsed.Data;
                 var plate = LicensePlateNormalizer.FormatDisplay(data.Plate);
-                var confidence = data.AutoAccepted
-                    ? 96.5
-                    : !string.IsNullOrWhiteSpace(plate)
-                        ? 74.0
-                        : 0.0;
+                if (string.IsNullOrWhiteSpace(plate))
+                {
+                    return new VisionPlateRecognitionResult(
+                        Success: false,
+                        Plate: null,
+                        AutoAccepted: false,
+                        ConfidencePercent: 0,
+                        VehicleType: data.VehicleType ?? "Car",
+                        BodyType: data.BodyType,
+                        CroppedImageBase64DataUrl: data.CroppedImage ?? dataUrl,
+                        ErrorCode: parsed.ErrorCode ?? "PLATE_NOT_READ",
+                        Message: parsed.Message ?? "Chưa nhận diện được biển số tự động – vui lòng kiểm tra hoặc nhập biển số.");
+                }
+
+                var confidence = NormalizeVisionConfidence(data.Confidence);
 
                 return new VisionPlateRecognitionResult(
                     Success: true,
-                    Plate: string.IsNullOrWhiteSpace(plate) ? null : plate,
+                    Plate: plate,
                     AutoAccepted: data.AutoAccepted,
                     ConfidencePercent: confidence,
                     VehicleType: data.VehicleType ?? "Car",
@@ -92,24 +116,35 @@ public class VisionServiceClient : IVisionPlateRecognizer
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            _logger.LogWarning(ex, "Vision Service at {BaseUrl} is unreachable; using embedded-metadata fallback.", baseUrl);
+            _logger.LogWarning(ex, "Vision Service at {BaseUrl} is unreachable.", baseUrl);
         }
 
-        // Fallback if vision container is offline: inspect embedded ASCII/UTF8 text for a valid VN plate
-        var fallbackPlate = TryExtractPlateFromBytes(imageBytes);
-        if (!string.IsNullOrWhiteSpace(fallbackPlate))
+        if (_options.AllowSimulatedMetadataFallback)
         {
-            var formatted = LicensePlateNormalizer.FormatDisplay(fallbackPlate);
-            return new VisionPlateRecognitionResult(
-                Success: true,
-                Plate: formatted,
-                AutoAccepted: true,
-                ConfidencePercent: 95.0,
-                VehicleType: "Car",
-                BodyType: "Sedan",
-                CroppedImageBase64DataUrl: dataUrl,
-                ErrorCode: null,
-                Message: "Nhận diện biển số thành công.");
+            // Demo-only fallback when vision container is offline: inspect embedded ASCII/UTF8 text for plate and SIM_CONF tag
+            var simulatedConfidence = TryExtractSimulatedConfidenceFromBytes(imageBytes);
+            if (simulatedConfidence is not <= 0)
+            {
+                var fallbackPlate = TryExtractPlateFromBytes(imageBytes);
+                if (!string.IsNullOrWhiteSpace(fallbackPlate))
+                {
+                    var effectiveConfidence = simulatedConfidence ?? 95.0;
+                    var autoAccepted = effectiveConfidence >= 90.0;
+                    var formatted = LicensePlateNormalizer.FormatDisplay(fallbackPlate);
+                    return new VisionPlateRecognitionResult(
+                        Success: true,
+                        Plate: formatted,
+                        AutoAccepted: autoAccepted,
+                        ConfidencePercent: effectiveConfidence,
+                        VehicleType: "Car",
+                        BodyType: "Sedan",
+                        CroppedImageBase64DataUrl: dataUrl,
+                        ErrorCode: null,
+                        Message: autoAccepted
+                            ? "Nhận diện biển số thành công."
+                            : "Độ tin cậy nhận diện thấp – vui lòng kiểm tra lại biển số.");
+                }
+            }
         }
 
         return new VisionPlateRecognitionResult(
@@ -124,25 +159,35 @@ public class VisionServiceClient : IVisionPlateRecognizer
             Message: "Chưa nhận diện được biển số tự động – vui lòng kiểm tra hoặc nhập biển số.");
     }
 
+    /// <summary>
+    /// Converts Vision's optional confidence score (0..1 ratio or 0..100 percent) into a rounded percentage in [0, 100],
+    /// returning <c>0</c> when Vision does not supply a numeric score.
+    /// </summary>
+    /// <param name="rawConfidence">Raw confidence score from Vision API, if provided.</param>
+    /// <returns>Normalized confidence percentage in [0, 100], or <c>0</c> when unavailable.</returns>
+    private static double NormalizeVisionConfidence(double? rawConfidence)
+    {
+        if (!rawConfidence.HasValue || rawConfidence.Value <= 0 || double.IsNaN(rawConfidence.Value) || double.IsInfinity(rawConfidence.Value))
+        {
+            return 0.0;
+        }
+
+        var rawPct = rawConfidence.Value <= 1.0 ? rawConfidence.Value * 100.0 : rawConfidence.Value;
+        return Math.Round(Math.Clamp(rawPct, 0.0, 100.0), 1);
+    }
+
+    /// <summary>
+    /// Extracts a Vietnamese license plate pattern from embedded ASCII metadata inside synthetic or tagged image bytes.
+    /// </summary>
+    /// <param name="bytes">Raw image byte array.</param>
+    /// <returns>The matched license plate text if present; otherwise <c>null</c>.</returns>
     private static string? TryExtractPlateFromBytes(byte[] bytes)
     {
         try
         {
-            var sb = new StringBuilder();
-            foreach (var b in bytes)
-            {
-                if (b is >= 32 and <= 126)
-                {
-                    sb.Append((char)b);
-                }
-                else
-                {
-                    sb.Append(' ');
-                }
-            }
-
+            var text = ExtractPrintableAscii(bytes);
             var match = Regex.Match(
-                sb.ToString(),
+                text,
                 @"\b(\d{2}[A-Z]{1,2}[- ]?\d{3,5}(\.\d{2})?)\b",
                 RegexOptions.IgnoreCase,
                 TimeSpan.FromSeconds(2));
@@ -153,6 +198,51 @@ public class VisionServiceClient : IVisionPlateRecognizer
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Extracts an optional demo simulator confidence override (<c>SIM_CONF:&lt;0..100&gt;</c>) from embedded metadata.
+    /// </summary>
+    /// <param name="bytes">Raw image byte array.</param>
+    /// <returns>The clamped confidence percentage in [0, 100], or <c>null</c> when no simulator tag is embedded.</returns>
+    private static double? TryExtractSimulatedConfidenceFromBytes(byte[] bytes)
+    {
+        try
+        {
+            var text = ExtractPrintableAscii(bytes);
+            var match = Regex.Match(
+                text,
+                @"SIM_CONF:(\d{1,3})",
+                RegexOptions.IgnoreCase,
+                TimeSpan.FromSeconds(1));
+
+            if (match.Success && int.TryParse(match.Groups[1].Value, out var parsed))
+            {
+                return Math.Clamp(parsed, 0, 100);
+            }
+
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Converts printable ASCII bytes from a binary buffer into space-delimited tokens for metadata regex matching.
+    /// </summary>
+    /// <param name="bytes">Raw byte array.</param>
+    /// <returns>Printable ASCII string with non-printable bytes replaced by spaces.</returns>
+    private static string ExtractPrintableAscii(byte[] bytes)
+    {
+        var sb = new StringBuilder();
+        foreach (var b in bytes)
+        {
+            sb.Append(b is >= 32 and <= 126 ? (char)b : ' ');
+        }
+
+        return sb.ToString();
     }
 
     private sealed class VisionApiResponse
@@ -174,6 +264,9 @@ public class VisionServiceClient : IVisionPlateRecognizer
     {
         [JsonPropertyName("plate")]
         public string? Plate { get; set; }
+
+        [JsonPropertyName("confidence")]
+        public double? Confidence { get; set; }
 
         [JsonPropertyName("autoAccepted")]
         public bool AutoAccepted { get; set; }

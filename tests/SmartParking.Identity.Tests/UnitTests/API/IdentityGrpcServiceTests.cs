@@ -33,12 +33,12 @@ public class IdentityGrpcServiceTests
     private static IdentityGrpcService CreateService(Mock<ISender> sender) => new(sender.Object, NullLogger<IdentityGrpcService>.Instance);
 
     [Fact]
-    public async Task GetUserById_ReturnsNameAndPhone_ButNeverTheEmail()
+    public async Task GetUserById_ReturnsNamePhoneAndEmail()
     {
         var id = Guid.NewGuid();
         var sender = new Mock<ISender>();
         sender.Setup(s => s.Send(It.Is<GetUserBasicInfoQuery>(q => q.UserId == id), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserBasicInfo(id, "Staff 1", "0900000002", true, Roles.Staff));
+            .ReturnsAsync(new UserBasicInfo(id, "Staff 1", "0900000002", true, Roles.Staff, "staff@gmail.com"));
 
         var response = await CreateService(sender).GetUserById(new GetUserByIdRequest { UserId = id.ToString() }, new FakeCallContext());
 
@@ -47,7 +47,7 @@ public class IdentityGrpcServiceTests
         response.PhoneNumber.Should().Be("0900000002");
         response.IsActive.Should().BeTrue();
         response.Role.Should().Be(Roles.Staff);
-        response.Email.Should().BeEmpty();
+        response.Email.Should().Be("staff@gmail.com");
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public class IdentityGrpcServiceTests
         var found = await handler.Handle(new GetUserBasicInfoQuery(user.UserId), CancellationToken.None);
         var missing = await handler.Handle(new GetUserBasicInfoQuery(Guid.NewGuid()), CancellationToken.None);
 
-        found.Should().Be(new UserBasicInfo(user.UserId, "Staff 1", "0900000002", user.Status, Roles.Staff));
+        found.Should().Be(new UserBasicInfo(user.UserId, "Staff 1", "0900000002", user.Status, Roles.Staff, "staff@gmail.com"));
         missing.Should().BeNull();
     }
 

@@ -2,14 +2,14 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
-using SmartParking.Vehicle.API.DTOs;
+using SmartParking.Shared.Infrastructure.Json;
 using SmartParking.Vehicle.API.Grpc;
 using SmartParking.Vehicle.API.Middlewares;
 using SmartParking.Vehicle.Application;
 using SmartParking.Vehicle.Application.Common.Constants;
-using SmartParking.Vehicle.Application.Common.Settings;
 using SmartParking.Vehicle.Infrastructure;
 using SmartParking.Vehicle.Infrastructure.Persistence.Context;
+using SmartParking.Vehicle.Persistence;
 
 // Load local environment variables from .env if present
 DotEnv.Load();
@@ -20,6 +20,7 @@ var builder = WebApplication.CreateBuilder(args);
 // 1. Application & Infrastructure Layers
 // =============================================
 builder.Services.AddVehicleApplication();
+builder.Services.AddVehiclePersistence(builder.Configuration);
 builder.Services.AddVehicleInfrastructure(builder.Configuration);
 
 // =============================================
@@ -28,12 +29,14 @@ builder.Services.AddVehicleInfrastructure(builder.Configuration);
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<InternalPortInterceptor>();
 });
 
 // =============================================
 // 3. REST API Controllers & Swagger UI
 // =============================================
 builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
     .ConfigureApiBehaviorOptions(options =>
     {
         // Model binding errors use the same ApiResponse shape and a Vietnamese message
@@ -43,7 +46,8 @@ builder.Services.AddControllers()
                 .Where(e => e.Value?.Errors.Count > 0)
                 .ToDictionary(
                     e => string.IsNullOrEmpty(e.Key) ? "request" : char.ToLowerInvariant(e.Key[0]) + e.Key[1..],
-                    e => e.Value!.Errors.Select(x => x.ErrorMessage).ToArray());
+                    // Binding messages come from the framework in English; the field name stays in the key.
+                    e => e.Value!.Errors.Select(_ => VehicleMessages.InvalidInputValue).ToArray());
 
             return new BadRequestObjectResult(ApiResponse.FailureResult(VehicleMessages.ValidationFailed, errors));
         };

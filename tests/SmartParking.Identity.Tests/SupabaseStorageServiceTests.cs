@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SmartParking.Identity.Infrastructure.Storage;
@@ -29,10 +28,49 @@ public class SupabaseStorageServiceTests
     [InlineData("https://lh3.googleusercontent.com/a/test", "avatars", null)]
     [InlineData("", "avatars", null)]
     [InlineData(null, "avatars", null)]
+    [InlineData("https://evil.example.com/storage/v1/object/public/avatars/victim.jpg", "avatars", null)]
+    [InlineData("https://myproject.supabase.co.evil.example.com/storage/v1/object/public/avatars/victim.jpg", "avatars", null)]
+    [InlineData("http://myproject.supabase.co/storage/v1/object/public/avatars/user123_456.jpg", "avatars", null)]
+    [InlineData("https://myproject.supabase.co/prefix/storage/v1/object/public/avatars/user123_456.jpg", "avatars", null)]
+    [InlineData("https://myproject.supabase.co/storage/v1/object/public/vehicle-images/car.jpg", "avatars", null)]
+    [InlineData("https://myproject.supabase.co/storage/v1/object/public/avatars/a%2F..%2F..%2Fother.jpg", "avatars", null)]
     public void ExtractFilePathFromUrl_ShouldExtractCorrectFilePath(string? url, string bucket, string? expected)
     {
-        var result = SupabaseStorageService.ExtractFilePathFromUrl(url, bucket);
+        var result = SupabaseStorageService.ExtractFilePathFromUrl(url, bucket, "https://myproject.supabase.co");
         Assert.Equal(expected, result);
+    }
+
+    [Fact]
+    public void ExtractFilePathFromUrl_WhenStorageUrlNotConfigured_ShouldReturnNull()
+    {
+        var result = SupabaseStorageService.ExtractFilePathFromUrl(
+            "https://myproject.supabase.co/storage/v1/object/public/avatars/user123_456.jpg", "avatars", "");
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task DeleteFileByUrlAsync_WhenUrlOnForeignHost_ShouldNotCallStorage()
+    {
+        var settings = new SupabaseStorageSettings
+        {
+            Url = "https://myproject.supabase.co",
+            ServiceRoleKey = "test-service-role-key",
+            StorageBucket = "avatars"
+        };
+        var called = false;
+        var handler = new MockHttpMessageHandler(_ =>
+        {
+            called = true;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        var service = new SupabaseStorageService(new HttpClient(handler), Options.Create(settings), _loggerMock.Object);
+
+        var result = await service.DeleteFileByUrlAsync("https://evil.example.com/storage/v1/object/public/avatars/victim.jpg");
+
+        Assert.False(result);
+        Assert.False(called);
+        Assert.Null(service.GetFilePathFromUrl("https://evil.example.com/storage/v1/object/public/avatars/victim.jpg"));
+        Assert.Equal("u_1.png", service.GetFilePathFromUrl("https://myproject.supabase.co/storage/v1/object/public/avatars/u_1.png"));
     }
 
     [Fact]

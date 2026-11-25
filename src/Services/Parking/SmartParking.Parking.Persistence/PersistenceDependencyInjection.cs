@@ -11,6 +11,12 @@ namespace SmartParking.Parking.Persistence;
 
 public static class PersistenceDependencyInjection
 {
+    /// <summary>
+    /// Registers the parking database context and persistence repositories.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <returns>The same service collection.</returns>
     public static IServiceCollection AddParkingPersistence(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddDbContext<ParkingDbContext>(options =>
@@ -28,6 +34,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<IParkingFloorRepository, ParkingFloorRepository>();
         services.AddScoped<IParkingZoneRepository, ParkingZoneRepository>();
         services.AddScoped<ILotPricingRepository, LotPricingRepository>();
+        services.AddScoped<IParkingPolicyRepository, ParkingPolicyRepository>();
         services.AddScoped<IStaffAssignmentRepository, Repositories.StaffAssignmentRepository>();
         services.AddScoped<IStaffAssignmentWriter, Repositories.StaffAssignmentWriter>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

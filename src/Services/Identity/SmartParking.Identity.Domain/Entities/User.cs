@@ -16,6 +16,8 @@ public class User
     public string? VneidSubject { get; private set; }
     public DateTime? VneidVerifiedAt { get; private set; }
     public DateTime? PasswordLastChanged { get; private set; }
+    public bool IsDeleted { get; private set; }
+    public DateTime? DeletedAt { get; private set; }
 
     public bool IsVneidVerified => VneidVerifiedAt.HasValue;
 
@@ -136,18 +138,6 @@ public class User
         }
     }
 
-    /// <summary>
-    /// Updates the user's email address if a valid non-empty string is provided.
-    /// </summary>
-    /// <param name="email">The new email address to assign to this user.</param>
-    public void UpdateEmail(string email)
-    {
-        if (!string.IsNullOrWhiteSpace(email))
-        {
-            Email = email.Trim().ToLowerInvariant();
-        }
-    }
-
     public void ChangePassword(string newPassword)
     {
         Password = newPassword;
@@ -191,4 +181,14 @@ public class User
     public void Deactivate() => Status = false;
     public void Activate() => Status = true;
     public void SetStatus(bool isActive) => Status = isActive;
+
+    /// <summary>
+    /// Soft deletes the user by setting IsDeleted true, recording DeletedAt timestamp, and deactivating status.
+    /// </summary>
+    public void SoftDelete()
+    {
+        IsDeleted = true;
+        DeletedAt = DateTime.UtcNow;
+        Status = false;
+    }
 }

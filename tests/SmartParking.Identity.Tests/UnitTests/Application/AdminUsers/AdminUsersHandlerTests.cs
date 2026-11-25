@@ -1,5 +1,3 @@
-using FluentAssertions;
-using Moq;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Common.Models.Exceptions;
 using SmartParking.Identity.Application.Features.AdminUsers.Commands.CreateUser;
@@ -93,10 +91,10 @@ public class AdminUsersHandlerTests
         result.Should().NotBeNull();
         result.Should().HaveCount(3);
         result[0].Email.Should().Be("manager1@gmail.com");
-        result[0].Role.Should().Be("manager");
+        result[0].UserId.Should().Be(manager1.UserId.ToString());
+        result[0].FullName.Should().Be("Manager One");
         result[1].Email.Should().Be("manager2@gmail.com");
-        result[1].Role.Should().Be("manager");
-        result[2].Role.Should().Be("manager");
+        result[2].IsActive.Should().Be(manager3.Status);
     }
 
     [Fact]
@@ -222,36 +220,55 @@ public class AdminUsersHandlerTests
         var act = () => handler.Handle(new CreateUserCommand("Name", "new@gmail.com", null, null, "admin", true), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Không tìm thấy vai trò*");
+            .WithMessage(AuthMessages.RoleNotFound);
     }
 
     [Theory]
     [InlineData("admin", Roles.AdminId)]
     [InlineData("manager", Roles.ManagerId)]
     [InlineData("other_role", Roles.UserId)]
-    public async Task CreateUserHandler_WithVariousRolesAndEmptyPassword_ShouldResolveRoleAndUseDefaultPassword(string roleInput, int expectedRoleId)
+    public async Task CreateUserHandler_WithVariousRoles_ShouldResolveRoleAndHashGivenPassword(string roleInput, int expectedRoleId)
     {
         var role = Role.Create(roleInput, roleInput, expectedRoleId);
         _userRepoMock.Setup(r => r.ExistsByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
         _roleRepoMock.Setup(r => r.GetByIdAsync(expectedRoleId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(role);
-        _passwordHasherMock.Setup(p => p.Hash("Password@123"))
-            .Returns("hashedDefaultPassword");
+        _passwordHasherMock.Setup(p => p.Hash("Strong#Pass9"))
+            .Returns("hashedPassword");
 
         var handler = new CreateUserHandler(_userRepoMock.Object, _roleRepoMock.Object, _passwordHasherMock.Object);
         var result = await handler.Handle(new CreateUserCommand(
             "Auto User",
             $"{roleInput}@gmail.com",
             null,
-            "   ",
+            "Strong#Pass9",
             roleInput,
             false
         ), CancellationToken.None);
 
         result.Should().NotBeNull();
         result.IsActive.Should().BeFalse();
-        _passwordHasherMock.Verify(p => p.Hash("Password@123"), Times.AtLeastOnce);
+        _passwordHasherMock.Verify(p => p.Hash("Strong#Pass9"), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CreateUserHandler_WhenPasswordMissing_ShouldRejectWithoutDefaultPassword(string? password)
+    {
+        _userRepoMock.Setup(r => r.ExistsByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _roleRepoMock.Setup(r => r.GetByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Role.Create(Roles.Staff, "Staff", Roles.StaffId));
+
+        var handler = new CreateUserHandler(_userRepoMock.Object, _roleRepoMock.Object, _passwordHasherMock.Object);
+        var act = () => handler.Handle(new CreateUserCommand("Name", "new@gmail.com", null, password, "staff"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<SmartParking.Identity.Application.Common.Exceptions.BusinessRuleException>().WithMessage(AuthMessages.PasswordRequired);
+        _passwordHasherMock.Verify(p => p.Hash(It.IsAny<string>()), Times.Never);
+        _userRepoMock.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -295,7 +312,7 @@ public class AdminUsersHandlerTests
         ), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*SELF_DEMOTION_FORBIDDEN*");
+            .WithMessage(AdminUserMessages.SelfDemotionForbidden);
     }
 
     [Fact]
@@ -350,11 +367,11 @@ public class AdminUsersHandlerTests
         ), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*SELF_DEACTIVATION_FORBIDDEN*");
+            .WithMessage(AdminUserMessages.SelfDeactivationForbidden);
     }
 
     [Fact]
-    public async Task DeleteUserHandler_WhenValid_ShouldRevokeSessionAndDelete()
+    public async Task DeleteUserHandler_WhenValid_ShouldRevokeSessionAndSoftDelete()
     {
         var user = User.CreateByAdmin("target@gmail.com", "hash", "Target", null, Roles.UserId, true);
         _userRepoMock.Setup(r => r.GetByIdAsync(user.UserId, It.IsAny<CancellationToken>()))
@@ -363,14 +380,19 @@ public class AdminUsersHandlerTests
         var handler = new DeleteUserHandler(_userRepoMock.Object, _sessionServiceMock.Object);
         await handler.Handle(new DeleteUserCommand(user.UserId.ToString(), Guid.NewGuid()), CancellationToken.None);
 
+        user.IsDeleted.Should().BeTrue();
+        user.DeletedAt.Should().NotBeNull();
+        user.Status.Should().BeFalse();
+
         _sessionServiceMock.Verify(s => s.RevokeSessionAsync(user.UserId, It.IsAny<CancellationToken>()), Times.Once);
-        _userRepoMock.Verify(r => r.Delete(user), Times.Once);
+        _userRepoMock.Verify(r => r.Update(user), Times.Once);
         _userRepoMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
 
         // Also test DeleteUser by email
         _userRepoMock.Setup(r => r.GetByEmailAsync("target@gmail.com", It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
         await handler.Handle(new DeleteUserCommand("target@gmail.com", Guid.NewGuid()), CancellationToken.None);
+        _userRepoMock.Verify(r => r.Update(user), Times.Exactly(2));
     }
 
     [Fact]
@@ -387,7 +409,7 @@ public class AdminUsersHandlerTests
         var act = () => handler.Handle(new DeleteUserCommand(adminId.ToString(), adminId), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*SELF_DELETION_FORBIDDEN*");
+            .WithMessage(AdminUserMessages.SelfDeletionForbidden);
     }
 
     [Fact]
@@ -436,7 +458,7 @@ public class AdminUsersHandlerTests
         var act = () => handler.Handle(new UpdateUserRoleCommand(user.UserId.ToString(), "custom_role"), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Không tìm thấy vai trò*");
+            .WithMessage(AuthMessages.RoleNotFound);
     }
 
     [Fact]
@@ -487,5 +509,20 @@ public class AdminUsersHandlerTests
         result.Items.Should().HaveCount(2);
         result.Items.Should().Contain(x => x.Email == "s1@gmail.com");
         result.Items.Should().Contain(x => x.Email == "s2@gmail.com");
+    }
+
+    [Fact]
+    public void User_SoftDelete_ShouldSetPropertiesCorrectly()
+    {
+        var user = User.CreateByAdmin("softdelete@example.com", "hash", "Soft Delete User", null, Roles.UserId, true);
+        user.IsDeleted.Should().BeFalse();
+        user.DeletedAt.Should().BeNull();
+        user.Status.Should().BeTrue();
+
+        user.SoftDelete();
+
+        user.IsDeleted.Should().BeTrue();
+        user.DeletedAt.Should().NotBeNull();
+        user.Status.Should().BeFalse();
     }
 }

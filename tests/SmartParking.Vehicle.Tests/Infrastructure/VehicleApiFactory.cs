@@ -32,6 +32,9 @@ public class VehicleApiFactory : WebApplicationFactory<VehiclesController>, IAsy
     public FakeSessionStore Sessions { get; } = new();
     public InMemoryVehicleImageStorage Images { get; } = new();
     public FakeVehicleUsageChecker Usage { get; } = new();
+    public FakeOcrService Ocr { get; } = new();
+    public FakeUserLookupService Users { get; } = new();
+    public FakeVehicleNotificationSender Notifications { get; } = new();
 
     /// <summary>Value of SessionValidation:AllowWhenRedisUnavailable for this host.</summary>
     public bool AllowWhenRedisUnavailable { get; init; }
@@ -42,6 +45,8 @@ public class VehicleApiFactory : WebApplicationFactory<VehiclesController>, IAsy
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        // Own signing key: do not depend on a .env file or on another test having loaded one first.
+        builder.UseSetting("JwtSettings:Secret", "vehicle-tests-signing-key-not-a-real-secret-0123456789");
 
         builder.ConfigureTestServices(services =>
         {
@@ -61,6 +66,15 @@ public class VehicleApiFactory : WebApplicationFactory<VehiclesController>, IAsy
 
             RemoveAll(services, typeof(IVehicleUsageChecker));
             services.AddSingleton<IVehicleUsageChecker>(Usage);
+
+            RemoveAll(services, typeof(IOcrService));
+            services.AddSingleton<IOcrService>(Ocr);
+
+            RemoveAll(services, typeof(IUserLookupService));
+            services.AddSingleton<IUserLookupService>(Users);
+
+            RemoveAll(services, typeof(IVehicleNotificationSender));
+            services.AddSingleton<IVehicleNotificationSender>(Notifications);
 
             services.PostConfigure<SessionValidationOptions>(o => o.AllowWhenRedisUnavailable = AllowWhenRedisUnavailable);
         });

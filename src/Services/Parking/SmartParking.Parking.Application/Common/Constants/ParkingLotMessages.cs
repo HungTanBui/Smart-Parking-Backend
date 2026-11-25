@@ -5,6 +5,14 @@ public static class ParkingLotMessages
 {
     public const string ValidationFailed = "Dữ liệu không hợp lệ. Vui lòng kiểm tra lại.";
     public const string Forbidden = "Bạn không có quyền thực hiện thao tác này.";
+    public const string InvalidInputValue = "Giá trị nhập không hợp lệ.";
+    public const string UnexpectedError = "Đã có lỗi xảy ra. Vui lòng thử lại sau.";
+    public const string InvalidAccessToken = "Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.";
+    public const string SlotNotFound = "Không tìm thấy ô đỗ.";
+    public const string StaffIdInvalid = "Mã nhân viên không hợp lệ.";
+    public const string StaffAssignedToLot = "Nhân viên đang được phân công tại bãi này.";
+    public const string StaffOffShift = "Bạn không trong ca làm việc tại {0} nên chưa thao tác được.";
+    public const string StaffNotAssignedToLot = "Nhân viên chưa được phân công tại bãi {0} ({1}). Vui lòng liên hệ quản lý bãi.";
 
     public const string LotNotFound = "Không tìm thấy bãi đỗ.";
     public const string CodeExists = "Mã bãi đỗ đã tồn tại.";
@@ -24,6 +32,7 @@ public static class ParkingLotMessages
     public const string DashboardRangeInvalid = "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.";
     public const string DashboardRangeTooLong = "Khoảng thống kê tối đa 92 ngày.";
     public const string RevenuePending = "Doanh thu và kênh thanh toán sẽ có khi module thanh toán hoàn thành.";
+    public const string RevenueSynced = "Doanh thu được tổng hợp trực tiếp từ Payment Service (đã trừ hoàn tiền).";
 
     // Field validation
     public const string CodeInvalid = "Mã bãi đỗ chỉ gồm chữ thường không dấu, số và dấu gạch nối, dài 3–50 ký tự (ví dụ: bai-xe-nguyen-hue).";

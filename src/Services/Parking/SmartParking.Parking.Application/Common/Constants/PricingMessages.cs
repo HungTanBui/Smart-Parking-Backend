@@ -14,5 +14,23 @@ public static class PricingMessages
     public const string MultiplierInvalid = "Hệ số giá động tối đa phải từ 1,0 đến 1,5 (BR-PAY-05).";
     public const string TimeInvalid = "Giờ phải có dạng HH:mm, ví dụ 22:00.";
     public const string OvernightSameTime = "Giờ bắt đầu và giờ kết thúc qua đêm không được trùng nhau.";
+    public const string PeakSameTime = "Giờ bắt đầu và giờ kết thúc cao điểm không được trùng nhau.";
+    public const string TriggerMultiplierInvalid = "Hệ số giờ cao điểm phải từ 1,0 đến 1,5.";
+    public const string SecondPeakIncomplete = "Khung cao điểm thứ hai cần đủ giờ bắt đầu và giờ kết thúc, hoặc bỏ trống cả hai.";
     public const string EffectiveFromInPast = "Thời điểm áp dụng không được ở quá khứ. Bỏ trống để áp dụng ngay.";
+    public const string PeakWindowsTooMany = "Tối đa 10 khung giờ cao điểm.";
+    public const string PeakWindowDaysRequired = "Mỗi khung giờ cao điểm cần chọn ít nhất một ngày.";
+    public const string PeakWindowDaysInvalid = "Ngày áp dụng phải từ 1 (thứ 2) đến 7 (chủ nhật), không trùng nhau.";
+    public const string PeakWindowMultiplierInvalid = "Hệ số của khung giờ cao điểm phải từ 1,0 đến 1,5.";
+    public const string PeakWindowMultiplierDecimals = "Hệ số của khung giờ cao điểm có tối đa 2 chữ số thập phân, ví dụ 1,25.";
+    public const string PeakScheduleClientOutdated = "Bãi này đang dùng lịch giờ cao điểm theo tuần. Vui lòng tải lại trang (Ctrl + F5) rồi sửa giờ cao điểm.";
+    public const string PeakWindowsOverlap = "Khung giờ {0} và khung giờ {1} trùng nhau vào {2} ({3} – {4}). Hãy tách giờ hoặc ngày để không chồng lên nhau.";
+    public const string PricingUnchanged = "Bảng giá mới giống hệt bảng giá đang áp dụng vào thời điểm đó. Hãy thay đổi ít nhất một mục.";
+}
+
+/// <summary>Error codes of tariff rules (kept apart from the Vietnamese messages).</summary>
+public static class PricingErrorCodes
+{
+    public const string PricingUnchanged = "PRICING_UNCHANGED";
+    public const string PeakScheduleClientOutdated = "PEAK_SCHEDULE_CLIENT_OUTDATED";
 }

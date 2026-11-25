@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Enums;
 using SmartParking.Session.Domain.Interfaces;
+using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Session.Persistence.Context;
 
 namespace SmartParking.Session.Persistence.Repositories;
@@ -9,6 +10,16 @@ namespace SmartParking.Session.Persistence.Repositories;
 public class ParkingSessionRepository : IParkingSessionRepository
 {
     private readonly SessionDbContext _context;
+
+    /// <inheritdoc />
+    public Task<bool> HasActiveSessionOnSlotAsync(Guid parkingLotId, string slotCode, CancellationToken cancellationToken = default)
+    {
+        var code = slotCode.Trim().ToUpperInvariant();
+        var isId = Guid.TryParse(code, out var slotId);
+        return _context.ParkingSessions.AsNoTracking().AnyAsync(x =>
+            x.ParkingLotId == parkingLotId && x.Status == ParkingSessionStatus.Active &&
+            (isId ? x.SlotId == slotId : x.SlotCode == code), cancellationToken);
+    }
 
     public ParkingSessionRepository(SessionDbContext context)
     {
@@ -60,6 +71,35 @@ public class ParkingSessionRepository : IParkingSessionRepository
     /// <param name="parkingLotId">Optional parking lot ID.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>The active parking session, or null if slot is vacant.</returns>
+    /// <inheritdoc />
+    public async Task<ParkingSession?> GetActiveByTicketNumberAsync(
+        string ticketNumber,
+        Guid? parkingLotId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var number = SessionTicketNumber.Normalize(ticketNumber);
+        var isShort = SessionTicketNumber.IsShort(number);
+        if (!isShort && !SessionTicketNumber.IsFull(number))
+        {
+            return null;
+        }
+
+        var query = _context.ParkingSessions.Where(x => x.Status == ParkingSessionStatus.Active);
+        if (parkingLotId.HasValue && parkingLotId.Value != Guid.Empty)
+        {
+            query = query.Where(x => x.ParkingLotId == parkingLotId.Value);
+        }
+
+        if (!isShort)
+        {
+            return await query.FirstOrDefaultAsync(x => x.SessionCode == number, cancellationToken);
+        }
+
+        // The short form must point to a single car; two active tickets ending the same way need the whole number.
+        var matches = await query.Where(x => x.SessionCode.EndsWith("-" + number)).Take(2).ToListAsync(cancellationToken);
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
     public async Task<ParkingSession?> GetActiveBySlotCodeAsync(
         string slotCode,
         Guid? parkingLotId = null,
@@ -201,7 +241,8 @@ public class ParkingSessionRepository : IParkingSessionRepository
         var safePageSize = Math.Clamp(pageSize, 1, 100);
 
         var items = await query
-            .OrderByDescending(x => x.EntryTimeUtc)
+            .OrderByDescending(x => x.ExitTimeUtc ?? x.EntryTimeUtc)
+            .ThenByDescending(x => x.Id)
             .Skip((safePageNumber - 1) * safePageSize)
             .Take(safePageSize)
             .ToListAsync(cancellationToken);
@@ -221,6 +262,15 @@ public class ParkingSessionRepository : IParkingSessionRepository
     }
 
     /// <summary>
+    /// Tells whether a session is already linked to a booking.
+    /// </summary>
+    /// <param name="reservationId">Booking id.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>True when a session holds this booking id.</returns>
+    public Task<bool> ExistsByReservationIdAsync(Guid reservationId, CancellationToken cancellationToken = default) =>
+        _context.ParkingSessions.AnyAsync(x => x.ReservationId == reservationId, cancellationToken);
+
+    /// <summary>
     /// Marks an existing parking session entity as updated in the database context.
     /// </summary>
     /// <param name="session">The parking session entity to update.</param>
@@ -230,5 +280,62 @@ public class ParkingSessionRepository : IParkingSessionRepository
     {
         _context.ParkingSessions.Update(session);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Gets distinct session identifiers associated with a parking lot for payment attribution.
+    /// </summary>
+    /// <param name="parkingLotId">The target parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A list of distinct session IDs for the parking lot.</returns>
+    public async Task<IReadOnlyList<Guid>> GetSessionIdsByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(s => s.ParkingLotId == parkingLotId)
+            .Select(s => s.Id)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<LotSessionReferenceMetadata>> GetSessionReferenceMetadataByLotAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(s => s.ParkingLotId == parkingLotId)
+            .Select(s => new
+            {
+                s.Id,
+                s.EntryLicensePlate,
+                s.ExitLicensePlate,
+                s.VehicleType,
+                s.BodyType,
+                s.EntryAutoAccepted,
+                HasReservation = s.ReservationId != null,
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(s => s.Id)
+            .Select(g =>
+            {
+                var first = g.First();
+                var plate = string.IsNullOrWhiteSpace(first.ExitLicensePlate)
+                    ? first.EntryLicensePlate
+                    : first.ExitLicensePlate;
+                return new LotSessionReferenceMetadata(
+                    first.Id,
+                    plate ?? string.Empty,
+                    first.VehicleType ?? string.Empty,
+                    first.BodyType,
+                    first.EntryAutoAccepted,
+                    first.HasReservation);
+            })
+            .ToList();
     }
 }

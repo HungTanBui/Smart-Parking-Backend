@@ -1,6 +1,4 @@
-using FluentAssertions;
 using Microsoft.Extensions.Logging;
-using Moq;
 using SmartParking.Parking.Application.Common.Interfaces.Services;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Application.DTOs;

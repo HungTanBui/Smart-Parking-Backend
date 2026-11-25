@@ -1,4 +1,5 @@
 using FluentValidation;
+using SmartParking.Identity.Application.Common.Constants;
 
 namespace SmartParking.Identity.Application.Features.AdminUsers.Commands.UpdateUserRole;
 
@@ -12,12 +13,11 @@ public class UpdateUserRoleCommandValidator : AbstractValidator<UpdateUserRoleCo
     public UpdateUserRoleCommandValidator()
     {
         RuleFor(x => x.UserId)
-            .NotEmpty().WithMessage("UserId là bắt buộc.");
+            .NotEmpty().WithMessage(AdminUserMessages.UserIdRequired);
 
         RuleFor(x => x.Role)
-            .NotEmpty().WithMessage("Vai trò mới là bắt buộc.")
+            .NotEmpty().WithMessage(AdminUserMessages.RoleRequired)
             .Must(role => AllowedRoles.Contains(role))
-            .WithMessage("Vai trò phải là một trong: admin, manager, staff, user.");
+            .WithMessage(AdminUserMessages.RoleInvalid);
     }
 }
-

@@ -1,9 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Entities;
-
-using SmartParking.Identity.Persistence;
 
 namespace SmartParking.Identity.Persistence.Seed;
 
@@ -18,8 +17,12 @@ public static class IdentityDataSeeder
     /// </summary>
     /// <param name="context">The database context for Identity service.</param>
     /// <param name="configuration">The application configuration provider containing seed credentials.</param>
+    /// <param name="passwordHasher">Password hashing abstraction.</param>
     /// <returns>A task representing the asynchronous seeding operation.</returns>
-    public static async Task SeedAsync(IdentityDbContext context, IConfiguration configuration)
+    public static async Task SeedAsync(
+        IdentityDbContext context,
+        IConfiguration configuration,
+        IPasswordHasher passwordHasher)
     {
         // 1. Seed Roles
         var rolesToSeed = new List<(int Id, string Name, string Description)>
@@ -61,7 +64,7 @@ public static class IdentityDataSeeder
         {
             var adminUser = User.Create(
                 email: normalizedAdminEmail,
-                password: BCrypt.Net.BCrypt.HashPassword(adminPassword),
+                password: passwordHasher.Hash(adminPassword),
                 fullName: adminFullName,
                 phoneNumber: adminPhoneNumber,
                 roleId: Roles.AdminId
@@ -76,9 +79,9 @@ public static class IdentityDataSeeder
         else
         {
             // Ensure admin password matches current configured password
-            if (string.IsNullOrEmpty(existingAdmin.Password) || !BCrypt.Net.BCrypt.Verify(adminPassword, existingAdmin.Password))
+            if (string.IsNullOrEmpty(existingAdmin.Password) || !passwordHasher.Verify(adminPassword, existingAdmin.Password))
             {
-                existingAdmin.ChangePassword(BCrypt.Net.BCrypt.HashPassword(adminPassword));
+                existingAdmin.ChangePassword(passwordHasher.Hash(adminPassword));
             }
             if (!existingAdmin.IsEmailVerified)
             {
@@ -122,7 +125,7 @@ public static class IdentityDataSeeder
             {
                 var staffUser = User.Create(
                     email: normalizedStaffEmail,
-                    password: BCrypt.Net.BCrypt.HashPassword(staffPassword),
+                    password: passwordHasher.Hash(staffPassword),
                     fullName: staffFullName,
                     phoneNumber: staffPhoneNumber,
                     roleId: Roles.StaffId
@@ -135,9 +138,9 @@ public static class IdentityDataSeeder
             }
             else
             {
-                if (string.IsNullOrEmpty(existingStaff.Password) || !BCrypt.Net.BCrypt.Verify(staffPassword, existingStaff.Password))
+                if (string.IsNullOrEmpty(existingStaff.Password) || !passwordHasher.Verify(staffPassword, existingStaff.Password))
                 {
-                    existingStaff.ChangePassword(BCrypt.Net.BCrypt.HashPassword(staffPassword));
+                    existingStaff.ChangePassword(passwordHasher.Hash(staffPassword));
                 }
                 if (!existingStaff.IsEmailVerified)
                 {

@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+option csharp_namespace = "SmartParking.Shared.Grpc.Notification";
+
+package notification;
+
+// Internal only: other services call this on port 5109; the gateway never routes it.
+service NotificationGrpc {
+  rpc Send (SendNotificationRequest) returns (SendNotificationResponse);
+}
+
+message SendNotificationRequest {
+  string user_id = 1;      // Guid of the recipient
+  string category = 2;     // Booking | Payment | Session
+  string title = 3;
+  string body = 4;
+  string link_url = 5;     // optional; relative app path starting with "/"
+  string reference_id = 6; // optional; e.g. reservation or session id
+  string dedup_key = 7;    // same (user_id, dedup_key) is stored and pushed only once
+  bool send_email = 8;
+}
+
+message SendNotificationResponse {
+  string notification_id = 1;
+  bool created = 2;        // false when dedup_key already existed
+}

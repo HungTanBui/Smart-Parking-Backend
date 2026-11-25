@@ -2,22 +2,60 @@ using Grpc.Core;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
-using Moq;
 using SmartParking.Parking.API.Grpc;
 using SmartParking.Parking.API.Hubs;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
+using SmartParking.Parking.Application.Features.Grpc;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
-using Xunit;
 
 namespace SmartParking.Parking.Tests.API;
 
 public class ParkingLotGrpcServiceTests
 {
+    /// <summary>The occupied slot supplies its lot even when the caller omitted a lot identifier.</summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task OccupySlot_WithoutLot_ReturnsActualSlotsLot()
+    {
+        var lotId = Guid.NewGuid();
+        var slot = ParkingSlot.Create(lotId, Guid.NewGuid(), Guid.NewGuid(), "A-01", 1, 0, 0, 0, 0);
+        _senderMock.Setup(x => x.Send(It.IsAny<PrepareOccupySlotQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrepareOccupySlotResult(true, null, slot.SlotCode, PricingTerms.Default, DynamicPricingDecision.Standard));
+        _senderMock.Setup(x => x.Send(It.IsAny<UpdateSlotStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ParkingSlotDto.From(slot));
+
+        var result = await _service.OccupySlot(new OccupySlotRequest
+        {
+            SlotCode = slot.SlotCode, LicensePlate = "51A-12345", SessionId = Guid.NewGuid().ToString()
+        }, new TestServerCallContext());
+
+        result.ParkingLotId.Should().Be(lotId.ToString());
+    }
+
+    /// <summary>Concurrent occupation reaches Session as an AlreadyExists RPC failure.</summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task OccupySlot_WhenOccupied_ReportsGrpcConflict()
+    {
+        var lot = ParkingLot.Create("LOT-01", "Lot", "Address", 100);
+        _lotRepoMock.Setup(x => x.GetByIdAsync(lot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(lot);
+        _senderMock.Setup(x => x.Send(It.IsAny<UpdateSlotStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SmartParking.Parking.Application.Common.Exceptions.ConflictException("occupied", "SLOT_OCCUPIED"));
+
+        var act = () => _service.OccupySlot(new OccupySlotRequest
+        {
+            ParkingLotId = lot.Id.ToString(), SlotCode = "A-01", LicensePlate = "51A-12345", SessionId = Guid.NewGuid().ToString()
+        }, new TestServerCallContext());
+
+        (await act.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.AlreadyExists);
+    }
+
     private readonly Mock<IParkingLotRepository> _lotRepoMock = new();
     private readonly Mock<IParkingSlotRepository> _slotRepoMock = new();
     private readonly Mock<ILotPricingRepository> _pricingRepoMock = new();
@@ -27,6 +65,7 @@ public class ParkingLotGrpcServiceTests
     private readonly Mock<IHubClients<IParkingHubClient>> _hubClientsMock = new();
     private readonly Mock<IParkingHubClient> _clientProxyMock = new();
     private readonly Mock<ILogger<ParkingLotGrpcService>> _loggerMock = new();
+    private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
 
     private readonly ParkingLotGrpcService _service;
 
@@ -36,14 +75,58 @@ public class ParkingLotGrpcServiceTests
         _hubClientsMock.Setup(c => c.Group(It.IsAny<string>())).Returns(_clientProxyMock.Object);
         _hubClientsMock.Setup(c => c.All).Returns(_clientProxyMock.Object);
 
-        _service = new ParkingLotGrpcService(
+        WireGrpcHandlers(
+            _senderMock,
             _lotRepoMock.Object,
             _slotRepoMock.Object,
             _pricingRepoMock.Object,
             _staffAssignmentRepoMock.Object,
+            _unitOfWorkMock.Object);
+
+        _service = new ParkingLotGrpcService(
             _senderMock.Object,
-            _hubContextMock.Object,
             _loggerMock.Object);
+    }
+
+    internal static void WireGrpcHandlers(
+        Mock<ISender> senderMock,
+        IParkingLotRepository lotRepo,
+        IParkingSlotRepository slotRepo,
+        ILotPricingRepository pricingRepo,
+        IStaffAssignmentRepository staffAssignmentRepo,
+        IUnitOfWork? unitOfWork = null)
+    {
+        var getLotSummary = new GetParkingLotSummaryForGrpcHandler(lotRepo, slotRepo);
+        var checkAvail = new CheckSlotAvailabilityForGrpcHandler(lotRepo, slotRepo, pricingRepo);
+        var prepareOccupy = new PrepareOccupySlotHandler(lotRepo, slotRepo, pricingRepo, Mock.Of<ILogger<PrepareOccupySlotHandler>>());
+        var getPricing = new GetLotPricingForGrpcHandler(lotRepo, pricingRepo);
+        var checkStaff = new CheckStaffLotAssignmentForGrpcHandler(lotRepo, staffAssignmentRepo);
+        var getStaff = new GetActiveStaffAssignmentsForGrpcHandler(staffAssignmentRepo);
+        var getBookable = new GetBookableSlotForGrpcHandler(slotRepo, lotRepo);
+        var getSlotsOfLot = new GetSlotsOfLotForGrpcHandler(lotRepo, slotRepo);
+        var holdSlot = new HoldSlotCommandHandler(slotRepo, unitOfWork);
+        var releaseHold = new ReleaseSlotHoldCommandHandler(slotRepo, unitOfWork);
+
+        senderMock.Setup(s => s.Send(It.IsAny<GetParkingLotSummaryForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetParkingLotSummaryForGrpcQuery q, CancellationToken ct) => getLotSummary.Handle(q, ct));
+        senderMock.Setup(s => s.Send(It.IsAny<CheckSlotAvailabilityForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((CheckSlotAvailabilityForGrpcQuery q, CancellationToken ct) => checkAvail.Handle(q, ct));
+        senderMock.Setup(s => s.Send(It.IsAny<PrepareOccupySlotQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((PrepareOccupySlotQuery q, CancellationToken ct) => prepareOccupy.Handle(q, ct));
+        senderMock.Setup(s => s.Send(It.IsAny<GetLotPricingForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetLotPricingForGrpcQuery q, CancellationToken ct) => getPricing.Handle(q, ct));
+        senderMock.Setup(s => s.Send(It.IsAny<CheckStaffLotAssignmentForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((CheckStaffLotAssignmentForGrpcQuery q, CancellationToken ct) => checkStaff.Handle(q, ct));
+        senderMock.Setup(s => s.Send(It.IsAny<GetActiveStaffAssignmentsForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetActiveStaffAssignmentsForGrpcQuery q, CancellationToken ct) => getStaff.Handle(q, ct));
+        senderMock.Setup(s => s.Send(It.IsAny<GetBookableSlotForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetBookableSlotForGrpcQuery q, CancellationToken ct) => getBookable.Handle(q, ct));
+        senderMock.Setup(s => s.Send(It.IsAny<GetSlotsOfLotForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetSlotsOfLotForGrpcQuery q, CancellationToken ct) => getSlotsOfLot.Handle(q, ct));
+        senderMock.Setup(s => s.Send(It.IsAny<HoldSlotCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((HoldSlotCommand c, CancellationToken ct) => holdSlot.Handle(c, ct));
+        senderMock.Setup(s => s.Send(It.IsAny<ReleaseSlotHoldCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((ReleaseSlotHoldCommand c, CancellationToken ct) => releaseHold.Handle(c, ct));
     }
 
     #region CheckStaffLotAssignment Tests
@@ -61,7 +144,7 @@ public class ParkingLotGrpcServiceTests
         var response = await _service.CheckStaffLotAssignment(request, context);
 
         Assert.False(response.IsAssigned);
-        Assert.Contains("missing or invalid", response.Message);
+        Assert.Equal(ParkingLotMessages.StaffIdInvalid, response.Message);
     }
 
     [Fact]
@@ -85,7 +168,7 @@ public class ParkingLotGrpcServiceTests
         var response = await _service.CheckStaffLotAssignment(request, context);
 
         Assert.False(response.IsAssigned);
-        Assert.Contains("not found", response.Message);
+        Assert.Equal(ParkingLotMessages.LotNotFound, response.Message);
     }
 
     [Fact]
@@ -137,7 +220,7 @@ public class ParkingLotGrpcServiceTests
         var response = await _service.CheckStaffLotAssignment(request, context);
 
         Assert.False(response.IsAssigned);
-        Assert.Contains("not assigned", response.Message);
+        Assert.Contains("chưa được phân công", response.Message);
     }
 
     #endregion
@@ -336,8 +419,13 @@ public class ParkingLotGrpcServiceTests
         var slot = ParkingSlot.Create(lotId, floorId, zoneId, "A-05", 5, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Reserved);
         var dto = ParkingSlotDto.From(slot);
 
+        var notifier = new SignalRLotStatusChangedNotifier(_hubContextMock.Object);
         _senderMock.Setup(s => s.Send(It.IsAny<UpdateSlotStatusCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(dto);
+            .Returns<UpdateSlotStatusCommand, CancellationToken>(async (_, ct) =>
+            {
+                await notifier.NotifySlotStatusChangedAsync(dto, ct);
+                return dto;
+            });
 
         var request = new ReserveSlotRequest
         {
@@ -503,8 +591,13 @@ public class ParkingLotGrpcServiceTests
         var slot = ParkingSlot.Create(lotId, floorId, zoneId, "A-01", 1, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Available);
         var dto = ParkingSlotDto.From(slot);
 
+        var notifier = new SignalRLotStatusChangedNotifier(_hubContextMock.Object);
         _senderMock.Setup(s => s.Send(It.IsAny<UpdateSlotStatusCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(dto);
+            .Returns<UpdateSlotStatusCommand, CancellationToken>(async (_, ct) =>
+            {
+                await notifier.NotifySlotStatusChangedAsync(dto, ct);
+                return dto;
+            });
 
         var request = new ReleaseSlotRequest
         {
@@ -659,6 +752,139 @@ public class ParkingLotGrpcServiceTests
 
         Assert.False(response.Success);
         Assert.Contains("Slot is locked", response.Message);
+    }
+
+    [Fact]
+    public async Task GetBookableSlot_WhenSlotNotFound_ReturnsNotFound()
+    {
+        var slotId = Guid.NewGuid();
+        _slotRepoMock.Setup(r => r.GetByIdAsync(slotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ParkingSlot?)null);
+
+        var request = new GetBookableSlotRequest
+        {
+            SlotId = slotId.ToString(),
+            ParkingLotId = Guid.NewGuid().ToString()
+        };
+
+        var response = await _service.GetBookableSlot(request, new TestServerCallContext());
+
+        Assert.False(response.Found);
+        Assert.False(response.IsBookable);
+    }
+
+    [Fact]
+    public async Task GetBookableSlot_WhenSlotAvailable_ReturnsBookable()
+    {
+        var lotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+        var slot = ParkingSlot.Create(lotId, floorId, zoneId, "A01", 1, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Available);
+
+        _slotRepoMock.Setup(r => r.GetByIdAsync(slot.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(slot);
+        _lotRepoMock.Setup(r => r.GetByIdAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ParkingLot.Create("L01", "Lot 1", "Address 1", 100));
+
+        var request = new GetBookableSlotRequest
+        {
+            SlotId = slot.Id.ToString(),
+            ParkingLotId = lotId.ToString()
+        };
+
+        var response = await _service.GetBookableSlot(request, new TestServerCallContext());
+
+        Assert.True(response.Found);
+        Assert.True(response.IsBookable);
+        Assert.Equal("A01", response.SlotCode);
+    }
+
+    [Fact]
+    public async Task HoldSlot_WhenSlotAvailable_MarksReservedAndReturnsSuccess()
+    {
+        var lotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+        var slot = ParkingSlot.Create(lotId, floorId, zoneId, "A01", 1, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Available);
+        var userId = Guid.NewGuid();
+
+        _slotRepoMock.Setup(r => r.GetByIdAsync(slot.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(slot);
+
+        var request = new SmartParking.Shared.Grpc.ParkingLot.HoldSlotRequest
+        {
+            SlotId = slot.Id.ToString(),
+            ReservationId = Guid.NewGuid().ToString(),
+            UserId = userId.ToString(),
+            PlateNumber = "51F-12345",
+            ReservedUntilUnixSeconds = DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeSeconds()
+        };
+
+        var response = await _service.HoldSlot(request, new TestServerCallContext());
+
+        Assert.True(response.Success);
+        Assert.Equal(SlotStatus.Reserved, slot.Status);
+        Assert.Equal(userId, slot.ReservedByUserId);
+        _slotRepoMock.Verify(r => r.UpdateAsync(slot, It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task HoldSlot_WhenSameUserExtendsActiveHold_UpdatesReservedUntilAndReturnsSuccess()
+    {
+        var lotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var slot = ParkingSlot.Create(lotId, floorId, zoneId, "A01", 1, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Available);
+        slot.MarkAsReserved(userId, "51F-12345", DateTime.UtcNow.AddMinutes(15));
+
+        _slotRepoMock.Setup(r => r.GetByIdAsync(slot.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(slot);
+
+        var extendedUntil = DateTimeOffset.UtcNow.AddHours(3);
+        var request = new SmartParking.Shared.Grpc.ParkingLot.HoldSlotRequest
+        {
+            SlotId = slot.Id.ToString(),
+            ReservationId = Guid.NewGuid().ToString(),
+            UserId = userId.ToString(),
+            PlateNumber = "51F-12345",
+            ReservedUntilUnixSeconds = extendedUntil.ToUnixTimeSeconds()
+        };
+
+        var response = await _service.HoldSlot(request, new TestServerCallContext());
+
+        Assert.True(response.Success);
+        Assert.Equal(SlotStatus.Reserved, slot.Status);
+        Assert.Equal(userId, slot.ReservedByUserId);
+        Assert.True(slot.ReservedUntil >= extendedUntil.UtcDateTime.AddSeconds(-2));
+        _slotRepoMock.Verify(r => r.UpdateAsync(slot, It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ReleaseSlotHold_WhenSlotReserved_MarksAvailableAndReturnsSuccess()
+    {
+        var lotId = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var zoneId = Guid.NewGuid();
+        var slot = ParkingSlot.Create(lotId, floorId, zoneId, "A01", 1, 0, 0, 0, 0, SlotType.Standard, false, SlotStatus.Reserved);
+
+        _slotRepoMock.Setup(r => r.GetByIdAsync(slot.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(slot);
+
+        var request = new ReleaseSlotHoldRequest
+        {
+            SlotId = slot.Id.ToString(),
+            ReservationId = Guid.NewGuid().ToString()
+        };
+
+        var response = await _service.ReleaseSlotHold(request, new TestServerCallContext());
+
+        Assert.True(response.Success);
+        Assert.Equal(SlotStatus.Available, slot.Status);
+        _slotRepoMock.Verify(r => r.UpdateAsync(slot, It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     #endregion

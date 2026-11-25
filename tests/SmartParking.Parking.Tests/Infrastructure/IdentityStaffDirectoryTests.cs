@@ -61,7 +61,7 @@ public class IdentityStaffDirectoryTests
         new(client.Object, NullLogger<IdentityStaffDirectory>.Instance);
 
     [Fact]
-    public async Task Find_ReturnsTheRole_NullForUnknown_AndThrows503WhenIdentityIsDown()
+    public async Task Find_ReturnsTheRole_NullForUnknown_AndThrowsUnavailableWhenIdentityIsDown()
     {
         var staff = Guid.NewGuid();
         var down = Guid.NewGuid();
@@ -76,7 +76,7 @@ public class IdentityStaffDirectoryTests
     }
 
     [Fact]
-    public async Task ListActiveStaff_MapsAndSortsByName_SkipsBadIds_AndThrows503WhenIdentityIsDown()
+    public async Task ListActiveStaff_MapsAndSortsByName_SkipsBadIds_AndThrowsUnavailableWhenIdentityIsDown()
     {
         var an = Guid.NewGuid();
         var binh = Guid.NewGuid();

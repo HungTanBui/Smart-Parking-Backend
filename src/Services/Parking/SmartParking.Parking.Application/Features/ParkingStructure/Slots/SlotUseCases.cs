@@ -12,12 +12,12 @@ namespace SmartParking.Parking.Application.Features.ParkingStructure.Slots;
 
 // ── Queries (public; a deactivated lot is only visible to admins) ────────
 
-public record GetZoneSlotsQuery(Guid LotId, Guid ZoneId, bool CallerIsAdmin) : IRequest<IReadOnlyList<ManagedSlotDto>>;
+public record GetZoneSlotsQuery(Guid LotId, Guid ZoneId, bool CallerIsAdmin) : IRequest<IReadOnlyList<ZoneSlotDto>>;
 
 public record GetSlotByIdQuery(Guid LotId, Guid SlotId, bool CallerIsAdmin) : IRequest<ManagedSlotDto>;
 
 public class SlotQueriesHandler :
-    IRequestHandler<GetZoneSlotsQuery, IReadOnlyList<ManagedSlotDto>>,
+    IRequestHandler<GetZoneSlotsQuery, IReadOnlyList<ZoneSlotDto>>,
     IRequestHandler<GetSlotByIdQuery, ManagedSlotDto>
 {
     private readonly IParkingLotRepository _lots;
@@ -31,20 +31,22 @@ public class SlotQueriesHandler :
         _slots = slots;
     }
 
-    public async Task<IReadOnlyList<ManagedSlotDto>> Handle(GetZoneSlotsQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ZoneSlotDto>> Handle(GetZoneSlotsQuery request, CancellationToken cancellationToken)
     {
         await StructureRules.GetVisibleLotAsync(_lots, request.LotId, request.CallerIsAdmin, cancellationToken);
         var zone = await _zones.GetAsync(request.LotId, request.ZoneId, cancellationToken) ?? throw StructureRules.ZoneNotFound();
 
         var slots = await _slots.GetByZoneAsync(zone.Id, cancellationToken);
-        return slots.Select(s => ManagedSlotDto.From(s, zone.ZoneCode)).ToList();
+        return slots.Select(ZoneSlotDto.From).ToList();
     }
 
     public async Task<ManagedSlotDto> Handle(GetSlotByIdQuery request, CancellationToken cancellationToken)
     {
         await StructureRules.GetVisibleLotAsync(_lots, request.LotId, request.CallerIsAdmin, cancellationToken);
         var slot = await _slots.GetInLotAsync(request.LotId, request.SlotId, cancellationToken) ?? throw StructureRules.SlotNotFound();
-        return ManagedSlotDto.From(slot, slot.Zone.ZoneCode);
+        var dto = ManagedSlotDto.From(slot, slot.Zone.ZoneCode);
+        // The public route is anonymous: the plate of the parked car is only returned to admins here; managers read it through their own route (H3)
+        return request.CallerIsAdmin ? dto : dto with { CurrentPlateNumber = null };
     }
 }
 
@@ -277,17 +279,20 @@ public class BatchUpdateSlotsHandler : IRequestHandler<BatchUpdateSlotsCommand, 
     private readonly IParkingFloorRepository _floors;
     private readonly IParkingSlotRepository _slots;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? _notifier;
 
     public BatchUpdateSlotsHandler(
         IParkingLotRepository lots,
         IParkingFloorRepository floors,
         IParkingSlotRepository slots,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? notifier = null)
     {
         _lots = lots;
         _floors = floors;
         _slots = slots;
         _unitOfWork = unitOfWork;
+        _notifier = notifier;
     }
 
     public async Task<BatchUpdateSlotsResultDto> Handle(BatchUpdateSlotsCommand request, CancellationToken cancellationToken)
@@ -335,13 +340,15 @@ public class BatchUpdateSlotsHandler : IRequestHandler<BatchUpdateSlotsCommand, 
                 }
                 else if (previousStatus.HasValue)
                 {
-                    slot.StatusHistories.Add(SlotStatusHistory.Create(
+                    var batchHistory = SlotStatusHistory.Create(
                         slot.Id,
                         previousStatus.Value,
                         slot.Status,
                         "Batch status update",
                         request.AdminId.ToString(),
-                        slot.CurrentPlateNumber));
+                        slot.CurrentPlateNumber);
+                    slot.StatusHistories.Add(batchHistory);
+                    await _slots.AddStatusHistoryAsync(batchHistory, cancellationToken);
                 }
             }
         }
@@ -353,11 +360,20 @@ public class BatchUpdateSlotsHandler : IRequestHandler<BatchUpdateSlotsCommand, 
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+        var rawSlots = slots.Select(ParkingSlotDto.From).ToList();
+        if (_notifier != null)
+        {
+            foreach (var floorGroup in rawSlots.GroupBy(s => s.FloorId))
+            {
+                await _notifier.NotifySlotsBatchUpdatedAsync(lot.Id, floorGroup.Key, floorGroup.ToList(), cancellationToken);
+            }
+        }
+
         return new BatchUpdateSlotsResultDto(
             UpdatedCount: slots.Count,
             SafetySwitchArmedCount: safetySwitchArmedCount,
             Slots: slots.Select(s => ManagedSlotDto.From(s, s.Zone?.ZoneCode ?? string.Empty)).ToList(),
-            RawSlots: slots.Select(ParkingSlotDto.From).ToList());
+            RawSlots: rawSlots);
     }
 }
 
@@ -418,17 +434,20 @@ public class SaveFloorLayoutHandler : IRequestHandler<SaveFloorLayoutCommand, Sa
     private readonly IParkingFloorRepository _floors;
     private readonly IParkingSlotRepository _slots;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? _notifier;
 
     public SaveFloorLayoutHandler(
         IParkingLotRepository lots,
         IParkingFloorRepository floors,
         IParkingSlotRepository slots,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        SmartParking.Parking.Application.Interfaces.ILotStatusChangedNotifier? notifier = null)
     {
         _lots = lots;
         _floors = floors;
         _slots = slots;
         _unitOfWork = unitOfWork;
+        _notifier = notifier;
     }
 
     public async Task<SaveFloorLayoutResultDto> Handle(SaveFloorLayoutCommand request, CancellationToken cancellationToken)
@@ -473,6 +492,11 @@ public class SaveFloorLayoutHandler : IRequestHandler<SaveFloorLayoutCommand, Sa
             request.AdminId);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (_notifier != null)
+        {
+            await _notifier.NotifyFloorLayoutUpdatedAsync(lot.Id, floor.Id, cancellationToken);
+        }
 
         return new SaveFloorLayoutResultDto(floor.Id, syncedCount);
     }

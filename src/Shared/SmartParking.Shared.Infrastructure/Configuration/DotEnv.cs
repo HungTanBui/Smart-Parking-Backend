@@ -159,6 +159,10 @@ public static class DotEnv
                     if (!string.IsNullOrWhiteSpace(val))
                         Environment.SetEnvironmentVariable("ConnectionStrings__ParkingDb", val);
                     break;
+                case "NOTIFICATION_DB_CONNECTION_STRING":
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("ConnectionStrings__NotificationDb", val);
+                    break;
                 case "IDENTITY_GRPC_URL":
                     // Where other services reach Identity gRPC (staff names for the lot owner's staff page)
                     if (!string.IsNullOrWhiteSpace(val))
@@ -187,6 +191,105 @@ public static class DotEnv
                     break;
                 case "GOONG_ENABLE_FALLBACK":
                     Environment.SetEnvironmentVariable("GoongMaps__EnableFallback", val);
+                    break;
+                case "VISION_BASE_URL":
+                    // AI vision-service: plate recognition (Session) and face attendance (Parking)
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("VisionService__BaseUrl", val);
+                    break;
+                case "VISION_API_KEY":
+                    Environment.SetEnvironmentVariable("VisionService__ApiKey", val);
+                    break;
+                case "FACE_TEMPLATE_KEY":
+                    // AES-256 key (base64, 32 bytes) that encrypts face templates in the Parking database
+                    Environment.SetEnvironmentVariable("FaceTemplate__EncryptionKey", val);
+                    break;
+                case "DEMO_DATA_ENABLED":
+                    // true = seed the demo manager, demo staff and a full shift schedule (default: Development only)
+                    Environment.SetEnvironmentVariable("DemoData__Enabled", val);
+                    break;
+                case "DEMO_DATA_PASSWORD":
+                    Environment.SetEnvironmentVariable("DemoData__Password", val);
+                    break;
+                case "ATTENDANCE_GEOFENCE_ENABLED":
+                    // true = clock-in/out outside 300 m of the lot goes to manager review (off by default)
+                    Environment.SetEnvironmentVariable("Attendance__GeofenceEnabled", val);
+                    break;
+                case "VNPAY_TMN_CODE":
+                    Environment.SetEnvironmentVariable("Vnpay__TmnCode", val);
+                    break;
+                case "PAYMENT_ALLOWED_RETURN_ORIGINS":
+                    Environment.SetEnvironmentVariable("Payment__AllowedReturnOrigins", val);
+                    break;
+                case "VNPAY_HASH_SECRET":
+                    Environment.SetEnvironmentVariable("Vnpay__HashSecret", val);
+                    break;
+                case "VNPAY_BASE_URL":
+                    Environment.SetEnvironmentVariable("Vnpay__BaseUrl", val);
+                    break;
+                case "VNPAY_RETURN_URL":
+                    Environment.SetEnvironmentVariable("Vnpay__ReturnUrl", val);
+                    break;
+                case "VNPAY_VERSION":
+                    Environment.SetEnvironmentVariable("Vnpay__Version", val);
+                    break;
+                case "VNPAY_COMMAND":
+                    Environment.SetEnvironmentVariable("Vnpay__Command", val);
+                    break;
+                case "VNPAY_CURR_CODE":
+                    Environment.SetEnvironmentVariable("Vnpay__CurrCode", val);
+                    break;
+                case "VNPAY_LOCALE":
+                    Environment.SetEnvironmentVariable("Vnpay__Locale", val);
+                    break;
+
+                case "PAYOS_CLIENT_ID":
+                    Environment.SetEnvironmentVariable("Payos__ClientId", val);
+                    break;
+                case "PAYOS_API_KEY":
+                    Environment.SetEnvironmentVariable("Payos__ApiKey", val);
+                    break;
+                case "PAYOS_CHECKSUM_KEY":
+                    Environment.SetEnvironmentVariable("Payos__ChecksumKey", val);
+                    break;
+                case "PAYOS_RETURN_URL":
+                    Environment.SetEnvironmentVariable("Payos__ReturnUrl", val);
+                    break;
+                case "PAYOS_CANCEL_URL":
+                    Environment.SetEnvironmentVariable("Payos__CancelUrl", val);
+                    break;
+
+                case "PAYMENT_DB_CONNECTION_STRING":
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("ConnectionStrings__PaymentDb", val);
+                    break;
+                case "BOOKING_DB_CONNECTION_STRING":
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("ConnectionStrings__BookingDb", val);
+                    break;
+                case "BOOKING_GRPC_URL":
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("GrpcServices__BookingUrl", val);
+                    break;
+                case "BOOKING_REQUIRE_POLICY_CONSENT":
+                    // Booking refuses a reservation until the lot's parking policy is accepted; empty keeps appsettings (true)
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("Booking__RequirePolicyConsent", val);
+                    break;
+                case "WORKFORCE_DB_CONNECTION_STRING":
+                    // Workforce (shifts, attendance, payroll); empty keeps the appsettings.json connection string
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("ConnectionStrings__WorkforceDb", val);
+                    break;
+                case "WORKFORCE_GRPC_URL":
+                    // Where Parking reaches Workforce gRPC (removes future shifts of staff taken off a lot)
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("GrpcServices__WorkforceUrl", val);
+                    break;
+                case "PARKING_GRPC_URL":
+                    // Where Workforce reaches Parking gRPC (lots and lot staff)
+                    if (!string.IsNullOrWhiteSpace(val))
+                        Environment.SetEnvironmentVariable("GrpcServices__ParkingUrl", val);
                     break;
             }
         }

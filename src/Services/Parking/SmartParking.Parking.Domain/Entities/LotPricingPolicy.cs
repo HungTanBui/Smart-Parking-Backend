@@ -32,14 +32,48 @@ public class LotPricingPolicy
     public TimeOnly OvernightStart { get; private set; }
     public TimeOnly OvernightEnd { get; private set; }
     public long MonthlyFee { get; private set; }
+    /// <summary>Cap of every dynamic multiplier (BR-PAY-05: at most 150% of the base rate).</summary>
     public decimal MaxDynamicMultiplier { get; private set; }
+
+    /// <summary>Local (Vietnam) start of the first peak window for dynamic pricing.</summary>
+    public TimeOnly PeakStart { get; private set; }
+
+    /// <summary>Local (Vietnam) end of the peak window (exclusive); before <see cref="PeakStart"/> = crosses midnight.</summary>
+    public TimeOnly PeakEnd { get; private set; }
+
+    /// <summary>Optional second peak window (both null = none).</summary>
+    public TimeOnly? SecondPeakStart { get; private set; }
+
+    public TimeOnly? SecondPeakEnd { get; private set; }
+
+    /// <summary>Peak windows only apply Monday to Friday (Vietnam calendar day).</summary>
+    public bool PeakWeekdaysOnly { get; private set; }
+
+    /// <summary>Multiplier for entering during a peak window.</summary>
+    public decimal PeakMultiplier { get; private set; }
+
+    /// <summary>
+    /// Weekly peak-hour schedule; null for versions saved before it existed (their two legacy windows apply).
+    /// </summary>
+    public IReadOnlyList<PeakWindow>? PeakWindows { get; private set; }
 
     public ParkingLot ParkingLot { get; private set; } = null!;
 
     private LotPricingPolicy() { }
 
+    /// <summary>
+    /// Creates a tariff version. The legacy peak columns get a summary of the weekly schedule.
+    /// </summary>
+    /// <param name="parkingLotId">Lot of the tariff.</param>
+    /// <param name="version">Version number (latest + 1).</param>
+    /// <param name="effectiveFromUtc">When the version starts to apply (UTC).</param>
+    /// <param name="createdBy">Manager who saved it; null for the system default.</param>
+    /// <param name="terms">Prices, times, multipliers and weekly peak schedule.</param>
+    /// <returns>The new version, not yet saved.</returns>
     public static LotPricingPolicy Create(Guid parkingLotId, int version, DateTime effectiveFromUtc, Guid? createdBy, PricingTerms terms)
     {
+        // Legacy columns keep a summary of the schedule for readers that only know them
+        terms = terms.WithLegacySummary();
         return new LotPricingPolicy
         {
             Id = Guid.NewGuid(),
@@ -59,16 +93,31 @@ public class LotPricingPolicy
             OvernightStart = terms.OvernightStart,
             OvernightEnd = terms.OvernightEnd,
             MonthlyFee = terms.MonthlyFee,
-            MaxDynamicMultiplier = terms.MaxDynamicMultiplier
+            MaxDynamicMultiplier = terms.MaxDynamicMultiplier,
+            PeakStart = terms.PeakStart,
+            PeakEnd = terms.PeakEnd,
+            SecondPeakStart = terms.SecondPeakStart,
+            SecondPeakEnd = terms.SecondPeakEnd,
+            PeakWeekdaysOnly = terms.PeakWeekdaysOnly,
+            PeakMultiplier = terms.PeakMultiplier,
+            PeakWindows = terms.PeakWindows?.ToList()
         };
     }
 
     /// <summary>Default tariff (version 1) of a new lot, effective from the lot's creation.</summary>
+    /// <param name="parkingLotId">The new lot.</param>
+    /// <param name="effectiveFromUtc">The lot's creation time (UTC).</param>
+    /// <param name="createdBy">Creator, or null for the system.</param>
+    /// <returns>Version 1 with the default tariff.</returns>
     public static LotPricingPolicy CreateDefault(Guid parkingLotId, DateTime effectiveFromUtc, Guid? createdBy) =>
         Create(parkingLotId, 1, effectiveFromUtc, createdBy, PricingTerms.Default);
 
     public PricingTerms Terms => new(
         GraceMinutes, RoundingMinutes, FirstBlockMinutes, FirstBlockPrice, HourlyPrice,
         ExtendedBlockMinutes, ExtendedBlockPrice, OvernightFee, OvernightStart, OvernightEnd,
-        MonthlyFee, MaxDynamicMultiplier);
+        MonthlyFee, MaxDynamicMultiplier, PeakStart, PeakEnd,
+        SecondPeakStart, SecondPeakEnd, PeakWeekdaysOnly, PeakMultiplier)
+    {
+        PeakWindows = PeakWindows
+    };
 }

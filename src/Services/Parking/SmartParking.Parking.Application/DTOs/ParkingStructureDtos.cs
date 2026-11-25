@@ -1,12 +1,17 @@
 using System.Text.Json.Serialization;
 using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Enums;
 
 namespace SmartParking.Parking.Application.DTOs;
 
-/// <summary>Floor returned by /api/v1/parking-lots/{lotId}/floors. <c>Status</c> is "Open" or "Maintenance".</summary>
+/// <summary>
+/// Floor returned by /api/v1/parking-lots/{lotId}/floors. <c>Status</c> is "Open" or "Maintenance". The lot id (in the
+/// path) and the status change time are not serialized: no client reads them; the status change response carries
+/// the time.
+/// </summary>
 public sealed record FloorDto(
     Guid Id,
-    Guid ParkingLotId,
+    [property: JsonIgnore] Guid ParkingLotId,
     int FloorNumber,
     string Name,
     string ShortName,
@@ -16,8 +21,8 @@ public sealed record FloorDto(
     int ZoneCount,
     int SlotCount,
     string Status,
-    string? StatusReason,
-    DateTime? StatusChangedAt)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatusReason,
+    [property: JsonIgnore] DateTime? StatusChangedAt)
 {
     public static FloorDto From(ParkingFloor f, int zoneCount, int slotCount) => new(
         f.Id, f.ParkingLotId, f.FloorNumber, f.Name, f.ShortName, f.SlotPrefix, f.Elevation, f.IsRooftop, zoneCount, slotCount,
@@ -36,10 +41,10 @@ public sealed record FloorStatusChangeResult(
     int ReservedCount,
     IReadOnlyList<ParkingSlotDto> ChangedSlots);
 
-/// <summary>Zone returned by the zone endpoints.</summary>
+/// <summary>Zone returned by the zone endpoints. The lot id is not serialized: the caller has it in the path.</summary>
 public sealed record ZoneDto(
     Guid Id,
-    Guid ParkingLotId,
+    [property: JsonIgnore] Guid ParkingLotId,
     Guid FloorId,
     string ZoneCode,
     string ZoneName,
@@ -52,6 +57,8 @@ public sealed record ZoneDto(
 
 /// <summary>
 /// Slot returned by the slot management endpoints. Enums are strings (the old /api/v1/slots API keeps numbers).
+/// The 2D/3D layout (row, col, orientation, size, position, rotation) is not serialized: the layout editor reads and
+/// saves it through the old slot API and the floor layout endpoint.
 /// </summary>
 public sealed record ManagedSlotDto(
     Guid Id,
@@ -65,18 +72,24 @@ public sealed record ManagedSlotDto(
     string? PendingStatus,
     string SlotType,
     bool IsNearElevator,
-    int? Row,
-    int? Col,
-    string? Orientation,
-    float Width,
-    float Height,
-    float PositionX,
-    float PositionY,
-    float PositionZ,
-    float RotationY,
+    [property: JsonIgnore] int? Row,
+    [property: JsonIgnore] int? Col,
+    [property: JsonIgnore] string? Orientation,
+    [property: JsonIgnore] float Width,
+    [property: JsonIgnore] float Height,
+    [property: JsonIgnore] float PositionX,
+    [property: JsonIgnore] float PositionY,
+    [property: JsonIgnore] float PositionZ,
+    [property: JsonIgnore] float RotationY,
     string? CurrentPlateNumber,
     DateTime LastStatusChangedAt)
 {
+    /// <summary>
+    /// Creates a <see cref="ManagedSlotDto"/> from a domain <see cref="ParkingSlot"/> entity.
+    /// </summary>
+    /// <param name="s">The slot entity.</param>
+    /// <param name="zoneCode">The parent zone code.</param>
+    /// <returns>The mapped <see cref="ManagedSlotDto"/>.</returns>
     public static ManagedSlotDto From(ParkingSlot s, string zoneCode) => new(
         s.Id,
         s.ParkingLotId,
@@ -87,7 +100,7 @@ public sealed record ManagedSlotDto(
         s.SlotNumber,
         s.Status.ToString(),
         s.PendingStatus?.ToString(),
-        s.SlotType.ToString(),
+        s.SlotType.Normalize().ToString(),
         s.IsNearElevator,
         s.Row,
         s.Col,
@@ -102,15 +115,37 @@ public sealed record ManagedSlotDto(
         DateTime.SpecifyKind(s.LastStatusChangedAt, DateTimeKind.Utc));
 }
 
+/// <summary>
+/// Slot in a zone's slot list (GET zone slots): only what the structure tab shows. Lot, floor and zone come from
+/// the path; layout and live occupancy (plate number) are not part of this view.
+/// </summary>
+public sealed record ZoneSlotDto(
+    Guid Id,
+    Guid ZoneId,
+    string SlotCode,
+    int SlotNumber,
+    string Status,
+    string SlotType,
+    bool IsNearElevator)
+{
+    /// <summary>
+    /// Creates a <see cref="ZoneSlotDto"/> from a domain <see cref="ParkingSlot"/> entity.
+    /// </summary>
+    /// <param name="s">The slot entity.</param>
+    /// <returns>The mapped <see cref="ZoneSlotDto"/>.</returns>
+    public static ZoneSlotDto From(ParkingSlot s) => new(
+        s.Id, s.ZoneId, s.SlotCode, s.SlotNumber, s.Status.ToString(), s.SlotType.Normalize().ToString(), s.IsNearElevator);
+}
+
 /// <summary>Result of a bulk slot creation: the new slots and the lot capacity afterwards.</summary>
 public sealed record BulkCreateSlotsResult(IReadOnlyList<ManagedSlotDto> Slots, int TotalCapacity);
 
-/// <summary>Result of a batch slot update (OR-LOT-04, OR-LOT-05).</summary>
+/// <summary>Result of a batch slot update (OR-LOT-04, OR-LOT-05). The count is only used for the message.</summary>
 public sealed record BatchUpdateSlotsResultDto(
-    int UpdatedCount,
+    [property: JsonIgnore] int UpdatedCount,
     int SafetySwitchArmedCount,
     IReadOnlyList<ManagedSlotDto> Slots,
     [property: JsonIgnore] IReadOnlyList<ParkingSlotDto> RawSlots);
 
-/// <summary>Result of saving a floor's 2D/3D layout.</summary>
-public sealed record SaveFloorLayoutResultDto(Guid FloorId, int SyncedSlotCount);
+/// <summary>Result of saving a floor's 2D/3D layout. The floor id is not serialized: the caller has it in the path.</summary>
+public sealed record SaveFloorLayoutResultDto([property: JsonIgnore] Guid FloorId, int SyncedSlotCount);

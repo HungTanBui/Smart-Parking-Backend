@@ -45,6 +45,8 @@ public class IdentityApiFactory : WebApplicationFactory<AuthController>, IAsyncL
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        // Own signing key: do not depend on a .env file or on another test having loaded one first.
+        builder.UseSetting("JwtSettings:Secret", "identity-tests-signing-key-not-a-real-secret-0123456789");
 
         builder.ConfigureTestServices(services =>
         {
@@ -59,6 +61,8 @@ public class IdentityApiFactory : WebApplicationFactory<AuthController>, IAsyncL
             // Redis: separate logical database so dev sessions are untouched
             RemoveAll(services, typeof(IConnectionMultiplexer));
             services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(RedisConnectionString));
+            RemoveAll(services, typeof(IUserSessionService));
+            services.AddSingleton<IUserSessionService, TestUserSessionService>();
 
             // Mail: capture OTP codes
             RemoveAll(services, typeof(IEmailService));
@@ -98,7 +102,10 @@ public class IdentityApiFactory : WebApplicationFactory<AuthController>, IAsyncL
         {
             await db.Database.EnsureDeletedAsync();
             await db.Database.MigrateAsync();
-            await IdentityDataSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IConfiguration>());
+            await IdentityDataSeeder.SeedAsync(
+                db,
+                scope.ServiceProvider.GetRequiredService<IConfiguration>(),
+                scope.ServiceProvider.GetRequiredService<IPasswordHasher>());
         }
 
         var redis = scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>();

@@ -1,13 +1,12 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
-using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
-using Xunit;
 
 namespace SmartParking.Session.Tests.Application.Commands;
 
@@ -21,6 +20,7 @@ public class ConfirmCheckInCommandHandlerTests
     private readonly Mock<ISessionImageStorage> _imageStorageMock = new();
     private readonly Mock<IParkingLotGrpcGateway> _parkingLotGatewayMock = new();
     private readonly Mock<IVehicleGrpcGateway> _vehicleGatewayMock = new();
+    private readonly Mock<INotificationSender> _notificationsMock = new();
     private readonly ConfirmCheckInCommandHandler _handler;
 
     /// <summary>
@@ -33,7 +33,9 @@ public class ConfirmCheckInCommandHandlerTests
             _unitOfWorkMock.Object,
             _imageStorageMock.Object,
             _parkingLotGatewayMock.Object,
-            _vehicleGatewayMock.Object);
+            _vehicleGatewayMock.Object,
+            _notificationsMock.Object,
+            NullLogger<ConfirmCheckInCommandHandler>.Instance);
     }
 
     /// <summary>
@@ -65,7 +67,8 @@ public class ConfirmCheckInCommandHandlerTests
             AssignedSlot: slotCode,
             Confidence: 96.0,
             AutoAccepted: true,
-            FullImageBytes: new byte[] { 0x1, 0x2, 0x3 },
+            // Real JPEG magic bytes: entry images are now checked by content (M12).
+            FullImageBytes: new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 },
             FullImageContentType: "image/jpeg",
             CroppedPlateDataUrl: null,
             BodyType: "SUV",
@@ -97,7 +100,8 @@ public class ConfirmCheckInCommandHandlerTests
         var slotId = Guid.NewGuid();
         var plate = "51K-882.99";
         var slotCode = "G-A01";
-        var base64Data = Convert.ToBase64String(new byte[] { 0x10, 0x20 });
+        // Real PNG magic bytes: entry images are now checked by content (M12).
+        var base64Data = Convert.ToBase64String(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
         var dataUrl = $"data:image/png;base64,{base64Data}";
 
         _sessionRepositoryMock
@@ -178,6 +182,41 @@ public class ConfirmCheckInCommandHandlerTests
     }
 
     /// <summary>
+    /// Tests that when the vehicle has an active session in another parking lot, the conflict message names that lot.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenActiveSessionInOtherLot_ShouldThrowConflictWithOtherLotName()
+    {
+        // Arrange
+        var otherLotId = Guid.NewGuid();
+        var currentLotId = Guid.NewGuid();
+        var existing = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), otherLotId, Guid.NewGuid(), "A-05", "51K-882.99", "img.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+
+        _parkingLotGatewayMock
+            .Setup(g => g.GetParkingLotNameAsync(otherLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Bãi xe nhiều tầng A");
+
+        var command = new ConfirmCheckInCommand(
+            LicensePlate: "51K-882.99",
+            AssignedSlot: "G-A02",
+            Confidence: 95.0,
+            AutoAccepted: true,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: currentLotId);
+
+        // Act & Assert
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => _handler.Handle(command, CancellationToken.None));
+        ex.Message.Should().Contain("bãi khác").And.Contain("Bãi xe nhiều tầng A").And.Contain("A-05");
+    }
+
+    /// <summary>
     /// Tests that if slot occupation fails via gRPC, a BadRequestException is thrown.
     /// </summary>
     [Fact]
@@ -253,6 +292,10 @@ public class ConfirmCheckInCommandHandlerTests
         addedSession.Should().NotBeNull();
         addedSession!.RegisteredVehicleId.Should().Be("veh-123");
         addedSession.OwnerUserId.Should().Be(ownerId);
+        _notificationsMock.Verify(n => n.SendAsync(
+            It.Is<NotificationMessage>(m => m.UserId == ownerId && m.Category == "Session"
+                && m.DedupKey == $"session:{addedSession.Id}:checkin" && !m.Body.Contains("882") && m.LinkUrl == null),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>

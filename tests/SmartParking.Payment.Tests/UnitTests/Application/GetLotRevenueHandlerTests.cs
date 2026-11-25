@@ -1,0 +1,212 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Domain.Interfaces;
+
+namespace SmartParking.Payment.Tests.UnitTests.Application;
+
+public class GetLotRevenueHandlerTests
+{
+    private readonly Mock<IPaymentRepository> _paymentRepoMock = new();
+    private readonly Mock<IWalletRepository> _walletRepoMock = new();
+    private readonly Mock<IBookingServiceGateway> _bookingGatewayMock = new();
+    private readonly Mock<ISessionGateway> _sessionGatewayMock = new();
+    private readonly GetLotRevenueHandler _handler;
+
+    public GetLotRevenueHandlerTests()
+    {
+        _handler = new GetLotRevenueHandler(
+            _paymentRepoMock.Object,
+            _walletRepoMock.Object,
+            _bookingGatewayMock.Object,
+            _sessionGatewayMock.Object,
+            NullLogger<GetLotRevenueHandler>.Instance);
+    }
+
+    [Fact]
+    public async Task Handle_ComputesBucketsNetsRefundsAndCapsRecentPayments()
+    {
+        var lotId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid().ToString();
+        var sessionId = Guid.NewGuid().ToString();
+
+        _bookingGatewayMock
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BookingOrderReferenceMetadata(bookingId, "51A-111.11", "ev", "HourlyBooking")]);
+        _sessionGatewayMock
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SessionReferenceMetadata(sessionId, "51G-222.22", "Car", "gas/oil", EntryAutoAccepted: false, HasReservation: false)]);
+
+        var vnOffset = TimeSpan.FromHours(7);
+        var vnNow = DateTime.UtcNow.Add(vnOffset);
+        var vnTodayStartUtc = new DateTime(vnNow.Year, vnNow.Month, vnNow.Day, 0, 0, 0, DateTimeKind.Utc).Subtract(vnOffset);
+        var vnMonthStartUtc = new DateTime(vnNow.Year, vnNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).Subtract(vnOffset);
+
+        var todayTime = vnTodayStartUtc.AddMinutes(30);
+        var earlierThisMonth = vnTodayStartUtc.AddDays(-1);
+        if (earlierThisMonth < vnMonthStartUtc)
+        {
+            earlierThisMonth = vnMonthStartUtc.AddMinutes(10);
+        }
+
+        var prevMonthTime = vnMonthStartUtc.AddDays(-3);
+
+        var txTodayWallet = PaymentTransaction.Create("WAL-TODAY", 100_000m, "Booking deposit", PaymentMethod.Wallet, PaymentType.BookingDeposit, bookingId);
+        txTodayWallet.MarkAsCompleted(null, null, null, null, null, todayTime);
+
+        var txMonthCash = PaymentTransaction.Create("CASH-MONTH", 80_000m, "Session cash", PaymentMethod.Cash, PaymentType.SessionFee, sessionId, lotId: lotId);
+        txMonthCash.MarkAsCompleted(null, null, null, null, null, earlierThisMonth);
+
+        var txOldPayOs = PaymentTransaction.Create("PAYOS-OLD", 50_000m, "Old booking", PaymentMethod.PayOs, PaymentType.BookingDeposit, bookingId);
+        txOldPayOs.MarkAsCompleted(null, null, null, null, null, prevMonthTime);
+
+        _paymentRepoMock
+            .Setup(r => r.GetCompletedRevenuePaymentsForLotAsync(
+                lotId,
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Contains(bookingId) && ids.Contains(sessionId)),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([txTodayWallet, txMonthCash, txOldPayOs]);
+
+        _walletRepoMock
+            .Setup(r => r.GetRefundedAmountsByReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase) { ["WAL-TODAY"] = 25_000L });
+
+        _paymentRepoMock
+            .Setup(r => r.GetRefundedAmountsByTransactionReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase) { ["PAYOS-OLD"] = 10_000L });
+
+        // Exclusive upper bound at earlierThisMonth: should exclude txTodayWallet (if same day, todayTime > earlierThisMonth unless day 1)
+        var rangeFrom = prevMonthTime.AddHours(-1);
+        var rangeToExclusive = earlierThisMonth.AddMinutes(1);
+
+        var result = await _handler.Handle(
+            new GetLotRevenueQuery(lotId, FromUtc: rangeFrom, ToUtc: rangeToExclusive, RecentLimit: 2),
+            CancellationToken.None);
+
+        // Net amounts: WAL-TODAY = 75,000; CASH-MONTH = 80,000; PAYOS-OLD = 40,000 => Total = 195,000
+        result.TotalRevenue.Should().Be(195_000);
+        result.TotalRefunded.Should().Be(35_000);
+        result.TotalTransactions.Should().Be(3);
+
+        // Today bucket only gets WAL-TODAY (75k) unless earlierThisMonth fell on today (day 1 morning)
+        var expectedDaily = earlierThisMonth >= vnTodayStartUtc ? 155_000L : 75_000L;
+        result.DailyRevenue.Should().Be(expectedDaily);
+        result.MonthlyRevenue.Should().Be(155_000);
+
+        // Exclusive upper bound: excludes txTodayWallet when todayTime >= rangeToExclusive
+        var expectedRange = todayTime < rangeToExclusive ? 195_000L : 120_000L;
+        result.RangeRevenue.Should().Be(expectedRange);
+
+        result.ByMethod.Should().Contain(m => m.Method == "Wallet" && m.Amount == 75_000 && m.Count == 1);
+        result.ByMethod.Should().Contain(m => m.Method == "Cash" && m.Amount == 80_000 && m.Count == 1);
+        result.ByMethod.Should().Contain(m => m.Method == "PayOs" && m.Amount == 40_000 && m.Count == 1);
+        result.ByMethod.Should().Contain(m => m.Method == "Vnpay" && m.Amount == 0 && m.Count == 0);
+
+        result.Payments.Should().HaveCount(2);
+        result.Payments[0].PaidAtUtc.Should().BeOnOrAfter(result.Payments[1].PaidAtUtc);
+        result.Payments[0].VehiclePlate.Should().Be("51A-111.11");
+        result.Payments[0].VehicleType.Should().Be("ev");
+        result.Payments[0].TransactionType.Should().Be("HourlyBooking");
+        result.Payments[1].VehiclePlate.Should().Be("51G-222.22");
+        result.Payments[1].VehicleType.Should().Be("gas/oil");
+        result.Payments[1].TransactionType.Should().Be("ManualHourly");
+    }
+
+    [Fact]
+    public async Task Handle_WhenBookingGatewayFailsNonCancellation_StillCollectsSessionAndDirectLotRevenue()
+    {
+        var lotId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid().ToString();
+
+        _bookingGatewayMock
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Booking gRPC down"));
+        _sessionGatewayMock
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SessionReferenceMetadata(sessionId, "51K-333.44", "Car", "hybrid", EntryAutoAccepted: true, HasReservation: false)]);
+
+        var txCash = PaymentTransaction.Create("CASH-SESSION-1", 60_000m, "Session cash", PaymentMethod.Cash, PaymentType.SessionFee, sessionId, lotId: lotId);
+        txCash.MarkAsCompleted(null, null, null, null, null, DateTime.UtcNow);
+
+        _paymentRepoMock
+            .Setup(r => r.GetCompletedRevenuePaymentsForLotAsync(
+                lotId,
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains(sessionId)),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([txCash]);
+
+        _walletRepoMock
+            .Setup(r => r.GetRefundedAmountsByReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+        _paymentRepoMock
+            .Setup(r => r.GetRefundedAmountsByTransactionReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+
+        var result = await _handler.Handle(new GetLotRevenueQuery(lotId), CancellationToken.None);
+
+        result.TotalRevenue.Should().Be(60_000);
+        result.TotalTransactions.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Handle_WhenCancelled_PropagatesOperationCanceledException()
+    {
+        var lotId = Guid.NewGuid();
+        _bookingGatewayMock
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        _sessionGatewayMock
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var act = async () => await _handler.Handle(new GetLotRevenueQuery(lotId), CancellationToken.None);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task Handle_ExtractsPlateVehicleTypeAndTransactionTypeFromOrderInfoFallback()
+    {
+        var lotId = Guid.NewGuid();
+        _bookingGatewayMock
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _sessionGatewayMock
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var now = DateTime.UtcNow;
+        var txEv = PaymentTransaction.Create("DEMO-1", 60_000m, "Đặt chỗ theo giờ Ô EV03 · 51K-701.25 · Ô tô (Điện)", PaymentMethod.PayOs, PaymentType.BookingDeposit, "DEMO-ORD-1", lotId: lotId);
+        txEv.MarkAsCompleted(null, null, null, null, null, now);
+
+        var txManual = PaymentTransaction.Create("DEMO-2", 35_000m, "Thu thủ công tại cổng ra 51G-661.20 · Ô tô (Xăng)", PaymentMethod.Cash, PaymentType.SessionFee, "DEMO-ORD-2", lotId: lotId);
+        txManual.MarkAsCompleted(null, null, null, null, null, now.AddMinutes(-5));
+
+        var txRenewal = PaymentTransaction.Create("DEMO-3", 1_500_000m, "Gia hạn vé tháng 61A-245.90 · Ô tô (Hybrid)", PaymentMethod.Vnpay, PaymentType.MonthlySubscription, "DEMO-ORD-3", lotId: lotId);
+        txRenewal.MarkAsCompleted(null, null, null, null, null, now.AddMinutes(-10));
+
+        _paymentRepoMock
+            .Setup(r => r.GetCompletedRevenuePaymentsForLotAsync(lotId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([txEv, txManual, txRenewal]);
+        _walletRepoMock
+            .Setup(r => r.GetRefundedAmountsByReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+        _paymentRepoMock
+            .Setup(r => r.GetRefundedAmountsByTransactionReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+
+        var result = await _handler.Handle(new GetLotRevenueQuery(lotId), CancellationToken.None);
+
+        result.Payments.Should().HaveCount(3);
+        result.Payments[0].Should().Match<LotPaymentRecord>(p =>
+            p.VehiclePlate == "51K-701.25" && p.VehicleType == "ev" && p.TransactionType == "HourlyBooking");
+        result.Payments[1].Should().Match<LotPaymentRecord>(p =>
+            p.VehiclePlate == "51G-661.20" && p.VehicleType == "gas/oil" && p.TransactionType == "ManualHourly");
+        result.Payments[2].Should().Match<LotPaymentRecord>(p =>
+            p.VehiclePlate == "61A-245.90" && p.VehicleType == "hybrid" && p.TransactionType == "MonthlyRenewal");
+    }
+}

@@ -1,10 +1,8 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.AspNetCore.Http;
-using Moq;
 using SmartParking.Parking.API.Controllers.Base;
 using SmartParking.Parking.API.Middlewares;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
-using System.IO;
 
 namespace SmartParking.Parking.Tests;
 
@@ -34,7 +32,7 @@ public class ParkingCleanArchitectureTests
 
         var (status1, msg1) = handler.HandleException(new NotFoundException("404", "Id", "Not found"));
         status1.Should().Be(404);
-        msg1.ErrorDetails.Should().Contain(d => d.ErrorMessage == "Not found");
+        msg1.Message.Should().Be("Not found");
 
         var (status2, _) = handler.HandleException(new KeyNotFoundException("Key missing"));
         status2.Should().Be(404);

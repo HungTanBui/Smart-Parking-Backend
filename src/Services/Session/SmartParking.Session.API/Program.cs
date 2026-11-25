@@ -1,27 +1,33 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Session.API.BackgroundServices;
 using SmartParking.Session.API.Grpc;
 using SmartParking.Session.API.Middlewares;
-using SmartParking.Session.API.Models;
 using SmartParking.Session.Application;
+using SmartParking.Session.Application.Common.Constants;
 using SmartParking.Session.Infrastructure;
+using SmartParking.Session.Persistence;
 using SmartParking.Session.Persistence.Context;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
+using SmartParking.Shared.Infrastructure.Json;
 
 DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSessionApplication();
+builder.Services.AddSessionPersistence(builder.Configuration);
 builder.Services.AddSessionInfrastructure(builder.Configuration);
 
 builder.Services.AddGrpc(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.Interceptors.Add<InternalPortInterceptor>();
 });
 
 builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.AddUtcIsoDateTimeConverters())
     .ConfigureApiBehaviorOptions(options =>
     {
         options.InvalidModelStateResponseFactory = context =>
@@ -30,9 +36,10 @@ builder.Services.AddControllers()
                 .Where(e => e.Value?.Errors.Count > 0)
                 .ToDictionary(
                     e => string.IsNullOrEmpty(e.Key) ? "request" : char.ToLowerInvariant(e.Key[0]) + e.Key[1..],
-                    e => e.Value!.Errors.Select(x => x.ErrorMessage).ToArray());
+                    // Binding messages come from the framework in English; the field name stays in the key.
+                    e => e.Value!.Errors.Select(_ => SessionMessages.InvalidInputValue).ToArray());
 
-            return new BadRequestObjectResult(ApiResponse<object>.Fail("Dữ liệu đầu vào không hợp lệ.", errors));
+            return new BadRequestObjectResult(ApiResponse<object>.Fail(SessionMessages.ValidationFailed, errors));
         };
     });
 
@@ -86,6 +93,7 @@ builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>
 
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization();
+builder.Services.AddHostedService<CheckoutSyncWorker>();
 
 var app = builder.Build();
 

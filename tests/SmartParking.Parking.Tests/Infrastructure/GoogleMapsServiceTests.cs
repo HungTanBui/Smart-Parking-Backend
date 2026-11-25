@@ -1,9 +1,7 @@
 using System.Net;
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Moq;
 using Moq.Protected;
 using SmartParking.Parking.Infrastructure.ExternalServices.GoogleMaps;
 

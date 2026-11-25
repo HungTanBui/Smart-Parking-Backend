@@ -1,3 +1,4 @@
+using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Features.Auth.Commands.ResetPassword;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Domain.Constants;
@@ -47,7 +48,7 @@ public class ResetPasswordHandlerTests
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*Mật khẩu xác nhận không trùng khớp*");
+                 .WithMessage(AuthMessages.ConfirmPasswordMismatch);
     }
 
     [Fact]
@@ -58,7 +59,7 @@ public class ResetPasswordHandlerTests
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*tối thiểu 8 ký tự*");
+                 .WithMessage(AuthMessages.PasswordMinLength);
     }
 
     [Fact]
@@ -72,7 +73,7 @@ public class ResetPasswordHandlerTests
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*Không tìm thấy tài khoản*");
+                 .WithMessage(AuthMessages.UserNotFound);
     }
 
     [Fact]
@@ -89,6 +90,6 @@ public class ResetPasswordHandlerTests
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-                 .WithMessage("*Mã xác thực không hợp lệ*");
+                 .WithMessage(AuthMessages.VerificationCodeInvalidOrExpired);
     }
 }

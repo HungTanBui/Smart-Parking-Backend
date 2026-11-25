@@ -1,7 +1,12 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Interfaces.Auth;
+using SmartParking.Shared.Contracts.Auth;
+using SmartParking.Shared.Infrastructure.Authentication;
 using StackExchange.Redis;
 
 namespace SmartParking.Identity.Infrastructure.Authentication;
@@ -10,17 +15,18 @@ public class UserSessionService : IUserSessionService
 {
     private readonly IConnectionMultiplexer _redis;
     private readonly ILogger<UserSessionService> _logger;
-    private const string SessionPrefix = SmartParking.Shared.Infrastructure.Authentication.SessionKeys.UserSessionPrefix;
-    private const string RefreshTokenPrefix = "refresh_token:";
+    private readonly bool _allowWhenRedisUnavailable;
+    private readonly ConcurrentDictionary<Guid, UserSessionModel> _devSessions = new();
+    private readonly ConcurrentDictionary<string, Guid> _devRefreshTokens = new();
 
-    // Thread-safe in-memory fallbacks when Redis is offline
-    private static readonly ConcurrentDictionary<Guid, UserSessionModel> _inMemorySessions = new();
-    private static readonly ConcurrentDictionary<string, Guid> _inMemoryRefreshTokens = new();
-
-    public UserSessionService(IConnectionMultiplexer redis, ILogger<UserSessionService> logger)
+    public UserSessionService(
+        IConnectionMultiplexer redis,
+        ILogger<UserSessionService> logger,
+        IOptions<SessionValidationOptions>? options = null)
     {
         _redis = redis;
         _logger = logger;
+        _allowWhenRedisUnavailable = options?.Value.AllowWhenRedisUnavailable ?? false;
     }
 
     public async Task<Guid> CreateSessionAsync(
@@ -33,7 +39,6 @@ public class UserSessionService : IUserSessionService
         CancellationToken cancellationToken = default)
     {
         var sessionId = Guid.NewGuid();
-
         var session = new UserSessionModel
         {
             SessionId = sessionId,
@@ -44,77 +49,77 @@ public class UserSessionService : IUserSessionService
             RefreshTokenExpiryTime = DateTime.UtcNow.Add(refreshTokenExpiry)
         };
 
-        if (_redis.IsConnected)
+        if (!_redis.IsConnected)
         {
-            try
+            if (_allowWhenRedisUnavailable)
             {
-                var db = _redis.GetDatabase();
-
-                // Revoke any previous refresh token mapping for this user
-                var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
-                if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
+                if (_devSessions.TryGetValue(userId, out var oldSession) && !string.IsNullOrWhiteSpace(oldSession.RefreshToken))
                 {
-                    await db.KeyDeleteAsync($"{RefreshTokenPrefix}{existingSession.RefreshToken}");
+                    _devRefreshTokens.TryRemove(oldSession.RefreshToken, out _);
                 }
 
-                var sessionJson = JsonSerializer.Serialize(session);
-
-                var setSessionTask = db.StringSetAsync($"{SessionPrefix}{userId}", sessionJson, refreshTokenExpiry);
-                var setRefreshTokenTask = db.StringSetAsync($"{RefreshTokenPrefix}{refreshToken}", userId.ToString(), refreshTokenExpiry);
-
-                await Task.WhenAll(setSessionTask, setRefreshTokenTask);
-
-                _logger.LogInformation("Single active session {SessionId} created in Redis for user {UserId}.",
-                    sessionId, userId);
+                _devSessions[userId] = session;
+                _devRefreshTokens[refreshToken] = userId;
                 return sessionId;
             }
-            catch (Exception ex)
+
+            _logger.LogError("Redis is not connected. Cannot create session for user {UserId}.", userId);
+            throw new ServiceUnavailableException(ErrorCodes.ServiceUnavailable, AuthMessages.SessionRevokeFailed);
+        }
+
+        try
+        {
+            var db = _redis.GetDatabase();
+
+            // Revoke any previous refresh token mapping for this user
+            var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
+            if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
             {
-                _logger.LogWarning(ex, "Failed to create Redis session {SessionId} for user {UserId}. Falling back to in-memory store.", sessionId, userId);
+                await db.KeyDeleteAsync(SessionCacheContract.ForRefreshToken(existingSession.RefreshToken));
             }
+
+            var sessionJson = JsonSerializer.Serialize(session);
+
+            var setSessionTask = db.StringSetAsync(SessionCacheContract.ForUser(userId), sessionJson, refreshTokenExpiry);
+            var setRefreshTokenTask = db.StringSetAsync(SessionCacheContract.ForRefreshToken(refreshToken), userId.ToString(), refreshTokenExpiry);
+
+            await Task.WhenAll(setSessionTask, setRefreshTokenTask);
+
+            _logger.LogInformation("Single active session {SessionId} created in Redis for user {UserId}.",
+                sessionId, userId);
+            return sessionId;
         }
-        else
+        catch (Exception ex) when (ex is not ServiceUnavailableException)
         {
-            _logger.LogWarning("Redis is not connected. Creating session {SessionId} in memory for user {UserId}.", sessionId, userId);
+            _logger.LogError(ex, "Failed to create Redis session {SessionId} for user {UserId}.", sessionId, userId);
+            throw new ServiceUnavailableException(ErrorCodes.ServiceUnavailable, AuthMessages.SessionRevokeFailed, null, ex);
         }
-
-        // In-memory fallback
-        if (_inMemorySessions.TryGetValue(userId, out var oldSession) && !string.IsNullOrWhiteSpace(oldSession.RefreshToken))
-        {
-            _inMemoryRefreshTokens.TryRemove(oldSession.RefreshToken, out _);
-        }
-
-        _inMemorySessions[userId] = session;
-        _inMemoryRefreshTokens[refreshToken] = userId;
-
-        return sessionId;
     }
 
     public async Task<bool> ValidateSessionAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default)
     {
-        if (_redis.IsConnected)
+        if (!_redis.IsConnected)
         {
-            try
-            {
-                var db = _redis.GetDatabase();
-                var value = await db.StringGetAsync($"{SessionPrefix}{userId}");
-
-                if (!value.IsNullOrEmpty)
-                {
-                    var session = JsonSerializer.Deserialize<UserSessionModel>(value.ToString());
-                    return session != null && session.SessionId == sessionId;
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Redis error during session validation for user {UserId}. Checking in-memory.", userId);
-            }
+            return _allowWhenRedisUnavailable &&
+                   _devSessions.TryGetValue(userId, out var s) &&
+                   s.SessionId == sessionId &&
+                   s.RefreshTokenExpiryTime >= DateTime.UtcNow;
         }
 
-        // In-memory fallback
-        if (_inMemorySessions.TryGetValue(userId, out var inMemSession))
+        try
         {
-            return inMemSession.SessionId == sessionId && inMemSession.RefreshTokenExpiryTime >= DateTime.UtcNow;
+            var db = _redis.GetDatabase();
+            var value = await db.StringGetAsync(SessionCacheContract.ForUser(userId));
+
+            if (!value.IsNullOrEmpty)
+            {
+                var session = JsonSerializer.Deserialize<UserSessionModel>(value.ToString());
+                return session != null && session.SessionId == sessionId;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Redis error during session validation for user {UserId}.", userId);
         }
 
         return false;
@@ -122,31 +127,26 @@ public class UserSessionService : IUserSessionService
 
     public async Task<UserSessionModel?> GetCurrentSessionAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        if (_redis.IsConnected)
+        if (!_redis.IsConnected)
         {
-            try
-            {
-                var db = _redis.GetDatabase();
-                var value = await db.StringGetAsync($"{SessionPrefix}{userId}");
-
-                if (!value.IsNullOrEmpty)
-                {
-                    return JsonSerializer.Deserialize<UserSessionModel>(value.ToString());
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Redis error getting session for user {UserId}. Checking in-memory.", userId);
-            }
+            return _allowWhenRedisUnavailable && _devSessions.TryGetValue(userId, out var s) && s.RefreshTokenExpiryTime >= DateTime.UtcNow
+                ? s
+                : null;
         }
 
-        // In-memory fallback
-        if (_inMemorySessions.TryGetValue(userId, out var inMemSession))
+        try
         {
-            if (inMemSession.RefreshTokenExpiryTime >= DateTime.UtcNow)
-                return inMemSession;
+            var db = _redis.GetDatabase();
+            var value = await db.StringGetAsync(SessionCacheContract.ForUser(userId));
 
-            _inMemorySessions.TryRemove(userId, out _);
+            if (!value.IsNullOrEmpty)
+            {
+                return JsonSerializer.Deserialize<UserSessionModel>(value.ToString());
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Redis error getting session for user {UserId}.", userId);
         }
 
         return null;
@@ -154,71 +154,75 @@ public class UserSessionService : IUserSessionService
 
     public async Task<Guid?> GetUserIdByRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken = default)
     {
-        if (_redis.IsConnected)
+        if (!_redis.IsConnected)
         {
-            try
-            {
-                var db = _redis.GetDatabase();
-                var userIdStr = await db.StringGetAsync($"{RefreshTokenPrefix}{refreshToken}");
-
-                if (!userIdStr.IsNullOrEmpty && Guid.TryParse(userIdStr.ToString(), out var userId))
-                {
-                    var session = await GetCurrentSessionAsync(userId, cancellationToken);
-                    if (session != null && session.RefreshToken == refreshToken && session.RefreshTokenExpiryTime >= DateTime.UtcNow)
-                    {
-                        return userId;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Redis error getting userId by refresh token. Checking in-memory.");
-            }
+            return _allowWhenRedisUnavailable &&
+                   _devRefreshTokens.TryGetValue(refreshToken, out var uid) &&
+                   _devSessions.TryGetValue(uid, out var s) &&
+                   s.RefreshToken == refreshToken &&
+                   s.RefreshTokenExpiryTime >= DateTime.UtcNow
+                ? uid
+                : null;
         }
 
-        // In-memory fallback
-        if (_inMemoryRefreshTokens.TryGetValue(refreshToken, out var inMemUserId))
+        try
         {
-            if (_inMemorySessions.TryGetValue(inMemUserId, out var inMemSession) &&
-                inMemSession.RefreshToken == refreshToken &&
-                inMemSession.RefreshTokenExpiryTime >= DateTime.UtcNow)
-            {
-                return inMemUserId;
-            }
+            var db = _redis.GetDatabase();
+            var userIdStr = await db.StringGetAsync(SessionCacheContract.ForRefreshToken(refreshToken));
 
-            _inMemoryRefreshTokens.TryRemove(refreshToken, out _);
+            if (!userIdStr.IsNullOrEmpty && Guid.TryParse(userIdStr.ToString(), out var userId))
+            {
+                var session = await GetCurrentSessionAsync(userId, cancellationToken);
+                if (session != null && session.RefreshToken == refreshToken && session.RefreshTokenExpiryTime >= DateTime.UtcNow)
+                {
+                    return userId;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Redis error getting userId by refresh token.");
         }
 
         return null;
     }
 
+    /// <summary>
+    /// Revokes the user's active session and refresh token in Redis.
+    /// </summary>
+    /// <param name="userId">The user whose session is revoked.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="ServiceUnavailableException">Redis is connected but the revoke command failed.</exception>
     public async Task RevokeSessionAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        if (_redis.IsConnected)
+        if (_devSessions.TryRemove(userId, out var devSession) && !string.IsNullOrWhiteSpace(devSession.RefreshToken))
         {
-            try
-            {
-                var db = _redis.GetDatabase();
-                var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
-
-                if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
-                {
-                    await db.KeyDeleteAsync($"{RefreshTokenPrefix}{existingSession.RefreshToken}");
-                }
-
-                await db.KeyDeleteAsync($"{SessionPrefix}{userId}");
-                _logger.LogInformation("Active session and refresh token for user {UserId} revoked from Redis.", userId);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Error while revoking session for user {UserId} from Redis.", userId);
-            }
+            _devRefreshTokens.TryRemove(devSession.RefreshToken, out _);
         }
 
-        // In-memory fallback
-        if (_inMemorySessions.TryRemove(userId, out var session) && !string.IsNullOrWhiteSpace(session.RefreshToken))
+        if (!_redis.IsConnected)
         {
-            _inMemoryRefreshTokens.TryRemove(session.RefreshToken, out _);
+            return;
+        }
+
+        try
+        {
+            var db = _redis.GetDatabase();
+            var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
+
+            if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
+            {
+                await db.KeyDeleteAsync(SessionCacheContract.ForRefreshToken(existingSession.RefreshToken));
+            }
+
+            await db.KeyDeleteAsync(SessionCacheContract.ForUser(userId));
+            _logger.LogInformation("Active session and refresh token for user {UserId} revoked from Redis.", userId);
+        }
+        catch (Exception ex)
+        {
+            // Other services trust the Redis session, so a silent failure would leave a revoked user signed in
+            _logger.LogError(ex, "Error while revoking session for user {UserId} from Redis.", userId);
+            throw new ServiceUnavailableException(ErrorCodes.ServiceUnavailable, AuthMessages.SessionRevokeFailed, null, ex);
         }
     }
 }

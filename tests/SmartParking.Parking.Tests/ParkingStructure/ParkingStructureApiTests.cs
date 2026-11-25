@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Infrastructure.Persistence.Seed;
 using SmartParking.Parking.Tests.Infrastructure;
+using SmartParking.Parking.Tests.Shared;
 
 namespace SmartParking.Parking.Tests.ParkingStructure;
 
@@ -124,7 +125,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         first.ShortName.Should().Be("F1");
 
         var dup = await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 1, name = "Trùng" }, manager);
-        dup.Status.Should().Be(HttpStatusCode.Conflict);
+        dup.Status.Should().Be(HttpStatusCode.BadRequest);
         dup.Message.Should().Be("Bãi đỗ đã có tầng số này.");
 
         (await PostAsync<FloorData>(Floors(lot.Id), new { floorNumber = 300, name = "Cao" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
@@ -136,7 +137,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         put.Data!.FloorNumber.Should().Be(2);
         put.Data.SlotPrefix.Should().Be("1", "the slot prefix never changes");
         put.Data.IsRooftop.Should().BeTrue();
-        (await PutAsync<FloorData>(Floor(lot.Id, first.Id), new { floorNumber = 0, name = "x" }, manager)).Status.Should().Be(HttpStatusCode.Conflict);
+        (await PutAsync<FloorData>(Floor(lot.Id, first.Id), new { floorNumber = 0, name = "x" }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
 
         var detail = (await GetLotAsync(lot.Id)).Data!;
         detail.TotalFloors.Should().Be(3);
@@ -160,7 +161,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         a.ZoneCode.Should().Be("A");
 
         var dup = await PostAsync<ZoneData>(Zones(lot.Id, f1.Id), new { zoneCode = "A", zoneName = "Khu A tầng 1" }, manager);
-        dup.Status.Should().Be(HttpStatusCode.Conflict, "zone codes are unique in the whole lot");
+        dup.Status.Should().Be(HttpStatusCode.BadRequest, "zone codes are unique in the whole lot");
         dup.Message.Should().Be("Mã khu đã tồn tại trong bãi đỗ.");
 
         (await PostAsync<ZoneData>(Zones(lot.Id, g.Id), new { zoneCode = "Á", zoneName = "x" }, manager)).Errors.Should().ContainKey("zoneCode");
@@ -198,7 +199,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         ev.TotalCapacity.Should().Be(15);
 
         var taken = await PostAsync<BulkData>(Bulk(lot.Id, a.Id), new { count = 3, startNumber = 14 }, manager);
-        taken.Status.Should().Be(HttpStatusCode.Conflict);
+        taken.Status.Should().Be(HttpStatusCode.BadRequest);
         taken.Message.Should().Contain("G-A14").And.Contain("G-A15");
 
         var later = await BulkOkAsync(manager, lot.Id, a.Id, 2, startNumber: 100);
@@ -218,7 +219,17 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var zoneSlots = await GetAsync<List<SlotData>>(ZoneSlots(lot.Id, a.Id));
         zoneSlots.Data!.Should().HaveCount(17);
         zoneSlots.Body.Should().Contain("\"status\":\"Available\"", "the new API returns enums as strings");
+        var item = JsonDocument.Parse(zoneSlots.Body).RootElement.GetProperty("data")[0];
+        item.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
+            ["id", "zoneId", "slotCode", "slotNumber", "status", "slotType", "isNearElevator"], "the zone slot list only carries what the structure tab shows");
     }
+
+    // Layout fields are only saved here; slot management responses no longer echo them
+    private static readonly string[] LayoutFields =
+        ["row", "col", "orientation", "width", "height", "positionX", "positionY", "positionZ", "rotationY"];
+
+    private Task<(float PositionX, float PositionZ)> StoredPositionAsync(Guid slotId) =>
+        Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == slotId).Select(s => ValueTuple.Create(s.PositionX, s.PositionZ)).SingleAsync());
 
     [Fact]
     public async Task UpdateSlot_ChangesTypeElevatorAndOptionalPosition()
@@ -229,25 +240,32 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var a = await CreateZoneOkAsync(manager, lot.Id, g.Id, "A");
         var slot = (await BulkOkAsync(manager, lot.Id, a.Id, 1)).Slots[0];
 
-        var put = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "SubscriptionOnly", isNearElevator = true, positionX = 12.5f, rotationY = 3.14f }, manager);
+        var put = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "EV", isNearElevator = true, positionX = 12.5f, rotationY = 3.14f }, manager);
         put.Status.Should().Be(HttpStatusCode.OK, put.Body);
-        put.Data!.SlotType.Should().Be("SubscriptionOnly");
+        put.Data!.SlotType.Should().Be("EV");
         put.Data.IsNearElevator.Should().BeTrue();
-        put.Data.PositionX.Should().Be(12.5f);
-        put.Data.PositionZ.Should().Be(0f, "omitted coordinates keep their value");
+        ResponseShapeTests.AssertFields(JsonDocument.Parse(put.Body).RootElement.GetProperty("data"), LayoutFields, ["slotCode", "status", "pendingStatus"]);
+        (await StoredPositionAsync(slot.Id)).Should().Be((12.5f, 0f), "omitted coordinates keep their value");
 
-        var again = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "Handicap", isNearElevator = false }, manager);
-        again.Data!.PositionX.Should().Be(12.5f);
-        again.Data.SlotType.Should().Be("Handicap");
+        // The numeric value stays what the 3D viewer reads (EV = 3)
+        var storedEv = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == slot.Id).Select(s => s.SlotType).SingleAsync());
+        storedEv.Should().Be(SlotType.EV);
+        ((byte)storedEv).Should().Be(3);
+
+        var again = await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "Standard", isNearElevator = false }, manager);
+        again.Status.Should().Be(HttpStatusCode.OK, again.Body);
+        (await StoredPositionAsync(slot.Id)).PositionX.Should().Be(12.5f);
+        again.Data!.SlotType.Should().Be("Standard");
 
         (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "", isNearElevator = false }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "VIP", isNearElevator = false }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "Handicap", isNearElevator = false }, manager)).Status.Should().Be(HttpStatusCode.BadRequest);
         (await PutAsync<SlotData>(Slot(lot.Id, slot.Id), new { slotType = "EV", positionX = 1e9f }, manager)).Errors.Should().ContainKey("positionX");
         (await PutAsync<SlotData>(Slot(lot.Id, Guid.NewGuid()), new { slotType = "EV" }, manager)).Status.Should().Be(HttpStatusCode.NotFound);
 
-        // The numeric value stays what the 3D viewer reads
         var stored = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.Id == slot.Id).Select(s => s.SlotType).SingleAsync());
-        stored.Should().Be(SlotType.Handicap);
-        ((byte)stored).Should().Be(2);
+        stored.Should().Be(SlotType.Standard);
+        ((byte)stored).Should().Be(0);
     }
 
     [Fact]
@@ -279,8 +297,8 @@ public class ParkingStructureApiTests : ParkingApiTestBase
             manager);
 
         batch.Status.Should().Be(HttpStatusCode.OK, batch.Body);
-        batch.Data!.UpdatedCount.Should().Be(3);
-        batch.Data.SafetySwitchArmedCount.Should().Be(1);
+        batch.Body.Should().NotContain("updatedCount", "the count is only in the message");
+        batch.Data!.SafetySwitchArmedCount.Should().Be(1);
 
         var updatedOccupied = batch.Data.Slots.Single(s => s.Id == occupiedSlot.Id);
         updatedOccupied.Status.Should().Be("Occupied");
@@ -325,7 +343,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
                     new
                     {
                         id = slots[0].Id,
-                        slotType = "VIP",
+                        slotType = "EV",
                         isNearElevator = true,
                         row = 1,
                         col = 2,
@@ -342,8 +360,8 @@ public class ParkingStructureApiTests : ParkingApiTestBase
             manager);
 
         putLayout.Status.Should().Be(HttpStatusCode.OK, putLayout.Body);
-        putLayout.Data!.FloorId.Should().Be(g.Id);
-        putLayout.Data.SyncedSlotCount.Should().Be(1);
+        putLayout.Body.Should().NotContain("floorId", "the floor id is in the path");
+        putLayout.Data!.SyncedSlotCount.Should().Be(1);
 
         // 2. POST with "spots" (frontend parking-lot.service.ts format)
         var postLayout = await PostAsync<FloorLayoutSaveData>(
@@ -355,7 +373,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
                     new
                     {
                         id = slots[1].Id,
-                        type = "Handicap",
+                        type = "Standard",
                         row = 3,
                         col = 4,
                         orientation = "vertical",
@@ -373,9 +391,9 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         postLayout.Status.Should().Be(HttpStatusCode.OK, postLayout.Body);
         postLayout.Data!.SyncedSlotCount.Should().Be(1);
 
-        var fetched = (await GetAsync<List<SlotData>>(ZoneSlots(lot.Id, a.Id))).Data!;
+        var fetched = await Factory.WithDbAsync(db => db.ParkingSlots.Where(s => s.ZoneId == a.Id).ToListAsync());
         var s0 = fetched.Single(s => s.Id == slots[0].Id);
-        s0.SlotType.Should().Be("VIP");
+        s0.SlotType.ToString().Should().Be("EV");
         s0.IsNearElevator.Should().BeTrue();
         s0.Row.Should().Be(1);
         s0.Col.Should().Be(2);
@@ -385,7 +403,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         s0.PositionX.Should().BeApproximately(-10.5f, 0.01f);
 
         var s1 = fetched.Single(s => s.Id == slots[1].Id);
-        s1.SlotType.Should().Be("Handicap");
+        s1.SlotType.ToString().Should().Be("Standard");
         s1.Row.Should().Be(3);
         s1.Col.Should().Be(4);
         s1.Width.Should().BeApproximately(1.2f, 0.01f);
@@ -406,11 +424,11 @@ public class ParkingStructureApiTests : ParkingApiTestBase
 
         (await PatchSlotStatusAsync(target.SlotCode, (int)SlotStatus.Occupied, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
         var occupied = await DeleteAsync<object>(Slot(lot.Id, target.Id), manager);
-        occupied.Status.Should().Be(HttpStatusCode.Conflict);
+        occupied.Status.Should().Be(HttpStatusCode.BadRequest);
         occupied.Message.Should().Be("Không thể xóa ô đang có xe đỗ hoặc đã được đặt trước.");
 
         (await PatchSlotStatusAsync(target.SlotCode, (int)SlotStatus.Reserved, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
-        (await DeleteAsync<object>(Slot(lot.Id, target.Id), manager)).Status.Should().Be(HttpStatusCode.Conflict);
+        (await DeleteAsync<object>(Slot(lot.Id, target.Id), manager)).Status.Should().Be(HttpStatusCode.BadRequest);
 
         (await PatchSlotStatusAsync(target.SlotCode, (int)SlotStatus.Available, lot.Id)).Status.Should().Be(HttpStatusCode.OK);
         (await DeleteAsync<object>(Slot(lot.Id, target.Id), manager)).Status.Should().Be(HttpStatusCode.OK);
@@ -449,10 +467,10 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         var slots = (await BulkOkAsync(manager, lot.Id, a.Id, 2)).Slots;
 
         var zoneBlocked = await DeleteAsync<object>(Zone(lot.Id, a.Id), manager);
-        zoneBlocked.Status.Should().Be(HttpStatusCode.Conflict);
+        zoneBlocked.Status.Should().Be(HttpStatusCode.BadRequest);
         zoneBlocked.Message.Should().Be("Không thể xóa khu còn ô đỗ đang hoạt động. Hãy xóa các ô trong khu trước.");
         var floorBlocked = await DeleteAsync<object>(Floor(lot.Id, g.Id), manager);
-        floorBlocked.Status.Should().Be(HttpStatusCode.Conflict);
+        floorBlocked.Status.Should().Be(HttpStatusCode.BadRequest);
         floorBlocked.Message.Should().Be("Không thể xóa tầng còn ô đỗ đang hoạt động. Hãy xóa các ô trong tầng trước.");
 
         foreach (var s in slots)
@@ -505,7 +523,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
             var data = doc.RootElement.GetProperty("data");
             data.GetArrayLength().Should().Be(4);
             data[0].GetProperty("slotCode").GetString().Should().Be($"G-{zoneCode}01");
-            data[0].GetProperty("status").ValueKind.Should().Be(JsonValueKind.Number);
+            data[0].GetProperty("status").ValueKind.Should().Be(JsonValueKind.String);
         }
 
         (await Client.GetStringAsync($"/api/v1/slots/floor-number/0?lotId={lot.Id}")).Should().Contain($"G-{zoneCode}04");
@@ -533,7 +551,7 @@ public class ParkingStructureApiTests : ParkingApiTestBase
         try
         {
             var ambiguous = await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Maintenance);
-            ambiguous.Status.Should().Be(HttpStatusCode.Conflict);
+            ambiguous.Status.Should().Be(HttpStatusCode.BadRequest);
             ambiguous.Message.Should().Be("Mã ô G-A01 có ở nhiều bãi đỗ. Vui lòng truyền lotId.");
 
             (await PatchSlotStatusAsync("G-A01", (int)SlotStatus.Maintenance, lot.Id)).Status.Should().Be(HttpStatusCode.OK);

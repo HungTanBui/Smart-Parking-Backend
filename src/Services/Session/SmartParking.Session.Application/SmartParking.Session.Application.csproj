@@ -3,7 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="..\SmartParking.Session.Domain\SmartParking.Session.Domain.csproj" />
     <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Contracts\SmartParking.Shared.Contracts.csproj" />
-    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Grpc\SmartParking.Shared.Grpc.csproj" />
   </ItemGroup>
 
   <ItemGroup>

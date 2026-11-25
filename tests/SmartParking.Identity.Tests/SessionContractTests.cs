@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartParking.Identity.Application.Interfaces.Auth;
 using SmartParking.Identity.Tests.Infrastructure;
+using SmartParking.Shared.Contracts.Auth;
 using SmartParking.Shared.Infrastructure.Authentication;
 using StackExchange.Redis;
 
@@ -38,7 +39,7 @@ public class SessionContractTests : ApiTestBase
 
         Assert.True(RedisSessionValidator.TryReadSessionId(json, out var sessionId));
         Assert.Equal(session.SessionId, sessionId);
-        Assert.Equal("session:user:", SessionKeys.UserSessionPrefix);
+        Assert.Equal("session:user:", SessionCacheContract.UserSessionPrefix);
     }
 
     [Fact]
@@ -61,7 +62,7 @@ public class SessionContractTests : ApiTestBase
 
         // The test Redis connection uses defaultDatabase=15, the same db Identity writes to in tests
         var validator = new RedisSessionValidator(redis, NullLogger<RedisSessionValidator>.Instance);
-        Assert.True(await Factory.RedisDb()!.KeyExistsAsync(SessionKeys.ForUser(userId)));
+        Assert.True(await Factory.RedisDb()!.KeyExistsAsync(SessionCacheContract.ForUser(userId)));
         Assert.Equal(SessionValidationResult.Valid, await validator.ValidateAsync(userId, firstSession));
 
         // Logging in again replaces the session: the old one is terminated for every service
