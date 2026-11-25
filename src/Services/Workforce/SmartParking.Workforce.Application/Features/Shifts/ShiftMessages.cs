@@ -17,6 +17,10 @@ public static class ShiftMessages
     public const string ShiftWeekTooLongCode = "SHIFT_WEEK_TOO_LONG";
     public const string ShiftAssignmentStartedCode = "SHIFT_ASSIGNMENT_STARTED";
     public const string ShiftDateInPastCode = "SHIFT_DATE_IN_PAST";
+    public const string ShiftSameStaffCode = "SHIFT_SAME_STAFF";
+    public const string ReplacementOnLeaveCode = "REPLACEMENT_ON_LEAVE";
+    public const string VacancyNotFoundCode = "VACANCY_NOT_FOUND";
+    public const string VacancyClosedCode = "VACANCY_CLOSED";
     public const string StaffNotOnLotCode = "STAFF_NOT_ON_LOT";
     public const string AttendanceOutsideWindowCode = "ATTENDANCE_OUTSIDE_WINDOW";
     public const string StaffNotOnDutyCode = "STAFF_NOT_ON_DUTY";
@@ -44,6 +48,10 @@ public static class ShiftMessages
     public const string ShiftOverlap = "Nhân viên đã có ca làm việc trùng thời gian.";
     public const string ShiftAssignmentStarted = "Không thể bỏ phân công sau khi nhân viên đã vào ca.";
     public const string ShiftDateInPast = "Không thể phân công ca vào ngày đã qua.";
+    public const string ShiftSameStaff = "Nhân viên thay thế phải khác nhân viên hiện tại.";
+    public const string ReplacementOnLeave = "Nhân viên này đang có đơn nghỉ phép vào ngày này.";
+    public const string VacancyNotFound = "Không tìm thấy ca trống.";
+    public const string VacancyClosed = "Ca trống này đã được xử lý.";
     public const string StaffNotOnLot = "Nhân viên này không trực ở bãi của bạn.";
     public const string IdentityUnavailable = "Chưa tải được thông tin nhân viên. Vui lòng thử lại sau.";
     public const string ParkingUnavailable = "Chưa tải được thông tin bãi xe. Vui lòng thử lại sau.";
@@ -70,6 +78,8 @@ public static class ShiftMessages
     public const string PositionDeactivated = "Đã ngừng sử dụng vị trí làm việc.";
     public const string AssignmentCreated = "Đã phân công ca làm việc.";
     public const string AssignmentRemoved = "Đã bỏ phân công ca làm việc.";
+    public const string ShiftReplaced = "Đã đổi nhân viên cho ca làm việc.";
+    public const string VacancyFilled = "Đã xếp nhân viên vào ca trống.";
     public const string ClockedIn = "Đã vào ca.";
     public const string ClockedOut = "Đã kết thúc ca.";
     public const string CorrectionSubmitted = "Đã gửi giải trình chấm công.";

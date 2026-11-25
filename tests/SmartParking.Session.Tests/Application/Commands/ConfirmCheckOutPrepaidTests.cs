@@ -58,7 +58,7 @@ public class ConfirmCheckOutPrepaidTests
     /// <param name="endTimeUtc">The end of the paid window, if available.</param>
     private void ArrangeBooking(ParkingSession session, long prepaidVnd, DateTime? startTimeUtc = null, DateTime? endTimeUtc = null) =>
         _prepaid
-            .Setup(p => p.FindAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<CancellationToken>()))
+            .Setup(p => p.FindForStayAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PrepaidBookingInfo(Guid.NewGuid(), "RSV-TEST", prepaidVnd,
                 StartTimeUtc: startTimeUtc, EndTimeUtc: endTimeUtc));
 
@@ -152,7 +152,7 @@ public class ConfirmCheckOutPrepaidTests
         result.TotalFeeVnd.Should().Be(15_000);
         // Looked up once at the exit only to tell a monthly pass from a walk-in; nothing is deducted or completed.
         _prepaid.Verify(
-            p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            p => p.FindForStayAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _prepaid.Verify(p => p.CompleteReservationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -169,7 +169,7 @@ public class ConfirmCheckOutPrepaidTests
         session.Notes.Should().BeNull();
         // Looked up once at the exit only to tell a monthly pass from a walk-in; nothing is deducted or completed.
         _prepaid.Verify(
-            p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            p => p.FindForStayAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _prepaid.Verify(p => p.CompleteReservationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -191,4 +191,57 @@ public class ConfirmCheckOutPrepaidTests
     [InlineData(40_000, 0, 40_000)]
     public void Remaining_IsFeeMinusPrepaidButNeverNegative(long fee, long prepaid, long expected) =>
         PrepaidBookingFee.Remaining(fee, new PrepaidBookingInfo(Guid.NewGuid(), "RSV", prepaid)).Should().Be(expected);
+    [Fact]
+    public async Task OverlappingBooking_LinksCreditsAndCompletes()
+    {
+        var session = ArrangeSession(150);
+        var booking = new PrepaidBookingInfo(Guid.NewGuid(), "RSV", 30_000, StartTimeUtc: session.EntryTimeUtc.AddHours(1), EndTimeUtc: FixedTimeProvider.DaytimeUtc.AddHours(1));
+        _prepaid.Setup(p => p.FindForStayAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, FixedTimeProvider.DaytimeUtc, It.IsAny<CancellationToken>())).ReturnsAsync(booking);
+
+        var result = await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
+
+        // Entered an hour before the paid window: the whole stay (40,000) minus the 30,000 prepaid.
+        result.TotalFeeVnd.Should().Be(10_000);
+        session.ReservationId.Should().Be(booking.ReservationId);
+        _prepaid.Verify(p => p.CompleteReservationAsync(booking.ReservationId, session.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AlreadyLinkedBooking_IsNotCreditedAgain()
+    {
+        var session = ArrangeSession(60);
+        var booking = new PrepaidBookingInfo(Guid.NewGuid(), "RSV", 30_000);
+        _prepaid.Setup(p => p.FindForStayAsync(It.IsAny<string>(), _lotId, session.EntryTimeUtc, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(booking);
+        _sessions.Setup(r => r.ExistsByReservationIdAsync(booking.ReservationId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(30_000);
+        session.ReservationId.Should().BeNull();
+        _prepaid.Verify(p => p.CompleteReservationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LinkedSession_UsesEntryLookup()
+    {
+        var session = ArrangeSession(60);
+        var booking = new PrepaidBookingInfo(Guid.NewGuid(), "RSV", 30_000);
+        session.LinkReservation(booking.ReservationId);
+        _prepaid.Setup(p => p.FindAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<CancellationToken>())).ReturnsAsync(booking);
+        await CreateHandler(_prepaid.Object).Handle(CheckOut(session), CancellationToken.None);
+        _prepaid.Verify(p => p.FindAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<CancellationToken>()), Times.Once);
+        _prepaid.Verify(p => p.FindForStayAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public void LinkReservation_IgnoresEmptyAndPreservesExistingLink()
+    {
+        var session = ArrangeSession(60);
+        session.LinkReservation(Guid.Empty);
+        session.ReservationId.Should().BeNull();
+        var id = Guid.NewGuid();
+        session.LinkReservation(id);
+        session.LinkReservation(Guid.NewGuid());
+        session.ReservationId.Should().Be(id);
+    }
 }

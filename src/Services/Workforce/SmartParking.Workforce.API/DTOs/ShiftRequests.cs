@@ -33,3 +33,24 @@ public sealed class AssignShiftsRequest
     public Guid PositionId { get; init; }
     public string? Note { get; init; }
 }
+
+/// <summary>
+/// Body used to replace the staff member on an unstarted shift assignment.
+/// </summary>
+public sealed class ReplaceShiftStaffRequest
+{
+    /// <summary>Gets the replacement staff user identifier.</summary>
+    public Guid StaffUserId { get; init; }
+
+    /// <summary>Gets the reason for replacing the current staff member.</summary>
+    public string Reason { get; init; } = string.Empty;
+}
+
+/// <summary>
+/// Body used to fill an open shift vacancy with an eligible lot staff member.
+/// </summary>
+public sealed class FillVacancyRequest
+{
+    /// <summary>Gets the staff user identifier assigned to the vacancy.</summary>
+    public Guid StaffUserId { get; init; }
+}

@@ -103,8 +103,9 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         var plateBookingLooked = false;
         if (session.ReservationId == null && _prepaidBookings != null)
         {
-            plateBooking = await _prepaidBookings.FindAsync(
-                session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+            // A stay that ran into its booking window counts as that booking (early entry), not as a walk-in.
+            plateBooking = await _prepaidBookings.FindForStayAsync(
+                session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, _time.GetUtcNow().UtcDateTime, cancellationToken);
             plateBookingLooked = true;
         }
 
@@ -173,6 +174,19 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                     "Booking found by plate differs from the one linked at check-in; not deducting. SessionId={SessionId} Linked={Linked} Found={Found}",
                     session.Id, linkedId, prepaid.ReservationId);
                 prepaid = null;
+            }
+
+            if (prepaid is { IsMonthly: false } && session.ReservationId == null)
+            {
+                if (await _sessionRepository.ExistsByReservationIdAsync(prepaid.ReservationId, cancellationToken))
+                {
+                    _logger.LogWarning("Reservation {ReservationId} is already linked to a session; not deducting.", prepaid.ReservationId);
+                    prepaid = null;
+                }
+                else
+                {
+                    session.LinkReservation(prepaid.ReservationId);
+                }
             }
 
             if (prepaid is { SegmentedPricing: false } && session.PeakWindowsJson != null)

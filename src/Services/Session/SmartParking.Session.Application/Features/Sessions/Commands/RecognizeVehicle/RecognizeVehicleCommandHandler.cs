@@ -360,7 +360,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         if (activeSession != null)
         {
             var (entryDateStr, entryTimeStr) = ParkingSessionDto.FormatVietnamDateTime(activeSession.EntryTimeUtc);
-            var prepaid = await _prepaidBookings.FindMatchingAsync(activeSession, cancellationToken);
+            var prepaid = await _prepaidBookings.FindMatchingAsync(activeSession, cancellationToken, untilUtc: nowUtc);
             // A booking made before time-segmented peak pricing keeps the old rule, as check-out will bill it
             var pricing = PrepaidBookingInfo.PricingFor(prepaid, activeSession.GetPricingSnapshot());
             // Whole-stay fee; its peak surcharge and lines are reported before any prepaid booking or pass is deducted

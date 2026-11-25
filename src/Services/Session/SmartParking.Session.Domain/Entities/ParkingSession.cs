@@ -203,6 +203,16 @@ public class ParkingSession
     public SessionFeeBreakdown CalculateFeeAt(DateTime checkOutTimeUtc) =>
         SessionFeeCalculator.CalculateDetailed(EntryTimeUtc, checkOutTimeUtc, GetPricingSnapshot());
 
+    /// <summary>Links an overlapping booking to a walk-in stay for prepaid credit.</summary>
+    /// <param name="reservationId">Reservation to link.</param>
+    public void LinkReservation(Guid reservationId)
+    {
+        if (ReservationId == null && reservationId != Guid.Empty)
+        {
+            ReservationId = reservationId;
+        }
+    }
+
     /// <summary>
     /// Closes the session: records the exit and the fee (computed from the snapshot unless overridden) and the peak
     /// surcharge of the computed fee (none when a manager set the fee by hand).

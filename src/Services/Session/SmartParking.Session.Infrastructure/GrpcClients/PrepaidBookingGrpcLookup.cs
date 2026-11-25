@@ -33,7 +33,21 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
     /// <param name="entryTimeUtc">The UTC timestamp used to match the booking.</param>
     /// <param name="cancellationToken">Cancellation token for the Booking request.</param>
     /// <returns>The verified booking, or null if no match is available.</returns>
-    public async Task<PrepaidBookingInfo?> FindAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, CancellationToken cancellationToken = default)
+    public Task<PrepaidBookingInfo?> FindAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, CancellationToken cancellationToken = default) =>
+        FindCoreAsync(plate, parkingLotId, entryTimeUtc, null, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<PrepaidBookingInfo?> FindForStayAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, DateTime untilUtc, CancellationToken cancellationToken = default) =>
+        FindCoreAsync(plate, parkingLotId, entryTimeUtc, untilUtc, cancellationToken);
+
+    /// <summary>Queries Booking for the entry time and optional stay end.</summary>
+    /// <param name="plate">Entry plate.</param>
+    /// <param name="parkingLotId">Parking lot.</param>
+    /// <param name="entryTimeUtc">Entry time.</param>
+    /// <param name="untilUtc">Optional stay end.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The booking, or null.</returns>
+    private async Task<PrepaidBookingInfo?> FindCoreAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, DateTime? untilUtc, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(plate) || parkingLotId == Guid.Empty)
         {
@@ -47,7 +61,8 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
                 {
                     PlateNumber = plate,
                     ParkingLotId = parkingLotId.ToString(),
-                    AtUtc = DateTime.SpecifyKind(entryTimeUtc, DateTimeKind.Utc).ToString("o")
+                    AtUtc = DateTime.SpecifyKind(entryTimeUtc, DateTimeKind.Utc).ToString("o"),
+                    UntilUtc = untilUtc.HasValue ? DateTime.SpecifyKind(untilUtc.Value, DateTimeKind.Utc).ToString("o") : string.Empty
                 },
                 deadline: DateTime.UtcNow.Add(CallTimeout),
                 cancellationToken: cancellationToken);

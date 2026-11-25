@@ -16,6 +16,15 @@ public static class PaymentLinkGuard
     /// a top-up pointing at a reservation (F1), or a deposit for a booking that is not Pending, expired,
     /// already paid or priced differently (F3, BUG-02, underpay).
     /// </summary>
+    /// <param name="walletRepository">Wallet repository for validating wallet top-up targets.</param>
+    /// <param name="bookingGateway">Gateway to Booking Service for verifying booking/subscription order status and amount.</param>
+    /// <param name="paymentRepository">Payment repository for checking whether the order was already paid.</param>
+    /// <param name="paymentType">Requested payment category.</param>
+    /// <param name="orderReferenceId">Target wallet, reservation, or subscription order identifier.</param>
+    /// <param name="userId">Authenticated payer user ID.</param>
+    /// <param name="amount">Requested payment amount in VND.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The associated parking lot ID when applicable; otherwise <c>null</c>.</returns>
     public static async Task<Guid?> EnsurePayableAsync(
         IWalletRepository walletRepository,
         IBookingServiceGateway bookingGateway,
@@ -42,7 +51,7 @@ public static class PaymentLinkGuard
             return null;
         }
 
-        if (paymentType != PaymentType.BookingDeposit)
+        if (paymentType is not (PaymentType.BookingDeposit or PaymentType.MonthlySubscription))
         {
             return null;
         }
@@ -80,8 +89,11 @@ public static class PaymentLinkGuard
             throw new BadRequestException(PaymentMessages.BookingAmountMismatch, ErrorCodes.CODE_PAYMENT_AMOUNT_INVALID);
         }
 
-        var paid = await paymentRepository.GetCompletedByOrderReferenceIdAsync(orderReferenceId!, PaymentType.BookingDeposit, cancellationToken);
-        if (paid is { Count: > 0 })
+        var paidBookingDeposit = await paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            orderReferenceId!, PaymentType.BookingDeposit, cancellationToken);
+        var paidSubscriptionDeposit = await paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            orderReferenceId!, PaymentType.MonthlySubscription, cancellationToken);
+        if ((paidBookingDeposit is { Count: > 0 }) || (paidSubscriptionDeposit is { Count: > 0 }))
         {
             throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
         }

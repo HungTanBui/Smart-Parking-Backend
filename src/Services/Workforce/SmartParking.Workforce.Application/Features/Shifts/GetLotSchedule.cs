@@ -37,6 +37,7 @@ public sealed class GetLotScheduleQueryValidator : AbstractValidator<GetLotSched
 public sealed class GetLotScheduleHandler : IRequestHandler<GetLotScheduleQuery, ScheduleDto>
 {
     private readonly IShiftAssignmentRepository _assignments;
+    private readonly IShiftVacancyRepository _vacancies;
     private readonly IAttendanceRepository _attendance;
     private readonly IParkingLotGateway _staffAssignments;
     private readonly IStaffDirectory _staffDirectory;
@@ -46,18 +47,21 @@ public sealed class GetLotScheduleHandler : IRequestHandler<GetLotScheduleQuery,
     /// Initializes a new instance of the <see cref="GetLotScheduleHandler"/> class.
     /// </summary>
     /// <param name="assignments">The shift-assignment repository.</param>
+    /// <param name="vacancies">The shift-vacancy repository.</param>
     /// <param name="attendance">The attendance repository.</param>
     /// <param name="staffAssignments">The lot staff-assignment repository.</param>
     /// <param name="staffDirectory">The Identity staff directory.</param>
     /// <param name="timeProvider">The application clock.</param>
     public GetLotScheduleHandler(
         IShiftAssignmentRepository assignments,
+        IShiftVacancyRepository vacancies,
         IAttendanceRepository attendance,
         IParkingLotGateway staffAssignments,
         IStaffDirectory staffDirectory,
         TimeProvider timeProvider)
     {
         _assignments = assignments;
+        _vacancies = vacancies;
         _attendance = attendance;
         _staffAssignments = staffAssignments;
         _staffDirectory = staffDirectory;
@@ -65,7 +69,7 @@ public sealed class GetLotScheduleHandler : IRequestHandler<GetLotScheduleQuery,
     }
 
     /// <summary>
-    /// Returns active lot staff and evaluated assignments for the requested date range.
+    /// Returns active lot staff, evaluated assignments, warnings, and open vacancies for the requested date range.
     /// </summary>
     /// <param name="request">The schedule query.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -75,16 +79,20 @@ public sealed class GetLotScheduleHandler : IRequestHandler<GetLotScheduleQuery,
         var now = _timeProvider.GetUtcNow();
         var (from, to) = ResolveRange(request.From, request.To, ShiftFormat.VietnamToday(now));
         var assignments = await _assignments.GetByLotAndDateRangeAsync(request.LotId, from, to, cancellationToken);
+        var openVacancies = await _vacancies.GetOpenByLotAndDateRangeAsync(request.LotId, from, to, cancellationToken);
         var attendanceRows = await _attendance.GetByAssignmentIdsAsync(
             assignments.Select(x => x.Id).ToList(), cancellationToken);
         var attendanceByAssignment = attendanceRows.ToDictionary(x => x.ShiftAssignmentId);
 
         var activeStaff = await _staffAssignments.GetActiveAssignmentsByLotIdAsync(request.LotId, cancellationToken);
+        var lookupIds = activeStaff.Select(x => x.StaffUserId)
+            .Concat(openVacancies.Select(x => x.FormerStaffUserId))
+            .Distinct()
+            .ToList();
         IReadOnlyDictionary<Guid, StaffBasicInfo> people = new Dictionary<Guid, StaffBasicInfo>();
-        if (activeStaff.Count > 0)
+        if (lookupIds.Count > 0)
         {
-            var directory = await _staffDirectory.GetByIdsAsync(
-                activeStaff.Select(x => x.StaffUserId).Distinct().ToList(), cancellationToken);
+            var directory = await _staffDirectory.GetByIdsAsync(lookupIds, cancellationToken);
             people = directory.Found;
         }
 
@@ -105,8 +113,12 @@ public sealed class GetLotScheduleHandler : IRequestHandler<GetLotScheduleQuery,
                 now))
             .ToList();
 
+        var vacancyDtos = openVacancies
+            .Select(v => VacancyDto.From(v, people.TryGetValue(v.FormerStaffUserId, out var person) ? person.FullName : null))
+            .ToList();
+
         var warnings = SmartParking.Workforce.Domain.Services.ScheduleRules.Check(assignments, from, to).Select(ScheduleWarningDto.From).ToList();
-        return new ScheduleDto(ShiftFormat.Date(from), ShiftFormat.Date(to), staff, assignmentDtos, warnings);
+        return new ScheduleDto(ShiftFormat.Date(from), ShiftFormat.Date(to), staff, assignmentDtos, warnings, vacancyDtos);
     }
 
     /// <summary>

@@ -39,7 +39,7 @@ public class CreatePendingReservationCommandValidator : AbstractValidator<Create
             // Booking for another person's plate exposes and misuses their data (B-04 / F6).
             .MustAsync((cmd, plate, ct) => vehicles.IsPlateOwnedByAsync(cmd.UserId, plate, ct))
             .When(x => !string.IsNullOrWhiteSpace(x.PlateNumber))
-            .WithMessage("Biển số này chưa được đăng ký trong danh sách xe của bạn.");
+            .WithMessage("Biển số này chưa được đăng ký hoặc chia sẻ cho bạn.");
 
         RuleFor(x => x.StartTime)
             .Must(BeValidStartTime).WithMessage("Thời gian bắt đầu đặt chỗ không được ở quá xa trong quá khứ.")

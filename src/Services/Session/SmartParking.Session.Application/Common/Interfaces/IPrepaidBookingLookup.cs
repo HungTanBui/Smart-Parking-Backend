@@ -57,6 +57,15 @@ public interface IPrepaidBookingLookup
     /// <returns>The booking, or null when there is none or Booking cannot be reached (the gate must not block).</returns>
     Task<PrepaidBookingInfo?> FindAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, CancellationToken cancellationToken = default);
 
+    /// <summary>Finds a booking at entry or overlapping the stay.</summary>
+    /// <param name="plate">Entry plate.</param>
+    /// <param name="parkingLotId">Parking lot.</param>
+    /// <param name="entryTimeUtc">Stay start in UTC.</param>
+    /// <param name="untilUtc">Stay end in UTC.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The booking, or null if none exists or Booking is unreachable.</returns>
+    Task<PrepaidBookingInfo?> FindForStayAsync(string plate, Guid parkingLotId, DateTime entryTimeUtc, DateTime untilUtc, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Tells Booking the prepayment was used by a stay, so the booking cannot be deducted again at a later check-out.
     /// </summary>
@@ -84,17 +93,19 @@ internal static class PrepaidBookingLookupExtensions
     /// <param name="lookup">The optional Booking service client.</param>
     /// <param name="session">The parking session being looked up.</param>
     /// <param name="cancellationToken">Cancellation token for the lookup.</param>
+    /// <param name="untilUtc">Optional end of the stay.</param>
     /// <returns>The matching reservation, or null when it cannot be verified.</returns>
     public static async Task<PrepaidBookingInfo?> FindMatchingAsync(
-        this IPrepaidBookingLookup? lookup, ParkingSession session, CancellationToken cancellationToken)
+        this IPrepaidBookingLookup? lookup, ParkingSession session, CancellationToken cancellationToken, DateTime? untilUtc = null)
     {
         if (lookup == null)
         {
             return null;
         }
 
-        var booking = await lookup.FindAsync(
-            session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
+        var booking = session.ReservationId == null && untilUtc.HasValue
+            ? await lookup.FindForStayAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, untilUtc.Value, cancellationToken)
+            : await lookup.FindAsync(session.EntryLicensePlate, session.ParkingLotId, session.EntryTimeUtc, cancellationToken);
         return session.ReservationId is { } linkedId && booking?.ReservationId != linkedId ? null : booking;
     }
 }

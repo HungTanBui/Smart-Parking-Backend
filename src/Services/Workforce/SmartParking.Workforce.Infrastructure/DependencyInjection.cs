@@ -3,13 +3,17 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SmartParking.Shared.Grpc.Identity;
+using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Workforce.Application.Common.Security;
+using SmartParking.Workforce.Application.Features.Shifts;
 using SmartParking.Workforce.Application.Features.StaffAttendance;
 using SmartParking.Workforce.Application.Interfaces;
+using SmartParking.Workforce.Infrastructure.BackgroundServices;
 using SmartParking.Workforce.Infrastructure.Face;
 using SmartParking.Workforce.Infrastructure.GrpcClients;
 using SmartParking.Workforce.Infrastructure.Identity;
+using SmartParking.Workforce.Infrastructure.Notifications;
 
 namespace SmartParking.Workforce.Infrastructure;
 
@@ -36,6 +40,15 @@ public static class DependencyInjection
         var identityGrpcUrl = configuration["GrpcServices:IdentityUrl"] ?? "http://localhost:5101";
         services.AddSingleton(_ => new IdentityGrpc.IdentityGrpcClient(GrpcChannel.ForAddress(identityGrpcUrl)));
         services.AddScoped<IStaffDirectory, IdentityStaffDirectory>();
+
+        // Staff and manager shift notifications go to Notification Service over gRPC (:5109).
+        var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
+        services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
+        services.AddScoped<INotificationSender, NotificationGrpcSender>();
+
+        // Periodic absence alerts for unclocked-in shifts.
+        services.Configure<AbsenceAlertOptions>(configuration.GetSection(AbsenceAlertOptions.SectionName));
+        services.AddHostedService<AbsenceAlertService>();
 
         // Face check at clock-in/out and face enrollment (vision-service). Templates are AES-GCM encrypted.
         services.Configure<VisionFaceOptions>(configuration.GetSection(VisionFaceOptions.SectionName));

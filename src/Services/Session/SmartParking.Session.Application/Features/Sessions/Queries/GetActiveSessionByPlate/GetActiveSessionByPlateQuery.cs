@@ -92,7 +92,7 @@ public class GetActiveSessionByPlateQueryHandler : IRequestHandler<GetActiveSess
     private async Task<ParkingSessionDto> ToDtoAsync(ParkingSession session, CancellationToken cancellationToken)
     {
         var dto = ParkingSessionDto.From(session);
-        var booking = await _prepaidBookings.FindMatchingAsync(session, cancellationToken);
+        var booking = await _prepaidBookings.FindMatchingAsync(session, cancellationToken, untilUtc: DateTime.UtcNow);
         if (booking != null)
         {
             dto = dto with

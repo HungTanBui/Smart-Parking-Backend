@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using SmartParking.Booking.Application.Common.Security;
 
 namespace SmartParking.Booking.API.Controllers.Base;
 
@@ -54,4 +55,11 @@ public abstract class ApiControllerBase : ControllerBase
     /// </summary>
     protected bool IsAdmin() =>
         User.Identity?.IsAuthenticated == true && (User.IsInRole("Admin") || string.Equals(User.FindFirstValue(ClaimTypes.Role), "Admin", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Builds the signed-in caller descriptor used for per-lot authorization checks.
+    /// </summary>
+    /// <returns>A populated <see cref="LotCaller"/> representing the current user.</returns>
+    protected LotCaller GetLotCaller() =>
+        new(GetUserId(), IsAdmin(), User.IsInRole("Manager"), User.IsInRole("Staff"));
 }

@@ -26,11 +26,13 @@ public class ShiftMigrationTests
             await db.AttendanceCorrections.CountAsync(),
             await db.AttendanceChangeLogs.CountAsync(),
             await db.AttendancePeriodLocks.CountAsync(),
-            await db.FaceEnrollments.CountAsync()
+            await db.FaceEnrollments.CountAsync(),
+            await db.ShiftVacancies.CountAsync(),
+            await db.ShiftReplacementLogs.CountAsync()
         });
 
         // Other tests of the collection share this database, so the tables may already hold rows:
         // the point is that every new table exists and can be queried.
-        counts.Should().HaveCount(7).And.OnlyContain(count => count >= 0);
+        counts.Should().HaveCount(9).And.OnlyContain(count => count >= 0);
     }
 }

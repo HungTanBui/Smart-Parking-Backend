@@ -45,7 +45,7 @@ public class ExitTicketCheckTests
     }
 
     private void FoundByPlate(ParkingSession session, PrepaidBookingInfo booking) =>
-        _bookings.Setup(b => b.FindAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<CancellationToken>()))
+        _bookings.Setup(b => b.FindForStayAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
 
     private static PrepaidBookingInfo MonthlyPass() =>

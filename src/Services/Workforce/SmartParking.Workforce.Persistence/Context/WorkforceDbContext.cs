@@ -71,6 +71,12 @@ public class WorkforceDbContext : DbContext
     /// <summary>Shift swap requests.</summary>
     public DbSet<ShiftSwapRequest> ShiftSwapRequests => Set<ShiftSwapRequest>();
 
+    /// <summary>Open, filled, and dismissed shift vacancies.</summary>
+    public DbSet<ShiftVacancy> ShiftVacancies => Set<ShiftVacancy>();
+
+    /// <summary>Audit trail of shift staff replacements.</summary>
+    public DbSet<ShiftReplacementLog> ShiftReplacementLogs => Set<ShiftReplacementLog>();
+
     /// <summary>
     /// Stores every DateTime as UTC and marks values read back as UTC so the API always returns "...Z".
     /// </summary>

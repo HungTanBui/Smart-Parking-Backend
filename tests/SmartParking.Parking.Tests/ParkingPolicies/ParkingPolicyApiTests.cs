@@ -116,6 +116,12 @@ public class ParkingPolicyApiTests : ParkingApiTestBase
         policy.Clauses.Should().HaveCount(8);
         policy.Clauses[0].Title.Should().Be("Tốc độ di chuyển & Đèn khẩn cấp");
         policy.Clauses[0].Body.Should().Contain("**dưới 5 km/h**");
+        policy.Clauses[5].Title.Should().Be("Chính sách hủy đơn & Hoàn tiền");
+        policy.Clauses[5].Body.Should().Contain("hơn 60 phút")
+            .And.Contain("15 đến 60 phút")
+            .And.Contain("không hoàn tiền (0%)")
+            .And.Contain("15 phút")
+            .And.Contain("vé tháng");
         policy.Accepted.Should().BeFalse();
         policy.AcceptedAt.Should().BeNull();
         result.Body.Should().MatchRegex("\"publishedAt\":\"[^\"]+Z\"");
