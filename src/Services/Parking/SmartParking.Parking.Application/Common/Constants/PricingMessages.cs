@@ -15,9 +15,8 @@ public static class PricingMessages
     public const string TimeInvalid = "Giờ phải có dạng HH:mm, ví dụ 22:00.";
     public const string OvernightSameTime = "Giờ bắt đầu và giờ kết thúc qua đêm không được trùng nhau.";
     public const string PeakSameTime = "Giờ bắt đầu và giờ kết thúc cao điểm không được trùng nhau.";
-    public const string TriggerMultiplierInvalid = "Hệ số giờ cao điểm và hệ số khi bãi gần đầy phải từ 1,0 đến 1,5.";
+    public const string TriggerMultiplierInvalid = "Hệ số giờ cao điểm phải từ 1,0 đến 1,5.";
     public const string SecondPeakIncomplete = "Khung cao điểm thứ hai cần đủ giờ bắt đầu và giờ kết thúc, hoặc bỏ trống cả hai.";
-    public const string OccupancyThresholdInvalid = "Ngưỡng lấp đầy để tăng giá phải là số nguyên từ 70 đến 95 (%).";
     public const string EffectiveFromInPast = "Thời điểm áp dụng không được ở quá khứ. Bỏ trống để áp dụng ngay.";
     public const string PeakWindowsTooMany = "Tối đa 10 khung giờ cao điểm.";
     public const string PeakWindowDaysRequired = "Mỗi khung giờ cao điểm cần chọn ít nhất một ngày.";

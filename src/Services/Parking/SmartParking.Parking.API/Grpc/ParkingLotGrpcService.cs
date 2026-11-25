@@ -179,7 +179,6 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 OvernightEnd = prep.Pricing.OvernightEnd.ToString("HH:mm"),
                 DynamicMultiplier = (double)prep.DynamicPricing.Multiplier,
                 DynamicPricingReason = prep.DynamicPricing.Reason.ToString(),
-                OccupancyMultiplier = (double)prep.OccupancyMultiplier,
                 // Same tariff as the prices above, so Session bills by segment with the schedule locked at entry.
                 // An unresolved lot has only the default tariff: no schedule, the normal price as in Sprint5.
                 PeakWindows = { prep.LotId is { } resolvedLot && resolvedLot != Guid.Empty ? ToPeakWindowMessages(prep.Pricing) : [] }

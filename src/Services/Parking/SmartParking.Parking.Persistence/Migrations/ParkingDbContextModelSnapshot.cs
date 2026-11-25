@@ -62,13 +62,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<long>("MonthlyFee")
                         .HasColumnType("bigint");
 
-                    b.Property<decimal>("OccupancyMultiplier")
-                        .HasPrecision(3, 2)
-                        .HasColumnType("decimal(3,2)");
-
-                    b.Property<int>("OccupancyThresholdPercent")
-                        .HasColumnType("int");
-
                     b.Property<TimeOnly>("OvernightEnd")
                         .HasColumnType("time");
 
@@ -258,9 +251,6 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
-
-                    b.Property<bool>("OccupancySurgeActive")
-                        .HasColumnType("bit");
 
                     b.Property<TimeOnly?>("OpenTime")
                         .HasColumnType("time");

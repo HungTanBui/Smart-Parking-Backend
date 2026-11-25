@@ -49,7 +49,6 @@ public static class SegmentedFeeCalculator
     /// <param name="exitUtc">Exit (or booking end), UTC.</param>
     /// <param name="tariff">Base tariff.</param>
     /// <param name="peakWindows">Peak windows; null or empty = none.</param>
-    /// <param name="occupancyMultiplier">Nearly-full multiplier for the whole stay; 1.0 for bookings and booked slots.</param>
     /// <param name="maxMultiplier">Lot cap; below 1.0 (missing) = <see cref="AbsoluteMaxMultiplier"/>.</param>
     /// <returns>The breakdown; <see cref="FeeBreakdown.Zero"/> when the exit is not after the entry.</returns>
     public static FeeBreakdown Calculate(
@@ -57,7 +56,6 @@ public static class SegmentedFeeCalculator
         DateTime exitUtc,
         TariffSpec tariff,
         IReadOnlyList<PeakWindowSpec>? peakWindows,
-        decimal occupancyMultiplier,
         decimal maxMultiplier)
     {
         ArgumentNullException.ThrowIfNull(tariff);
@@ -88,9 +86,8 @@ public static class SegmentedFeeCalculator
         var baseFee = blocks.Sum(b => b.Price);
 
         var cap = maxMultiplier < 1.0m ? AbsoluteMaxMultiplier : Math.Min(Round2(maxMultiplier), AbsoluteMaxMultiplier);
-        var occupancy = occupancyMultiplier <= 0 ? 1.0m : Clamp(Round2(occupancyMultiplier), 1.0m, cap);
         var windows = PrepareWindows(peakWindows, cap);
-        var minutes = EvaluateMinutes(entry, evalLimit, windows, ToHundredths(occupancy), ToHundredths(cap));
+        var minutes = EvaluateMinutes(entry, evalLimit, windows, ToHundredths(cap));
 
         var (best, basis) = FindWinningMark(blocks, minutes.Cumulative, t.Rounding, evalLimit);
         IReadOnlyList<FeeBlock> surchargeBlocks = [];
@@ -104,8 +101,8 @@ public static class SegmentedFeeCalculator
             surchargeBlocks = prefix
                 .Select(b => ToFeeBlock(entry, b, BlockSurcharge(b, minutes.Cumulative, b.End)))
                 .ToList();
-            lines = BuildLines(entry, prefix, minutes, windows, occupancy, surcharge);
-            peakMinutes = lines.Where(l => l.Kind == PeakLineKind.Peak).Sum(l => l.Minutes);
+            lines = BuildLines(entry, prefix, minutes, windows, surcharge);
+            peakMinutes = lines.Sum(l => l.Minutes);
         }
 
         var overnightPeriods = CountOvernightPeriods(entry, exit, t.OvernightStart, t.OvernightEnd);
@@ -327,12 +324,11 @@ public static class SegmentedFeeCalculator
     /// <param name="entry">Entry, UTC.</param>
     /// <param name="limit">Minutes to evaluate (rounding minutes count too).</param>
     /// <param name="windows">Usable windows.</param>
-    /// <param name="occupancy100">Nearly-full multiplier in hundredths.</param>
     /// <param name="cap100">Effective cap in hundredths.</param>
     /// <returns>Per-minute data.</returns>
-    private static MinuteData EvaluateMinutes(DateTime entry, int limit, List<ActiveWindow> windows, int occupancy100, int cap100)
+    private static MinuteData EvaluateMinutes(DateTime entry, int limit, List<ActiveWindow> windows, int cap100)
     {
-        var data = new MinuteData(limit, windows, occupancy100, cap100);
+        var data = new MinuteData(limit, windows, cap100);
         var localTicks = (entry + VietnamOffset).Ticks;
         for (var i = 0; i < limit; i++, localTicks += TicksPerMinute)
         {
@@ -444,33 +440,28 @@ public static class SegmentedFeeCalculator
 
     /// <summary>
     /// Builds the display lines of the winning prefix: each minute's window share (best multiplier − 1) goes to that
-    /// window occurrence, the rest of the nearly-full multiplier to one Occupancy line; the rounding up to 1.000 is
+    /// window occurrence; the rounding up to 1.000 is
     /// added to the largest line so the lines add up to the surcharge.
     /// </summary>
     /// <param name="entry">Entry, UTC.</param>
     /// <param name="prefix">Blocks of the winning prefix.</param>
     /// <param name="minutes">Per-minute data.</param>
     /// <param name="windows">Usable windows.</param>
-    /// <param name="occupancy">Nearly-full multiplier.</param>
     /// <param name="surcharge">Rounded surcharge the lines must add up to.</param>
-    /// <returns>Peak lines by start time, then the Occupancy line.</returns>
+    /// <returns>Peak lines by start time.</returns>
     private static List<PeakLine> BuildLines(
-        DateTime entry, List<Block> prefix, MinuteData minutes, List<ActiveWindow> windows, decimal occupancy, long surcharge)
+        DateTime entry, List<Block> prefix, MinuteData minutes, List<ActiveWindow> windows, long surcharge)
     {
         var acc = new Dictionary<(int Window, int Day), LineAccumulator>();
         var blockShares = new Dictionary<(int Window, int Day), long>();
-        var occupancyKey = (-1, 0);
         foreach (var block in prefix)
         {
             blockShares.Clear();
             // Consecutive minutes of one window occurrence are summed locally and recorded once (long stays stay fast)
             var run = new Run();
-            var occupancyRun = new Run();
             for (var i = block.Start; i < block.End; i++)
             {
-                var window100 = minutes.WindowMultiplierOf(i);
-                var windowShare = window100 - 100;
-                var occupancyShare = minutes.MultiplierOf(i) - Math.Max(100, window100);
+                var windowShare = minutes.WindowMultiplierOf(i) - 100;
                 if (windowShare > 0)
                 {
                     var key = (minutes.Window[i], minutes.OccurrenceDay[i]);
@@ -482,15 +473,9 @@ public static class SegmentedFeeCalculator
 
                     run.Add(key, i, windowShare);
                 }
-
-                if (occupancyShare > 0)
-                {
-                    occupancyRun.Add(occupancyKey, i, occupancyShare);
-                }
             }
 
             Flush(run);
-            Flush(occupancyRun);
 
             // Sum shares per block first so a line is price × exact sum ÷ length, as the block surcharge is
             foreach (var (key, share) in blockShares)
@@ -507,14 +492,11 @@ public static class SegmentedFeeCalculator
                 var line = kv.Value;
                 var start = entry.AddMinutes(line.First);
                 var end = entry.AddMinutes(line.Last + 1);
-                return window < 0
-                    ? new PeakLine(PeakLineKind.Occupancy, start, end, null, null, line.Count, occupancy, RoundVnd(line.Raw))
-                    : new PeakLine(
-                        PeakLineKind.Peak, start, end, windows[window].Spec.Start, windows[window].Spec.End,
-                        line.Count, windows[window].Multiplier, RoundVnd(line.Raw));
+                return new PeakLine(
+                    PeakLineKind.Peak, start, end, windows[window].Spec.Start, windows[window].Spec.End,
+                    line.Count, windows[window].Multiplier, RoundVnd(line.Raw));
             })
-            .OrderBy(l => l.Kind == PeakLineKind.Occupancy ? 1 : 0)
-            .ThenBy(l => l.WindowStartUtc)
+            .OrderBy(l => l.WindowStartUtc)
             .ToList();
 
         if (lines.Count > 0)
@@ -643,7 +625,6 @@ public static class SegmentedFeeCalculator
     private sealed class MinuteData
     {
         private readonly List<ActiveWindow> _windows;
-        private readonly int _occupancy100;
         private readonly int _cap100;
 
         /// <summary>
@@ -651,12 +632,10 @@ public static class SegmentedFeeCalculator
         /// </summary>
         /// <param name="limit">Minutes evaluated.</param>
         /// <param name="windows">Usable windows.</param>
-        /// <param name="occupancy100">Nearly-full multiplier in hundredths.</param>
         /// <param name="cap100">Cap in hundredths.</param>
-        public MinuteData(int limit, List<ActiveWindow> windows, int occupancy100, int cap100)
+        public MinuteData(int limit, List<ActiveWindow> windows, int cap100)
         {
             _windows = windows;
-            _occupancy100 = occupancy100;
             _cap100 = cap100;
             Window = new int[limit];
             OccurrenceDay = new int[limit];
@@ -680,11 +659,11 @@ public static class SegmentedFeeCalculator
         public int WindowMultiplierOf(int minute) => Window[minute] >= 0 ? _windows[Window[minute]].Multiplier100 : 100;
 
         /// <summary>
-        /// Effective multiplier of a minute: the larger of the window and the nearly-full multiplier, capped.
+        /// Effective multiplier of a minute: the window multiplier, capped.
         /// </summary>
         /// <param name="minute">Minute index.</param>
         /// <returns>The multiplier in hundredths.</returns>
-        public int MultiplierOf(int minute) => Math.Min(_cap100, Math.Max(WindowMultiplierOf(minute), _occupancy100));
+        public int MultiplierOf(int minute) => Math.Min(_cap100, WindowMultiplierOf(minute));
     }
 
     /// <summary>Tariff with defaults applied to unusable values.</summary>

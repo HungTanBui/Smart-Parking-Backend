@@ -83,7 +83,7 @@ public sealed record FeeEstimateBreakdownDto(
 
 /// <summary>
 /// Tariff the estimate used. <see cref="MaxDynamicMultiplier"/> lets clients say the price may rise up to that factor
-/// at peak hours or when the lot is nearly full.
+/// at peak hours.
 /// </summary>
 public sealed record FeeEstimatePricingDto(
     bool HasTariff,

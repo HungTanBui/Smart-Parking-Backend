@@ -34,19 +34,17 @@ public class GetCurrentDynamicPricingHandler : IRequestHandler<GetCurrentDynamic
     /// </summary>
     /// <param name="request">Lot, time and caller visibility.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The multiplier, its reason, the peak windows, the occupancy rate, the lot's threshold and its multipliers.</returns>
+    /// <returns>The multiplier, its reason, the peak windows, the occupancy rate and the peak multiplier and cap.</returns>
     public async Task<DynamicPricingStatusDto> Handle(GetCurrentDynamicPricingQuery request, CancellationToken cancellationToken)
     {
-        var lot = await StructureRules.GetVisibleLotAsync(_lots, request.LotId, request.CallerIsAdmin, cancellationToken);
+        await StructureRules.GetVisibleLotAsync(_lots, request.LotId, request.CallerIsAdmin, cancellationToken);
 
         var atUtc = DateTime.SpecifyKind(request.AtUtc, DateTimeKind.Utc);
         var terms = (await _pricing.GetEffectiveAsync(request.LotId, atUtc, cancellationToken))?.Terms ?? PricingTerms.Default;
         var counts = (await _slots.GetStatusCountsByLotsAsync([request.LotId], cancellationToken)).GetValueOrDefault(request.LotId)
             ?? LotSlotCounts.Empty;
 
-        // Read-only view of the hysteresis state: the worker and check-in store it
-        var nearlyFull = DynamicPricingPolicy.NextOccupancySurge(lot.OccupancySurgeActive, counts, terms.OccupancyThresholdPercent);
-        var decision = DynamicPricingPolicy.Evaluate(terms, atUtc, nearlyFull);
+        var decision = DynamicPricingPolicy.Evaluate(terms, atUtc);
         return new DynamicPricingStatusDto(
             Active: decision.Reason != DynamicPricingReason.None,
             Multiplier: decision.Multiplier,
@@ -54,12 +52,10 @@ public class GetCurrentDynamicPricingHandler : IRequestHandler<GetCurrentDynamic
             PeakStart: terms.PeakStart.ToString("HH:mm"),
             PeakEnd: terms.PeakEnd.ToString("HH:mm"),
             OccupancyRate: DynamicPricingPolicy.UsableOccupancyRate(counts),
-            OccupancyThresholdPercent: terms.OccupancyThresholdPercent,
             SecondPeakStart: terms.SecondPeakStart?.ToString("HH:mm"),
             SecondPeakEnd: terms.SecondPeakEnd?.ToString("HH:mm"),
             PeakWeekdaysOnly: terms.PeakWeekdaysOnly,
             PeakMultiplier: terms.PeakMultiplier,
-            OccupancyMultiplier: terms.OccupancyMultiplier,
             MaxDynamicMultiplier: terms.MaxDynamicMultiplier)
         {
             PeakWindows = PeakWindowDto.FromSchedule(terms.EffectivePeakWindows),

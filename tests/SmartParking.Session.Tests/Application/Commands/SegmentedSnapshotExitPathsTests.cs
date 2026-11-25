@@ -60,7 +60,7 @@ public class SegmentedSnapshotExitPathsTests
     [Fact]
     public async Task ConfirmCheckOut_ChargesSegmentedFee()
     {
-        var session = Open(SessionPricingSnapshot.Default with { PeakWindows = [K1], OccupancyMultiplier = 1.0m }, Vn(23, 16, 45));
+        var session = Open(SessionPricingSnapshot.Default with { PeakWindows = [K1] }, Vn(23, 16, 45));
 
         var result = await Handler(Vn(23, 18, 45)).Handle(CheckOut(session), CancellationToken.None);
 
@@ -84,12 +84,12 @@ public class SegmentedSnapshotExitPathsTests
     }
 
     /// <summary>
-    /// Arranges a booked-slot session (K1, occupancy 1.0) that paid 48.000 for 17:00-19:00.
+    /// Arranges a booked-slot session (K1) that paid 48.000 for 17:00-19:00.
     /// </summary>
     /// <returns>The session.</returns>
     private ParkingSession OpenPrepaid()
     {
-        var session = Open(SessionPricingSnapshot.Default with { PeakWindows = [K1], OccupancyMultiplier = 1.0m }, Vn(23, 17, 0), Guid.NewGuid());
+        var session = Open(SessionPricingSnapshot.Default with { PeakWindows = [K1] }, Vn(23, 17, 0), Guid.NewGuid());
         _prepaid.Setup(p => p.FindAsync(session.EntryLicensePlate, _lotId, session.EntryTimeUtc, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PrepaidBookingInfo(
                 session.ReservationId!.Value, "RSV-1", 48_000, StartTimeUtc: Vn(23, 17, 0), EndTimeUtc: Vn(23, 19, 0), SegmentedPricing: true));
@@ -125,7 +125,7 @@ public class SegmentedSnapshotExitPathsTests
         var lot = _lotId;
         var session = ParkingSession.CreateCheckIn(
             Guid.NewGuid(), lot, Guid.NewGuid(), "G-B02", "51K-882.99", "", null, 95, true,
-            SessionPricingSnapshot.Default with { PeakWindows = allDay, OccupancyMultiplier = 1.0m, OvernightFeeVnd = 0 },
+            SessionPricingSnapshot.Default with { PeakWindows = allDay, OvernightFeeVnd = 0 },
             entryTimeUtc: DateTime.UtcNow.AddMinutes(-30));
         var vision = new Mock<IVisionPlateRecognizer>();
         vision.Setup(v => v.RecognizePlateAsync(It.IsAny<byte[]>(), "image/jpeg", It.IsAny<CancellationToken>()))

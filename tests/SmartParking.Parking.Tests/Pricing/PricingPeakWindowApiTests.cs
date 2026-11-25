@@ -5,15 +5,15 @@ using SmartParking.Parking.Tests.Infrastructure;
 namespace SmartParking.Parking.Tests.Pricing;
 
 public record PeakPricingData(
-    int Version, decimal MaxDynamicMultiplier, string PeakStart, string PeakEnd, long HourlyPrice, int OccupancyThresholdPercent,
-    string? SecondPeakStart, string? SecondPeakEnd, bool PeakWeekdaysOnly, decimal PeakMultiplier, decimal OccupancyMultiplier);
+    int Version, decimal MaxDynamicMultiplier, string PeakStart, string PeakEnd, long HourlyPrice,
+    string? SecondPeakStart, string? SecondPeakEnd, bool PeakWeekdaysOnly, decimal PeakMultiplier);
 
 public record DynamicPricingStatusData(
-    bool Active, decimal Multiplier, string Reason, string PeakStart, string PeakEnd, double OccupancyRate, int OccupancyThresholdPercent,
-    string? SecondPeakStart, string? SecondPeakEnd, bool PeakWeekdaysOnly, decimal PeakMultiplier, decimal OccupancyMultiplier,
+    bool Active, decimal Multiplier, string Reason, string PeakStart, string PeakEnd, double OccupancyRate,
+    string? SecondPeakStart, string? SecondPeakEnd, bool PeakWeekdaysOnly, decimal PeakMultiplier,
     decimal MaxDynamicMultiplier);
 
-/// <summary>US-6.2: the lot's manager sets the peak window and the occupancy threshold of dynamic pricing in the tariff.</summary>
+/// <summary>US-6.2: the lot's manager sets the peak windows and multiplier of dynamic pricing in the tariff.</summary>
 [Collection(ParkingApiCollection.Name)]
 public class PricingPeakWindowApiTests : ParkingApiTestBase
 {
@@ -21,6 +21,8 @@ public class PricingPeakWindowApiTests : ParkingApiTestBase
 
     private static string PricingUrl(Guid lotId) => $"{ManagerBase}/{lotId}/pricing";
 
+    /// <summary>A new lot gets the SRS peak windows, peak multiplier and cap.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task NewLot_HasTheSrsDynamicPricingDefaults()
     {
@@ -31,9 +33,11 @@ public class PricingPeakWindowApiTests : ParkingApiTestBase
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
         var d = result.Data!;
         (d.PeakStart, d.PeakEnd, d.SecondPeakStart, d.SecondPeakEnd, d.PeakWeekdaysOnly).Should().Be(("07:00", "09:00", "17:00", "19:00", true));
-        (d.PeakMultiplier, d.OccupancyMultiplier, d.MaxDynamicMultiplier, d.OccupancyThresholdPercent).Should().Be((1.2m, 1.3m, 1.5m, 85));
+        (d.PeakMultiplier, d.MaxDynamicMultiplier).Should().Be((1.2m, 1.5m));
     }
 
+    /// <summary>A new version sets the peak multiplier, second window and weekdays; a later version without them keeps them.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task Put_SetsMultipliersSecondWindowAndWeekdays_AndANewVersionWithoutThemKeepsThem()
     {
@@ -42,17 +46,17 @@ public class PricingPeakWindowApiTests : ParkingApiTestBase
 
         var put = await PutAsync<PeakPricingData>(PricingUrl(lot.Id), new
         {
-            hourlyPrice = 12_000L, peakMultiplier = 1.1m, occupancyMultiplier = 1.4m, peakWeekdaysOnly = false,
+            hourlyPrice = 12_000L, peakMultiplier = 1.1m, peakWeekdaysOnly = false,
             secondPeakStart = "11:00", secondPeakEnd = "13:00"
         }, manager);
 
         put.Status.Should().Be(HttpStatusCode.OK, put.Body);
-        (put.Data!.PeakMultiplier, put.Data.OccupancyMultiplier, put.Data.PeakWeekdaysOnly, put.Data.SecondPeakStart, put.Data.SecondPeakEnd)
-            .Should().Be((1.1m, 1.4m, false, "11:00", "13:00"));
+        (put.Data!.PeakMultiplier, put.Data.PeakWeekdaysOnly, put.Data.SecondPeakStart, put.Data.SecondPeakEnd)
+            .Should().Be((1.1m, false, "11:00", "13:00"));
 
         var next = await PutAsync<PeakPricingData>(PricingUrl(lot.Id), new { hourlyPrice = 15_000L }, manager);
-        (next.Data!.PeakMultiplier, next.Data.OccupancyMultiplier, next.Data.PeakWeekdaysOnly, next.Data.SecondPeakStart)
-            .Should().Be((1.1m, 1.4m, false, "11:00"));
+        (next.Data!.PeakMultiplier, next.Data.PeakWeekdaysOnly, next.Data.SecondPeakStart)
+            .Should().Be((1.1m, false, "11:00"));
     }
 
     [Fact]
@@ -70,7 +74,6 @@ public class PricingPeakWindowApiTests : ParkingApiTestBase
     [Theory]
     [InlineData("peakMultiplier", 1.6)]
     [InlineData("peakMultiplier", 0.9)]
-    [InlineData("occupancyMultiplier", 1.51)]
     public async Task TriggerMultiplier_OutsideOneToOnePointFive_Returns400(string field, double value)
     {
         var manager = NewManager();
@@ -98,54 +101,25 @@ public class PricingPeakWindowApiTests : ParkingApiTestBase
         result.Errors.Should().ContainKey(errorField);
     }
 
+    /// <summary>
+    /// Team decision 25/11: the occupancy surcharge is gone. An older client that still sends its two fields is not
+    /// rejected; the fields are ignored and no longer appear in the tariff or the dynamic pricing status.
+    /// </summary>
+    /// <returns>The completed test.</returns>
     [Fact]
-    public async Task Put_SetsTheOccupancyThreshold_AndANewVersionWithoutItKeepsIt()
+    public async Task Put_WithTheRemovedOccupancyFields_IsAccepted_AndTheyAreNotReturned()
     {
         var manager = NewManager();
         var lot = await CreateOkAsync(manager);
 
-        var put = await PutAsync<PeakPricingData>(PricingUrl(lot.Id), new { hourlyPrice = 12_000L, occupancyThresholdPercent = 70 }, manager);
+        var put = await PutAsync<PeakPricingData>(
+            PricingUrl(lot.Id), new { hourlyPrice = 12_000L, occupancyThresholdPercent = 70, occupancyMultiplier = 1.4m }, manager);
 
         put.Status.Should().Be(HttpStatusCode.OK, put.Body);
-        put.Data!.OccupancyThresholdPercent.Should().Be(70);
-
-        var next = await PutAsync<PeakPricingData>(PricingUrl(lot.Id), new { hourlyPrice = 15_000L }, manager);
-
-        next.Status.Should().Be(HttpStatusCode.OK, next.Body);
-        (next.Data!.Version, next.Data.OccupancyThresholdPercent).Should().Be((3, 70));
-        (await GetAsync<PeakPricingData>(PricingUrl(lot.Id))).Data!.OccupancyThresholdPercent.Should().Be(70);
-        (await GetAsync<DynamicPricingStatusData>(DynamicUrl(lot.Id))).Data!.OccupancyThresholdPercent.Should().Be(70);
-    }
-
-    [Theory]
-    [InlineData(69)]
-    [InlineData(96)]
-    [InlineData(0)]
-    [InlineData(100)]
-    public async Task OccupancyThreshold_OutsideTheAllowedRange_Returns400(int threshold)
-    {
-        var manager = NewManager();
-        var lot = await CreateOkAsync(manager);
-
-        var result = await PutAsync<PeakPricingData>(PricingUrl(lot.Id), new { hourlyPrice = 10_000L, occupancyThresholdPercent = threshold }, manager);
-
-        result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
-        result.Errors.Should().ContainKey("occupancyThresholdPercent");
-        (await Factory.WithDbAsync(db => db.LotPricingPolicies.CountAsync(p => p.ParkingLotId == lot.Id))).Should().Be(1);
-    }
-
-    [Theory]
-    [InlineData(70)]
-    [InlineData(95)]
-    public async Task OccupancyThreshold_AtTheLimits_IsAccepted(int threshold)
-    {
-        var manager = NewManager();
-        var lot = await CreateOkAsync(manager);
-
-        var result = await PutAsync<PeakPricingData>(PricingUrl(lot.Id), new { hourlyPrice = 10_000L, occupancyThresholdPercent = threshold }, manager);
-
-        result.Status.Should().Be(HttpStatusCode.OK, result.Body);
-        result.Data!.OccupancyThresholdPercent.Should().Be(threshold);
+        put.Body.Should().NotContain("occupancyThresholdPercent").And.NotContain("occupancyMultiplier");
+        var status = await GetAsync<DynamicPricingStatusData>(DynamicUrl(lot.Id));
+        status.Status.Should().Be(HttpStatusCode.OK, status.Body);
+        status.Body.Should().NotContain("occupancyThresholdPercent").And.NotContain("occupancyMultiplier");
     }
 
     [Fact]
@@ -184,6 +158,8 @@ public class PricingPeakWindowApiTests : ParkingApiTestBase
     /// <summary>"HH:mm" of the current Vietnam time shifted by <paramref name="minutes"/>.</summary>
     private static string VnClock(int minutes) => DateTime.UtcNow.AddHours(7).AddMinutes(minutes).ToString("HH:mm");
 
+    /// <summary>Inside the peak window the status is active and visible to guests.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task DynamicPricing_InsideThePeakWindow_IsActiveForGuests()
     {
@@ -200,7 +176,7 @@ public class PricingPeakWindowApiTests : ParkingApiTestBase
         var result = await GetAsync<DynamicPricingStatusData>(DynamicUrl(lot.Id));
 
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
-        result.Data.Should().Be(new DynamicPricingStatusData(true, 1.3m, "PeakHour", VnClock(-30), VnClock(30), 0, 85, null, null, false, 1.3m, 1.3m, 1.5m));
+        result.Data.Should().Be(new DynamicPricingStatusData(true, 1.3m, "PeakHour", VnClock(-30), VnClock(30), 0, null, null, false, 1.3m, 1.5m));
     }
 
     [Fact]

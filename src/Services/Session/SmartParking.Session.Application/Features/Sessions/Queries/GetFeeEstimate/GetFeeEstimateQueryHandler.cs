@@ -36,8 +36,7 @@ public class GetFeeEstimateQueryHandler : IRequestHandler<GetFeeEstimateQuery, F
             throw new NotFoundException(FeeEstimateErrorCodes.LotNotFound, null, FeeEstimateMessages.LotNotFound);
         }
 
-        // The nearly-full surcharge is only known when the car actually enters, so the estimate never adds it
-        var pricing = lot.Pricing with { DynamicMultiplier = 1.0m, PeakWindows = lot.PeakWindows ?? [], OccupancyMultiplier = 1.0m };
+        var pricing = lot.Pricing with { DynamicMultiplier = 1.0m, PeakWindows = lot.PeakWindows ?? [] };
         var detail = SessionFeeCalculator.CalculateDetailed(request.EntryTime, request.ExitTime, pricing);
 
         return FeeEstimateDto.From(lot.ParkingLotId, detail, pricing, lot.HasTariff, lot.MaxDynamicMultiplier);

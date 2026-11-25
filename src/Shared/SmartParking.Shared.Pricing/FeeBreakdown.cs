@@ -33,23 +33,20 @@ public sealed record FeeBlock(
 /// <summary>Kind of a surcharge display line.</summary>
 public enum PeakLineKind
 {
-    /// <summary>Time inside a peak window.</summary>
-    Peak,
-
-    /// <summary>Nearly-full surcharge locked at entry (whole stay).</summary>
-    Occupancy
+    /// <summary>Time inside a peak window (the only kind since the occupancy surcharge was removed on 25/11).</summary>
+    Peak
 }
 
 /// <summary>
-/// Display line: the surcharge of one window occurrence, or the nearly-full surcharge.
+/// Display line: the surcharge of one peak window occurrence.
 /// </summary>
-/// <param name="Kind">Peak or Occupancy.</param>
+/// <param name="Kind">Always Peak.</param>
 /// <param name="WindowStartUtc">Start of the first minute attributed to this line (in the winning prefix).</param>
 /// <param name="WindowEndUtc">End of the last attributed minute.</param>
-/// <param name="ScheduleStart">Configured window start (Peak); null for Occupancy.</param>
-/// <param name="ScheduleEnd">Configured window end (Peak); null for Occupancy.</param>
+/// <param name="ScheduleStart">Configured window start.</param>
+/// <param name="ScheduleEnd">Configured window end.</param>
 /// <param name="Minutes">Attributed minutes.</param>
-/// <param name="Multiplier">Effective multiplier of the window / of occupancy (2 dp, capped).</param>
+/// <param name="Multiplier">Effective multiplier of the window (2 dp, capped).</param>
 /// <param name="Amount">Whole VND; the amounts of all lines add up to <see cref="FeeBreakdown.PeakSurcharge"/>.</param>
 public sealed record PeakLine(
     PeakLineKind Kind,

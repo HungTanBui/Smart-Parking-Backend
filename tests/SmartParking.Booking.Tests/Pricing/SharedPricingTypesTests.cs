@@ -183,12 +183,12 @@ public class SharedPricingTypesTests
         PeakLineLabels.Vietnamese(line).Should().Be(expected);
     }
 
-    /// <summary>The nearly-full line has its own label.</summary>
+    /// <summary>A line without configured window times gets the generic peak label.</summary>
     [Fact]
-    public void Label_Occupancy_IsNearlyFull()
+    public void Label_WithoutSchedule_IsGenericPeak()
     {
-        var line = new PeakLine(PeakLineKind.Occupancy, Vn(23, 17, 0), Vn(23, 18, 0), null, null, 60, 1.3m, 1000);
+        var line = new PeakLine(PeakLineKind.Peak, Vn(23, 17, 0), Vn(23, 18, 0), null, null, 60, 1.2m, 1000);
 
-        PeakLineLabels.Vietnamese(line).Should().Be("Bãi gần đầy");
+        PeakLineLabels.Vietnamese(line).Should().Be("Giờ cao điểm");
     }
 }
