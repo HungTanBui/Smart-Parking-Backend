@@ -59,9 +59,6 @@ public class ParkingSession
     /// </summary>
     public string? PeakWindowsJson { get; private set; }
 
-    /// <summary>Nearly-full multiplier captured at entry (1.00 for a booked slot); NULL when <see cref="PeakWindowsJson"/> is NULL.</summary>
-    public decimal? OccupancyMultiplier { get; private set; }
-
     /// <summary>
     /// Peak surcharge of the computed time fee of the whole stay, recorded at exit for display and reconciliation; it is
     /// already inside the computed fee, never added to <see cref="TotalFeeVnd"/>. NULL while the session is open.
@@ -164,7 +161,6 @@ public class ParkingSession
             OvernightEnd = pricing.OvernightEnd,
             DynamicMultiplier = pricing.DynamicMultiplier,
             PeakWindowsJson = pricing.PeakWindows is null ? null : PeakWindowJson.Serialize(pricing.PeakWindows),
-            OccupancyMultiplier = pricing.PeakWindows is null ? null : pricing.OccupancyMultiplier ?? 1.0m,
             TotalFeeVnd = 0,
             ReservationId = reservationId == Guid.Empty ? null : reservationId
         };
@@ -177,8 +173,7 @@ public class ParkingSession
     public SessionPricingSnapshot GetPricingSnapshot() =>
         new(GraceMinutes, RoundingMinutes, FirstBlockMinutes, FirstBlockPriceVnd, HourlyPriceVnd, OvernightFeeVnd,
             ExtendedBlockMinutes, ExtendedBlockPriceVnd, OvernightStart, OvernightEnd, DynamicMultiplier,
-            PeakWindowsJson is null ? null : PeakWindowJson.Deserialize(PeakWindowsJson),
-            OccupancyMultiplier);
+            PeakWindowsJson is null ? null : PeakWindowJson.Deserialize(PeakWindowsJson));
 
     /// <summary>
     /// Drops the peak schedule captured at entry so the stay is billed with the old whole-stay rule. Used for a stay
@@ -192,7 +187,6 @@ public class ParkingSession
         }
 
         PeakWindowsJson = null;
-        OccupancyMultiplier = null;
     }
 
     /// <summary>

@@ -20,7 +20,7 @@ public class SegmentedFeeCalculatorTests
     /// <returns>The breakdown.</returns>
     private static FeeBreakdown Run(SegmentedCase c, bool grace) =>
         SegmentedFeeCalculator.Calculate(
-            c.EntryUtc, c.ExitUtc, c.Tariff with { GraceEnabled = grace }, c.Windows, c.OccupancyMultiplier, c.MaxMultiplier);
+            c.EntryUtc, c.ExitUtc, c.Tariff with { GraceEnabled = grace }, c.Windows, c.MaxMultiplier);
 
     /// <summary>
     /// Runs the calculator with the default tariff.
@@ -29,12 +29,11 @@ public class SegmentedFeeCalculatorTests
     /// <param name="exit">Exit UTC.</param>
     /// <param name="windows">Windows.</param>
     /// <param name="grace">Grace flag.</param>
-    /// <param name="occupancy">Nearly-full multiplier.</param>
     /// <param name="cap">Lot cap.</param>
     /// <returns>The breakdown.</returns>
     private static FeeBreakdown Run(
-        DateTime entry, DateTime exit, IReadOnlyList<PeakWindowSpec>? windows, bool grace = false, decimal occupancy = 1.0m, decimal cap = 1.5m) =>
-        SegmentedFeeCalculator.Calculate(entry, exit, TariffSpec.Default with { GraceEnabled = grace }, windows, occupancy, cap);
+        DateTime entry, DateTime exit, IReadOnlyList<PeakWindowSpec>? windows, bool grace = false, decimal cap = 1.5m) =>
+        SegmentedFeeCalculator.Calculate(entry, exit, TariffSpec.Default with { GraceEnabled = grace }, windows, cap);
 
     /// <summary>
     /// Rounds up to a multiple of 1.000.
@@ -261,31 +260,6 @@ public class SegmentedFeeCalculatorTests
         fee.PeakSurcharge.Should().Be(Ceil1000(baseFee * (m - 1)));
     }
 
-    /// <summary>A nearly-full multiplier for the whole stay with no window follows the same formula.</summary>
-    /// <param name="minutes">Stay length.</param>
-    /// <param name="baseFee">Base fee.</param>
-    /// <param name="multiplier">Nearly-full multiplier.</param>
-    [Theory]
-    [InlineData(60, 30_000, 1.3)]
-    [InlineData(120, 40_000, 1.3)]
-    [InlineData(1440, 260_000, 1.1)]
-    [InlineData(1560, 335_000, 1.1)]
-    [InlineData(1800, 335_000, 1.3)]
-    [InlineData(3000, 485_000, 1.3)]
-    [InlineData(3000, 485_000, 1.5)]
-    public void NearlyFullForTheWholeStay_SurchargeIsBaseTimesFactor(int minutes, long baseFee, double multiplier)
-    {
-        var m = (decimal)multiplier;
-        var entry = Vn(23, 10, 0);
-
-        var fee = Run(entry, entry.AddMinutes(minutes), null, occupancy: m);
-
-        fee.BaseTimeFee.Should().Be(baseFee);
-        fee.PeakSurcharge.Should().Be(Ceil1000(baseFee * (m - 1)));
-        fee.PeakLines.Should().OnlyContain(l => l.Kind == PeakLineKind.Occupancy);
-        fee.PeakMinutes.Should().Be(0);
-    }
-
     /// <summary>Windows that cannot apply are ignored: empty, no days, multiplier at or below 1.</summary>
     /// <param name="start">Start.</param>
     /// <param name="end">End.</param>
@@ -346,22 +320,6 @@ public class SegmentedFeeCalculatorTests
         fee.PeakLines.Should().ContainSingle().Which.Multiplier.Should().Be((decimal)expectedMultiplier);
     }
 
-    /// <summary>A nearly-full multiplier of 0 or less means 1.0; above the cap is cut to it.</summary>
-    /// <param name="occupancy">Nearly-full multiplier.</param>
-    /// <param name="cap">Cap.</param>
-    /// <param name="expectedSurcharge">Expected surcharge for 17:00-19:00 with no window.</param>
-    [Theory]
-    [InlineData(0.0, 1.5, 0)]
-    [InlineData(-2.0, 1.5, 0)]
-    [InlineData(0.9, 1.5, 0)]
-    [InlineData(1.5, 1.3, 12_000)]
-    public void OccupancyMultiplier_Normalisation(double occupancy, double cap, long expectedSurcharge)
-    {
-        var fee = Run(Vn(23, 17, 0), Vn(23, 19, 0), null, occupancy: (decimal)occupancy, cap: (decimal)cap);
-
-        fee.PeakSurcharge.Should().Be(expectedSurcharge);
-    }
-
     /// <summary>An exit that is not after the entry gives the all-zero breakdown.</summary>
     /// <param name="offsetMinutes">Exit minus entry in minutes.</param>
     [Theory]
@@ -403,9 +361,9 @@ public class SegmentedFeeCalculatorTests
         var fallback = SegmentedFeeCalculator.Calculate(
             entry, exit,
             TariffSpec.Default with { RoundingMinutes = 0, FirstBlockMinutes = -1, ExtendedBlockMinutes = 0, FirstBlockPrice = -1, HourlyPrice = -5, ExtendedBlockPrice = -1, OvernightFee = -1 },
-            null, 1.0m, 1.5m);
+            null, 1.5m);
         var free = SegmentedFeeCalculator.Calculate(
-            entry, exit, TariffSpec.Default with { FirstBlockPrice = 0 }, null, 1.0m, 1.5m);
+            entry, exit, TariffSpec.Default with { FirstBlockPrice = 0 }, null, 1.5m);
 
         fallback.BilledMinutes.Should().Be(105);
         fallback.BaseTimeFee.Should().Be(40_000);
@@ -438,8 +396,8 @@ public class SegmentedFeeCalculatorTests
         var entry = Vn(23, 10, 0);
         var tariff = TariffSpec.Default with { GraceEnabled = true, GraceMinutes = 30 };
 
-        SegmentedFeeCalculator.Calculate(entry, entry.AddMinutes(30), tariff, null, 1.0m, 1.5m).Total.Should().Be(0);
-        SegmentedFeeCalculator.Calculate(entry, entry.AddMinutes(31), tariff, null, 1.0m, 1.5m).Total.Should().Be(30_000);
+        SegmentedFeeCalculator.Calculate(entry, entry.AddMinutes(30), tariff, null, 1.5m).Total.Should().Be(0);
+        SegmentedFeeCalculator.Calculate(entry, entry.AddMinutes(31), tariff, null, 1.5m).Total.Should().Be(30_000);
     }
 
     /// <summary>Overnight periods are counted on the real times in Vietnam time, as before.</summary>

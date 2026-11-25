@@ -88,32 +88,30 @@ public class SegmentedSnapshotEntryPathsTests
         await handler.Handle(new RecognizeVehicleCommand([0xFF, 0xD8, 0xFF, 0xE0], "image/jpeg", "checkin", _lotId, staffId), CancellationToken.None);
     }
 
-    /// <summary>Staff check-in stores the windows and the nearly-full multiplier from Parking.</summary>
+    /// <summary>Staff check-in stores the windows and the dynamic multiplier from Parking.</summary>
     /// <returns>The completed test.</returns>
     [Fact]
     public async Task ConfirmCheckIn_StoresPeakSnapshot()
     {
-        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [K1, K2], OccupancyMultiplier = 1.3m, DynamicMultiplier = 1.3m });
+        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [K1, K2], DynamicMultiplier = 1.3m });
 
         await StaffCheckInAsync();
 
         _saved.Should().NotBeNull();
         _saved!.PeakWindowsJson.Should().Be(PeakWindowJson.Serialize([K1, K2]));
-        _saved.OccupancyMultiplier.Should().Be(1.3m);
         _saved.DynamicMultiplier.Should().Be(1.3m);
     }
 
-    /// <summary>A booked slot is checked in with occupancy 1.0 but still gets the schedule.</summary>
+    /// <summary>A booked slot is checked in with multiplier 1.0 but still gets the schedule.</summary>
     /// <returns>The completed test.</returns>
     [Fact]
-    public async Task ConfirmCheckIn_BookedSlot_StoresWindowsWithOccupancyOne()
+    public async Task ConfirmCheckIn_BookedSlot_StoresWindows()
     {
-        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [K1], OccupancyMultiplier = 1.0m, DynamicMultiplier = 1.0m });
+        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [K1], DynamicMultiplier = 1.0m });
 
         await StaffCheckInAsync();
 
         _saved!.PeakWindowsJson.Should().Be(PeakWindowJson.Serialize([K1]));
-        _saved.OccupancyMultiplier.Should().Be(1.0m);
     }
 
     /// <summary>A lot without windows is stored as [] (not NULL).</summary>
@@ -121,7 +119,7 @@ public class SegmentedSnapshotEntryPathsTests
     [Fact]
     public async Task ConfirmCheckIn_NoWindows_StoresEmptyArray()
     {
-        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [], OccupancyMultiplier = 1.0m });
+        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [] });
 
         await StaffCheckInAsync();
 
@@ -138,7 +136,6 @@ public class SegmentedSnapshotEntryPathsTests
         await StaffCheckInAsync();
 
         _saved!.PeakWindowsJson.Should().BeNull();
-        _saved.OccupancyMultiplier.Should().BeNull();
         _saved.DynamicMultiplier.Should().Be(1.2m);
     }
 
@@ -147,14 +144,13 @@ public class SegmentedSnapshotEntryPathsTests
     [Fact]
     public async Task RecognizeVehicle_CustomerSelfCreated_StoresPeakSnapshot()
     {
-        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [K1], OccupancyMultiplier = 1.0m });
+        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [K1] });
 
         await GateCheckInAsync(staffId: null);
 
         _saved.Should().NotBeNull();
         _saved!.CheckInStaffId.Should().BeNull();
         _saved.PeakWindowsJson.Should().Be(PeakWindowJson.Serialize([K1]));
-        _saved.OccupancyMultiplier.Should().Be(1.0m);
     }
 
     /// <summary>The gate session created with a staff id stores it too, and NULL stays NULL.</summary>
@@ -162,13 +158,12 @@ public class SegmentedSnapshotEntryPathsTests
     [Fact]
     public async Task RecognizeVehicle_WithStaff_StoresPeakSnapshot()
     {
-        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [K2], OccupancyMultiplier = 1.3m });
+        GivenOccupy("G-A01", SessionPricingSnapshot.Default with { PeakWindows = [K2] });
 
         await GateCheckInAsync(staffId: Guid.NewGuid());
 
         _saved!.CheckInStaffId.Should().NotBeNull();
         _saved.PeakWindowsJson.Should().Be(PeakWindowJson.Serialize([K2]));
-        _saved.OccupancyMultiplier.Should().Be(1.3m);
     }
 
     /// <summary>At the gate an older Parking leaves the columns NULL.</summary>
@@ -181,6 +176,5 @@ public class SegmentedSnapshotEntryPathsTests
         await GateCheckInAsync(staffId: null);
 
         _saved!.PeakWindowsJson.Should().BeNull();
-        _saved.OccupancyMultiplier.Should().BeNull();
     }
 }

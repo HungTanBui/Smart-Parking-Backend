@@ -5,20 +5,16 @@ using SmartParking.Parking.Domain.ValueObjects;
 namespace SmartParking.Parking.Tests.Pricing;
 
 /// <summary>
-/// US-6.2 / SRS 3.5.2: a car entering during a peak window (weekdays when required) gets the peak multiplier, a nearly
-/// full lot (on above the threshold, off 5 points below) the occupancy multiplier; both = the higher, capped by the
-/// lot's maximum; otherwise 1.0.
+/// US-6.2 / SRS 3.5.2: a car entering during a peak window (weekdays when required) gets the peak multiplier, capped by
+/// the lot's maximum; otherwise 1.0. How full the lot is never changes the price (team decision 25/11).
 /// </summary>
 public class DynamicPricingPolicyTests
 {
-    // 20 usable slots, 10 in use: 50%
-    private static readonly LotSlotCounts HalfFull = new(Total: 20, Available: 10, Reserved: 2, Occupied: 8, Maintenance: 0);
-
     /// <summary>Vietnam wall-clock time on Wednesday 2026-11-04 (or <paramref name="day"/>) as UTC.</summary>
     private static DateTime Vn(int hour, int minute = 0, int day = 4) =>
         new DateTime(2026, 11, day, hour, minute, 0, DateTimeKind.Utc).AddHours(-7);
 
-    /// <summary>One peak window, both trigger multipliers and the cap set to <paramref name="multiplier"/>.</summary>
+    /// <summary>One peak window, the peak multiplier and the cap set to <paramref name="multiplier"/>.</summary>
     private static PricingTerms Terms(string peakStart = "17:00", string peakEnd = "19:00", decimal multiplier = 1.5m) =>
         PricingTerms.Default with
         {
@@ -28,16 +24,20 @@ public class DynamicPricingPolicyTests
             SecondPeakEnd = null,
             PeakWeekdaysOnly = false,
             PeakMultiplier = multiplier,
-            OccupancyMultiplier = multiplier,
             MaxDynamicMultiplier = multiplier
         };
 
+    /// <summary>Evaluate takes no slot counts any more: outside peak hours the price is normal however full the lot is.</summary>
     [Fact]
-    public void OffPeak_AndHalfFull_KeepsNormalPrice()
+    public void OffPeak_KeepsNormalPrice_HoweverFullTheLot()
     {
-        DynamicPricingPolicy.Evaluate(Terms(), Vn(10), HalfFull).Should().Be(DynamicPricingDecision.Standard);
+        DynamicPricingPolicy.Evaluate(Terms(), Vn(10)).Should().Be(DynamicPricingDecision.Standard);
     }
 
+    /// <summary>A peak window includes its start minute and excludes its end minute.</summary>
+    /// <param name="hour">Vietnam hour.</param>
+    /// <param name="minute">Vietnam minute.</param>
+    /// <param name="expected">Whether the multiplier applies.</param>
     [Theory]
     [InlineData(17, 0, true)]   // window start is included
     [InlineData(18, 59, true)]
@@ -45,7 +45,7 @@ public class DynamicPricingPolicyTests
     [InlineData(16, 59, false)]
     public void PeakWindow_IsStartInclusive_EndExclusive(int hour, int minute, bool expected)
     {
-        var decision = DynamicPricingPolicy.Evaluate(Terms(), Vn(hour, minute), HalfFull);
+        var decision = DynamicPricingPolicy.Evaluate(Terms(), Vn(hour, minute));
 
         decision.Multiplier.Should().Be(expected ? 1.5m : 1.0m);
         decision.Reason.Should().Be(expected ? DynamicPricingReason.PeakHour : DynamicPricingReason.None);
@@ -67,66 +67,6 @@ public class DynamicPricingPolicyTests
         DynamicPricingPolicy.IsInPeakWindow(new TimeOnly(17, 0), new TimeOnly(17, 0), Vn(17)).Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData(17, 20, false)] // exactly 85% is not "more than 85%"
-    [InlineData(18, 20, true)]  // 90%
-    [InlineData(20, 20, true)]  // full
-    public void Occupancy_MustBeAbove85Percent(int inUse, int usable, bool expected)
-    {
-        var counts = new LotSlotCounts(usable, usable - inUse, Reserved: 0, Occupied: inUse, Maintenance: 0);
-
-        DynamicPricingPolicy.IsHighOccupancy(counts).Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData(70, 14, false)] // exactly 70%
-    [InlineData(70, 15, true)]  // 75%
-    [InlineData(95, 19, false)] // exactly 95%
-    [InlineData(95, 20, true)]  // full
-    public void Occupancy_UsesTheLotThreshold(int threshold, int inUse, bool expected)
-    {
-        var counts = new LotSlotCounts(20, 20 - inUse, Reserved: 0, Occupied: inUse, Maintenance: 0);
-
-        DynamicPricingPolicy.IsHighOccupancy(counts, threshold).Should().Be(expected);
-    }
-
-    [Fact]
-    public void Evaluate_ReadsTheThresholdFromTheTariff()
-    {
-        // 15 of 20 = 75%: nearly full for a lot set to 70%, normal for the default 85%
-        var counts = new LotSlotCounts(20, 5, Reserved: 0, Occupied: 15, Maintenance: 0);
-
-        DynamicPricingPolicy.Evaluate(Terms() with { OccupancyThresholdPercent = 70 }, Vn(10), counts)
-            .Should().Be(new DynamicPricingDecision(1.5m, DynamicPricingReason.HighOccupancy));
-        DynamicPricingPolicy.Evaluate(Terms(), Vn(10), counts).Should().Be(DynamicPricingDecision.Standard);
-    }
-
-    [Fact]
-    public void DefaultTariff_Uses85Percent()
-    {
-        PricingTerms.Default.OccupancyThresholdPercent.Should().Be(DynamicPricingPolicy.DefaultOccupancyThresholdPercent).And.Be(85);
-    }
-
-    [Fact]
-    public void Occupancy_JustAbove85Percent_TriggersTheMultiplier()
-    {
-        // 171 of 200 = 85.5%
-        var counts = new LotSlotCounts(200, 29, Reserved: 21, Occupied: 150, Maintenance: 0);
-
-        var decision = DynamicPricingPolicy.Evaluate(Terms(), Vn(10), counts);
-
-        decision.Should().Be(new DynamicPricingDecision(1.5m, DynamicPricingReason.HighOccupancy));
-    }
-
-    [Fact]
-    public void Occupancy_LeavesOutSlotsThatCannotTakeACar()
-    {
-        // 17 in use of 20 slots is 85%, but 2 are under maintenance and 1 unavailable: 17 of 17 usable
-        var counts = new LotSlotCounts(20, 0, Reserved: 1, Occupied: 16, Maintenance: 2, Unavailable: 1);
-
-        DynamicPricingPolicy.IsHighOccupancy(counts).Should().BeTrue();
-    }
-
     [Fact]
     public void UsableOccupancyRate_LeavesOutBlockedSlots_OneDecimal()
     {
@@ -136,44 +76,29 @@ public class DynamicPricingPolicyTests
         DynamicPricingPolicy.UsableOccupancyRate(LotSlotCounts.Empty).Should().Be(0);
     }
 
-    [Fact]
-    public void LotWithoutUsableSlots_IsNotHighOccupancy()
-    {
-        DynamicPricingPolicy.IsHighOccupancy(LotSlotCounts.Empty).Should().BeFalse();
-        DynamicPricingPolicy.IsHighOccupancy(new LotSlotCounts(5, 0, 0, 0, Maintenance: 5)).Should().BeFalse();
-    }
-
-    [Fact]
-    public void PeakAndFull_ReportBothReasons_ButApplyTheMultiplierOnce()
-    {
-        var full = new LotSlotCounts(10, 0, Reserved: 0, Occupied: 10, Maintenance: 0);
-
-        DynamicPricingPolicy.Evaluate(Terms(), Vn(18), full)
-            .Should().Be(new DynamicPricingDecision(1.5m, DynamicPricingReason.PeakHourAndHighOccupancy));
-    }
-
+    /// <summary>A peak multiplier of 1.0 means no dynamic price.</summary>
     [Fact]
     public void Multiplier1_TurnsDynamicPricingOff()
     {
-        var full = new LotSlotCounts(10, 0, Reserved: 0, Occupied: 10, Maintenance: 0);
-
-        DynamicPricingPolicy.Evaluate(Terms(multiplier: 1.0m), Vn(18), full).Should().Be(DynamicPricingDecision.Standard);
+        DynamicPricingPolicy.Evaluate(Terms(multiplier: 1.0m), Vn(18)).Should().Be(DynamicPricingDecision.Standard);
     }
 
+    /// <summary>The lot's peak multiplier is used as it is.</summary>
     [Fact]
     public void LotMultiplier_IsUsedAsIs()
     {
-        DynamicPricingPolicy.Evaluate(Terms(multiplier: 1.2m), Vn(18), HalfFull).Multiplier.Should().Be(1.2m);
+        DynamicPricingPolicy.Evaluate(Terms(multiplier: 1.2m), Vn(18)).Multiplier.Should().Be(1.2m);
     }
 
+    /// <summary>The default tariff has the SRS 3.5.2 peak windows, multiplier and cap.</summary>
     [Fact]
     public void DefaultTariff_FollowsSrs352()
     {
         var d = PricingTerms.Default;
         (d.PeakStart, d.PeakEnd, d.SecondPeakStart, d.SecondPeakEnd)
             .Should().Be((new TimeOnly(7, 0), new TimeOnly(9, 0), new TimeOnly(17, 0), new TimeOnly(19, 0)));
-        (d.PeakWeekdaysOnly, d.PeakMultiplier, d.OccupancyMultiplier, d.MaxDynamicMultiplier, d.OccupancyThresholdPercent)
-            .Should().Be((true, 1.2m, 1.3m, 1.5m, 85));
+        (d.PeakWeekdaysOnly, d.PeakMultiplier, d.MaxDynamicMultiplier)
+            .Should().Be((true, 1.2m, 1.5m));
     }
 
     [Theory]
@@ -215,68 +140,22 @@ public class DynamicPricingPolicyTests
         DynamicPricingPolicy.IsPeakHour(terms, Vn(8)).Should().BeTrue();
     }
 
+    /// <summary>SRS TC4: entering in a peak hour applies the peak multiplier.</summary>
     [Fact]
     public void Tc4_PeakHour_UsesThePeakMultiplier()
     {
         // 40 000 x 1.2 = 48 000 in SRS TC4
-        DynamicPricingPolicy.Evaluate(PricingTerms.Default, Vn(8), nearlyFull: false)
+        DynamicPricingPolicy.Evaluate(PricingTerms.Default, Vn(8))
             .Should().Be(new DynamicPricingDecision(1.2m, DynamicPricingReason.PeakHour));
     }
 
-    [Fact]
-    public void NearlyFull_UsesTheOccupancyMultiplier()
-    {
-        DynamicPricingPolicy.Evaluate(PricingTerms.Default, Vn(12), nearlyFull: true)
-            .Should().Be(new DynamicPricingDecision(1.3m, DynamicPricingReason.HighOccupancy));
-    }
-
-    [Fact]
-    public void Tc5_BothActive_UseTheHigherMultiplier()
-    {
-        DynamicPricingPolicy.Evaluate(PricingTerms.Default, Vn(8), nearlyFull: true)
-            .Should().Be(new DynamicPricingDecision(1.3m, DynamicPricingReason.PeakHourAndHighOccupancy));
-        DynamicPricingPolicy.Evaluate(PricingTerms.Default with { PeakMultiplier = 1.4m }, Vn(8), nearlyFull: true)
-            .Multiplier.Should().Be(1.4m);
-    }
-
+    /// <summary>SRS TC6: the multiplier never exceeds the lot's cap.</summary>
     [Fact]
     public void Tc6_MultiplierNeverExceedsTheCap()
     {
         var terms = PricingTerms.Default with { PeakMultiplier = 1.5m, MaxDynamicMultiplier = 1.25m };
 
-        DynamicPricingPolicy.Evaluate(terms, Vn(8), nearlyFull: false).Multiplier.Should().Be(1.25m);
+        DynamicPricingPolicy.Evaluate(terms, Vn(8)).Multiplier.Should().Be(1.25m);
     }
 
-    [Fact]
-    public void TriggerMultiplier1_TurnsOnlyThatTriggerOff()
-    {
-        var terms = PricingTerms.Default with { PeakMultiplier = 1.0m };
-
-        DynamicPricingPolicy.Evaluate(terms, Vn(8), nearlyFull: false).Should().Be(DynamicPricingDecision.Standard);
-        DynamicPricingPolicy.Evaluate(terms, Vn(8), nearlyFull: true)
-            .Should().Be(new DynamicPricingDecision(1.3m, DynamicPricingReason.HighOccupancy));
-    }
-
-    [Theory]
-    [InlineData(false, 85, false)] // exactly 85%: stays off
-    [InlineData(false, 86, true)]  // above 85%: turns on
-    [InlineData(true, 85, true)]   // on, still above 80%: stays on
-    [InlineData(true, 81, true)]
-    [InlineData(true, 80, false)]  // on, down to 80%: turns off
-    [InlineData(false, 82, false)] // off, between 80 and 85: stays off
-    public void NearlyFull_HasHysteresis_OnAbove85_OffAt80(bool wasActive, int inUse, bool expected)
-    {
-        var counts = new LotSlotCounts(100, 100 - inUse, Reserved: 0, Occupied: inUse, Maintenance: 0);
-
-        DynamicPricingPolicy.NextOccupancySurge(wasActive, counts, 85).Should().Be(expected);
-    }
-
-    [Fact]
-    public void Hysteresis_FollowsTheLotThreshold()
-    {
-        var counts = new LotSlotCounts(100, 34, Reserved: 0, Occupied: 66, Maintenance: 0);
-
-        DynamicPricingPolicy.NextOccupancySurge(true, counts, 70).Should().BeTrue();   // 66% > 65%
-        DynamicPricingPolicy.NextOccupancySurge(true, counts with { Occupied = 65, Available = 35 }, 70).Should().BeFalse();
-    }
 }

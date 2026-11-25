@@ -7,7 +7,7 @@ namespace SmartParking.Session.Domain.ValueObjects;
 /// <see cref="DynamicMultiplier"/> is the dynamic price factor decided by Parking at check-in (US-6.2), 1.0 = normal price.
 /// <see cref="PeakWindows"/> null = a session from before time-segmented peak pricing (or an older Parking): the whole
 /// stay is scaled by <see cref="DynamicMultiplier"/> as before. Not null (possibly empty) = peak hours are billed by
-/// time segment with this schedule and <see cref="OccupancyMultiplier"/>.
+/// time segment with this schedule. How full the lot was does not change the fee (occupancy surcharge removed 25/11).
 /// </summary>
 public sealed record SessionPricingSnapshot(
     int GraceMinutes,
@@ -21,8 +21,7 @@ public sealed record SessionPricingSnapshot(
     string OvernightStart = "22:00",
     string OvernightEnd = "06:00",
     decimal DynamicMultiplier = 1.0m,
-    IReadOnlyList<PeakWindowSpec>? PeakWindows = null,
-    decimal? OccupancyMultiplier = null)
+    IReadOnlyList<PeakWindowSpec>? PeakWindows = null)
 {
     public static readonly SessionPricingSnapshot Default = new(
         GraceMinutes: 15,
@@ -114,10 +113,9 @@ public static class SessionFeeCalculator
             OvernightFee: pricing.OvernightFeeVnd,
             OvernightStart: ParseTime(pricing.OvernightStart, new TimeOnly(22, 0)),
             OvernightEnd: ParseTime(pricing.OvernightEnd, new TimeOnly(6, 0)));
-        var occupancy = pricing.OccupancyMultiplier ?? 1.0m;
-        // The stored windows and occupancy were capped by Parking at entry, so only the system-wide cap applies here
+        // The stored windows were capped by Parking at entry, so only the system-wide cap applies here
         var fee = SegmentedFeeCalculator.Calculate(
-            entryTimeUtc, exitTimeUtc, tariff, peakWindows, occupancy, SegmentedFeeCalculator.AbsoluteMaxMultiplier);
+            entryTimeUtc, exitTimeUtc, tariff, peakWindows, SegmentedFeeCalculator.AbsoluteMaxMultiplier);
         var duration = SegmentedFeeCalculator.FormatDuration(fee.RawMinutes);
         if (fee.GraceApplied)
         {
@@ -141,7 +139,7 @@ public static class SessionFeeCalculator
             ExtendedBlocks: extendedBlocks,
             ExtendedFeeVnd: fee.Blocks.Where(b => b.Kind == FeeBlockKind.Extended).Sum(b => b.Price),
             BaseFeeVnd: fee.BaseTimeFee,
-            DynamicMultiplier: occupancy > 1.0m ? occupancy : 1.0m,
+            DynamicMultiplier: 1.0m,
             TimeFeeVnd: fee.TimeFee,
             OvernightPeriods: fee.OvernightPeriods,
             OvernightFeeVnd: fee.OvernightFee,

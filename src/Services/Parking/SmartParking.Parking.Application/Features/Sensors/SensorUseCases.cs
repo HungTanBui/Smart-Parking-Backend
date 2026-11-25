@@ -317,7 +317,7 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
                 Caller: null),
             cancellationToken);
 
-        await SynchronizeLotCapacityAndPricingAsync(lot, slot, nowUtc, cancellationToken);
+        await SynchronizeLotCapacityAsync(slot, cancellationToken);
 
         var appliedResult = new SensorTelemetryProcessResult(true, false, "APPLIED", updated);
         RecordFeedEntry(request, payload, lot, slot, nowUtc, appliedResult);
@@ -426,10 +426,15 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
         return null;
     }
 
-    private async Task SynchronizeLotCapacityAndPricingAsync(
-        ParkingLot? lot,
+    /// <summary>
+    /// Pushes the new free-slot count of the changed slot's floor to listeners after a sensor update. Failures are only
+    /// logged so that telemetry processing never fails because of a notification.
+    /// </summary>
+    /// <param name="changedSlot">The slot whose status the sensor changed.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the notification is sent or skipped.</returns>
+    private async Task SynchronizeLotCapacityAsync(
         ParkingSlot changedSlot,
-        DateTime nowUtc,
         CancellationToken cancellationToken)
     {
         try
@@ -451,19 +456,10 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
                     floorSlots.Count,
                     cancellationToken);
             }
-
-            if (lot != null)
-            {
-                var policy = await _pricingRepository.GetEffectiveAsync(lot.Id, nowUtc, cancellationToken);
-                var terms = policy?.Terms ?? PricingTerms.Default;
-                var counts = SensorUseCaseHelpers.ComputeCounts(lotSlots);
-                await new OccupancySurgeTracker(_lotRepository, _slotRepository, _pricingRepository)
-                    .RefreshAsync(lot.Id, lot.OccupancySurgeActive, terms, counts, cancellationToken);
-            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Post-telemetry capacity/surge refresh skipped for lot {LotId}.", changedSlot.ParkingLotId);
+            _logger.LogWarning(ex, "Post-telemetry capacity refresh skipped for lot {LotId}.", changedSlot.ParkingLotId);
         }
     }
 }

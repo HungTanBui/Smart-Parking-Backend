@@ -6,7 +6,7 @@ using static SmartParking.Booking.Tests.Pricing.SegmentedPricingCases;
 namespace SmartParking.Booking.Tests.Pricing;
 
 /// <summary>
-/// The Booking calculator is a thin layer over <see cref="SegmentedFeeCalculator"/> (no grace, nearly-full 1.0): it must
+/// The Booking calculator is a thin layer over <see cref="SegmentedFeeCalculator"/> (no grace): it must
 /// give the contract table numbers, and the same totals as the Session column for the same stay.
 /// </summary>
 public class ReservationFeeCalculatorSegmentedTests

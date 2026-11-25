@@ -164,12 +164,12 @@ public sealed record ReservationQuoteDto(
 /// <summary>
 /// One peak surcharge line (same JSON shape in Booking and Session).
 /// </summary>
-/// <param name="Kind"><c>Peak</c> (Booking never has <c>Occupancy</c>).</param>
+/// <param name="Kind">Always <c>Peak</c>.</param>
 /// <param name="Label">Vietnamese label, e.g. "Giờ cao điểm 17:00–19:00 (T2 23/11)".</param>
 /// <param name="Start">Start of the first minute billed in the window (UTC).</param>
 /// <param name="End">End of the last minute billed in the window (UTC).</param>
-/// <param name="ScheduleStart">Configured window start "HH:mm"; null for <c>Occupancy</c>.</param>
-/// <param name="ScheduleEnd">Configured window end "HH:mm"; null for <c>Occupancy</c>.</param>
+/// <param name="ScheduleStart">Configured window start "HH:mm".</param>
+/// <param name="ScheduleEnd">Configured window end "HH:mm".</param>
 /// <param name="Minutes">Minutes billed in the window.</param>
 /// <param name="Multiplier">Window multiplier, e.g. 1.2.</param>
 /// <param name="Amount">Surcharge of the line, VND.</param>

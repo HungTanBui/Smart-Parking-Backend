@@ -27,7 +27,6 @@ public class LotPricingPolicyConfiguration : IEntityTypeConfiguration<LotPricing
 
         builder.Property(x => x.MaxDynamicMultiplier).HasPrecision(3, 2);
         builder.Property(x => x.PeakMultiplier).HasPrecision(3, 2);
-        builder.Property(x => x.OccupancyMultiplier).HasPrecision(3, 2);
 
         // Weekly peak schedule (null = version saved before it existed)
         builder.Property(x => x.PeakWindows)

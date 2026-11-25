@@ -21,14 +21,14 @@ public class SessionPeakSnapshotHardeningTests
     private readonly Guid _lotId = Guid.NewGuid();
 
     /// <summary>
-    /// Opens an active session with the given windows (nearly-full multiplier 1.0) and registers it in the repository mock.
+    /// Opens an active session with the given windows and registers it in the repository mock.
     /// </summary>
     /// <param name="windows">Peak windows of the snapshot.</param>
     /// <param name="entryUtc">Entry time.</param>
     /// <returns>The session.</returns>
     private ParkingSession Open(IReadOnlyList<PeakWindowSpec> windows, DateTime entryUtc)
     {
-        var snapshot = SessionPricingSnapshot.Default with { PeakWindows = windows, OccupancyMultiplier = 1.0m };
+        var snapshot = SessionPricingSnapshot.Default with { PeakWindows = windows };
         var session = ParkingSession.CreateCheckIn(
             Guid.NewGuid(), _lotId, Guid.NewGuid(), "A01", "51H-611.01", "sessions/x/entry.jpg", null, 95, true, snapshot,
             entryTimeUtc: entryUtc);

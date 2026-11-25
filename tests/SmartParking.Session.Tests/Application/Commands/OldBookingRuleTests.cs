@@ -36,7 +36,7 @@ public class OldBookingRuleTests
             NullLogger<ConfirmCheckOutCommandHandler>.Instance, new FixedTimeProvider(exitUtc), _prepaid.Object);
 
     /// <summary>
-    /// Opens a booked-slot session at Mon 17:00 with K1 captured (occupancy 1.0), prepaid by a booking for 17:00-19:00.
+    /// Opens a booked-slot session at Mon 17:00 with K1 captured, prepaid by a booking for 17:00-19:00.
     /// </summary>
     /// <param name="paid">Amount paid for the booking.</param>
     /// <param name="segmented">Whether Booking priced it by segment.</param>
@@ -45,7 +45,7 @@ public class OldBookingRuleTests
     {
         var session = ParkingSession.CreateCheckIn(
             Guid.NewGuid(), _lotId, Guid.NewGuid(), "A01", "51H-611.01", "sessions/x/entry.jpg", null, 95, true,
-            SessionPricingSnapshot.Default with { PeakWindows = [K1], OccupancyMultiplier = 1.0m },
+            SessionPricingSnapshot.Default with { PeakWindows = [K1] },
             entryTimeUtc: Vn(23, 17, 0), reservationId: Guid.NewGuid());
         _sessions.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
         _sessions.Setup(r => r.GetActiveByNormalizedPlateAsync("51H61101", _lotId, It.IsAny<CancellationToken>())).ReturnsAsync(session);
@@ -113,7 +113,7 @@ public class OldBookingRuleTests
         var entry = DateTime.UtcNow.AddMinutes(-30);
         var session = ParkingSession.CreateCheckIn(
             Guid.NewGuid(), _lotId, Guid.NewGuid(), "G-B02", "51K-882.99", "", null, 95, true,
-            SessionPricingSnapshot.Default with { PeakWindows = allDay, OccupancyMultiplier = 1.0m, OvernightFeeVnd = 0 },
+            SessionPricingSnapshot.Default with { PeakWindows = allDay, OvernightFeeVnd = 0 },
             entryTimeUtc: entry, reservationId: Guid.NewGuid());
         _sessions.Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", _lotId, It.IsAny<CancellationToken>())).ReturnsAsync(session);
         // The booking window ended before the stay, so the prepaid amount is a credit
@@ -149,7 +149,7 @@ public class OldBookingRuleTests
         var info = await lookup.FindAsync("51H-611.01", _lotId, Vn(23, 17, 0));
 
         info!.SegmentedPricing.Should().BeFalse();
-        var snapshot = SessionPricingSnapshot.Default with { PeakWindows = [K1], OccupancyMultiplier = 1.0m };
+        var snapshot = SessionPricingSnapshot.Default with { PeakWindows = [K1] };
         PrepaidBookingInfo.PricingFor(info, snapshot).PeakWindows.Should().BeNull();
         PrepaidBookingInfo.PricingFor(info with { SegmentedPricing = true }, snapshot).PeakWindows.Should().NotBeNull();
         PrepaidBookingInfo.PricingFor(null, snapshot).PeakWindows.Should().NotBeNull();
@@ -168,7 +168,7 @@ public class OldBookingRuleTests
         {
             var session = ParkingSession.CreateCheckIn(
                 Guid.NewGuid(), _lotId, Guid.NewGuid(), "A01", "51H-611.01", "sessions/x/entry.jpg", null, 95, true,
-                SessionPricingSnapshot.Default with { PeakWindows = [K1, K2], OccupancyMultiplier = 1.3m },
+                SessionPricingSnapshot.Default with { PeakWindows = [K1, K2] },
                 entryTimeUtc: Vn(23, 8, 0));
             var before = GC.GetAllocatedBytesForCurrentThread();
             var watch = Stopwatch.StartNew();

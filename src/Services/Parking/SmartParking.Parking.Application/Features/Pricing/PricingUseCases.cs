@@ -107,12 +107,10 @@ public class GetPricingHistoryHandler : IRequestHandler<GetPricingHistoryQuery, 
 /// <param name="MaxDynamicMultiplier">Upper bound of any dynamic multiplier.</param>
 /// <param name="PeakStart">Legacy first peak start, "HH:mm" (older clients).</param>
 /// <param name="PeakEnd">Legacy first peak end, "HH:mm" (older clients).</param>
-/// <param name="OccupancyThresholdPercent">Occupancy percentage above which the lot counts as nearly full.</param>
 /// <param name="SecondPeakStart">Legacy second peak start; empty removes the window.</param>
 /// <param name="SecondPeakEnd">Legacy second peak end; empty removes the window.</param>
 /// <param name="PeakWeekdaysOnly">Whether the legacy peak windows apply Monday to Friday only.</param>
 /// <param name="PeakMultiplier">Shared peak multiplier, used by windows without their own one.</param>
-/// <param name="OccupancyMultiplier">Multiplier applied while the lot is nearly full.</param>
 /// <param name="PeakWindows">Whole weekly schedule; null keeps the current one.</param>
 public record UpdatePricingCommand(
     Guid LotId,
@@ -132,12 +130,10 @@ public record UpdatePricingCommand(
     decimal? MaxDynamicMultiplier,
     string? PeakStart = null,
     string? PeakEnd = null,
-    int? OccupancyThresholdPercent = null,
     string? SecondPeakStart = null,
     string? SecondPeakEnd = null,
     bool? PeakWeekdaysOnly = null,
     decimal? PeakMultiplier = null,
-    decimal? OccupancyMultiplier = null,
     IReadOnlyList<PeakWindowInput>? PeakWindows = null
 ) : IRequest<PricingPolicyDto>;
 
@@ -157,8 +153,6 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
     // Keep equal to SmartParking.Shared.Pricing.SegmentedFeeCalculator.AbsoluteMaxMultiplier: Booking and Session cap
     // every multiplier at that value, so a higher cap here would be cut silently (SEC-PEAK-07). Change both together.
     public const decimal MaxMultiplier = 1.5m;
-    public const int MinOccupancyThreshold = 70;
-    public const int MaxOccupancyThreshold = 95;
 
     /// <summary>Allowed clock difference between client and server for "now".</summary>
     public static readonly TimeSpan PastTolerance = TimeSpan.FromMinutes(1);
@@ -194,20 +188,9 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
             .When(x => x.MaxDynamicMultiplier.HasValue)
             .WithMessage(PricingMessages.MultiplierInvalid);
 
-        // Bounded so a manager cannot turn the surcharge into a permanent price rise (too low) or switch it off silently (100)
-        RuleFor(x => x.OccupancyThresholdPercent)
-            .InclusiveBetween(MinOccupancyThreshold, MaxOccupancyThreshold)
-            .When(x => x.OccupancyThresholdPercent.HasValue)
-            .WithMessage(PricingMessages.OccupancyThresholdInvalid);
-
         RuleFor(x => x.PeakMultiplier)
             .InclusiveBetween(MinMultiplier, MaxMultiplier)
             .When(x => x.PeakMultiplier.HasValue)
-            .WithMessage(PricingMessages.TriggerMultiplierInvalid);
-
-        RuleFor(x => x.OccupancyMultiplier)
-            .InclusiveBetween(MinMultiplier, MaxMultiplier)
-            .When(x => x.OccupancyMultiplier.HasValue)
             .WithMessage(PricingMessages.TriggerMultiplierInvalid);
 
         // Second peak window: both times, or both empty to remove it
@@ -449,12 +432,10 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
             MaxDynamicMultiplier: request.MaxDynamicMultiplier ?? fallback.MaxDynamicMultiplier,
             PeakStart: peakStart,
             PeakEnd: peakEnd,
-            OccupancyThresholdPercent: request.OccupancyThresholdPercent ?? fallback.OccupancyThresholdPercent,
             SecondPeakStart: secondPeakStart,
             SecondPeakEnd: secondPeakEnd,
             PeakWeekdaysOnly: request.PeakWeekdaysOnly ?? fallback.PeakWeekdaysOnly,
-            PeakMultiplier: request.PeakMultiplier ?? fallback.PeakMultiplier,
-            OccupancyMultiplier: request.OccupancyMultiplier ?? fallback.OccupancyMultiplier);
+            PeakMultiplier: request.PeakMultiplier ?? fallback.PeakMultiplier);
         terms = terms with { PeakWindows = ResolvePeakWindows(request, fallback, terms) };
 
         // Saving the tariff already in force at that time would only add a confusing duplicate version
