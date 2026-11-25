@@ -1,6 +1,7 @@
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Booking.Domain.Entities;
+using SmartParking.Shared.Infrastructure.Auditing;
 
 namespace SmartParking.Booking.Persistence.Context;
 
@@ -50,6 +51,7 @@ public class BookingDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(BookingDbContext).Assembly);
+        modelBuilder.ApplyConfiguration(new AuditLogConfiguration());
         base.OnModelCreating(modelBuilder);
 
         // MassTransit EF outbox/inbox: refund requests leave with the state change they describe; redeliveries are skipped.
