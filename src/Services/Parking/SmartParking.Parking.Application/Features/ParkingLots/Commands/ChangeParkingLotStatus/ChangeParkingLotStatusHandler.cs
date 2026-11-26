@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
@@ -10,6 +11,7 @@ namespace SmartParking.Parking.Application.Features.ParkingLots.Commands.ChangeP
 
 public class ChangeParkingLotStatusHandler : IRequestHandler<ChangeParkingLotStatusCommand, ParkingLotDto>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IParkingLotRepository _lotRepository;
     private readonly IParkingSlotRepository _slotRepository;
     private readonly IUnitOfWork _unitOfWork;
@@ -19,8 +21,10 @@ public class ChangeParkingLotStatusHandler : IRequestHandler<ChangeParkingLotSta
         IParkingLotRepository lotRepository,
         IParkingSlotRepository slotRepository,
         IUnitOfWork unitOfWork,
-        ILotStatusChangedNotifier notifier)
+        ILotStatusChangedNotifier notifier,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _lotRepository = lotRepository;
         _slotRepository = slotRepository;
         _unitOfWork = unitOfWork;
@@ -41,6 +45,13 @@ public class ChangeParkingLotStatusHandler : IRequestHandler<ChangeParkingLotSta
 
         var oldStatus = lot.Status;
         lot.ChangeStatus(newStatus, request.Reason, request.AdminId);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Parking, AuditActions.LotStatusChange, "ParkingLot", lot.Id.ToString())
+        {
+            LotId = lot.Id,
+            Reason = request.Reason,
+            Before = new { status = oldStatus.ToString() },
+            After = new { status = newStatus.ToString() }
+        });
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         await _notifier.NotifyAsync(new LotStatusChange(

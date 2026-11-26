@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using System.Security.Cryptography;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -49,7 +50,7 @@ public class ForgotPasswordHandler : IRequestHandler<ForgotPasswordCommand, bool
         if (user == null)
         {
             // Do not reveal whether user exists to prevent email enumeration
-            _logger?.LogInformation("Password reset requested for non-existent email: {Email}", normalizedEmail);
+            _logger?.LogInformation("Password reset requested for non-existent email: {Email}", PiiMask.Email(normalizedEmail));
             return true;
         }
 

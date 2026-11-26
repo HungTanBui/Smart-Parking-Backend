@@ -10,6 +10,7 @@ using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -52,6 +53,28 @@ public class RecordCashPaymentHandlerTests
 
     private RecordCashPaymentCommand Deposit(decimal amount = 90000m, bool staff = true, bool manager = false, bool admin = false) =>
         new(_bookingId.ToString(), PaymentType.BookingDeposit, amount, _lot, _staff, admin, manager, staff, "note");
+
+    [Fact]
+    public async Task CashPayment_RecordsAuditEntryWithLotAndAmount_BeforeSaving()
+    {
+        var audit = new Mock<IAuditTrail>();
+        var recorded = new List<AuditEntry>();
+        audit.Setup(a => a.Record(It.IsAny<AuditEntry>())).Callback<AuditEntry>(recorded.Add);
+        var recordedBeforeSave = false;
+        _uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => recordedBeforeSave = recordedBeforeSave || recorded.Count == 1).ReturnsAsync(1);
+        var handler = new RecordCashPaymentHandler(_payments.Object, _bookings.Object, _lots.Object, _sessions.Object,
+            _uow.Object, NullLogger<RecordCashPaymentHandler>.Instance, auditTrail: audit.Object);
+
+        var result = await handler.Handle(Deposit(), default);
+
+        recordedBeforeSave.Should().BeTrue();
+        var entry = recorded.Should().ContainSingle().Subject;
+        entry.Action.Should().Be(AuditActions.PaymentCashRecord);
+        entry.EntityId.Should().Be(result.PaymentId.ToString());
+        entry.LotId.Should().Be(_lot);
+        AuditLog.SerializeChanges(entry.Before, entry.After).Should().Contain("\"amountVnd\":90000");
+    }
 
     [Fact]
     public async Task BookingDeposit_Happy_StoresCompletedCashAndConfirmsBooking()

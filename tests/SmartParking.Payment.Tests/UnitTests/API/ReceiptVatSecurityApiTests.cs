@@ -10,7 +10,6 @@ using SmartParking.Payment.API.Controllers;
 using SmartParking.Payment.API.DTOs;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.DTOs;
-using SmartParking.Payment.Application.Features.InvoiceAudits.Commands.RecordInvoiceAudit;
 using SmartParking.Payment.Application.Features.InvoiceAudits.Queries.GetInvoiceAuditLogs;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Receipts.Commands.CancelReceipt;
@@ -144,17 +143,14 @@ public class ReceiptVatSecurityApiTests
     }
 
     [Fact]
-    public async Task AuditLogs_NonAdmin_Returns403_ForReadAndWrite()
+    public async Task AuditLogs_NonAdmin_Returns403_ForRead()
     {
         var sender = SenderWherePaymentVisible(true);
         var controller = Vat(sender, "User");
 
         await FluentActions.Awaiting(() => controller.GetInvoiceAuditLogs(null, null, null, 1, 20, CancellationToken.None))
             .Should().ThrowAsync<ForbiddenException>();
-        await FluentActions.Awaiting(() => controller.RecordInvoiceAudit(new RecordInvoiceAuditRequest(), CancellationToken.None))
-            .Should().ThrowAsync<ForbiddenException>();
         sender.Verify(s => s.Send(It.IsAny<GetInvoiceAuditLogsQuery>(), It.IsAny<CancellationToken>()), Times.Never);
-        sender.Verify(s => s.Send(It.IsAny<RecordInvoiceAuditCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

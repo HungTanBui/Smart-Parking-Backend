@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using Grpc.Core;
 using MediatR;
 using SmartParking.Identity.Application.Features.Users.Queries.GetUserBasicInfo;
@@ -63,7 +64,7 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
         var user = await _sender.Send(new GetUserByPhoneQuery(request.PhoneNumber.Trim()), context.CancellationToken);
         if (user == null)
         {
-            _logger.LogInformation("gRPC GetUserByPhone: phone {Phone} not found", request.PhoneNumber);
+            _logger.LogInformation("gRPC GetUserByPhone: phone {Phone} not found", PiiMask.Phone(request.PhoneNumber));
             throw new RpcException(new Status(StatusCode.NotFound, $"User with phone '{request.PhoneNumber}' not found."));
         }
 
@@ -95,7 +96,7 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
         var user = await _sender.Send(new GetUserByEmailQuery(request.Email.Trim()), context.CancellationToken);
         if (user == null)
         {
-            _logger.LogInformation("gRPC GetUserByEmail: email {Email} not found", request.Email);
+            _logger.LogInformation("gRPC GetUserByEmail: email {Email} not found", PiiMask.Email(request.Email));
             throw new RpcException(new Status(StatusCode.NotFound, $"User with email '{request.Email}' not found."));
         }
 

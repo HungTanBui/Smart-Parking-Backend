@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using SmartParking.Shared.Contracts.Errors;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.IsLotManagedBy;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Parking.API.Authorization;
 
@@ -19,6 +21,10 @@ namespace SmartParking.Parking.API.Authorization;
 public class ManagedLotAccessFilter : IAsyncActionFilter
 {
     private const string LotIdRouteKey = "lotId";
+
+    // shortcut: in-process throttle (per instance, lost on restart); denied rows cannot be deleted for 12 months, so
+    // one row per manager, lot and minute keeps a probing manager from flooding the table. Use a shared cache if Parking scales out.
+    private static readonly ConcurrentDictionary<(Guid ManagerId, Guid LotId), DateTime> LastDenied = new();
 
     private readonly ISender _sender;
 
@@ -44,6 +50,17 @@ public class ManagedLotAccessFilter : IAsyncActionFilter
 
         if (!isOwner)
         {
+            // A manager probing other lots is worth a trace; best-effort so the 404 is never replaced by a 500.
+            if (ShouldAuditDenied(managerId, lotId, DateTime.UtcNow) &&
+                http.RequestServices?.GetService(typeof(IAuditTrail)) is IAuditTrail audit)
+            {
+                await audit.WriteNowAsync(new AuditEntry(AuditModules.Parking, AuditActions.AccessDenied, "ParkingLot", lotId.ToString())
+                {
+                    LotId = lotId,
+                    Outcome = AuditOutcome.Denied
+                }, http.RequestAborted);
+            }
+
             context.Result = new NotFoundObjectResult(new ErrorMessage
             {
                 Success = false,
@@ -54,5 +71,18 @@ public class ManagedLotAccessFilter : IAsyncActionFilter
         }
 
         await next();
+    }
+
+    public static bool ShouldAuditDenied(Guid managerId, Guid lotId, DateTime nowUtc)
+    {
+        if (LastDenied.Count > 10_000)
+            LastDenied.Clear();
+
+        var key = (managerId, lotId);
+        if (LastDenied.TryGetValue(key, out var last) && nowUtc - last < TimeSpan.FromMinutes(1))
+            return false;
+
+        LastDenied[key] = nowUtc;
+        return true;
     }
 }

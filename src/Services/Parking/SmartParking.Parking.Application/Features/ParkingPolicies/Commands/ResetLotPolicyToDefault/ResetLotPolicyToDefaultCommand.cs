@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Constants;
@@ -20,6 +21,7 @@ public record ResetLotPolicyToDefaultCommand(LotCaller Caller, Guid LotId) : IRe
 /// <summary>Handles <see cref="ResetLotPolicyToDefaultCommand"/>.</summary>
 public class ResetLotPolicyToDefaultHandler : IRequestHandler<ResetLotPolicyToDefaultCommand, ManagerLotPolicyDto>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IParkingLotRepository _lots;
     private readonly IParkingPolicyRepository _policies;
     private readonly LotAccess _lotAccess;
@@ -35,8 +37,10 @@ public class ResetLotPolicyToDefaultHandler : IRequestHandler<ResetLotPolicyToDe
     /// <param name="unitOfWork">Unit of work.</param>
     /// <param name="clock">Clock.</param>
     public ResetLotPolicyToDefaultHandler(
-        IParkingLotRepository lots, IParkingPolicyRepository policies, LotAccess lotAccess, IUnitOfWork unitOfWork, TimeProvider clock)
+        IParkingLotRepository lots, IParkingPolicyRepository policies, LotAccess lotAccess, IUnitOfWork unitOfWork, TimeProvider clock,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _lots = lots;
         _policies = policies;
         _lotAccess = lotAccess;
@@ -59,6 +63,10 @@ public class ResetLotPolicyToDefaultHandler : IRequestHandler<ResetLotPolicyToDe
         if (current != null)
         {
             current.Supersede(_clock.GetUtcNow().UtcDateTime);
+            _auditTrail?.Record(new AuditEntry(AuditModules.Parking, AuditActions.PolicyDelete, "ParkingPolicy", current.Id.ToString())
+            {
+                LotId = request.LotId
+            });
             try
             {
                 await _unitOfWork.SaveChangesAsync(cancellationToken);

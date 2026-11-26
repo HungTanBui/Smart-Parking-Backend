@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\SmartParking.Workforce.Application\SmartParking.Workforce.Application.csproj" />
     <ProjectReference Include="..\SmartParking.Workforce.Domain\SmartParking.Workforce.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

@@ -144,7 +144,7 @@ public class AdminUsersController : ApiControllerBase
     public async Task<IActionResult> UpdateRole(string userId, [FromBody] UpdateUserRoleRequest request, CancellationToken cancellationToken)
     {
         var currentAdminId = User.GetUserId();
-        var command = new UpdateUserRoleCommand(userId, request.Role, currentAdminId);
+        var command = new UpdateUserRoleCommand(userId, request.Role, currentAdminId, request.Reason);
         var result = await Sender.Send(command, cancellationToken);
         return Ok(ApiResponse<ManagedUserDto>.Ok(result, AdminUserMessages.UserRoleUpdatedSuccess));
     }
@@ -162,7 +162,7 @@ public class AdminUsersController : ApiControllerBase
     public async Task<IActionResult> ToggleStatus(string userId, [FromBody] ToggleUserStatusRequest request, CancellationToken cancellationToken)
     {
         var currentAdminId = User.GetUserId();
-        var command = new ToggleUserStatusCommand(userId, request.IsActive, currentAdminId);
+        var command = new ToggleUserStatusCommand(userId, request.IsActive, currentAdminId, request.Reason);
         var result = await Sender.Send(command, cancellationToken);
         var msg = request.IsActive ? AdminUserMessages.UserActivatedSuccess : AdminUserMessages.UserDeactivatedSuccess;
         return Ok(ApiResponse<ManagedUserDto>.Ok(result, msg));
@@ -178,10 +178,10 @@ public class AdminUsersController : ApiControllerBase
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> DeleteUser(string userId, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteUser(string userId, [FromBody] DeleteUserRequest? request, CancellationToken cancellationToken)
     {
         var currentAdminId = User.GetUserId();
-        var command = new DeleteUserCommand(userId, currentAdminId);
+        var command = new DeleteUserCommand(userId, currentAdminId, request?.Reason);
         await Sender.Send(command, cancellationToken);
         return Ok(ApiResponse.SuccessResult(AdminUserMessages.UserDeletedSuccess));
     }

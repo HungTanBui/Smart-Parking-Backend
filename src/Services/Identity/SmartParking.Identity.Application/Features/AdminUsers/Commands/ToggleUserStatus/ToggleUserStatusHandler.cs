@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Common.Exceptions;
@@ -15,6 +16,7 @@ public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, 
 {
     private readonly IUserRepository _userRepository;
     private readonly IUserSessionService _userSessionService;
+    private readonly IAuditTrail? _auditTrail;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ToggleUserStatusHandler"/> class with user repository and session service.
@@ -23,8 +25,10 @@ public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, 
     /// <param name="userSessionService">Service managing distributed user sessions.</param>
     public ToggleUserStatusHandler(
         IUserRepository userRepository,
-        IUserSessionService userSessionService)
+        IUserSessionService userSessionService,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _userRepository = userRepository;
         _userSessionService = userSessionService;
     }
@@ -59,8 +63,15 @@ public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, 
             throw new ForbiddenException(ErrorCodes.SelfActionForbidden, AdminUserMessages.SelfDeactivationForbidden);
         }
 
+        var wasActive = user.Status;
         user.SetStatus(request.IsActive);
         _userRepository.Update(user);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Identity, AuditActions.UserStatusChange, "User", user.UserId.ToString())
+        {
+            Reason = request.Reason,
+            Before = new { active = wasActive },
+            After = new { active = request.IsActive }
+        });
         await _userRepository.SaveChangesAsync(cancellationToken);
 
         // If deactivated, revoke their current active session and refresh token immediately

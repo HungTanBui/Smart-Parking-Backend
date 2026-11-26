@@ -16,6 +16,7 @@ public static class AdminUserMessages
     public const string UserDeletedSuccess = "Đã xóa tài khoản.";
     public const string UserIdRequired = "Thiếu mã tài khoản.";
     public const string RoleRequired = "Vui lòng chọn vai trò.";
+    public const string ReasonRequired = "Vui lòng nhập lý do (5–500 ký tự).";
     public const string RoleInvalid = "Vai trò phải là một trong: admin, manager, staff, user.";
     public const string SelfDeletionForbidden = "Bạn không thể xóa tài khoản quản trị của chính mình.";
     public const string SelfDeactivationForbidden = "Bạn không thể vô hiệu hóa tài khoản quản trị của chính mình.";

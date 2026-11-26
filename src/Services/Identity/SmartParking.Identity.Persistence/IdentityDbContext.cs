@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using SmartParking.Identity.Domain.Entities;
+using SmartParking.Shared.Infrastructure.Auditing;
 
 namespace SmartParking.Identity.Persistence;
 
@@ -17,6 +18,7 @@ public class IdentityDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(IdentityDbContext).Assembly);
+        modelBuilder.ApplyConfiguration(new AuditLogConfiguration());
     }
 
     /// <summary>
