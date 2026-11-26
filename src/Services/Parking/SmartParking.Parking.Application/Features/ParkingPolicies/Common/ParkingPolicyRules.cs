@@ -115,15 +115,6 @@ public static class ParkingPolicyRules
         version.PublishedAtUtc);
 
     /// <summary>
-    /// Publication time of a version that left the draft state.
-    /// </summary>
-    /// <param name="version">A published or superseded version.</param>
-    /// <returns>The publication time (UTC).</returns>
-    /// <exception cref="InvalidOperationException">The version was never published.</exception>
-    public static DateTime PublishedAtOf(ParkingPolicyVersion version) =>
-        version.PublishedAtUtc ?? throw new InvalidOperationException($"Parking policy version {version.Id} was never published.");
-
-    /// <summary>
     /// When a version was taken out of force. A superseded version is never changed again, so its last update
     /// (set by <see cref="ParkingPolicyVersion.Supersede"/>) is that moment.
     /// </summary>
