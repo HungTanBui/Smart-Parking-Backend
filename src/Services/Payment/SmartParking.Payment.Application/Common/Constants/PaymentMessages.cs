@@ -75,6 +75,7 @@ public static class PaymentMessages
     public const string BookingNotPayable = "Lượt đặt chỗ không còn ở trạng thái chờ thanh toán.";
     public const string BookingAmountMismatch = "Số tiền thanh toán không khớp với giá lượt đặt chỗ.";
     public const string TopupReferenceInvalid = "Nạp ví chỉ được tham chiếu tới ví của chính bạn.";
+    public const string PaymentTypeNotAllowed = "Loại thanh toán này không hỗ trợ thanh toán trực tuyến.";
     public const string BookingNotFound = "Không tìm thấy thông tin lượt đặt chỗ.";
     public const string BookingAlreadyConfirmed = "Lượt đặt chỗ này đã được thanh toán hoặc xác nhận trước đó.";
     public const string BookingExpired = "Lượt đặt chỗ đã quá hạn tạm giữ 15 phút và không thể thanh toán.";
