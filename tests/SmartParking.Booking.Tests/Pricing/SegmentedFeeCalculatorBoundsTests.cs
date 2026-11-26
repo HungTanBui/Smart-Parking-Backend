@@ -28,6 +28,7 @@ public class SegmentedFeeCalculatorBoundsTests
     [InlineData(DateTimeKind.Utc)]
     [InlineData(DateTimeKind.Unspecified)]
     [InlineData(DateTimeKind.Local)]
+    [Trait("Category", "Performance")]
     public void MinValueToMaxValue_DoesNotThrow_AndIsCapped(DateTimeKind kind)
     {
         var entry = DateTime.SpecifyKind(DateTime.MinValue, kind);
@@ -95,6 +96,7 @@ public class SegmentedFeeCalculatorBoundsTests
     /// runs is timed so a busy test machine (all suites run in parallel) does not make the check flaky.
     /// </summary>
     [Fact]
+    [Trait("Category", "Performance")]
     public void TwoYears_IsFast_AndMemoryIsBounded()
     {
         var entry = Vn(23, 8, 0);

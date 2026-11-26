@@ -391,8 +391,8 @@ public class PayrollSetupApiTests : PayrollApiTestBase
         var lotIds = await Factory.WithDbAsync(db => db.PayGrades.Where(g => g.Code == "STAFF-1").Select(g => g.ParkingLotId).ToListAsync());
 
         first.Data!.Select(g => g.Code).Should().Equal("STAFF-1", "STAFF-2", "STAFF-3", "LEAD-1", "LEAD-2");
-        again.Data!.Select(g => g.Id).Should().Equal(first.Data.Select(g => g.Id), "the starting scale is copied once");
-        first.Data.Select(g => g.Id).Should().NotContain(await GradeAsync("STAFF-1"));
+        again.Data!.Select(g => g.Id).Should().Equal(first.Data!.Select(g => g.Id), "the starting scale is copied once");
+        first.Data!.Select(g => g.Id).Should().NotContain(await GradeAsync("STAFF-1"));
         created.Status.Should().Be(HttpStatusCode.Created, created.Body);
         created.Data.IsActive.Should().BeFalse("an inactive grade may stay under the minimum");
         duplicate.ErrorCode.Should().Be(PayrollMessages.GradeCodeTakenCode);
@@ -423,7 +423,9 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     public async Task Holidays_CanBeAddedOncePerDate_AndDeleted()
     {
         var admin = NewAdmin();
-        var date = new DateOnly(2035, 3, 8).AddDays(Random.Shared.Next(0, 200));
+        // June has no Vietnamese public holiday (solar or lunar), so the date never hits a seeded one; the day is random so a
+        // holiday left behind by an interrupted earlier run against the same database does not block this one.
+        var date = new DateOnly(2035, 6, 1).AddDays(Random.Shared.Next(0, 30));
 
         var added = await PostAsync<HolidayDto>($"{AdminBase}/holidays", new { date = date.ToString("yyyy-MM-dd"), name = "Ngày thử" }, admin);
         var again = await PostAsync<object>($"{AdminBase}/holidays", new { date = date.ToString("yyyy-MM-dd"), name = "Trùng" }, admin);

@@ -92,7 +92,7 @@ public class WorkforceGapTests : WorkforceApiTestBase
 
             result.Status.Should().Be(HttpStatusCode.OK, result.Body);
             result.Data!.Select(x => x.Id).Should().Equal(ended.Id);
-            result.Data[0].LotName.Should().Be(s.Lot.Name);
+            result.Data![0].LotName.Should().Be(s.Lot.Name);
         }
         finally
         {
@@ -170,7 +170,7 @@ public class WorkforceGapTests : WorkforceApiTestBase
 
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
         result.Data!.Select(x => x.Name).Should().Equal(LotPositionDefaults.DefaultPositions);
-        result.Data.Select(x => x.SortOrder).Should().BeInAscendingOrder();
+        result.Data!.Select(x => x.SortOrder).Should().BeInAscendingOrder();
     }
 
     [Fact]
