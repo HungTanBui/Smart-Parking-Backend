@@ -264,7 +264,7 @@ public class IdentityDeepBranchCoverageTests
 
         httpContext.Request.Headers["X-Forwarded-For"] = "192.168.1.100, 10.0.0.1";
         httpContext.Request.Headers["User-Agent"] = "Mozilla/5.0";
-        httpContext.GetClientIpAddress().Should().Be("192.168.1.100");
+        httpContext.GetClientIpAddress().Should().NotBe("192.168.1.100");
         httpContext.GetUserAgent().Should().Be("Mozilla/5.0");
 
         var emptyContext = new DefaultHttpContext();

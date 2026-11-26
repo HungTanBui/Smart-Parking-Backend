@@ -1,6 +1,7 @@
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Payment.Domain.Entities;
+using SmartParking.Shared.Infrastructure.Auditing;
 
 namespace SmartParking.Payment.Persistence.Context;
 
@@ -69,6 +70,7 @@ public class PaymentDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PaymentDbContext).Assembly);
+        modelBuilder.ApplyConfiguration(new AuditLogConfiguration());
 
         modelBuilder.HasSequence<long>("VatInvoiceNumberSeq", "dbo")
             .StartsAt(1)

@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using FluentValidation;
 using MediatR;
 using SmartParking.Workforce.Application.Common.Models.Exceptions;
@@ -41,6 +42,7 @@ public class EditAttendanceCommandValidator : AbstractValidator<EditAttendanceCo
 
 public class EditAttendanceHandler : IRequestHandler<EditAttendanceCommand, AttendanceRowDto>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IShiftAssignmentRepository _assignments;
     private readonly IAttendanceRepository _attendances;
     private readonly IAttendanceChangeLogRepository _changeLogs;
@@ -69,8 +71,10 @@ public class EditAttendanceHandler : IRequestHandler<EditAttendanceCommand, Atte
         IAttendancePeriodLockRepository locks,
         IStaffDirectory directory,
         IUnitOfWork unitOfWork,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _assignments = assignments;
         _attendances = attendances;
         _changeLogs = changeLogs;
@@ -147,6 +151,13 @@ public class EditAttendanceHandler : IRequestHandler<EditAttendanceCommand, Atte
             AttendanceChangeSource.ManagerEdit);
         await _changeLogs.AddAsync(changeLog, cancellationToken);
 
+        _auditTrail?.Record(new AuditEntry(AuditModules.Workforce, AuditActions.AttendanceEdit, "ShiftAssignment", assignment.Id.ToString())
+        {
+            LotId = request.LotId,
+            Reason = request.Reason,
+            Before = new { clockIn = oldClockIn, clockOut = oldClockOut },
+            After = new { clockIn = attendance.ClockInAt, clockOut = attendance.ClockOutAt }
+        });
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var pendingCorrection = await _corrections.GetPendingByAssignmentAsync(assignment.Id, cancellationToken);

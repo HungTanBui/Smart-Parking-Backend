@@ -31,6 +31,9 @@ public class UpdateUserRoleRequest
 {
     /// <summary>Vai trò mới cần cấp ("admin", "manager", "staff", "user").</summary>
     public string Role { get; set; } = string.Empty;
+
+    /// <summary>Why the role changes; stored in the audit log.</summary>
+    public string? Reason { get; set; }
 }
 
 /// <summary>
@@ -40,4 +43,16 @@ public class ToggleUserStatusRequest
 {
     /// <summary>Trạng thái kích hoạt (true: kích hoạt, false: vô hiệu hóa).</summary>
     public bool IsActive { get; set; }
+
+    /// <summary>Why the account is (de)activated; stored in the audit log.</summary>
+    public string? Reason { get; set; }
+}
+
+/// <summary>
+/// Body of DELETE /admin/users/{userId}.
+/// </summary>
+public class DeleteUserRequest
+{
+    /// <summary>Why the account is deleted; stored in the audit log.</summary>
+    public string? Reason { get; set; }
 }

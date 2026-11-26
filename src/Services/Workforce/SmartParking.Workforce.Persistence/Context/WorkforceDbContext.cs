@@ -94,6 +94,7 @@ public class WorkforceDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(WorkforceDbContext).Assembly);
+        modelBuilder.ApplyConfiguration(new SmartParking.Shared.Infrastructure.Auditing.AuditLogConfiguration());
         base.OnModelCreating(modelBuilder);
     }
 }
