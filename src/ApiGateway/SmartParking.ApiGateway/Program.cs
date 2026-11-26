@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.RateLimiting;
@@ -51,11 +52,14 @@ builder.Services.AddRateLimiter(options =>
         });
     });
 
-    // General policy for other endpoints: 100 requests / 1 minute per IP
+    // General policy for other endpoints: 100 requests / 1 minute per signed-in user, or per IP for guests.
+    // Per user because the AI assistant calls the Backend through this Gateway from one address for every user:
+    // keyed by IP, all Navi users shared one 100/min budget (prompt-injection test 26/11/2026: ~24 of 58 chats hit RATE_LIMITED).
     options.AddPolicy("GeneralPolicy", httpContext =>
     {
-        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+        var userId = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? httpContext.User.FindFirst("sub")?.Value;
+        var key = userId is not null ? $"user:{userId}" : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+        return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 100,
             Window = TimeSpan.FromMinutes(1),
@@ -157,8 +161,10 @@ var app = builder.Build();
 
 app.UseForwardedHeaders();
 app.UseCors("DefaultCors");
-app.UseRateLimiter();
+// Authentication first (GeneralPolicy partitions by the signed-in user), the limiter before Authorization so a flood of
+// 401s on protected routes is limited too
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // Map YARP proxy - routes defined in appsettings.json
