@@ -4,13 +4,11 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.DTOs;
-using SmartParking.Parking.Application.Features.Pricing;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
-using SmartParking.Parking.Domain.ValueObjects;
 
 namespace SmartParking.Parking.Application.Features.Sensors;
 

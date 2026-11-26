@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWebhook;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
-using SmartParking.Payment.Domain.Enums;
 using SmartParking.Shared.Contracts.Events.Payment;
 
 namespace SmartParking.Payment.Infrastructure.Consumers;
@@ -30,6 +29,9 @@ public class ProcessPaymentWebhookConsumer : IConsumer<ProcessPaymentWebhookMess
         _logger = logger;
     }
 
+    /// <summary>Forwards a queued PayOS or VNPay webhook to its MediatR command; other gateways are ignored.</summary>
+    /// <param name="context">MassTransit context carrying the gateway name and the raw webhook payload.</param>
+    /// <returns>A task that completes when the webhook command has run.</returns>
     public async Task Consume(ConsumeContext<ProcessPaymentWebhookMessage> context)
     {
         var message = context.Message;

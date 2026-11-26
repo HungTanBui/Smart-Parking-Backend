@@ -423,7 +423,8 @@ public class PayrollSetupApiTests : PayrollApiTestBase
     public async Task Holidays_CanBeAddedOncePerDate_AndDeleted()
     {
         var admin = NewAdmin();
-        // June has no Vietnamese public holiday (solar or lunar), so the random date never hits a seeded one.
+        // June has no Vietnamese public holiday (solar or lunar), so the date never hits a seeded one; the day is random so a
+        // holiday left behind by an interrupted earlier run against the same database does not block this one.
         var date = new DateOnly(2035, 6, 1).AddDays(Random.Shared.Next(0, 30));
 
         var added = await PostAsync<HolidayDto>($"{AdminBase}/holidays", new { date = date.ToString("yyyy-MM-dd"), name = "Ngày thử" }, admin);

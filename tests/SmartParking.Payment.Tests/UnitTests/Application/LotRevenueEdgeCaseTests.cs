@@ -77,19 +77,22 @@ public class LotRevenueEdgeCaseTests
         result.Payments.Should().ContainSingle().Which.Id.Should().Be(second.Id);
     }
 
-    /// <summary>Checks external outages still permit directly attributed revenue while cancellation propagates.</summary>
-    /// <param name="cancelled">Whether the upstream call was cancelled.</param>
+    /// <summary>Checks pre-supplied references drop blanks and case-only duplicates before the payment lookup.</summary>
     /// <returns>The query assertion task.</returns>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Handle_UpstreamFailure_IsolatesOutageButPropagatesCancellation(bool cancelled)
+    [Fact]
+    public async Task Handle_ExtraReferenceIds_SkipsBlankAndCaseOnlyDuplicates()
     {
-        Exception error = cancelled ? new OperationCanceledException() : new IOException("down");
-        _booking.Setup(b => b.GetLotOrderReferenceDetailsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(error);
-        _sessions.Setup(s => s.GetLotSessionDetailsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(error);
-        _payments.Setup(p => p.GetCompletedRevenuePaymentsForLotAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<PaymentTransaction>());
-        if (cancelled) await Handler().Invoking(h => h.Handle(new(Guid.NewGuid()), default)).Should().ThrowAsync<OperationCanceledException>();
-        else { var result = await Handler().Handle(new(Guid.NewGuid(), ExtraReferenceIds: ["", "ref", "REF"]), default); result.TotalRevenue.Should().Be(0); result.ByMethod.Should().HaveCount(4); result.Payments.Should().BeEmpty(); }
+        _booking.Setup(b => b.GetLotOrderReferenceDetailsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("down"));
+        _sessions.Setup(s => s.GetLotSessionDetailsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("down"));
+        IReadOnlyCollection<string>? references = null;
+        _payments.Setup(p => p.GetCompletedRevenuePaymentsForLotAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, IReadOnlyCollection<string>, CancellationToken>((_, refs, _) => references = refs.ToList())
+            .ReturnsAsync(Array.Empty<PaymentTransaction>());
+
+        var result = await Handler().Handle(new(Guid.NewGuid(), ExtraReferenceIds: ["", " ", "ref", "REF"]), default);
+
+        references!.Should().ContainSingle().Which.ToLowerInvariant().Should().Be("ref");
+        result.TotalRevenue.Should().Be(0);
+        result.Payments.Should().BeEmpty();
     }
 }

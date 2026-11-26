@@ -14,7 +14,7 @@ namespace SmartParking.Booking.Tests.Application;
 
 public class SubscriptionEdgeCaseTests
 {
-    /// <summary>Checks renewal ownership and month range validation.</summary>
+    /// <summary>Checks renewal accepts 1 to 12 months and reports the months field otherwise.</summary>
     /// <param name="months">The duration.</param>
     /// <param name="valid">Whether the month range is valid.</param>
     [Theory]
@@ -22,12 +22,21 @@ public class SubscriptionEdgeCaseTests
     [InlineData(13, false)]
     [InlineData(1, true)]
     [InlineData(12, true)]
-    public void RenewValidator_MonthBoundary_ValidatesOwnerAndSubscription(int months, bool valid)
+    public void RenewValidator_MonthBoundary_RejectsOutOfRangeMonths(int months, bool valid)
     {
-        var validator = new RenewSubscriptionCommandValidator();
-        validator.Validate(new RenewSubscriptionCommand(Guid.NewGuid(), Guid.NewGuid(), months)).IsValid.Should().Be(valid);
-        var missing = validator.Validate(new RenewSubscriptionCommand(Guid.Empty, Guid.Empty, 1));
-        missing.Errors.Select(e => e.PropertyName).Should().BeEquivalentTo(["SubscriptionId", "UserId"]);
+        var result = new RenewSubscriptionCommandValidator().Validate(new RenewSubscriptionCommand(Guid.NewGuid(), Guid.NewGuid(), months));
+
+        result.IsValid.Should().Be(valid);
+        if (!valid) result.Errors.Should().ContainSingle(e => e.PropertyName == nameof(RenewSubscriptionCommand.Months));
+    }
+
+    /// <summary>Checks renewal requires both the subscription and the owner.</summary>
+    [Fact]
+    public void RenewValidator_EmptyIds_ReportsSubscriptionAndUser()
+    {
+        var result = new RenewSubscriptionCommandValidator().Validate(new RenewSubscriptionCommand(Guid.Empty, Guid.Empty, 1));
+
+        result.Errors.Select(e => e.PropertyName).Should().BeEquivalentTo(["SubscriptionId", "UserId"]);
     }
 
     /// <summary>Checks invalid subscription inputs report the relevant field.</summary>

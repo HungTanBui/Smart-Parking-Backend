@@ -97,28 +97,28 @@ taskkill /f /im testhost.exe 2>nul
 rmdir /s /q TestResults 2>nul
 dotnet build SmartParkingSystem.slnx --no-incremental
 
-dotnet test tests/SmartParking.Parking.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Parking
+dotnet test tests/SmartParking.Parking.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Parking --filter "Category!=Performance"
 if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Parking.Tests! & exit /b %ERRORLEVEL% )
 
-dotnet test tests/SmartParking.Vehicle.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Vehicle
+dotnet test tests/SmartParking.Vehicle.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Vehicle --filter "Category!=Performance"
 if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Vehicle.Tests! & exit /b %ERRORLEVEL% )
 
-dotnet test tests/SmartParking.Identity.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Identity
+dotnet test tests/SmartParking.Identity.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Identity --filter "Category!=Performance"
 if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Identity.Tests! & exit /b %ERRORLEVEL% )
 
-dotnet test tests/SmartParking.Session.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Session
+dotnet test tests/SmartParking.Session.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Session --filter "Category!=Performance"
 if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Session.Tests! & exit /b %ERRORLEVEL% )
 
-dotnet test tests/SmartParking.Payment.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Payment
+dotnet test tests/SmartParking.Payment.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Payment --filter "Category!=Performance"
 if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Payment.Tests! & exit /b %ERRORLEVEL% )
 
-dotnet test tests/SmartParking.Notification.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Notification
+dotnet test tests/SmartParking.Notification.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Notification --filter "Category!=Performance"
 if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Notification.Tests! & exit /b %ERRORLEVEL% )
 
-dotnet test tests/SmartParking.Booking.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Booking
+dotnet test tests/SmartParking.Booking.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Booking --filter "Category!=Performance"
 if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Booking.Tests! & exit /b %ERRORLEVEL% )
 
-dotnet test tests/SmartParking.Workforce.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Workforce
+dotnet test tests/SmartParking.Workforce.Tests --no-build --settings coverlet.runsettings --results-directory ./TestResults/Workforce --filter "Category!=Performance"
 if %ERRORLEVEL% NEQ 0 ( echo [LOI] Co test case that bai trong Workforce.Tests! & exit /b %ERRORLEVEL% )
 
 echo.

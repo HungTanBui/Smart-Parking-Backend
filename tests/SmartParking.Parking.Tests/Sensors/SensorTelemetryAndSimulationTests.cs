@@ -121,7 +121,7 @@ public sealed class SensorTelemetryUnitTests
     }
 
     [Fact]
-    public async Task ProcessTelemetry_WhenAvailableBecomesOccupied_ShouldUpdateSlotCapacityAndPricing()
+    public async Task ProcessTelemetry_WhenAvailableBecomesOccupied_ShouldUpdateSlotAndNotifyFloorCapacity()
     {
         var (lot, floor, slot) = CreateSampleSlot(SlotStatus.Available);
         _lotRepoMock.Setup(r => r.GetByCodeAsync(lot.Code, It.IsAny<CancellationToken>())).ReturnsAsync(lot);

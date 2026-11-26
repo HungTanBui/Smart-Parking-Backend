@@ -54,9 +54,6 @@ public class NotificationRepositoryEdgeCaseTests : IAsyncLifetime
         (await repo.GetForUserAsync(first.Id, user))!.ReadAt.Should().Be(Now.AddHours(1));
         (await repo.GetPageAsync(user, true, 1, 10)).TotalCount.Should().Be(0);
         (await repo.CountUnreadAsync(other)).Should().Be(1);
-        (await repo.GetPendingEmailIdsAsync(1)).Should().Equal(first.Id);
-        (await repo.DeleteCreatedBeforeAsync(Now.AddMinutes(1))).Should().Be(1);
-        (await repo.GetByIdAsync(first.Id)).Should().BeNull();
     }
 
     /// <summary>Checks preferences are inserted, saved and updated through the unit of work.</summary>

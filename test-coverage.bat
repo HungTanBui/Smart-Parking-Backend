@@ -1,4 +1,5 @@
 @echo off
+setlocal
 title Smart Parking - Test and Code Coverage Runner
 echo =====================================================================
 echo    SMART PARKING SYSTEM - UNIT TEST AND CODE COVERAGE (TARGET: 90%+)
@@ -28,7 +29,7 @@ rem Test do toc do (Trait Category=Performance) chay rieng, khong do coverage, v
 echo.
 echo [2b/3] Dang chay cac test do toc do (khong do coverage)...
 for %%P in (Booking Session) do (
-    dotnet test tests/SmartParking.%%P.Tests --filter "Category=Performance" -- xUnit.ParallelizeTestCollections=false
+    dotnet test tests/SmartParking.%%P.Tests --no-build --filter "Category=Performance" -- xUnit.ParallelizeTestCollections=false
     if errorlevel 1 (
         echo [LOI] Test do toc do trong SmartParking.%%P.Tests that bai!
         call set FAILED=%%FAILED%% %%P-Performance
@@ -44,11 +45,19 @@ if %ERRORLEVEL% NEQ 0 (
     ) else (
         echo [THONG BAO] Chua cai dat tool 'reportgenerator'. Dang tien hanh cai dat global...
         dotnet tool install --global dotnet-reportgenerator-globaltool
+        if errorlevel 1 (
+            echo [LOI] Khong cai duoc reportgenerator, kiem tra mang hoac NuGet roi chay lai.
+            exit /b 1
+        )
         set REPORTGEN_EXE="%USERPROFILE%\.dotnet\tools\reportgenerator.exe"
     )
 )
 
 %REPORTGEN_EXE% -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./CoverageReport" -reporttypes:"Html;TextSummary" -assemblyfilters:"-SmartParking.Shared.Grpc;-*.Infrastructure;-*.Persistence;-SmartParking.Vehicle.API;-Microsoft.*" -classfilters:"-*Migration*;-*DbContextModelSnapshot*;-*Program*;-*DependencyInjection*;-*ExceptionHandlingMiddleware*;-*ErrorExceptionHandler*;-*OpenApiXmlCommentSupport*;-*Flexible*;-*Generated*;-*ApiControllerBase*;-*.Entities.*;-*.DTOs.*;-*Dto*;-*Request*;-*Response*;-*Result*;-*Resources*;-*ErrorMessage*;-*ErrorDetail*;-*Input*;-*Model*;-*Models*;-*BackgroundService*;-*Seeder*;-*Seed*" -filefilters:"-*.generated.cs"
+if errorlevel 1 (
+    echo [LOI] ReportGenerator khong tao duoc bao cao coverage.
+    exit /b 1
+)
 
 echo.
 echo =====================================================================

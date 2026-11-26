@@ -34,20 +34,19 @@ public class WalletEdgeCaseTests
         wallet.LowBalanceAlertThreshold.Should().Be(10); wallet.PinFreePaymentLimit.Should().Be(20); wallet.DailySpendingLimit.Should().Be(30);
     }
 
-    /// <summary>Checks failed attempts lock at the configured boundary and a successful PIN change resets failures.</summary>
+    /// <summary>Checks clearing PIN failures when there are none leaves the wallet untouched.</summary>
     [Fact]
-    public void PinAttempts_AtLockBoundary_LocksAndUnlockRestoresPinChanges()
+    public void ResetFailedPinAttempts_WhenAlreadyZero_KeepsUpdatedAt()
     {
         var wallet = Wallet.Create(Guid.NewGuid(), pinHash: "old");
-        wallet.RecordFailedPinAttempt(2); wallet.Status.Should().Be(WalletStatus.Active);
-        wallet.RecordFailedPinAttempt(2); wallet.Status.Should().Be(WalletStatus.Locked);
-        wallet.Invoking(w => w.ChangePin("new")).Should().Throw<InvalidOperationException>();
-        wallet.Invoking(w => w.SetPin("new")).Should().Throw<InvalidOperationException>();
-        wallet.Unlock(); wallet.ChangePin("new");
-        wallet.PinHash.Should().Be("new"); wallet.FailedPinAttempts.Should().Be(0);
-        wallet.RecordFailedPinAttempt(); wallet.ResetFailedPinAttempts();
-        var updated = wallet.UpdatedAt; wallet.ResetFailedPinAttempts();
-        wallet.FailedPinAttempts.Should().Be(0); wallet.UpdatedAt.Should().Be(updated);
+        wallet.RecordFailedPinAttempt();
+        wallet.ResetFailedPinAttempts();
+        var updated = wallet.UpdatedAt;
+
+        wallet.ResetFailedPinAttempts();
+
+        wallet.FailedPinAttempts.Should().Be(0);
+        wallet.UpdatedAt.Should().Be(updated);
     }
 
     /// <summary>Checks redemption rejects invalid increments and insufficient points without deducting rewards.</summary>

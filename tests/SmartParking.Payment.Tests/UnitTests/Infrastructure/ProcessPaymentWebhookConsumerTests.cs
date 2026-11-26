@@ -60,11 +60,11 @@ public class ProcessPaymentWebhookConsumerTests
         await _consumer.Consume(contextMock.Object);
 
         // Assert
-        _senderMock.Verify(x => x.Send(It.IsAny<ProcessPayosWebhookCommand>(), It.IsAny<CancellationToken>()), Times.Once);
-        contextMock.Verify(x => x.Publish(It.Is<PaymentSucceededEvent>(e =>
-            e.TransactionReference == orderCode.ToString() &&
-            e.OrderReferenceId == "SES-100" &&
-            e.Amount == 50000m), It.IsAny<CancellationToken>()), Times.Never, "PaymentCompletionService publishes once, filtered by payment type (F1)");
+        _senderMock.Verify(x => x.Send(
+            It.Is<ProcessPayosWebhookCommand>(c => c.Payload.Data != null && c.Payload.Data.OrderCode == orderCode),
+            It.IsAny<CancellationToken>()), Times.Once);
+        contextMock.Verify(x => x.Publish(It.IsAny<PaymentSucceededEvent>(), It.IsAny<CancellationToken>()), Times.Never,
+            "PaymentCompletionService publishes once, filtered by payment type (F1)");
     }
 
     [Fact]
@@ -93,10 +93,10 @@ public class ProcessPaymentWebhookConsumerTests
         await _consumer.Consume(contextMock.Object);
 
         // Assert
-        _senderMock.Verify(x => x.Send(It.IsAny<ProcessVnpayIpnCommand>(), It.IsAny<CancellationToken>()), Times.Once);
-        contextMock.Verify(x => x.Publish(It.Is<PaymentSucceededEvent>(e =>
-            e.TransactionReference == txnRef &&
-            e.OrderReferenceId == "SES-200" &&
-            e.Amount == 50000m), It.IsAny<CancellationToken>()), Times.Never, "PaymentCompletionService publishes once, filtered by payment type (F1)");
+        _senderMock.Verify(x => x.Send(
+            It.Is<ProcessVnpayIpnCommand>(c => c.QueryParameters["vnp_TxnRef"] == txnRef),
+            It.IsAny<CancellationToken>()), Times.Once);
+        contextMock.Verify(x => x.Publish(It.IsAny<PaymentSucceededEvent>(), It.IsAny<CancellationToken>()), Times.Never,
+            "PaymentCompletionService publishes once, filtered by payment type (F1)");
     }
 }

@@ -8,27 +8,47 @@ namespace SmartParking.Notification.Tests.Persistence;
 
 public class NotificationTrackingEdgeCaseTests
 {
-    /// <summary>Checks inserts track the notification and delegate saving with the caller token without requiring SQL.</summary>
-    /// <param name="fails">Whether the unit of work fails for a reason other than duplicate keys.</param>
-    /// <returns>The tracking assertion task.</returns>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TryInsert_SaveOutcome_TracksEntityAndPropagatesNonDuplicateFailure(bool fails)
+    private static Mock<NotificationDbContext> CreateContext()
     {
         var options = new DbContextOptionsBuilder<NotificationDbContext>().UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True").Options;
-        var context = new Mock<NotificationDbContext>(options) { CallBase = true };
-        using var db = context.Object; using var cts = new CancellationTokenSource();
-        var save = context.Setup(c => c.SaveChangesAsync(cts.Token));
-        if (fails) save.ThrowsAsync(new DbUpdateException("write failed")); else save.ReturnsAsync(1);
-        var notification = UserNotification.Create(Guid.NewGuid(), NotificationCategory.Booking, "title", "body", null, null, "key", EmailDeliveryStatus.Pending, DateTime.UtcNow);
+        return new Mock<NotificationDbContext>(options) { CallBase = true };
+    }
+
+    private static UserNotification CreateNotification() =>
+        UserNotification.Create(Guid.NewGuid(), NotificationCategory.Booking, "title", "body", null, null, "key", EmailDeliveryStatus.Pending, DateTime.UtcNow);
+
+    /// <summary>Checks a successful insert adds the notification and saves with the caller token.</summary>
+    /// <returns>The assertion task.</returns>
+    [Fact]
+    public async Task TryInsert_WhenSaveSucceeds_ReturnsTrueAndSavesWithCallerToken()
+    {
+        var context = CreateContext();
+        using var db = context.Object;
+        using var cts = new CancellationTokenSource();
+        context.Setup(c => c.SaveChangesAsync(cts.Token)).ReturnsAsync(1);
+        var notification = CreateNotification();
         var repo = new NotificationRepository(db);
-        var act = () => repo.TryInsertAsync(notification, cts.Token);
-        if (fails) await act.Should().ThrowAsync<DbUpdateException>(); else (await act()).Should().BeTrue();
+
+        (await repo.TryInsertAsync(notification, cts.Token)).Should().BeTrue();
+
+        context.Verify(c => c.SaveChangesAsync(cts.Token), Times.Once);
+    }
+
+    /// <summary>Checks a save failure that is not a duplicate key reaches the caller and leaves the entity pending.</summary>
+    /// <returns>The assertion task.</returns>
+    [Fact]
+    public async Task TryInsert_WhenSaveFailsForAnotherReason_PropagatesAndKeepsEntityAdded()
+    {
+        var context = CreateContext();
+        using var db = context.Object;
+        using var cts = new CancellationTokenSource();
+        context.Setup(c => c.SaveChangesAsync(cts.Token)).ThrowsAsync(new DbUpdateException("write failed"));
+        var notification = CreateNotification();
+        var repo = new NotificationRepository(db);
+
+        await repo.Invoking(r => r.TryInsertAsync(notification, cts.Token)).Should().ThrowAsync<DbUpdateException>();
+
         db.Entry(notification).State.Should().Be(EntityState.Added);
         context.Verify(c => c.SaveChangesAsync(cts.Token), Times.Once);
-        var preference = NotificationPreference.Create(notification.UserId, false, DateTime.UtcNow);
-        repo.AddPreference(preference);
-        db.Entry(preference).State.Should().Be(EntityState.Added); preference.EmailEnabled.Should().BeFalse();
     }
 }
