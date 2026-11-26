@@ -61,6 +61,7 @@ public static class ErrorCodes
     public const string CODE_CASH_REFUND_ALREADY_PAID = "CASH_REFUND_ALREADY_PAID";
     public const string CODE_SESSION_ALREADY_PAID = "SESSION_ALREADY_PAID";
     public const string CODE_TOPUP_REFERENCE_INVALID = "TOPUP_REFERENCE_INVALID";
+    public const string CODE_PAYMENT_TYPE_NOT_ALLOWED = "PAYMENT_TYPE_NOT_ALLOWED";
     public const string CODE_WALLET_PIN_NOT_SET = "WALLET_PIN_NOT_SET";
     public const string CODE_WALLET_PIN_ALREADY_SET = "WALLET_PIN_ALREADY_SET";
     public const string CODE_INVALID_WALLET_PIN = "INVALID_WALLET_PIN";
