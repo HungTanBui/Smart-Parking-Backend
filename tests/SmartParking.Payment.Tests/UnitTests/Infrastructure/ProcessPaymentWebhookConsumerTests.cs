@@ -7,9 +7,6 @@ using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWebhook;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
-using SmartParking.Payment.Domain.Entities;
-using SmartParking.Payment.Domain.Enums;
-using SmartParking.Payment.Domain.Interfaces;
 using SmartParking.Payment.Infrastructure.Consumers;
 using SmartParking.Shared.Contracts.Events.Payment;
 
@@ -18,16 +15,13 @@ namespace SmartParking.Payment.Tests.UnitTests.Infrastructure;
 public class ProcessPaymentWebhookConsumerTests
 {
     private readonly Mock<ISender> _senderMock;
-    private readonly Mock<IPaymentRepository> _paymentRepoMock;
     private readonly ProcessPaymentWebhookConsumer _consumer;
 
     public ProcessPaymentWebhookConsumerTests()
     {
         _senderMock = new Mock<ISender>();
-        _paymentRepoMock = new Mock<IPaymentRepository>();
         _consumer = new ProcessPaymentWebhookConsumer(
             _senderMock.Object,
-            _paymentRepoMock.Object,
             NullLogger<ProcessPaymentWebhookConsumer>.Instance);
     }
 
@@ -62,19 +56,6 @@ public class ProcessPaymentWebhookConsumerTests
             .Setup(x => x.Send(It.IsAny<ProcessPayosWebhookCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PayosWebhookResponseDto(true, "Success"));
 
-        var transaction = PaymentTransaction.Create(
-            transactionReference: orderCode.ToString(),
-            amount: 50000m,
-            orderInfo: "Fee",
-            paymentMethod: PaymentMethod.PayOs,
-            paymentType: PaymentType.SessionFee,
-            orderReferenceId: "SES-100");
-        transaction.MarkAsCompleted("LINK_123", "VCB", "REF123", "VietQR", "00", DateTime.UtcNow);
-
-        _paymentRepoMock
-            .Setup(x => x.GetByReferenceAsync(orderCode.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(transaction);
-
         // Act
         await _consumer.Consume(contextMock.Object);
 
@@ -107,19 +88,6 @@ public class ProcessPaymentWebhookConsumerTests
         _senderMock
             .Setup(x => x.Send(It.IsAny<ProcessVnpayIpnCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new VnpayIpnResponseDto("00", "Confirm Success"));
-
-        var transaction = PaymentTransaction.Create(
-            transactionReference: txnRef,
-            amount: 50000m,
-            orderInfo: "Fee",
-            paymentMethod: PaymentMethod.Vnpay,
-            paymentType: PaymentType.SessionFee,
-            orderReferenceId: "SES-200");
-        transaction.MarkAsCompleted("VNPAY_TXN_1", "NCB", "TRAN_1", "ATM", "00", DateTime.UtcNow);
-
-        _paymentRepoMock
-            .Setup(x => x.GetByReferenceAsync(txnRef, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(transaction);
 
         // Act
         await _consumer.Consume(contextMock.Object);
