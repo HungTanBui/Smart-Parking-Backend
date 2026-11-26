@@ -160,6 +160,7 @@ public class OldBookingRuleTests
     /// sessions timed so a busy test machine does not make the check flaky.
     /// </summary>
     [Fact]
+    [Trait("Category", "Performance")]
     public void TwoYearSession_ChecksOutFast()
     {
         var best = long.MaxValue;

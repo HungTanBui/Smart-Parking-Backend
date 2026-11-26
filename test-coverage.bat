@@ -14,54 +14,26 @@ rmdir /s /q CoverageReport 2>nul
 
 echo.
 echo [2/3] Dang chay tat ca Unit Tests va thu thap Code Coverage (Coverlet)...
-dotnet test tests/SmartParking.Parking.Tests --settings coverlet.runsettings --results-directory ./TestResults/Parking
-if %ERRORLEVEL% NEQ 0 (
-    echo [LOI] Co test case trong SmartParking.Parking.Tests that bai!
-    exit /b %ERRORLEVEL%
+rem Chay het moi project roi moi bao loi, de project fail khong lam mat coverage cua cac project sau.
+set FAILED=
+for %%P in (Parking Vehicle Identity Session Payment Notification Booking Workforce) do (
+    dotnet test tests/SmartParking.%%P.Tests --settings coverlet.runsettings --results-directory ./TestResults/%%P --filter "Category!=Performance"
+    if errorlevel 1 (
+        echo [LOI] Co test case trong SmartParking.%%P.Tests that bai!
+        call set FAILED=%%FAILED%% %%P
+    )
 )
 
-dotnet test tests/SmartParking.Vehicle.Tests --settings coverlet.runsettings --results-directory ./TestResults/Vehicle
-if %ERRORLEVEL% NEQ 0 (
-    echo [LOI] Co test case trong SmartParking.Vehicle.Tests that bai!
-    exit /b %ERRORLEVEL%
+rem Test do toc do (Trait Category=Performance) chay rieng, khong do coverage, vi coverlet lam code cham hon nhieu lan; chay tuan tu de cac test do toc do khong tranh CPU cua nhau.
+echo.
+echo [2b/3] Dang chay cac test do toc do (khong do coverage)...
+for %%P in (Booking Session) do (
+    dotnet test tests/SmartParking.%%P.Tests --filter "Category=Performance" -- xUnit.ParallelizeTestCollections=false
+    if errorlevel 1 (
+        echo [LOI] Test do toc do trong SmartParking.%%P.Tests that bai!
+        call set FAILED=%%FAILED%% %%P-Performance
+    )
 )
-
-dotnet test tests/SmartParking.Identity.Tests --settings coverlet.runsettings --results-directory ./TestResults/Identity
-if %ERRORLEVEL% NEQ 0 (
-    echo [LOI] Co test case trong SmartParking.Identity.Tests that bai!
-    exit /b %ERRORLEVEL%
-)
-
-dotnet test tests/SmartParking.Session.Tests --settings coverlet.runsettings --results-directory ./TestResults/Session
-if %ERRORLEVEL% NEQ 0 (
-    echo [LOI] Co test case trong SmartParking.Session.Tests that bai!
-    exit /b %ERRORLEVEL%
-)
-
-dotnet test tests/SmartParking.Payment.Tests --settings coverlet.runsettings --results-directory ./TestResults/Payment
-if %ERRORLEVEL% NEQ 0 (
-    echo [LOI] Co test case trong SmartParking.Payment.Tests that bai!
-    exit /b %ERRORLEVEL%
-)
-
-dotnet test tests/SmartParking.Notification.Tests --settings coverlet.runsettings --results-directory ./TestResults/Notification
-if %ERRORLEVEL% NEQ 0 (
-    echo [LOI] Co test case trong SmartParking.Notification.Tests that bai!
-    exit /b %ERRORLEVEL%
-)
-
-dotnet test tests/SmartParking.Booking.Tests --settings coverlet.runsettings --results-directory ./TestResults/Booking
-if %ERRORLEVEL% NEQ 0 (
-    echo [LOI] Co test case trong SmartParking.Booking.Tests that bai!
-    exit /b %ERRORLEVEL%
-)
-
-dotnet test tests/SmartParking.Workforce.Tests --settings coverlet.runsettings --results-directory ./TestResults/Workforce
-if %ERRORLEVEL% NEQ 0 (
-    echo [LOI] Co test case trong SmartParking.Workforce.Tests that bai!
-    exit /b %ERRORLEVEL%
-)
-
 echo.
 echo [3/3] Dang tao bao cao HTML truc quan (ReportGenerator)...
 set REPORTGEN_EXE=reportgenerator
@@ -86,6 +58,8 @@ if exist ".\CoverageReport\Summary.txt" (
     type .\CoverageReport\Summary.txt
 )
 echo =====================================================================
+if defined FAILED echo [CANH BAO] Project co test that bai:%FAILED%
 echo [HOAN TAT] Chi tiet bao cao HTML duoc luu tai:
 echo           %~dp0CoverageReport\index.html
 echo =====================================================================
+if defined FAILED exit /b 1
