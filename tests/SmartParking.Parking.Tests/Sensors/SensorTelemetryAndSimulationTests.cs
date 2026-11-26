@@ -32,7 +32,6 @@ public sealed class SensorTelemetryUnitTests
 {
     private readonly Mock<IParkingLotRepository> _lotRepoMock = new();
     private readonly Mock<IParkingSlotRepository> _slotRepoMock = new();
-    private readonly Mock<ILotPricingRepository> _pricingRepoMock = new();
     private readonly Mock<ISender> _senderMock = new();
     private readonly Mock<ILotStatusChangedNotifier> _notifierMock = new();
     private readonly FakeTimeProvider _clock = new();
@@ -40,7 +39,6 @@ public sealed class SensorTelemetryUnitTests
     private ProcessSensorTelemetryHandler CreateHandler() => new(
         _lotRepoMock.Object,
         _slotRepoMock.Object,
-        _pricingRepoMock.Object,
         _senderMock.Object,
         _clock,
         NullLogger<ProcessSensorTelemetryHandler>.Instance,
@@ -123,7 +121,7 @@ public sealed class SensorTelemetryUnitTests
     }
 
     [Fact]
-    public async Task ProcessTelemetry_WhenAvailableBecomesOccupied_ShouldUpdateSlotCapacityAndPricing()
+    public async Task ProcessTelemetry_WhenAvailableBecomesOccupied_ShouldUpdateSlotAndNotifyFloorCapacity()
     {
         var (lot, floor, slot) = CreateSampleSlot(SlotStatus.Available);
         _lotRepoMock.Setup(r => r.GetByCodeAsync(lot.Code, It.IsAny<CancellationToken>())).ReturnsAsync(lot);
@@ -481,9 +479,11 @@ public sealed class SensorTelemetryUnitTests
             scopeFactoryMock.Object,
             NullLogger<MqttSensorSubscriberWorker>.Instance);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
-        await worker.StartAsync(cts.Token);
-        await Task.Delay(150);
+        await worker.StartAsync(CancellationToken.None);
+        // Wait for the first reconnect attempt instead of a fixed delay, so a slow machine does not fail the test.
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (Volatile.Read(ref ensureCalls) == 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
         await worker.StopAsync(CancellationToken.None);
 
         ensureCalls.Should().BeGreaterThanOrEqualTo(1);

@@ -47,11 +47,11 @@ public class ReservationQuoteLimitsTests
     /// <summary>30 years is refused quickly, before any price is computed (the pipeline never reaches the handler).</summary>
     /// <returns>The completed test.</returns>
     [Fact]
+    [Trait("Category", "Performance")]
     public async Task Quote_ThirtyYears_IsRefusedFast_WithoutCallingTheHandler()
     {
         var behavior = new ValidationBehavior<GetReservationQuoteQuery, ReservationQuoteDto>([_validator]);
         var handlerCalled = false;
-        var watch = Stopwatch.StartNew();
 
         var act = () => behavior.Handle(
             Hourly(TimeSpan.FromDays(365 * 30)),
@@ -62,6 +62,9 @@ public class ReservationQuoteLimitsTests
             },
             CancellationToken.None);
 
+        // First call warms up JIT and the validator, so the timed call measures validation only.
+        await act.Should().ThrowAsync<ValidationException>();
+        var watch = Stopwatch.StartNew();
         await act.Should().ThrowAsync<ValidationException>();
         watch.Stop();
         handlerCalled.Should().BeFalse();
