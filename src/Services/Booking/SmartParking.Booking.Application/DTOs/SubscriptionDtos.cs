@@ -4,22 +4,22 @@ using SmartParking.Booking.Domain.Enums;
 namespace SmartParking.Booking.Application.DTOs;
 
 /// <summary>
-/// Request payload to register a new monthly parking subscription.
+/// Request payload to register a new monthly parking subscription (random/flexible slot only).
 /// </summary>
 /// <param name="ParkingLotId">Parking lot identifier.</param>
-/// <param name="PlanType">Slot allocation mode: "Fixed" or "Random".</param>
-/// <param name="SlotId">Specific slot identifier (required when PlanType is "Fixed"; must be null for "Random").</param>
+/// <param name="PlanType">Slot allocation mode (defaults to and only supports "Random").</param>
+/// <param name="SlotId">Unused for random-slot subscriptions; must be null.</param>
 /// <param name="PlateNumber">Vehicle license plate number.</param>
 /// <param name="VehicleType">Vehicle type code (e.g., car4, suv, ev).</param>
 /// <param name="StartDate">Subscription start timestamp (UTC).</param>
 /// <param name="Months">Duration in months (1 to 12).</param>
 public sealed record CreateSubscriptionRequest(
     Guid ParkingLotId,
-    string PlanType,
-    Guid? SlotId,
-    string PlateNumber,
-    string? VehicleType,
-    DateTime StartDate,
+    string? PlanType = "Random",
+    Guid? SlotId = null,
+    string PlateNumber = "",
+    string? VehicleType = null,
+    DateTime StartDate = default,
     int Months = 1);
 
 /// <summary>

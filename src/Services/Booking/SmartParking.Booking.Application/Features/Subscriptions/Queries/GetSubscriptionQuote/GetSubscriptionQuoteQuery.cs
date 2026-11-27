@@ -10,13 +10,13 @@ namespace SmartParking.Booking.Application.Features.Subscriptions.Queries.GetSub
 /// Query to preview pricing and random-plan quota for a monthly subscription before registering.
 /// </summary>
 /// <param name="ParkingLotId">Parking lot identifier.</param>
-/// <param name="PlanType">"Fixed" or "Random".</param>
+/// <param name="PlanType">Slot allocation mode (defaults to and only supports "Random").</param>
 /// <param name="StartDate">Proposed start date (UTC).</param>
 /// <param name="Months">Duration in months (1..12).</param>
 public sealed record GetSubscriptionQuoteQuery(
     Guid ParkingLotId,
-    string PlanType,
-    DateTime StartDate,
+    string? PlanType = "Random",
+    DateTime StartDate = default,
     int Months = 1) : IRequest<SubscriptionQuoteDto>;
 
 /// <summary>
@@ -31,10 +31,8 @@ public class GetSubscriptionQuoteQueryValidator : AbstractValidator<GetSubscript
     {
         RuleFor(x => x.ParkingLotId).NotEmpty();
         RuleFor(x => x.PlanType)
-            .NotEmpty()
-            .Must(p => string.Equals(p, "Fixed", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(p, "Random", StringComparison.OrdinalIgnoreCase))
-            .WithMessage("PlanType phải là Fixed hoặc Random.");
+            .Must(p => string.IsNullOrWhiteSpace(p) || string.Equals(p, "Random", StringComparison.OrdinalIgnoreCase))
+            .WithMessage("Hiện tại vé tháng chỉ hỗ trợ gói chỗ ngẫu nhiên (Random).");
         RuleFor(x => x.Months).InclusiveBetween(1, 12);
     }
 }
@@ -61,39 +59,42 @@ public class GetSubscriptionQuoteQueryHandler : IRequestHandler<GetSubscriptionQ
     }
 
     /// <summary>
-    /// Computes the total monthly fee and remaining random quota (when PlanType is Random).
+    /// Computes the total monthly fee and remaining random quota for a monthly subscription.
     /// </summary>
     /// <param name="request">The quote query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The calculated <see cref="SubscriptionQuoteDto"/>.</returns>
     public async Task<SubscriptionQuoteDto> Handle(GetSubscriptionQuoteQuery request, CancellationToken cancellationToken)
     {
+        if (!string.IsNullOrWhiteSpace(request.PlanType) &&
+            !string.Equals(request.PlanType, "Random", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new Common.Exceptions.BusinessRuleException(
+                Common.Constants.ErrorCodes.MSG_SUBSCRIPTION_FIXED_PLAN_DISABLED,
+                Common.Constants.ErrorCodes.CODE_SUBSCRIPTION_FIXED_PLAN_DISABLED);
+        }
+
         var startUtc = DateTime.SpecifyKind(request.StartDate, DateTimeKind.Utc);
         var endUtc = startUtc.AddMonths(request.Months);
-        var isRandom = string.Equals(request.PlanType, "Random", StringComparison.OrdinalIgnoreCase);
 
         var pricing = await _parkingSlotGateway.GetLotPricingAsync(request.ParkingLotId, cancellationToken);
         var totalAmount = pricing.MonthlyFee * request.Months;
 
-        int? remainingQuota = null;
-        if (isRandom)
-        {
-            var allSlots = await _parkingSlotGateway.GetSlotsOfLotAsync(request.ParkingLotId, null, cancellationToken);
-            var usableCount = allSlots.Count(s => s.IsActive &&
-                !string.Equals(s.CurrentStatus, "Maintenance", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(s.CurrentStatus, "Unavailable", StringComparison.OrdinalIgnoreCase));
+        var allSlots = await _parkingSlotGateway.GetSlotsOfLotAsync(request.ParkingLotId, null, cancellationToken);
+        var usableCount = allSlots.Count(s => s.IsActive &&
+            !string.Equals(s.CurrentStatus, "Maintenance", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(s.CurrentStatus, "Unavailable", StringComparison.OrdinalIgnoreCase));
 
-            var busyFixed = await _subscriptionRepository.GetBusyFixedSlotIdsAsync(
-                request.ParkingLotId, startUtc, endUtc, cancellationToken);
-            var activeRandom = await _subscriptionRepository.CountOverlappingRandomSubscriptionsAsync(
-                request.ParkingLotId, startUtc, endUtc, excludeSubscriptionId: null, cancellationToken);
+        var busyFixed = await _subscriptionRepository.GetBusyFixedSlotIdsAsync(
+            request.ParkingLotId, startUtc, endUtc, cancellationToken);
+        var activeRandom = await _subscriptionRepository.CountOverlappingRandomSubscriptionsAsync(
+            request.ParkingLotId, startUtc, endUtc, excludeSubscriptionId: null, cancellationToken);
 
-            remainingQuota = Math.Max(0, usableCount - busyFixed.Count - activeRandom);
-        }
+        var remainingQuota = Math.Max(0, usableCount - busyFixed.Count - activeRandom);
 
         return new SubscriptionQuoteDto(
             request.ParkingLotId,
-            isRandom ? "Random" : "Fixed",
+            "Random",
             startUtc,
             endUtc,
             request.Months,

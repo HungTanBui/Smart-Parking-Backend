@@ -19,15 +19,8 @@ public class CreateSubscriptionCommandValidator : AbstractValidator<CreateSubscr
             .NotEmpty().WithMessage("Vui lòng chọn bãi đỗ xe.");
 
         RuleFor(x => x.PlanType)
-            .NotEmpty().WithMessage("Vui lòng chọn loại gói vé tháng (Fixed hoặc Random).")
-            .Must(p => string.Equals(p, "Fixed", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(p, "Random", StringComparison.OrdinalIgnoreCase))
-            .WithMessage("Loại gói vé tháng phải là Fixed hoặc Random.");
-
-        RuleFor(x => x.SlotId)
-            .NotEmpty()
-            .When(x => string.Equals(x.PlanType, "Fixed", StringComparison.OrdinalIgnoreCase))
-            .WithMessage("Gói vé tháng chỗ cố định bắt buộc phải chọn ô đỗ.");
+            .Must(p => string.IsNullOrWhiteSpace(p) || string.Equals(p, "Random", StringComparison.OrdinalIgnoreCase))
+            .WithMessage("Hiện tại vé tháng chỉ hỗ trợ gói chỗ ngẫu nhiên (Random).");
 
         RuleFor(x => x.PlateNumber)
             .NotEmpty().WithMessage("Vui lòng nhập biển số xe.")
