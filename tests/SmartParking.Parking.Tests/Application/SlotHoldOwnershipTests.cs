@@ -148,6 +148,54 @@ public class SlotHoldOwnershipTests
     }
 
     /// <summary>
+    /// Verifies that holding an occupied slot that stores no plate is refused as busy.
+    /// </summary>
+    [Fact]
+    public async Task HoldSlot_WhenOccupiedWithoutStoredPlate_ReturnsFailure()
+    {
+        var slot = CreateSlot("A03");
+        var reservationId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var until = DateTime.UtcNow.AddMinutes(15);
+        slot.UpdateStatus(SlotStatus.Occupied, plateNumber: null);
+
+        _slotRepoMock.Setup(r => r.GetByIdAsync(slot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(slot);
+
+        var result = await CreateHoldHandler().Handle(
+            new HoldSlotCommand(slot.Id, userId, "51A-123.45", until, reservationId),
+            CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        slot.Status.Should().Be(SlotStatus.Occupied);
+        _slotRepoMock.Verify(r => r.TryAcquireOrExtendHoldSqlAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string?>(),
+            It.IsAny<string?>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Verifies that a legacy hold without a reservation id releases when the expected plate matches after normalization.
+    /// </summary>
+    [Fact]
+    public async Task ReleaseSlotHold_LegacyHoldMatchingNormalizedPlate_Releases()
+    {
+        var slot = CreateSlot("A04");
+        slot.MarkAsReserved(Guid.NewGuid(), "51A-123.45", DateTime.UtcNow.AddMinutes(20), reservationId: null);
+
+        _slotRepoMock.Setup(r => r.GetByIdAsync(slot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(slot);
+        _slotRepoMock.Setup(r => r.TryReleaseHoldSqlAsync(
+                slot.Id, null, "51A-123.45", SlotStatus.Available, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var result = await CreateReleaseHandler().Handle(
+            new ReleaseSlotHoldCommand(slot.Id, ExpectedPlate: "51a12345", ReservationId: null),
+            CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        slot.Status.Should().Be(SlotStatus.Available);
+        slot.CurrentPlateNumber.Should().BeNull();
+    }
+
+    /// <summary>
     /// Verifies that a lost atomic SQL acquire race causes <see cref="HoldSlotCommandHandler"/> to return failure.
     /// </summary>
     [Fact]
