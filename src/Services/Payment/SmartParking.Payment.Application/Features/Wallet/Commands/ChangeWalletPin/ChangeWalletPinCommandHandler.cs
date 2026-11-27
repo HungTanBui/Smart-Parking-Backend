@@ -30,6 +30,12 @@ public class ChangeWalletPinCommandHandler : IRequestHandler<ChangeWalletPinComm
         _logger = logger;
     }
 
+    /// <summary>
+    /// Validates the user's current wallet PIN and updates it to the new PIN.
+    /// </summary>
+    /// <param name="request">The command containing the user identifier, current PIN, and new PIN.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><see langword="true"/> when the wallet PIN is changed successfully.</returns>
     public async Task<bool> Handle(ChangeWalletPinCommand request, CancellationToken cancellationToken)
     {
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);

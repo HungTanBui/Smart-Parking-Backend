@@ -10,6 +10,9 @@ namespace SmartParking.Vehicle.Application.Features.Vehicles.Commands.UploadVehi
 /// </summary>
 public class UploadVehicleImageCommandValidator : AbstractValidator<UploadVehicleImageCommand>
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="UploadVehicleImageCommandValidator"/> class and configures validation rules for vehicle image uploads.
+    /// </summary>
     public UploadVehicleImageCommandValidator()
     {
         RuleFor(x => x.Content)
