@@ -51,13 +51,17 @@ builder.Services.AddRateLimiter(options =>
         });
     });
 
-    // General policy for other endpoints: 100 requests / 1 minute per IP
+    // General policy for other endpoints: partition by authenticated user when present, falling back to client IP.
     options.AddPolicy("GeneralPolicy", httpContext =>
     {
-        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+        var userId = httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                     ?? httpContext.User.FindFirst("sub")?.Value;
+        var key = !string.IsNullOrWhiteSpace(userId)
+            ? $"user:{userId}"
+            : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+        return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = 100,
+            PermitLimit = 200,
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0
         });
@@ -157,9 +161,9 @@ var app = builder.Build();
 
 app.UseForwardedHeaders();
 app.UseCors("DefaultCors");
-app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // Map YARP proxy - routes defined in appsettings.json
 app.MapReverseProxy();

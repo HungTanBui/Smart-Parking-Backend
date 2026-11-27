@@ -54,6 +54,10 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
             .IsRequired()
             .HasMaxLength(20);
 
+        builder.Property<string>("NormalizedPlateNumber")
+            .HasMaxLength(20)
+            .HasComputedColumnSql("REPLACE(REPLACE(REPLACE(UPPER([PlateNumber]), '-', ''), '.', ''), ' ', '')", stored: true);
+
         builder.Property(x => x.VehicleType)
             .IsRequired()
             .HasMaxLength(20)
@@ -122,6 +126,12 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
 
         builder.HasIndex(x => new { x.PlateNumber, x.Status })
             .HasDatabaseName("IX_Reservations_PlateNumber_Status");
+
+        builder.HasIndex("NormalizedPlateNumber", nameof(Reservation.Status))
+            .HasDatabaseName("IX_Reservations_NormalizedPlateNumber_Status");
+
+        builder.HasIndex(nameof(Reservation.ParkingLotId), "NormalizedPlateNumber", nameof(Reservation.Status))
+            .HasDatabaseName("IX_Reservations_ParkingLotId_NormalizedPlateNumber_Status");
 
         builder.HasIndex(x => x.ConfirmedPaymentTransactionId)
             .HasDatabaseName("IX_Reservations_ConfirmedPaymentTransactionId");

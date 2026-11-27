@@ -52,14 +52,21 @@ public class ReservationRepository : IReservationRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Retrieves active or pending reservations matching a plate at a parking lot using the indexed normalized plate column.
+    /// </summary>
+    /// <param name="plateNumber">Raw or formatted vehicle plate number.</param>
+    /// <param name="lotId">Target parking lot identifier.</param>
+    /// <param name="nowUtc">Reference UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Up to 10 upcoming live reservations ordered by start time.</returns>
     public async Task<IReadOnlyList<Reservation>> GetLiveForPlateAtLotAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
         var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
         return await _context.Reservations
             .AsNoTracking()
             .Where(r => r.ParkingLotId == lotId &&
-                        r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+                        EF.Property<string>(r, "NormalizedPlateNumber") == key &&
                         (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed) &&
                         r.EndTime >= nowUtc)
             .OrderBy(r => r.StartTime)
@@ -67,15 +74,20 @@ public class ReservationRepository : IReservationRepository
             .ToListAsync(cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Retrieves the active confirmed reservation matching a plate at check-in using the indexed normalized plate column.
+    /// </summary>
+    /// <param name="plateNumber">Detected or typed vehicle plate number.</param>
+    /// <param name="lotId">Target parking lot identifier.</param>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The earliest matching confirmed reservation, or <c>null</c>.</returns>
     public async Task<Reservation?> GetActiveConfirmedForPlateAsync(string plateNumber, Guid lotId, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
-        // Camera plates come formatted ("51H-611.01") while customers type "51H61101": compare without separators.
-        // shortcut: REPLACE on the column prevents an index seek; add a normalized plate column when volume grows.
         var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
         return await _context.Reservations
             .Where(r => r.ParkingLotId == lotId &&
-                        r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+                        EF.Property<string>(r, "NormalizedPlateNumber") == key &&
                         r.Status == ReservationStatus.Confirmed &&
                         // Same 15-minute window as the driver's cancel cut-off, so a checked-in booking cannot be cancelled.
                         r.StartTime <= nowUtc.AddMinutes(15) &&
@@ -84,27 +96,41 @@ public class ReservationRepository : IReservationRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Retrieves a confirmed reservation overlapping the given time range for a plate at a parking lot.
+    /// </summary>
+    /// <param name="plateNumber">Vehicle plate number.</param>
+    /// <param name="lotId">Target parking lot identifier.</param>
+    /// <param name="fromUtc">Window start in UTC.</param>
+    /// <param name="toUtc">Window end in UTC.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The matching confirmed reservation, or <c>null</c>.</returns>
     public async Task<Reservation?> GetConfirmedOverlappingForPlateAsync(string plateNumber, Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken ct = default)
     {
         var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
         return await _context.Reservations
             .Where(r => r.ParkingLotId == lotId &&
-                        r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+                        EF.Property<string>(r, "NormalizedPlateNumber") == key &&
                         r.Status == ReservationStatus.Confirmed &&
                         r.StartTime <= toUtc && r.EndTime >= fromUtc)
             .OrderBy(r => r.StartTime)
             .FirstOrDefaultAsync(ct);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Retrieves non-cancelled reservations for a plate intersecting the specified UTC window.
+    /// </summary>
+    /// <param name="plateNumber">Vehicle plate number.</param>
+    /// <param name="fromUtc">Window start in UTC.</param>
+    /// <param name="toUtc">Window end in UTC.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Matching reservations ordered by start time.</returns>
     public async Task<IReadOnlyList<Reservation>> GetNearForPlateAsync(string plateNumber, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
     {
-        // Same separator-free comparison as GetActiveConfirmedForPlateAsync.
         var key = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
         return await _context.Reservations
             .AsNoTracking()
-            .Where(r => r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+            .Where(r => EF.Property<string>(r, "NormalizedPlateNumber") == key &&
                         r.Status != ReservationStatus.Cancelled &&
                         r.Status != ReservationStatus.Failed &&
                         r.StartTime <= toUtc &&
@@ -113,7 +139,13 @@ public class ReservationRepository : IReservationRepository
             .ToListAsync(cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Checks whether a vehicle plate has any active pending or confirmed reservation at <paramref name="nowUtc"/>.
+    /// </summary>
+    /// <param name="plateNumber">Vehicle plate number.</param>
+    /// <param name="nowUtc">Reference UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if an active reservation exists; otherwise <c>false</c>.</returns>
     public async Task<bool> HasActiveReservationForPlateAsync(string plateNumber, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(plateNumber))
@@ -121,13 +153,11 @@ public class ReservationRepository : IReservationRepository
             return false;
         }
 
-        var raw = plateNumber.Trim().ToUpperInvariant();
-        var normalized = raw.Replace("-", string.Empty).Replace(".", string.Empty).Replace(" ", string.Empty);
+        var normalized = StripPlateSeparators(plateNumber.Trim().ToUpperInvariant());
 
         return await _context.Reservations
             .AnyAsync(r =>
-                (r.PlateNumber == raw ||
-                 r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == normalized) &&
+                EF.Property<string>(r, "NormalizedPlateNumber") == normalized &&
                 ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > nowUtc) ||
                  (r.Status == ReservationStatus.Confirmed && r.EndTime >= nowUtc)),
                 cancellationToken);
@@ -181,7 +211,12 @@ public class ReservationRepository : IReservationRepository
             .AnyAsync(r => r.UserId == userId && r.Status == ReservationStatus.Pending && r.HoldExpiresAt <= now, cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Finds another live reservation overlapping the target reservation by slot or normalized plate number.
+    /// </summary>
+    /// <param name="self">Candidate reservation being validated.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The earliest overlapping reservation, or <c>null</c>.</returns>
     public async Task<Reservation?> FindOtherLiveOverlapAsync(Reservation self, CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
@@ -189,14 +224,21 @@ public class ReservationRepository : IReservationRepository
         return await _context.Reservations
             .AsNoTracking()
             .Where(r => r.Id != self.Id &&
-                        (r.SlotId == self.SlotId || r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key) &&
+                        (r.SlotId == self.SlotId || EF.Property<string>(r, "NormalizedPlateNumber") == key) &&
                         ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) || r.Status == ReservationStatus.Confirmed) &&
                         r.StartTime < self.EndTime && r.EndTime > self.StartTime)
             .OrderBy(r => r.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Finds the earliest live reservation overlapping the specified interval for a vehicle plate.
+    /// </summary>
+    /// <param name="plateNumber">Vehicle plate number.</param>
+    /// <param name="startUtc">Interval start in UTC.</param>
+    /// <param name="endUtc">Interval end in UTC.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The overlapping reservation, or <c>null</c>.</returns>
     public async Task<Reservation?> FindOverlappingReservationForPlateAsync(string plateNumber, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
@@ -204,7 +246,7 @@ public class ReservationRepository : IReservationRepository
         return await _context.Reservations
             .AsNoTracking()
             .OrderBy(r => r.StartTime)
-            .FirstOrDefaultAsync(r => r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "") == key &&
+            .FirstOrDefaultAsync(r => EF.Property<string>(r, "NormalizedPlateNumber") == key &&
                            ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
                             r.Status == ReservationStatus.Confirmed) &&
                            r.StartTime < endUtc && r.EndTime > startUtc, cancellationToken);
@@ -315,7 +357,7 @@ public class ReservationRepository : IReservationRepository
             var plate = StripPlateSeparators(term);
             query = query.Where(r => r.ReservationCode.Contains(term) ||
                                      r.SlotCode.Contains(term) ||
-                                     (plate != "" && r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "").Contains(plate)));
+                                     (plate != "" && EF.Property<string>(r, "NormalizedPlateNumber").Contains(plate)));
         }
 
         var total = await query.CountAsync(cancellationToken);
@@ -394,6 +436,12 @@ public class ReservationRepository : IReservationRepository
         return summary ?? new ReservationHistorySummary(0, 0, 0, 0, 0, 0);
     }
 
+    /// <summary>
+    /// Builds the base user booking history query with optional search filtering across code, normalized plate, slot, and lot name.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="search">Optional search keyword.</param>
+    /// <returns>Configured <see cref="IQueryable{Reservation}"/>.</returns>
     private IQueryable<Reservation> BuildHistoryBaseQuery(Guid userId, string? search)
     {
         var query = _context.Reservations
@@ -407,7 +455,7 @@ public class ReservationRepository : IReservationRepository
             query = query.Where(r =>
                 r.ReservationCode.Contains(term) ||
                 r.PlateNumber.Contains(term) ||
-                (compactPlate.Length > 0 && r.PlateNumber.Replace("-", "").Replace(".", "").Replace(" ", "").Contains(compactPlate)) ||
+                (compactPlate.Length > 0 && EF.Property<string>(r, "NormalizedPlateNumber").Contains(compactPlate)) ||
                 r.SlotCode.Contains(term) ||
                 (r.ParkingLotName != null && r.ParkingLotName.Contains(term)));
         }

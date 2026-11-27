@@ -31,51 +31,31 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         _slotRepository = slotRepository;
     }
 
-    /// <summary>
-    /// Thực thi tổng hợp thông tin bãi xe, thống kê ô đỗ trống/đang đỗ/bảo trì và danh sách các tầng.
-    /// </summary>
+    /// <summary>Returns facility details and live slot counts for the lot and its floors.</summary>
+    /// <param name="request">Requested lot ID or code, or an empty value for the default lot.</param>
+    /// <param name="cancellationToken">Cancellation token for the queries.</param>
+    /// <returns>The facility summary and its slot counts.</returns>
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
-        ParkingLot? lot = null;
-        List<ParkingSlot> allSlots;
-
-        if (!string.IsNullOrWhiteSpace(request.LotId))
+        var search = request.LotId?.Trim();
+        var useDefaultLot = string.IsNullOrEmpty(search);
+        var lot = await _lotRepository.GetFacilitySummaryAsync(search, cancellationToken);
+        if (lot == null && (string.Equals(search, "lot-central", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(search, "central", StringComparison.OrdinalIgnoreCase)))
         {
-            var search = request.LotId.Trim();
-            if (Guid.TryParse(search, out var lotGuid))
-            {
-                lot = await _lotRepository.GetSummaryAsync(lotGuid, cancellationToken);
-            }
-            if (lot == null)
-            {
-                lot = await _lotRepository.GetByCodeAsync(search, cancellationToken);
-            }
-            if (lot == null && (search.Equals("lot-central", StringComparison.OrdinalIgnoreCase) || search.Equals("central", StringComparison.OrdinalIgnoreCase)))
-            {
-                lot = await _lotRepository.GetByCodeAsync("bai-xe-nguyen-hue", cancellationToken);
-            }
-
-            if (lot == null || !lot.IsActive)
-            {
-                throw new KeyNotFoundException("Không tìm thấy bãi đỗ.");
-            }
-
-            allSlots = (await _slotRepository.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
-        }
-        else
-        {
-            var lots = await _lotRepository.GetAllAsync(cancellationToken);
-            lot = lots.FirstOrDefault();
-
-            if (lot == null)
-            {
-                throw new KeyNotFoundException("Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu.");
-            }
-
-            allSlots = (await _slotRepository.GetAllSlotsAsync(cancellationToken)).ToList();
+            lot = await _lotRepository.GetFacilitySummaryAsync("bai-xe-nguyen-hue", cancellationToken);
         }
 
-        var fullLot = await _lotRepository.GetFullFacilityDetailsAsync(lot.Id, cancellationToken) ?? lot;
+        if (lot == null || (!useDefaultLot && !lot.IsActive))
+        {
+            throw new KeyNotFoundException(useDefaultLot
+                ? "Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu."
+                : "Không tìm thấy bãi đỗ.");
+        }
+
+        var allSlots = (useDefaultLot
+            ? await _slotRepository.GetAllSlotsAsync(cancellationToken)
+            : await _slotRepository.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
 
         // Effective status: free slots of a floor under maintenance are not available, and expired holds revert to Available
         var nowUtc = DateTime.UtcNow;
@@ -86,7 +66,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         var maintenanceCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Maintenance);
         var unavailableCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Unavailable);
 
-        var floorSummaries = fullLot.Floors.OrderBy(f => f.FloorNumber).Select(f =>
+        var floorSummaries = lot.Floors.OrderBy(f => f.FloorNumber).Select(f =>
         {
             var floorSlots = allSlots.Where(s => s.FloorId == f.Id).ToList();
             return new ParkingFloorSummaryDto(

@@ -27,6 +27,7 @@ public class ParkingLotRepository : IParkingLotRepository
     public async Task<ParkingLot?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingLots
+            .AsSplitQuery()
             .Include(x => x.Floors)
             .Include(x => x.Zones)
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -36,6 +37,7 @@ public class ParkingLotRepository : IParkingLotRepository
     public async Task<ParkingLot?> GetByCodeAsync(string code, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingLots
+            .AsSplitQuery()
             .Include(x => x.Floors)
             .Include(x => x.Zones)
             .FirstOrDefaultAsync(x => x.Code == code, cancellationToken);
@@ -56,11 +58,43 @@ public class ParkingLotRepository : IParkingLotRepository
     public async Task<ParkingLot?> GetFullFacilityDetailsAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingLots
+            .AsNoTracking()
+            .AsSplitQuery()
             .Include(x => x.Floors.OrderBy(f => f.FloorNumber))
                 .ThenInclude(f => f.Zones.OrderBy(z => z.ZoneCode))
             .Include(x => x.Floors)
                 .ThenInclude(f => f.Slots.OrderBy(s => s.SlotCode))
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+    }
+
+    /// <summary>Loads a read-only parking lot and its floors for a facility summary.</summary>
+    /// <param name="lotIdOrCode">Trimmed lot ID or code, or null or empty for the oldest lot.</param>
+    /// <param name="cancellationToken">Cancellation token for the query.</param>
+    /// <returns>The matching lot with its floors, or null if no lot matches.</returns>
+    public async Task<ParkingLot?> GetFacilitySummaryAsync(string? lotIdOrCode, CancellationToken cancellationToken = default)
+    {
+        var query = _context.ParkingLots
+            .AsNoTracking()
+            .Include(x => x.Floors);
+
+        if (string.IsNullOrWhiteSpace(lotIdOrCode))
+        {
+            return await query
+                .OrderBy(x => x.CreatedAt)
+                .ThenBy(x => x.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        if (Guid.TryParse(lotIdOrCode, out var lotGuid))
+        {
+            var byId = await query.FirstOrDefaultAsync(x => x.Id == lotGuid, cancellationToken);
+            if (byId != null)
+            {
+                return byId;
+            }
+        }
+
+        return await query.FirstOrDefaultAsync(x => x.Code == lotIdOrCode, cancellationToken);
     }
 
     /// <summary>Thêm một bãi đỗ xe mới vào cơ sở dữ liệu.</summary>
