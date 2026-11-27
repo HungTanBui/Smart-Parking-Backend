@@ -39,6 +39,12 @@ public static class PlateUniqueness
             : new ConflictException(ErrorCodes.MSG_PLATE_REGISTERED_BY_ANOTHER_ACCOUNT, ErrorCodes.PlateInUse);
     }
 
+    /// <summary>
+    /// Creates a <see cref="ConflictException"/> with the appropriate message depending on whether the plate is owned by the caller or another account.
+    /// </summary>
+    /// <param name="ownerUserId">The identifier of the user who currently owns the active vehicle with the plate.</param>
+    /// <param name="userId">The identifier of the user attempting to register or update the plate.</param>
+    /// <returns>A <see cref="ConflictException"/> describing the duplicate license plate conflict.</returns>
     private static ConflictException ConflictFor(Guid ownerUserId, Guid userId) =>
         new(ownerUserId == userId
             ? ErrorCodes.MSG_PLATE_ALREADY_REGISTERED_BY_YOU

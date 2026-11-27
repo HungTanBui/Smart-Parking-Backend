@@ -97,66 +97,14 @@ public static class ErrorCodes
     public const string CODE_VAT_INVOICE_TYPE_CONFLICT = "VAT_INVOICE_TYPE_CONFLICT";
 
     // ==========================================
-    // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
-    // ==========================================
-    public const string MSG_PAYMENT_URL_CREATED_SUCCESS = PaymentMessages.PaymentUrlCreatedSuccess;
-    public const string MSG_PAYMENT_PROCESSED_SUCCESS = PaymentMessages.PaymentProcessedSuccess;
-    public const string MSG_PAYMENT_RETRIEVED_SUCCESS = PaymentMessages.PaymentRetrievedSuccess;
-    public const string MSG_PAYMENT_HISTORY_RETRIEVED_SUCCESS = PaymentMessages.PaymentHistoryRetrievedSuccess;
-    public const string MSG_VNPAY_IPN_SUCCESS = PaymentMessages.VnpayIpnSuccess;
-    public const string MSG_VNPAY_RETURN_SUCCESS = PaymentMessages.VnpayReturnSuccess;
-    public const string MSG_PAYOS_URL_CREATED_SUCCESS = PaymentMessages.PayosUrlCreatedSuccess;
-    public const string MSG_PAYOS_WEBHOOK_SUCCESS = PaymentMessages.PayosWebhookSuccess;
-    public const string MSG_DEBT_PAYMENT_URL_CREATED_SUCCESS = PaymentMessages.DebtPaymentUrlCreatedSuccess;
-    public const string MSG_DEBT_PAYMENT_RETRIEVED_SUCCESS = PaymentMessages.DebtPaymentRetrievedSuccess;
-
-    // Wallet Success Messages
-    public const string MSG_WALLET_RETRIEVED_SUCCESS = PaymentMessages.WalletRetrievedSuccess;
-    public const string MSG_WALLET_TRANSACTIONS_RETRIEVED_SUCCESS = PaymentMessages.WalletTransactionsRetrievedSuccess;
-    public const string MSG_WALLET_TOPUP_SUCCESS = PaymentMessages.WalletTopupSuccess;
-    public const string MSG_WALLET_WITHDRAW_SUCCESS = PaymentMessages.WalletWithdrawSuccess;
-    public const string MSG_WALLET_PAY_BOOKING_SUCCESS = PaymentMessages.WalletPayBookingSuccess;
-
-    // ==========================================
-    // 3. IMPORT THÔNG ĐIỆP LỖI / NGOẠI LỆ (ERROR & EXCEPTION MESSAGES - UPPER_SNAKE_CASE)
+    // 2. IMPORT THÔNG ĐIỆP LỖI / NGOẠI LỆ (ERROR & EXCEPTION MESSAGES - UPPER_SNAKE_CASE)
     // ==========================================
     public const string MSG_VALIDATION_FAILED = PaymentMessages.ValidationFailed;
     public const string MSG_DATABASE_OPERATION_FAILED = CommonMessages.DatabaseOperationFailed;
     public const string MSG_UNEXPECTED_ERROR = PaymentMessages.InternalServerError;
 
-    public const string MSG_PAYMENT_NOT_FOUND = PaymentMessages.PaymentNotFound;
-    public const string MSG_DEBT_PAYMENT_NOT_FOUND = PaymentMessages.DebtPaymentNotFound;
-    public const string MSG_SESSION_ID_REQUIRED = PaymentMessages.SessionIdRequired;
-    public const string MSG_LICENSE_PLATE_REQUIRED = PaymentMessages.LicensePlateRequired;
-    public const string MSG_DEBT_AMOUNT_MUST_BE_POSITIVE = PaymentMessages.DebtAmountMustBePositive;
-    public const string MSG_DEBT_PAYMENT_METHOD_INVALID = PaymentMessages.DebtPaymentMethodInvalid;
-    public const string MSG_PAYMENT_AMOUNT_MUST_BE_POSITIVE = PaymentMessages.PaymentAmountMustBePositive;
-    public const string MSG_ORDER_INFO_REQUIRED = PaymentMessages.OrderInfoRequired;
-    public const string MSG_ORDER_INFO_MAX_LENGTH = PaymentMessages.OrderInfoMaxLength;
-    public const string MSG_PAYMENT_ALREADY_COMPLETED = PaymentMessages.PaymentAlreadyCompleted;
-    public const string MSG_PAYMENT_METHOD_NOT_SUPPORTED = PaymentMessages.PaymentMethodNotSupported;
-    public const string MSG_VNPAY_SIGNATURE_INVALID = PaymentMessages.VnpaySignatureInvalid;
-    public const string MSG_VNPAY_AMOUNT_MISMATCH = PaymentMessages.VnpayAmountMismatch;
-    public const string MSG_PAYOS_SIGNATURE_INVALID = PaymentMessages.PayosSignatureInvalid;
-    public const string MSG_PAYOS_AMOUNT_MISMATCH = PaymentMessages.PayosAmountMismatch;
-    public const string MSG_PAYOS_ORDER_NOT_FOUND = PaymentMessages.PayosOrderNotFound;
-    public const string MSG_UNAUTHORIZED_ACCESS = PaymentMessages.UnauthorizedAccess;
-    public const string MSG_FORBIDDEN_ACCESS = PaymentMessages.ForbiddenAccess;
-
-    // Wallet Error Messages
-    public const string MSG_WALLET_NOT_FOUND = PaymentMessages.WalletNotFound;
-    public const string MSG_WALLET_LOCKED = PaymentMessages.WalletLocked;
-    public const string MSG_INSUFFICIENT_WALLET_BALANCE = PaymentMessages.InsufficientWalletBalance;
-    public const string MSG_INVALID_WITHDRAW_AMOUNT = PaymentMessages.InvalidWithdrawAmount;
-    public const string MSG_INVALID_TOPUP_AMOUNT = PaymentMessages.InvalidTopupAmount;
-    public const string MSG_BANK_INFO_REQUIRED = PaymentMessages.BankInfoRequired;
-    public const string MSG_BOOKING_NOT_FOUND = PaymentMessages.BookingNotFound;
-    public const string MSG_BOOKING_ALREADY_CONFIRMED = PaymentMessages.BookingAlreadyConfirmed;
-    public const string MSG_BOOKING_EXPIRED = PaymentMessages.BookingExpired;
-    public const string MSG_BOOKING_CONFIRM_FAILED = PaymentMessages.BookingConfirmFailed;
-
     // ==========================================
-    // 4. BACKWARD COMPATIBILITY ALIASES
+    // 3. BACKWARD COMPATIBILITY ALIASES
     // ==========================================
     public const string ValidationFailed = CODE_VALIDATION_FAILED;
     public const string UnexpectedError = CODE_UNEXPECTED_ERROR;

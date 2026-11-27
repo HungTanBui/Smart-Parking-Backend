@@ -33,8 +33,11 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
     }
 
     /// <summary>
-    /// Thực thi tổng hợp thông tin bãi xe, thống kê ô đỗ trống/đang đỗ/bảo trì và danh sách các tầng.
+    /// Aggregates parking facility information, slot availability/occupancy/maintenance counts, and per-floor summaries.
     /// </summary>
+    /// <param name="request">The query containing an optional lot identifier or code.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The aggregated <see cref="ParkingFacilityInfoDto"/> for the requested or default parking lot.</returns>
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
         ParkingLot? lot = null;

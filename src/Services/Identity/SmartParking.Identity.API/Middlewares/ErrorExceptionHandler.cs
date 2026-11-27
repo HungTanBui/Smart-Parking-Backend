@@ -79,6 +79,11 @@ namespace SmartParking.Identity.API.Middlewares
             };
         }
 
+        /// <summary>
+        /// Builds the validation error response by grouping FluentValidation failures by camel-cased property name.
+        /// </summary>
+        /// <param name="exception">The <see cref="ValidationException"/> thrown during request validation.</param>
+        /// <returns>An <see cref="ErrorMessage"/> containing field-level validation error details.</returns>
         private ErrorMessage HandleValidationException(Exception exception)
         {
             var validationException = (ValidationException)exception;
