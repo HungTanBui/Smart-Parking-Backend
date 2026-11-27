@@ -133,7 +133,7 @@ namespace SmartParking.Parking.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = ParkingLotMessages.CodeExists,
+                Message = ErrorCodes.MSG_CODE_EXISTS,
                 ErrorCode = ErrorCodes.CODE_CONFLICT
             };
         }

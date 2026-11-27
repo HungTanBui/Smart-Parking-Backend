@@ -44,11 +44,4 @@ public class CheckoutSyncTaskRepository : ICheckoutSyncTaskRepository
             .Take(limit)
             .ToListAsync(cancellationToken);
     }
-
-    /// <inheritdoc />
-    public async Task<CheckoutSyncTask?> GetBySessionIdAsync(Guid sessionId, CancellationToken cancellationToken = default)
-    {
-        return await _context.CheckoutSyncTasks
-            .FirstOrDefaultAsync(x => x.SessionId == sessionId, cancellationToken);
-    }
 }

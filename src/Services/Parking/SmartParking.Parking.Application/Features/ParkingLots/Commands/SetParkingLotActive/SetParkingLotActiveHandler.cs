@@ -31,6 +31,12 @@ public class SetParkingLotActiveHandler : IRequestHandler<SetParkingLotActiveCom
         _notifier = notifier;
     }
 
+    /// <summary>
+    /// Activates or deactivates a parking lot and records an audit entry.
+    /// </summary>
+    /// <param name="request">Activation command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated parking lot DTO.</returns>
     public async Task<ParkingLotDto> Handle(SetParkingLotActiveCommand request, CancellationToken cancellationToken)
     {
         var lot = await _lotRepository.GetForUpdateAsync(request.LotId, cancellationToken)
@@ -38,7 +44,7 @@ public class SetParkingLotActiveHandler : IRequestHandler<SetParkingLotActiveCom
 
         if (lot.IsActive == request.Active)
         {
-            throw new BusinessRuleException(request.Active ? ParkingLotMessages.AlreadyActive : ParkingLotMessages.AlreadyInactive);
+            throw new BusinessRuleException(request.Active ? ErrorCodes.MSG_ALREADY_ACTIVE : ErrorCodes.MSG_ALREADY_INACTIVE);
         }
 
         if (request.Active)
@@ -46,7 +52,7 @@ public class SetParkingLotActiveHandler : IRequestHandler<SetParkingLotActiveCom
             // While it was inactive another active lot may have taken the same name and address
             if (await _lotRepository.ActiveNameAddressExistsAsync(lot.Name, lot.Address, lot.Id, cancellationToken))
             {
-                throw new ConflictException(ParkingLotMessages.NameAddressExists);
+                throw new ConflictException(ErrorCodes.MSG_NAME_ADDRESS_EXISTS);
             }
 
             lot.Activate(request.AdminId);

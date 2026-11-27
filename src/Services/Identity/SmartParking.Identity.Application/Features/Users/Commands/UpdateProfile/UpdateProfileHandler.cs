@@ -64,7 +64,7 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, UserPr
     public async Task<UserProfileResult> Handle(UpdateProfileCommand request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken)
-            ?? throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            ?? throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
 
         ValidateRequiredRole(user, request.RequiredRole);
         await EnsureManagerScopeAsync(user, request.ActingManagerUserId, cancellationToken);

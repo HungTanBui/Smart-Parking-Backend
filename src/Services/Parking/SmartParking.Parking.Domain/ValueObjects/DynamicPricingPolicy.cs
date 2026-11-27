@@ -37,14 +37,6 @@ public static class DynamicPricingPolicy
     }
 
     /// <summary>
-    /// Whether <paramref name="atUtc"/> falls in one of the tariff's peak windows, on a weekday when required.
-    /// </summary>
-    /// <param name="terms">Tariff in force.</param>
-    /// <param name="atUtc">Time to test, in UTC.</param>
-    /// <returns>True during peak hours.</returns>
-    public static bool IsPeakHour(PricingTerms terms, DateTime atUtc) => PeakMultiplierAt(terms, atUtc).HasValue;
-
-    /// <summary>
     /// Peak multiplier for a vehicle entering at <paramref name="atUtc"/>: the highest multiplier of the matching
     /// windows (a window without its own multiplier uses <see cref="PricingTerms.PeakMultiplier"/>).
     /// </summary>

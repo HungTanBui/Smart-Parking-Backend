@@ -44,18 +44,18 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
         var userId = await _userSessionService.GetUserIdByRefreshTokenAsync(request.RefreshToken, cancellationToken);
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(ErrorCodes.RefreshTokenInvalid, AuthMessages.RefreshTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.RefreshTokenInvalid, ErrorCodes.MSG_REFRESH_TOKEN_INVALID);
         }
 
         var user = await _userRepository.GetByIdAsync(userId.Value, cancellationToken);
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         if (!user.Status)
         {
-            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, ErrorCodes.MSG_ACCOUNT_DEACTIVATED);
         }
 
         // Rotate session and refresh token in Redis

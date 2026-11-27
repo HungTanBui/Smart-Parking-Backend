@@ -395,21 +395,5 @@ public class Wallet
         LoyaltyPoints -= points;
         UpdatedAt = DateTime.UtcNow;
     }
-
-    /// <summary>
-    /// Thu hồi điểm thưởng khi giao dịch thanh toán bị hoàn tiền.
-    /// </summary>
-    /// <param name="points">Số điểm cần thu hồi.</param>
-    public void ClawbackLoyaltyPoints(int points)
-    {
-        if (points <= 0)
-        {
-            return;
-        }
-
-        LoyaltyPoints = Math.Max(0, LoyaltyPoints - points);
-        LifetimeLoyaltyPoints = Math.Max(0, LifetimeLoyaltyPoints - points);
-        UpdatedAt = DateTime.UtcNow;
-    }
 }
 

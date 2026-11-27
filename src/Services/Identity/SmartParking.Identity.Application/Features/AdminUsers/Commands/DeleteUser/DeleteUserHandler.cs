@@ -53,13 +53,13 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserCommand>
 
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         // Safeguard: Do not allow current logged-in admin to delete themselves
         if (request.CurrentAdminId.HasValue && user.UserId == request.CurrentAdminId.Value)
         {
-            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, AdminUserMessages.SelfDeletionForbidden);
+            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, ErrorCodes.MSG_SELF_DELETION_FORBIDDEN);
         }
 
         await _userSessionService.RevokeSessionAsync(user.UserId, cancellationToken);

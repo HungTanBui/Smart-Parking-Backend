@@ -59,7 +59,7 @@ builder.Services.AddControllers()
             var response = new SmartParking.Identity.Application.Common.Models.Exceptions.ErrorMessage
             {
                 Success = false,
-                Message = SmartParking.Identity.Application.Common.Constants.CommonMessages.ValidationFailed,
+                Message = SmartParking.Identity.Application.Common.Constants.ErrorCodes.MSG_VALIDATION_FAILED,
                 ErrorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.ValidationFailed,
                 Errors = errorsDict
             };
@@ -162,10 +162,12 @@ if (jwtSettings != null && !string.IsNullOrEmpty(jwtSettings.Secret))
                     var isSessionTerminated = context.AuthenticateFailure?.Message == "SESSION_TERMINATED";
                     var errorCode = isSessionTerminated
                         ? SmartParking.Identity.Application.Common.Constants.ErrorCodes.SessionTerminated
-                        : SmartParking.Identity.Application.Common.Constants.ErrorCodes.Unauthorized;
+                        : context.AuthenticateFailure != null
+                            ? SmartParking.Identity.Application.Common.Constants.ErrorCodes.SessionExpiredOrInvalid
+                            : SmartParking.Identity.Application.Common.Constants.ErrorCodes.Unauthorized;
                     var message = isSessionTerminated
-                        ? SmartParking.Identity.Application.Common.Constants.AuthMessages.SessionTerminated
-                        : SmartParking.Identity.Application.Common.Constants.AuthMessages.UnauthorizedAccess;
+                        ? SmartParking.Identity.Application.Common.Constants.ErrorCodes.MSG_SESSION_TERMINATED
+                        : SmartParking.Identity.Application.Common.Constants.ErrorCodes.MSG_UNAUTHORIZED_ACCESS;
 
                     var responsePayload = new
                     {
@@ -190,7 +192,7 @@ if (jwtSettings != null && !string.IsNullOrEmpty(jwtSettings.Secret))
                     context.Response.ContentType = "application/json";
 
                     var errorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.Forbidden;
-                    var message = SmartParking.Identity.Application.Common.Constants.AuthMessages.ForbiddenAccess;
+                    var message = SmartParking.Identity.Application.Common.Constants.ErrorCodes.MSG_FORBIDDEN_ACCESS;
 
                     var responsePayload = new
                     {

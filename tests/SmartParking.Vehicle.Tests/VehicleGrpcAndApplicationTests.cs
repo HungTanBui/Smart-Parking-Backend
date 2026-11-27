@@ -92,11 +92,7 @@ public class VehicleGrpcAndApplicationTests
         var sharedUserId = Guid.NewGuid();
         var vehicle = Domain.Entities.Vehicle.Create(ownerId, "51A-123.45", "51A12345", "veh-51a-12345");
 
-        // Static helpers
-        VehicleAccess.CanView(vehicle, ownerId).Should().BeTrue();
-        VehicleAccess.CanView(vehicle, Guid.NewGuid()).Should().BeFalse();
-        VehicleAccess.CanManage(vehicle, ownerId).Should().BeTrue();
-        VehicleAccess.CanManage(vehicle, Guid.NewGuid()).Should().BeFalse();
+        // Static role helper
         VehicleAccess.GetAccessRole(vehicle, ownerId).Should().Be(VehicleAccessRoles.Owner);
         VehicleAccess.GetAccessRole(vehicle, sharedUserId).Should().Be(VehicleAccessRoles.Shared);
 
@@ -310,5 +306,17 @@ public class VehicleGrpcAndApplicationTests
         context2.Response.Body = new MemoryStream();
         await middlewareWithNext.InvokeAsync(context2);
         context2.Response.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+
+        // VehiclesController.Unauthenticated() + VehicleExceptions Kind/Unauthorized coverage
+        var vehiclesController = new SmartParking.Vehicle.API.Controllers.VehiclesController(mockSender.Object)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        await Assert.ThrowsAsync<UnauthorizedException>(() => vehiclesController.GetMyVehicles(CancellationToken.None));
+
+        var unauthorizedEx = new UnauthorizedException("Unauth", "UNAUTHORIZED");
+        unauthorizedEx.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.Unauthorized);
+        var forbiddenEx = new ForbiddenException("Forbidden", "FORBIDDEN");
+        forbiddenEx.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.Forbidden);
     }
 }

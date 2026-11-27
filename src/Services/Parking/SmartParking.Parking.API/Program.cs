@@ -42,8 +42,8 @@ builder.Services.AddControllers()
             return new BadRequestObjectResult(new ErrorMessage
             {
                 Success = false,
-                Message = ParkingLotMessages.ValidationFailed,
-                ErrorCode = CommonErrorCodes.ValidationError,
+                Message = ErrorCodes.MSG_VALIDATION_FAILED,
+                ErrorCode = ErrorCodes.CODE_VALIDATION_FAILED,
                 Errors = errors
             });
         };

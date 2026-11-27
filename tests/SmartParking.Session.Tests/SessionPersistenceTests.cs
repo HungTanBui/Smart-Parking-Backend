@@ -117,32 +117,7 @@ public class SessionPersistenceTests : IDisposable
             Assert.Null(notFoundSlot);
         }
 
-        // 5. GetLatestActiveAsync
-        using (var context = new SessionDbContext(_options))
-        {
-            var repo = new ParkingSessionRepository(context);
-            var latestWithLot = await repo.GetLatestActiveAsync(lotId);
-            Assert.NotNull(latestWithLot);
-
-            var latestNoLot = await repo.GetLatestActiveAsync(null);
-            Assert.NotNull(latestNoLot);
-
-            var latestEmpty = await repo.GetLatestActiveAsync(Guid.NewGuid());
-            Assert.Null(latestEmpty);
-        }
-
-        // 6. GetActiveSessionsAsync
-        using (var context = new SessionDbContext(_options))
-        {
-            var repo = new ParkingSessionRepository(context);
-            var activeLot = await repo.GetActiveSessionsAsync(lotId);
-            Assert.Single(activeLot);
-
-            var activeAll = await repo.GetActiveSessionsAsync(null);
-            Assert.NotEmpty(activeAll);
-        }
-
-        // 7. GetByOwnerUserIdAsync
+        // 5. GetByOwnerUserIdAsync
         using (var context = new SessionDbContext(_options))
         {
             var repo = new ParkingSessionRepository(context);

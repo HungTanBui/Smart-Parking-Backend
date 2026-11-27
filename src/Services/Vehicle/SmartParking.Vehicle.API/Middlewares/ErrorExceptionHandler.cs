@@ -135,11 +135,11 @@ namespace SmartParking.Vehicle.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = VehicleMessages.PlateRegisteredByAnotherAccount,
+                Message = ErrorCodes.MSG_PLATE_REGISTERED_BY_ANOTHER_ACCOUNT,
                 ErrorCode = ErrorCodes.CODE_PLATE_IN_USE,
                 Errors = new Dictionary<string, string[]>
                 {
-                    ["licensePlate"] = [VehicleMessages.PlateRegisteredByAnotherAccount]
+                    ["licensePlate"] = [ErrorCodes.MSG_PLATE_REGISTERED_BY_ANOTHER_ACCOUNT]
                 }
             };
         }

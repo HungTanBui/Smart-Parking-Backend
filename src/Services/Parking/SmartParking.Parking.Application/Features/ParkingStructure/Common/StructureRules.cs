@@ -119,9 +119,17 @@ public static partial class StructureRules
     public static async Task<ParkingLot> GetLotForUpdateAsync(IParkingLotRepository lots, Guid lotId, CancellationToken ct) =>
         await lots.GetForUpdateAsync(lotId, ct) ?? throw ParkingLotErrors.NotFound();
 
-    public static NotFoundException FloorNotFound() => new(CommonErrorCodes.NotFound, "floorId", ParkingStructureMessages.FloorNotFound);
-    public static NotFoundException ZoneNotFound() => new(CommonErrorCodes.NotFound, "zoneId", ParkingStructureMessages.ZoneNotFound);
-    public static NotFoundException SlotNotFound() => new(CommonErrorCodes.NotFound, "slotId", ParkingStructureMessages.SlotNotFound);
+    /// <summary>Creates a 404 exception indicating a parking floor was not found.</summary>
+    /// <returns>The constructed <see cref="NotFoundException"/>.</returns>
+    public static NotFoundException FloorNotFound() => new(ErrorCodes.CODE_NOT_FOUND, "floorId", ParkingStructureMessages.FloorNotFound);
+
+    /// <summary>Creates a 404 exception indicating a parking zone was not found.</summary>
+    /// <returns>The constructed <see cref="NotFoundException"/>.</returns>
+    public static NotFoundException ZoneNotFound() => new(ErrorCodes.CODE_NOT_FOUND, "zoneId", ParkingStructureMessages.ZoneNotFound);
+
+    /// <summary>Creates a 404 exception indicating a parking slot was not found.</summary>
+    /// <returns>The constructed <see cref="NotFoundException"/>.</returns>
+    public static NotFoundException SlotNotFound() => new(ErrorCodes.CODE_NOT_FOUND, "slotId", ParkingStructureMessages.SlotNotFound);
 
     [GeneratedRegex("^[A-Z0-9]{1,5}$")]
     private static partial Regex CodePart();

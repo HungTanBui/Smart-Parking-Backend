@@ -1,12 +1,20 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
+using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Infrastructure.Persistence.Repositories;
 using SmartParking.Parking.Persistence.Repositories.BaseRepository;
+using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests;
 
+/// <summary>
+/// Persistence integration tests exercising EF Core repositories and <see cref="UnitOfWork"/> against an isolated LocalDB database.
+/// </summary>
+[Collection(IsolatedDatabaseCollection.Name)]
 public class ParkingPersistenceTests : IDisposable
 {
     private readonly string _dbName;
@@ -398,6 +406,92 @@ public class ParkingPersistenceTests : IDisposable
         Assert.Equal(SlotStatus.Available, finalHeld.Status);
         Assert.Null(finalHeld.ReservedByReservationId);
         Assert.Equal(SlotStatus.Occupied, finalOccupied.Status);
+    }
+
+    private sealed class ThrowConcurrencyOnSaveInterceptor : SaveChangesInterceptor
+    {
+        private readonly int _failOnCall;
+        private int _calls;
+
+        /// <summary>Initializes an interceptor that throws <see cref="DbUpdateConcurrencyException"/> on the specified save call.</summary>
+        /// <param name="failOnCall">1-based SaveChanges call index to fail on.</param>
+        public ThrowConcurrencyOnSaveInterceptor(int failOnCall) => _failOnCall = failOnCall;
+
+        /// <inheritdoc />
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            if (_calls == _failOnCall)
+            {
+                throw new DbUpdateConcurrencyException("Simulated concurrency failure");
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Verifies <see cref="ParkingPolicyRepository.PublishDraftAsync"/> detaches both draft and current entities
+    /// on failure, and <see cref="ParkingPolicyRepository.GetPublishedHistoryAsync"/> rejects rows with null publish timestamps.
+    /// </summary>
+    [Fact]
+    public async Task ParkingPolicyRepository_CoversDetachOnFailure_AndCorruptHistoryRow()
+    {
+        var lot = ParkingLot.Create("LOT-POL-REP", "Policy Repo Lot", "123 Policy St", 1);
+        using (var setupCtx = new ParkingDbContext(_options))
+        {
+            await setupCtx.ParkingLots.AddAsync(lot);
+            var draft1 = ParkingPolicyVersion.CreateDraft(lot.Id, 1, "Draft 1", [new PolicyClause("C1", "B1")], DateTime.UtcNow);
+            await setupCtx.ParkingPolicyVersions.AddAsync(draft1);
+            await setupCtx.SaveChangesAsync();
+        }
+
+        // 1. PublishDraftAsync failure when current == null -> Detach(draft) non-null, Detach(current) null
+        var optsFail1 = new DbContextOptionsBuilder<ParkingDbContext>()
+            .UseSqlServer(_connectionString)
+            .AddInterceptors(new ThrowConcurrencyOnSaveInterceptor(1))
+            .Options;
+        using (var failCtx1 = new ParkingDbContext(optsFail1))
+        {
+            var repo = new ParkingPolicyRepository(failCtx1);
+            await Assert.ThrowsAsync<ConcurrencyException>(() =>
+                repo.PublishDraftAsync(lot.Id, Guid.NewGuid(), DateTime.UtcNow));
+        }
+
+        // 2. Publish real v1, create draft v2, then fail on second SaveChanges -> Detach(draft) and Detach(current) both non-null
+        using (var ctx2 = new ParkingDbContext(_options))
+        {
+            var repo = new ParkingPolicyRepository(ctx2);
+            (await repo.PublishDraftAsync(lot.Id, Guid.NewGuid(), DateTime.UtcNow)).Should().BeTrue();
+            var draft2 = ParkingPolicyVersion.CreateDraft(lot.Id, 2, "Draft 2", [new PolicyClause("C2", "B2")], DateTime.UtcNow);
+            await repo.AddVersionAsync(draft2);
+            await ctx2.SaveChangesAsync();
+        }
+
+        var optsFail2 = new DbContextOptionsBuilder<ParkingDbContext>()
+            .UseSqlServer(_connectionString)
+            .AddInterceptors(new ThrowConcurrencyOnSaveInterceptor(2))
+            .Options;
+        using (var failCtx2 = new ParkingDbContext(optsFail2))
+        {
+            var repo = new ParkingPolicyRepository(failCtx2);
+            await Assert.ThrowsAsync<ConcurrencyException>(() =>
+                repo.PublishDraftAsync(lot.Id, Guid.NewGuid(), DateTime.UtcNow));
+        }
+
+        // 3. Corrupt published row with null PublishedAtUtc -> GetPublishedHistoryAsync throws InvalidOperationException
+        using (var corruptCtx = new ParkingDbContext(_options))
+        {
+            await corruptCtx.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE ParkingPolicyVersions SET PublishedAtUtc = NULL WHERE ParkingLotId = {lot.Id} AND Status = {(byte)ParkingPolicyStatus.Published}");
+
+            var repo = new ParkingPolicyRepository(corruptCtx);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repo.GetPublishedHistoryAsync(lot.Id));
+        }
     }
 }
 

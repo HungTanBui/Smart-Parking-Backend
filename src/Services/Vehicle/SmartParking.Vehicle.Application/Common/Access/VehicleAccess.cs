@@ -23,8 +23,8 @@ public static class VehicleAccessRoles
 
 /// <summary>
 /// Single place for vehicle permission rules. Handlers must not compare UserId themselves.
-/// - CanView: see / use a vehicle (owner or active shared user).
-/// - CanManage: edit, delete, change image, manage shares (always owner only).
+/// - GetViewableAsync: see / use a vehicle (owner or active shared user).
+/// - GetManageableAsync: edit, delete, change image, manage shares (always owner only).
 /// A vehicle the user may not access is reported as "not found" (404) so that the
 /// existence of other users' vehicles is never revealed.
 /// </summary>
@@ -43,16 +43,6 @@ public class VehicleAccess
         _vehicleRepository = vehicleRepository;
         _shareRepository = shareRepository;
     }
-
-    /// <summary>
-    /// Synchronous ownership check preserved for backward compatibility.
-    /// </summary>
-    public static bool CanView(VehicleEntity vehicle, Guid userId) => vehicle.IsActive && vehicle.UserId == userId;
-
-    /// <summary>
-    /// Checks whether the user can manage the vehicle (strictly owner).
-    /// </summary>
-    public static bool CanManage(VehicleEntity vehicle, Guid userId) => vehicle.IsActive && vehicle.UserId == userId;
 
     /// <summary>
     /// Gets the access role label for the user regarding this vehicle.
@@ -93,13 +83,13 @@ public class VehicleAccess
         var vehicle = await _vehicleRepository.GetByIdAsync(vehicleId, cancellationToken);
         if (vehicle == null || !vehicle.IsActive)
         {
-            throw new NotFoundException(VehicleMessages.VehicleNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_VEHICLE_NOT_FOUND);
         }
 
         var canView = vehicle.UserId == userId || (_shareRepository != null && await _shareRepository.HasActiveShareAsync(vehicle.Id, userId, cancellationToken));
         if (!canView)
         {
-            throw new NotFoundException(VehicleMessages.VehicleNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_VEHICLE_NOT_FOUND);
         }
 
         return vehicle;
@@ -115,7 +105,7 @@ public class VehicleAccess
         var vehicle = await _vehicleRepository.GetByIdAsync(vehicleId, cancellationToken);
         if (vehicle == null)
         {
-            throw new NotFoundException(VehicleMessages.VehicleNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_VEHICLE_NOT_FOUND);
         }
 
         if (vehicle.UserId != userId)
@@ -125,12 +115,12 @@ public class VehicleAccess
                 throw new ForbiddenException(VehicleMessages.SharedUserCannotManageVehicle);
             }
 
-            throw new NotFoundException(VehicleMessages.VehicleNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_VEHICLE_NOT_FOUND);
         }
 
         if (!vehicle.IsActive)
         {
-            throw new NotFoundException(VehicleMessages.VehicleNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_VEHICLE_NOT_FOUND);
         }
 
         return vehicle;

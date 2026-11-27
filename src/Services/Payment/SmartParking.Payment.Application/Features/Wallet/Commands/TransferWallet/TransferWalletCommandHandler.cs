@@ -71,7 +71,7 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
         var senderWallet = await _walletRepository.GetByUserIdAsync(request.SenderUserId, cancellationToken);
         if (senderWallet == null)
         {
-            throw new NotFoundException(PaymentMessages.WalletNotFound);
+            throw new NotFoundException(PaymentMessages.WalletNotFound, ErrorCodes.CODE_WALLET_NOT_FOUND);
         }
 
         if (senderWallet.Status != WalletStatus.Active)

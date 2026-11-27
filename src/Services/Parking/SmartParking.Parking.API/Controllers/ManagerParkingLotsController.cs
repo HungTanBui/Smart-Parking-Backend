@@ -60,7 +60,11 @@ public class ManagerParkingLotsController : ApiControllerBase
         return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result)));
     }
 
-    /// <summary>Sửa thông tin bãi (gửi đủ trường). Mã bãi không đổi được.</summary>
+    /// <summary>Updates parking lot details for the owning manager.</summary>
+    /// <param name="lotId">The parking lot identifier.</param>
+    /// <param name="request">The update payload.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated parking lot.</returns>
     [HttpPut("{lotId:guid}")]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateParkingLot(Guid lotId, [FromBody] UpdateParkingLotRequest request, CancellationToken cancellationToken)
@@ -86,10 +90,14 @@ public class ManagerParkingLotsController : ApiControllerBase
             request.SupportedVehicleTypes);
 
         var result = await Sender.Send(command, cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result), ParkingLotMessages.Updated));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result), ErrorCodes.MSG_PARKING_LOT_UPDATED));
     }
 
-    /// <summary>Đổi trạng thái Open / Closed / Maintenance, kèm lý do tùy chọn.</summary>
+    /// <summary>Changes the operational status of a parking lot (Open, Closed, or Maintenance).</summary>
+    /// <param name="lotId">The parking lot identifier.</param>
+    /// <param name="request">The status change request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated parking lot.</returns>
     [HttpPatch("{lotId:guid}/status")]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ChangeStatus(Guid lotId, [FromBody] ChangeParkingLotStatusRequest request, CancellationToken cancellationToken)
@@ -97,7 +105,7 @@ public class ManagerParkingLotsController : ApiControllerBase
         var result = await Sender.Send(
             new ChangeParkingLotStatusCommand(lotId, GetUserId(), request.Status, request.Reason),
             cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result), ParkingLotMessages.StatusChanged));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(WithoutManager(result), ErrorCodes.MSG_PARKING_LOT_STATUS_CHANGED));
     }
 
     /// <summary>

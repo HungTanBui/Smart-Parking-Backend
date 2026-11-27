@@ -52,7 +52,7 @@ public class GetAllSlotsHandler : IRequestHandler<GetAllSlotsQuery, IEnumerable<
                 : await _lotRepository.GetByCodeAsync(search, cancellationToken);
             if (lot == null)
             {
-                throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+                throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
             }
 
             slots = await _slotRepository.GetSlotsOfLotAsync(lot.Id, request.FloorNumber, cancellationToken);

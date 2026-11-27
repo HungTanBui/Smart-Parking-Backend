@@ -52,7 +52,7 @@ public class LinkVneidHandler : IRequestHandler<LinkVneidCommand>
     public async Task Handle(LinkVneidCommand request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken)
-            ?? throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            ?? throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
 
         var info = await _vneidClient.ExchangeCodeAsync(
             request.Code, request.CodeVerifier, request.RedirectUri, request.Nonce, cancellationToken);
@@ -65,7 +65,7 @@ public class LinkVneidHandler : IRequestHandler<LinkVneidCommand>
         var owner = await _userRepository.GetByVneidSubjectAsync(info.Subject, cancellationToken);
         if (owner != null || user.VneidSubject != null)
         {
-            throw new ConflictException(ErrorCodes.VneidAlreadyLinked, AuthMessages.VneidAlreadyLinked);
+            throw new ConflictException(ErrorCodes.VneidAlreadyLinked, ErrorCodes.MSG_VNEID_ALREADY_LINKED);
         }
 
         user.LinkVneid(info.Subject);

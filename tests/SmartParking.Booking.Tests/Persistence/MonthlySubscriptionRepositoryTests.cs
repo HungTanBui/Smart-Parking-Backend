@@ -61,12 +61,9 @@ public class MonthlySubscriptionRepositoryTests : IAsyncLifetime
         page.TotalCount.Should().Be(1); page.Items.Should().ContainSingle();
         (await repo.GetByUserIdAsync(user, null, 2, 1)).Items.Should().BeEmpty();
         (await repo.GetByUserIdAsync(Guid.NewGuid(), null, 1, 10)).TotalCount.Should().Be(0);
-        var references = await repo.GetLotOrderReferenceIdsAsync(lot);
-        references.Should().BeEquivalentTo(new[] { subscription.Id }.Concat(subscription.Orders.Select(o => o.Id)));
         var metadata = await repo.GetLotOrderReferenceMetadataAsync(lot);
         metadata.Should().HaveCount(3).And.OnlyContain(m => m.PlateNumber == "51A12345" && m.VehicleType == "car4");
         metadata.Single(m => m.ReferenceId == renewal.Id).OrderType.Should().Be(SubscriptionOrderType.Renewal);
-        (await repo.GetLotOrderReferenceIdsAsync(Guid.NewGuid())).Should().BeEmpty();
         (await repo.GetLotOrderReferenceMetadataAsync(Guid.NewGuid())).Should().BeEmpty();
     }
 

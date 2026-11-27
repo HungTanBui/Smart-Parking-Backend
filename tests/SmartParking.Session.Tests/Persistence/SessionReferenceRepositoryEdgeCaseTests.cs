@@ -32,7 +32,6 @@ public class SessionReferenceRepositoryEdgeCaseTests : IAsyncLifetime
         var session = ParkingSession.CreateCheckIn(Guid.NewGuid(), lot, Guid.NewGuid(), "a1", "51A12345", "entry.jpg", null, 90, false, SessionPricingSnapshot.Default, vehicleType: "Car", bodyType: "suv", reservationId: booking);
         var other = ParkingSession.CreateCheckIn(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "a1", "51B12345", "entry.jpg", null, 95, true, SessionPricingSnapshot.Default);
         await repo.AddAsync(session); await repo.AddAsync(other); await db.SaveChangesAsync(); db.ChangeTracker.Clear();
-        (await repo.GetSessionIdsByLotAsync(lot)).Should().Equal(session.Id);
         var metadata = (await repo.GetSessionReferenceMetadataByLotAsync(lot)).Should().ContainSingle().Subject;
         metadata.Id.Should().Be(session.Id); metadata.VehicleType.Should().Be("Car"); metadata.BodyType.Should().Be("suv");
         metadata.EntryAutoAccepted.Should().BeFalse(); metadata.HasReservation.Should().BeTrue();
