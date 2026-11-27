@@ -259,6 +259,24 @@ public class VneidLoginHandlerTests
         _userRepoMock.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>
+    /// Verifies that an email timeout with an active caller token is reported as a send failure.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenEmailSendTimesOut_ShouldReturnServiceUnavailable()
+    {
+        PendingIs(new VneidPendingLogin(Citizen));
+        _emailMock.Setup(e => e.SendVerificationEmailAsync(
+                "binh@gmail.com", Citizen.FullName, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TaskCanceledException("Email timeout"));
+        using var cancellation = new CancellationTokenSource();
+
+        var act = () => _handler.Handle(Ticket("binh@gmail.com"), cancellation.Token);
+
+        await act.Should().ThrowAsync<ServiceUnavailableException>();
+        cancellation.IsCancellationRequested.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Handle_ResendWithinCooldown_ShouldThrowWithSecondsLeft()
     {

@@ -21,6 +21,10 @@ internal static class VietnamTimeZone
         return TimeZoneInfo.ConvertTimeFromUtc(utc, Instance);
     }
 
+    /// <summary>
+    /// Resolves the Vietnam time zone using the default IANA and Windows identifiers.
+    /// </summary>
+    /// <returns>The resolved or fallback <see cref="TimeZoneInfo"/> for Vietnam (UTC+7).</returns>
     private static TimeZoneInfo ResolveTimeZone() =>
         ResolveTimeZone(["Asia/Ho_Chi_Minh", "SE Asia Standard Time"]);
 

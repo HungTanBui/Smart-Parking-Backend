@@ -148,7 +148,8 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         {
             await _emailService.SendVerificationEmailAsync(email, pending.Info.FullName, code, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not IdentityException)
+        catch (Exception ex) when (ex is not IdentityException
+            && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
             throw new ServiceUnavailableException(
                 ErrorCodes.VerificationCodeFailedToSend,

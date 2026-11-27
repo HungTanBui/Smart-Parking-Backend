@@ -136,7 +136,8 @@ public sealed class ReservationRefundService(
                 }
             }
 
-            var cancelledPending = await CancelPendingTransactionsSafelyAsync(pendingTransactions, reason, cancellationToken);
+            var isExpired = string.Equals(booking.Status, "Expired", StringComparison.OrdinalIgnoreCase);
+            var cancelledPending = await CancelPendingTransactionsSafelyAsync(pendingTransactions, reason, isExpired, cancellationToken);
             var cancelledTotal = walletRefunded + cashRefundQueued;
             if (cancelledTotal > 0 || cancelledPending > 0)
             {
@@ -187,20 +188,27 @@ public sealed class ReservationRefundService(
     }
 
     /// <summary>
-    /// Best-effort cancels pending gateway payment links (PayOS) and marks local pending transactions as cancelled.
+    /// Best-effort cancels pending gateway payment links (PayOS) and marks local pending transactions as cancelled or expired.
     /// </summary>
     /// <param name="pendingTransactions">Pending transactions associated with the closed reservation.</param>
     /// <param name="reason">Cancellation reason passed to PayOS and recorded locally.</param>
+    /// <param name="isExpired">Whether the booking expired rather than being cancelled.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Number of pending transactions marked as cancelled.</returns>
+    /// <returns>Number of pending transactions marked as cancelled or expired.</returns>
     private async Task<int> CancelPendingTransactionsSafelyAsync(
         IReadOnlyList<PaymentTransaction> pendingTransactions,
         string reason,
+        bool isExpired,
         CancellationToken cancellationToken)
     {
         var count = 0;
-        foreach (var pendingTx in pendingTransactions)
+        foreach (var pendingTx in pendingTransactions.DistinctBy(tx => tx.Id))
         {
+            if (pendingTx.Status != PaymentStatus.Pending)
+            {
+                continue;
+            }
+
             if (payosService != null
                 && pendingTx.PaymentMethod == PaymentMethod.PayOs
                 && long.TryParse(pendingTx.TransactionReference, out var orderCode)
@@ -210,7 +218,7 @@ public sealed class ReservationRefundService(
                 {
                     await payosService.CancelPaymentLinkAsync(orderCode, reason, cancellationToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     logger.LogWarning(ex,
                         "Best-effort PayOS payment link cancellation failed for orderCode {OrderCode} (TransactionId {TransactionId}).",
@@ -218,7 +226,14 @@ public sealed class ReservationRefundService(
                 }
             }
 
-            pendingTx.MarkAsCancelled(reason);
+            if (isExpired)
+            {
+                pendingTx.MarkAsExpired(reason);
+            }
+            else
+            {
+                pendingTx.MarkAsCancelled(reason);
+            }
             payments.Update(pendingTx);
             count++;
         }

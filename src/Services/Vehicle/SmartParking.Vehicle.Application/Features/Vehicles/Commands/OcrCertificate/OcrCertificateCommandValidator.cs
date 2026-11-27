@@ -8,6 +8,9 @@ public class OcrCertificateCommandValidator : AbstractValidator<OcrCertificateCo
 {
     public const int MaxFileSizeInBytes = 5 * 1024 * 1024; // 5 MB
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OcrCertificateCommandValidator"/> class and configures validation rules for vehicle certificate OCR uploads.
+    /// </summary>
     public OcrCertificateCommandValidator()
     {
         RuleFor(x => x.UserId)
