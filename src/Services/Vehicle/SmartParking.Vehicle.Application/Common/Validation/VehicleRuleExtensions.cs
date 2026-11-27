@@ -15,8 +15,8 @@ public static class VehicleRuleExtensions
 
     public static IRuleBuilderOptions<T, string?> ValidLicensePlate<T>(this IRuleBuilderInitial<T, string?> rule) =>
         rule.Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage(VehicleMessages.PlateRequired)
-            .Must(LicensePlate.IsValid).WithMessage(VehicleMessages.PlateInvalid);
+            .NotEmpty().WithMessage(ErrorCodes.MSG_PLATE_REQUIRED)
+            .Must(LicensePlate.IsValid).WithMessage(ErrorCodes.MSG_PLATE_INVALID);
 
     public static IRuleBuilderOptions<T, string?> SupportedVehicleType<T>(this IRuleBuilder<T, string?> rule) =>
         rule.Must(value => VehicleTypeParser.TryParseSupported(value, out _))

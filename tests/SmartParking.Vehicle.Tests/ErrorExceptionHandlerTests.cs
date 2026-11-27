@@ -79,4 +79,29 @@ public class ErrorExceptionHandlerTests
         ErrorExceptionHandler.GetStatusCode(new KeyNotFoundException("Not found")).Should().Be(StatusCodes.Status404NotFound);
         ErrorExceptionHandler.GetStatusCode(new InvalidOperationException("Unexpected")).Should().Be(StatusCodes.Status500InternalServerError);
     }
+
+    private sealed class FieldAppError(string message, string errorCode, string? errorField) : Exception(message), IAppError
+    {
+        public ErrorKind Kind => ErrorKind.BadRequest;
+        public string ErrorCode => errorCode;
+        public string? ErrorField => errorField;
+    }
+
+    /// <summary>Covers empty ValidationException, ErrorField in HandleAppError, and ToCamelCase edge cases.</summary>
+    [Fact]
+    public void HandleException_CoversEmptyValidation_ErrorField_And_ToCamelCase()
+    {
+        var (valStatus, valBody) = _handler.HandleException(new ValidationException(Array.Empty<ValidationFailure>()));
+        valStatus.Should().Be(StatusCodes.Status400BadRequest);
+        valBody.Message.Should().Be(ErrorCodes.MSG_VALIDATION_FAILED);
+
+        var (fieldStatus, fieldBody) = _handler.HandleException(new FieldAppError("Bad plate", "ERR", "LicensePlate"));
+        fieldStatus.Should().Be(StatusCodes.Status400BadRequest);
+        fieldBody.Errors.Should().ContainKey("licensePlate");
+
+        ErrorExceptionHandler.ToCamelCase(null!).Should().BeNull();
+        ErrorExceptionHandler.ToCamelCase(string.Empty).Should().BeEmpty();
+        ErrorExceptionHandler.ToCamelCase("alreadyLower").Should().Be("alreadyLower");
+        ErrorExceptionHandler.ToCamelCase("PascalCase").Should().Be("pascalCase");
+    }
 }

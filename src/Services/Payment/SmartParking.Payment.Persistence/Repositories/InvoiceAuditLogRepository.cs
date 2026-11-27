@@ -30,14 +30,6 @@ public class InvoiceAuditLogRepository : IInvoiceAuditLogRepository
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<InvoiceAuditLog>> GetByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
-    {
-        return await _context.InvoiceAuditLogs
-            .Where(x => x.InvoiceId == invoiceId)
-            .OrderByDescending(x => x.TimestampUtc)
-            .ToListAsync(cancellationToken);
-    }
-
     public async Task<(IReadOnlyList<InvoiceAuditLog> Items, int TotalCount)> GetPagedAsync(
         Guid? paymentId,
         DateTime? fromUtc,

@@ -35,7 +35,7 @@ public class ChangeWalletPinCommandHandler : IRequestHandler<ChangeWalletPinComm
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
         if (wallet == null)
         {
-            throw new NotFoundException(PaymentMessages.WalletNotFound);
+            throw new NotFoundException(PaymentMessages.WalletNotFound, ErrorCodes.CODE_WALLET_NOT_FOUND);
         }
 
         if (wallet.Status != WalletStatus.Active)

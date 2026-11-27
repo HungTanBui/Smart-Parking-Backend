@@ -52,7 +52,7 @@ public class AuthController : ApiControllerBase
 
         return StatusCode(StatusCodes.Status201Created, ApiResponse<RegisterResponse>.Ok(
             response,
-            AuthMessages.RegistrationSuccess));
+            ErrorCodes.MSG_REGISTRATION_SUCCESS));
     }
 
     /// <summary>
@@ -66,7 +66,7 @@ public class AuthController : ApiControllerBase
         var command = new VerifyEmailCommand(request.Email, request.Code);
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult(AuthMessages.VerificationSuccess));
+        return Ok(ApiResponse.SuccessResult(ErrorCodes.MSG_VERIFICATION_SUCCESS));
     }
 
     /// <summary>
@@ -80,7 +80,7 @@ public class AuthController : ApiControllerBase
         var command = new ResendCodeCommand(request.Email);
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult(AuthMessages.ResendCodeSuccess));
+        return Ok(ApiResponse.SuccessResult(ErrorCodes.MSG_RESEND_CODE_SUCCESS));
     }
 
     /// <summary>
@@ -94,7 +94,7 @@ public class AuthController : ApiControllerBase
         var command = new SmartParking.Identity.Application.Features.Auth.Commands.ForgotPassword.ForgotPasswordCommand(request.Email);
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult(AuthMessages.PasswordResetCodeSent));
+        return Ok(ApiResponse.SuccessResult(ErrorCodes.MSG_PASSWORD_RESET_CODE_SENT));
     }
 
     /// <summary>
@@ -108,7 +108,7 @@ public class AuthController : ApiControllerBase
         var command = new SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode.VerifyResetCodeCommand(request.Email, request.Code);
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult(AuthMessages.PasswordResetCodeValid));
+        return Ok(ApiResponse.SuccessResult(ErrorCodes.MSG_PASSWORD_RESET_CODE_VALID));
     }
 
     /// <summary>
@@ -127,7 +127,7 @@ public class AuthController : ApiControllerBase
         );
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult(AuthMessages.PasswordResetSuccess));
+        return Ok(ApiResponse.SuccessResult(ErrorCodes.MSG_PASSWORD_RESET_SUCCESS));
     }
 
     /// <summary>
@@ -158,7 +158,7 @@ public class AuthController : ApiControllerBase
             )
         );
 
-        return Ok(ApiResponse<LoginResponse>.Ok(response, AuthMessages.LoginSuccess));
+        return Ok(ApiResponse<LoginResponse>.Ok(response, ErrorCodes.MSG_LOGIN_SUCCESS));
     }
 
     /// <summary>
@@ -189,7 +189,7 @@ public class AuthController : ApiControllerBase
             )
         );
 
-        return Ok(ApiResponse<LoginResponse>.Ok(response, AuthMessages.LoginSuccess));
+        return Ok(ApiResponse<LoginResponse>.Ok(response, ErrorCodes.MSG_LOGIN_SUCCESS));
     }
 
     /// <summary>
@@ -233,7 +233,7 @@ public class AuthController : ApiControllerBase
             )
         );
 
-        return Ok(ApiResponse<VneidLoginResponse>.Ok(new VneidLoginResponse(false, null, response), AuthMessages.LoginSuccess));
+        return Ok(ApiResponse<VneidLoginResponse>.Ok(new VneidLoginResponse(false, null, response), ErrorCodes.MSG_LOGIN_SUCCESS));
     }
 
     /// <summary>
@@ -268,7 +268,7 @@ public class AuthController : ApiControllerBase
             )
         );
 
-        return Ok(ApiResponse<LoginResponse>.Ok(response, AuthMessages.TokenRefreshSuccess));
+        return Ok(ApiResponse<LoginResponse>.Ok(response, ErrorCodes.MSG_TOKEN_REFRESH_SUCCESS));
     }
 
     /// <summary>
@@ -288,6 +288,6 @@ public class AuthController : ApiControllerBase
             await _sender.Send(new SmartParking.Identity.Application.Features.Auth.Commands.Logout.LogoutCommand(userId), cancellationToken);
         }
 
-        return Ok(ApiResponse.SuccessResult(AuthMessages.LogoutSuccess));
+        return Ok(ApiResponse.SuccessResult(ErrorCodes.MSG_LOGOUT_SUCCESS));
     }
 }

@@ -44,7 +44,7 @@ public class GetSessionAccessInfoQueryHandler : IRequestHandler<GetSessionAccess
     public async Task<SessionAccessInfo> Handle(GetSessionAccessInfoQuery request, CancellationToken cancellationToken)
     {
         var session = await _sessionRepository.GetByIdAsync(request.SessionId, cancellationToken)
-            ?? throw new NotFoundException(SessionMessages.SessionDetailNotFound);
+            ?? throw new NotFoundException(ErrorCodes.MSG_SESSION_DETAIL_NOT_FOUND);
 
         return new SessionAccessInfo(session.ParkingLotId, session.OwnerUserId);
     }

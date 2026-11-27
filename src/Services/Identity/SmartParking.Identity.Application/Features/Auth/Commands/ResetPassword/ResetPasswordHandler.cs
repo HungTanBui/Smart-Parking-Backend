@@ -58,7 +58,7 @@ public class ResetPasswordHandler : IRequestHandler<ResetPasswordCommand, bool>
 
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         // Validate and consume OTP from Redis / memory

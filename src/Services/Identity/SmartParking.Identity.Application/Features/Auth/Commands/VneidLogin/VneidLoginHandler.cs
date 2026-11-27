@@ -74,7 +74,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         if (!string.IsNullOrWhiteSpace(request.Ticket))
         {
             var pending = await _pendingStore.GetAsync(request.Ticket, cancellationToken)
-                ?? throw new BusinessRuleException(ErrorCodes.VneidTicketExpired, AuthMessages.VneidTicketExpired);
+                ?? throw new BusinessRuleException(ErrorCodes.VneidTicketExpired, ErrorCodes.MSG_VNEID_TICKET_EXPIRED);
             var email = Normalize(request.Email)!;
 
             if (request.EmailCode == null)
@@ -106,7 +106,7 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
 
         if (!user.Status)
         {
-            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, ErrorCodes.MSG_ACCOUNT_DEACTIVATED);
         }
 
         // Citizen's own vehicles: plates already registered are skipped by the Vehicle service
@@ -144,7 +144,18 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
         }
 
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-        await _emailService.SendVerificationEmailAsync(email, pending.Info.FullName, code, cancellationToken);
+        try
+        {
+            await _emailService.SendVerificationEmailAsync(email, pending.Info.FullName, code, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not IdentityException)
+        {
+            throw new ServiceUnavailableException(
+                ErrorCodes.VerificationCodeFailedToSend,
+                "Không thể gửi mã xác thực tới email lúc này. Vui lòng thử lại sau.",
+                null,
+                ex);
+        }
         // Each code restarts the ticket so a user acting in time is never cut off (WCAG 2.2.1)
         await _pendingStore.ExtendAsync(ticket, pending with
         {
@@ -236,12 +247,12 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
     {
         if (!user.Status)
         {
-            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, ErrorCodes.MSG_ACCOUNT_DEACTIVATED);
         }
 
         if (user.VneidSubject != null && user.VneidSubject != info.Subject)
         {
-            throw new ConflictException(ErrorCodes.VneidAlreadyLinked, AuthMessages.VneidAlreadyLinked);
+            throw new ConflictException(ErrorCodes.VneidAlreadyLinked, ErrorCodes.MSG_VNEID_ALREADY_LINKED);
         }
 
         user.LinkVneid(info.Subject);

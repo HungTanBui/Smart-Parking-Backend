@@ -92,7 +92,7 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = CommonMessages.ValidationFailed,
+                Message = ErrorCodes.MSG_VALIDATION_FAILED,
                 ErrorCode = ErrorCodes.ValidationFailed,
                 Errors = errorsDict
             };
@@ -117,7 +117,7 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = CommonMessages.DatabaseOperationFailed,
+                Message = ErrorCodes.MSG_DATABASE_OPERATION_FAILED,
                 ErrorCode = ErrorCodes.Conflict
             };
         }
@@ -131,7 +131,7 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = CommonMessages.UnexpectedError,
+                Message = ErrorCodes.MSG_UNEXPECTED_ERROR,
                 ErrorCode = ErrorCodes.UnexpectedError
             };
         }

@@ -49,7 +49,7 @@ builder.Services.AddControllers()
                     // Binding messages come from the framework in English; the field name stays in the key.
                     e => e.Value!.Errors.Select(_ => VehicleMessages.InvalidInputValue).ToArray());
 
-            return new BadRequestObjectResult(ApiResponse.FailureResult(VehicleMessages.ValidationFailed, errors));
+            return new BadRequestObjectResult(ApiResponse.FailureResult(ErrorCodes.MSG_VALIDATION_FAILED, errors));
         };
     });
 builder.Services.AddTransient<ExceptionHandlingMiddleware>();

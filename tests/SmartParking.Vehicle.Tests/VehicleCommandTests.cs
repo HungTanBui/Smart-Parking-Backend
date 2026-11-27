@@ -32,8 +32,8 @@ public class VehicleCommandTests
             "Xanh Deep Ocean",
             true);
 
-        _repoMock.Setup(r => r.ExistsActiveLicensePlateAsync("51K88992", null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        _repoMock.Setup(r => r.GetByNormalizedLicensePlateAsync("51K88992", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Domain.Entities.Vehicle?)null);
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);

@@ -34,15 +34,4 @@ public static class EngineTypes
             _ => normalized
         };
     }
-
-    /// <summary>
-    /// Determines whether an engine type is eligible to use an EV charging bay (<c>ev</c> or <c>hybrid</c>).
-    /// </summary>
-    /// <param name="engineType">Vehicle engine type string.</param>
-    /// <returns><c>true</c> for EV and Hybrid vehicles; otherwise <c>false</c>.</returns>
-    public static bool SupportsEvSlot(string? engineType)
-    {
-        var normalized = Normalize(engineType);
-        return normalized is EV or Hybrid;
-    }
 }

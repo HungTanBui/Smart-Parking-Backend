@@ -328,6 +328,9 @@ public class PayrollEntityTests
         slip.Lines.Select(l => l.SortOrder).Should().BeInAscendingOrder();
         slip.Adjustments.Should().Be(new PayrollAdjustment(0, 0, 0, null));
         ((Action)(() => PayrollPeriod.Create(Guid.NewGuid(), 2026, 13, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("month");
+        ((Action)(() => PayrollPeriod.Create(Guid.NewGuid(), 2026, 0, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("month");
+        ((Action)(() => PayrollPeriod.Create(Guid.NewGuid(), 1999, 1, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("month");
+        ((Action)(() => PayrollPeriod.Create(Guid.NewGuid(), 2101, 1, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("month");
         ((Action)(() => PayrollPeriod.Create(Guid.Empty, 2026, 12, Guid.NewGuid(), Now))).Should().Throw<ArgumentException>().WithParameterName("parkingLotId");
     }
 

@@ -235,29 +235,6 @@ public class MonthlySubscriptionRepository : IMonthlySubscriptionRepository
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<Guid>> GetLotOrderReferenceIdsAsync(
-        Guid parkingLotId,
-        CancellationToken cancellationToken = default)
-    {
-        var subscriptionIds = await _context.MonthlySubscriptions
-            .AsNoTracking()
-            .Where(s => s.ParkingLotId == parkingLotId)
-            .Select(s => s.Id)
-            .ToListAsync(cancellationToken);
-
-        if (subscriptionIds.Count == 0)
-            return [];
-
-        var orderIds = await _context.SubscriptionOrders
-            .AsNoTracking()
-            .Where(o => subscriptionIds.Contains(o.MonthlySubscriptionId))
-            .Select(o => o.Id)
-            .ToListAsync(cancellationToken);
-
-        return subscriptionIds.Concat(orderIds).Distinct().ToList();
-    }
-
-    /// <inheritdoc/>
     public async Task<IReadOnlyList<LotSubscriptionReferenceMetadata>> GetLotOrderReferenceMetadataAsync(
         Guid parkingLotId,
         CancellationToken cancellationToken = default)

@@ -106,7 +106,6 @@ public static class ErrorCodes
     public const string MSG_USER_NOT_FOUND = AuthMessages.UserNotFound;
     public const string MSG_DEFAULT_ROLE_NOT_FOUND = AuthMessages.DefaultRoleNotFound;
     public const string MSG_ROLE_NOT_FOUND = AuthMessages.RoleNotFound;
-    public const string MSG_PASSWORD_NOT_SET = AuthMessages.PasswordNotSet;
     public const string MSG_EMAIL_ALREADY_IN_USE = AuthMessages.EmailAlreadyInUse;
     public const string MSG_EMAIL_NOT_VERIFIED = AuthMessages.EmailNotVerified;
     public const string MSG_EMAIL_ALREADY_VERIFIED = AuthMessages.EmailAlreadyVerified;
@@ -124,7 +123,6 @@ public static class ErrorCodes
     public const string MSG_SELF_DELETION_FORBIDDEN = AdminUserMessages.SelfDeletionForbidden;
     public const string MSG_SELF_DEACTIVATION_FORBIDDEN = AdminUserMessages.SelfDeactivationForbidden;
     public const string MSG_SELF_DEMOTION_FORBIDDEN = AdminUserMessages.SelfDemotionForbidden;
-    public const string MSG_HANDOVER_REQUIRED = AdminUserMessages.HandoverRequired;
 
 
     // ==========================================
