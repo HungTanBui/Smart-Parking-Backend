@@ -10,6 +10,7 @@ using SmartParking.Booking.Infrastructure;
 using SmartParking.Booking.Persistence;
 using SmartParking.Booking.Persistence.Context;
 using SmartParking.Shared.Contracts.Responses;
+using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
 using SmartParking.Shared.Infrastructure.Json;
@@ -20,6 +21,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddBookingApplication();
 builder.Services.AddBookingPersistence(builder.Configuration);
+builder.Services.AddAuditTrail<BookingDbContext>();
 builder.Services.AddBookingInfrastructure(builder.Configuration, bus =>
 {
     bus.AddEntityFrameworkOutbox<BookingDbContext>(o =>
@@ -94,14 +96,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: true);
 
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization();

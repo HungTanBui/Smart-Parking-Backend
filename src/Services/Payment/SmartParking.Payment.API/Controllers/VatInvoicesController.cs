@@ -5,7 +5,6 @@ using SmartParking.Payment.API.Controllers.Base;
 using SmartParking.Payment.API.DTOs;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.DTOs;
-using SmartParking.Payment.Application.Features.InvoiceAudits.Commands.RecordInvoiceAudit;
 using SmartParking.Payment.Application.Features.InvoiceAudits.Queries.GetInvoiceAuditLogs;
 using SmartParking.Payment.Application.Features.VatInvoices.Commands.CreateVatInvoice;
 using SmartParking.Payment.Application.Features.VatInvoices.Queries.GetVatInvoiceByPaymentId;
@@ -112,42 +111,6 @@ public class VatInvoicesController : ApiControllerBase
         var html = await Sender.Send(query, cancellationToken);
 
         return Content(html, "text/html; charset=utf-8");
-    }
-
-    /// <summary>
-    /// Records an immutable audit log entry for invoice or receipt related operations.
-    /// </summary>
-    /// <param name="request">Audit event parameters.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Created audit log entry DTO.</returns>
-    [HttpPost("invoices/audit-logs")]
-    [ProducesResponseType(typeof(ApiResponse<InvoiceAuditLogDto>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> RecordInvoiceAudit(
-        [FromBody] RecordInvoiceAuditRequest request,
-        CancellationToken cancellationToken)
-    {
-        // The audit trail is evidence; letting customers write or read it would defeat its purpose.
-        EnsureAdmin();
-
-        var actorId = GetUserId();
-        var actorEmail = GetUserEmail() ?? User.Identity?.Name;
-        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
-        var userAgent = Request.Headers.UserAgent.ToString();
-
-        var command = new RecordInvoiceAuditCommand(
-            Action: request.Action,
-            PaymentId: request.PaymentId,
-            InvoiceId: request.InvoiceId,
-            Details: request.Details,
-            ActorId: actorId,
-            ActorEmail: actorEmail,
-            IpAddress: ipAddress,
-            UserAgent: userAgent);
-
-        var result = await Sender.Send(command, cancellationToken);
-
-        return Ok(ApiResponse<InvoiceAuditLogDto>.Ok(result, PaymentMessages.InvoiceAuditRecordedSuccess));
     }
 
     /// <summary>

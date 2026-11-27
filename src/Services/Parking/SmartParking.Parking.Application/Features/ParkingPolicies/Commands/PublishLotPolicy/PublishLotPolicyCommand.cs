@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
@@ -19,6 +20,7 @@ public record PublishLotPolicyCommand(LotCaller Caller, Guid LotId) : IRequest<M
 /// <summary>Handles <see cref="PublishLotPolicyCommand"/>.</summary>
 public class PublishLotPolicyHandler : IRequestHandler<PublishLotPolicyCommand, ManagerLotPolicyDto>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IParkingLotRepository _lots;
     private readonly IParkingPolicyRepository _policies;
     private readonly LotAccess _lotAccess;
@@ -32,8 +34,10 @@ public class PublishLotPolicyHandler : IRequestHandler<PublishLotPolicyCommand, 
     /// <param name="lotAccess">Per-lot access rules.</param>
     /// <param name="clock">Clock.</param>
     public PublishLotPolicyHandler(
-        IParkingLotRepository lots, IParkingPolicyRepository policies, LotAccess lotAccess, TimeProvider clock)
+        IParkingLotRepository lots, IParkingPolicyRepository policies, LotAccess lotAccess, TimeProvider clock,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _lots = lots;
         _policies = policies;
         _lotAccess = lotAccess;
@@ -69,6 +73,12 @@ public class PublishLotPolicyHandler : IRequestHandler<PublishLotPolicyCommand, 
             throw new BusinessRuleException(ParkingPolicyMessages.DraftNotFound, ParkingPolicyErrorCodes.PolicyDraftNotFound);
         }
 
+        // shortcut: PublishDraftAsync commits inside its own retrying transaction, so the row is written right after it (best-effort, not atomic); move into the repository transaction if publishes must never go unaudited.
+        if (_auditTrail != null)
+            await _auditTrail.WriteNowAsync(new AuditEntry(AuditModules.Parking, AuditActions.PolicyPublish, "ParkingPolicy", request.LotId.ToString())
+            {
+                LotId = request.LotId
+            }, cancellationToken);
         return await ParkingPolicyRules.BuildManagerViewAsync(_policies, request.LotId, cancellationToken);
     }
 }

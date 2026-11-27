@@ -8,7 +8,6 @@ using SmartParking.Payment.API.Controllers;
 using SmartParking.Payment.API.DTOs;
 using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.DTOs;
-using SmartParking.Payment.Application.Features.InvoiceAudits.Commands.RecordInvoiceAudit;
 using SmartParking.Payment.Application.Features.InvoiceAudits.Queries.GetInvoiceAuditLogs;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Receipts.Commands.CancelReceipt;
@@ -319,42 +318,6 @@ public class ReceiptsAndVatInvoicesControllerTests
         var contentResult = response.Should().BeOfType<ContentResult>().Subject;
         contentResult.ContentType.Should().Be("text/html; charset=utf-8");
         contentResult.Content.Should().Be(htmlContent);
-    }
-
-    [Fact]
-    public async Task VatInvoicesController_RecordInvoiceAudit_ShouldReturnOkWithApiResponse()
-    {
-        var paymentId = Guid.NewGuid();
-        var request = new RecordInvoiceAuditRequest
-        {
-            Action = InvoiceAuditAction.ViewReceiptHtml,
-            PaymentId = paymentId,
-            Details = "In biên lai tại trạm kiểm soát ra"
-        };
-
-        var auditDto = new InvoiceAuditLogDto(
-            Id: Guid.NewGuid(),
-            InvoiceId: null,
-            PaymentId: paymentId,
-            Action: InvoiceAuditAction.ViewReceiptHtml,
-            ActionName: InvoiceAuditAction.ViewReceiptHtml.ToString(),
-            ActorId: null,
-            ActorEmail: "gate@smartparking.vn",
-            IpAddress: "192.168.1.50",
-            UserAgent: "POS-Barrier-1",
-            Details: request.Details,
-            TimestampUtc: DateTime.UtcNow);
-
-        _senderMock.Setup(x => x.Send(It.Is<RecordInvoiceAuditCommand>(c => c.PaymentId == paymentId && c.Action == request.Action), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(auditDto);
-
-        var response = await _invoicesController.RecordInvoiceAudit(request, CancellationToken.None);
-
-        var okResult = response.Should().BeOfType<OkObjectResult>().Subject;
-        var apiResponse = okResult.Value.Should().BeOfType<ApiResponse<InvoiceAuditLogDto>>().Subject;
-        apiResponse.Success.Should().BeTrue();
-        apiResponse.Data!.Action.Should().Be(InvoiceAuditAction.ViewReceiptHtml);
-        apiResponse.Message.Should().Be(PaymentMessages.InvoiceAuditRecordedSuccess);
     }
 
     [Fact]

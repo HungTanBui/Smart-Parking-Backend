@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using SmartParking.Shared.Contracts.Errors;
 using FluentValidation;
 using MediatR;
@@ -367,12 +368,14 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
 
 public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, PricingPolicyDto>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IParkingLotRepository _lots;
     private readonly ILotPricingRepository _pricing;
     private readonly IUnitOfWork _unitOfWork;
 
-    public UpdatePricingHandler(IParkingLotRepository lots, ILotPricingRepository pricing, IUnitOfWork unitOfWork)
+    public UpdatePricingHandler(IParkingLotRepository lots, ILotPricingRepository pricing, IUnitOfWork unitOfWork, IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _lots = lots;
         _pricing = pricing;
         _unitOfWork = unitOfWork;
@@ -449,6 +452,12 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
         var policy = LotPricingPolicy.Create(lot.Id, version, effectiveFrom, request.AdminId, terms);
         await _pricing.AddAsync(policy, cancellationToken);
 
+        _auditTrail?.Record(new AuditEntry(AuditModules.Parking, AuditActions.PricingUpdate, "LotPricingPolicy", policy.Id.ToString())
+        {
+            LotId = lot.Id,
+            Before = new { version = inForceThen?.Version },
+            After = new { version, effectiveFrom }
+        });
         try
         {
             await _unitOfWork.SaveChangesAsync(cancellationToken);

@@ -24,6 +24,7 @@
   <ItemGroup>
     <ProjectReference Include="..\SmartParking.Booking.Application\SmartParking.Booking.Application.csproj" />
     <ProjectReference Include="..\SmartParking.Booking.Domain\SmartParking.Booking.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

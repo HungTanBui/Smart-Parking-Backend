@@ -5,8 +5,6 @@ using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWebhook;
 using SmartParking.Payment.Application.Features.Payments.Commands.ProcessVnpayIpn;
-using SmartParking.Payment.Domain.Enums;
-using SmartParking.Payment.Domain.Interfaces;
 using SmartParking.Shared.Contracts.Events.Payment;
 
 namespace SmartParking.Payment.Infrastructure.Consumers;
@@ -18,19 +16,22 @@ namespace SmartParking.Payment.Infrastructure.Consumers;
 public class ProcessPaymentWebhookConsumer : IConsumer<ProcessPaymentWebhookMessage>
 {
     private readonly ISender _sender;
-    private readonly IPaymentRepository _paymentRepository;
     private readonly ILogger<ProcessPaymentWebhookConsumer> _logger;
 
+    /// <summary>Creates the consumer.</summary>
+    /// <param name="sender">MediatR sender that runs the gateway-specific webhook command.</param>
+    /// <param name="logger">Logger for received and rejected webhooks.</param>
     public ProcessPaymentWebhookConsumer(
         ISender sender,
-        IPaymentRepository paymentRepository,
         ILogger<ProcessPaymentWebhookConsumer> logger)
     {
         _sender = sender;
-        _paymentRepository = paymentRepository;
         _logger = logger;
     }
 
+    /// <summary>Forwards a queued PayOS or VNPay webhook to its MediatR command; other gateways are ignored.</summary>
+    /// <param name="context">MassTransit context carrying the gateway name and the raw webhook payload.</param>
+    /// <returns>A task that completes when the webhook command has run.</returns>
     public async Task Consume(ConsumeContext<ProcessPaymentWebhookMessage> context)
     {
         var message = context.Message;

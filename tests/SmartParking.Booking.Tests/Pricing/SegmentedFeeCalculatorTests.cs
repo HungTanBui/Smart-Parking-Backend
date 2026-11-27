@@ -424,6 +424,7 @@ public class SegmentedFeeCalculatorTests
     /// so a busy machine running the whole suite in parallel does not make the test flaky.
     /// </summary>
     [Fact]
+    [Trait("Category", "Performance")]
     public void Performance_ThirtyOneDays_TenWindows_UnderFiftyMilliseconds()
     {
         var windows = Enumerable.Range(0, 10)

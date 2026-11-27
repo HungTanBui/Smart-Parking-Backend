@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Common.Exceptions;
@@ -17,6 +18,7 @@ public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, Mana
     private readonly IUserRepository _userRepository;
     private readonly IRoleRepository _roleRepository;
     private readonly IUserSessionService? _userSessionService;
+    private readonly IAuditTrail? _auditTrail;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UpdateUserRoleHandler"/> class with repositories and session service.
@@ -27,8 +29,10 @@ public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, Mana
     public UpdateUserRoleHandler(
         IUserRepository userRepository,
         IRoleRepository roleRepository,
-        IUserSessionService? userSessionService = null)
+        IUserSessionService? userSessionService = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _userRepository = userRepository;
         _roleRepository = roleRepository;
         _userSessionService = userSessionService;
@@ -73,8 +77,15 @@ public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, Mana
             throw new NotFoundException(ErrorCodes.RoleNotFound, AuthMessages.RoleNotFound);
         }
 
+        var previousRole = user.Role?.RoleName?.ToLowerInvariant();
         user.AssignRole(roleId);
         _userRepository.Update(user);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Identity, AuditActions.UserRoleChange, "User", user.UserId.ToString())
+        {
+            Reason = request.Reason,
+            Before = new { role = previousRole },
+            After = new { role = role.RoleName.ToLowerInvariant() }
+        });
         await _userRepository.SaveChangesAsync(cancellationToken);
 
         // Security requirement: Revoke any existing session so token with outdated role cannot be used

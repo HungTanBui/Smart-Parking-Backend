@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Moq;
+using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Models;
 using SmartParking.Payment.Application.Features.Payments.Commands.CreatePayosPaymentUrl;
@@ -14,6 +15,7 @@ public class CreatePayosPaymentUrlHandlerTests
 {
     private readonly Mock<IPaymentRepository> _paymentRepoMock;
     private readonly Mock<IUnitOfWork> _unitOfWorkMock;
+    private readonly Mock<IBookingServiceGateway> _bookingGatewayMock = new();
     private readonly Mock<IPayosService> _payosServiceMock;
     private readonly CreatePayosPaymentUrlHandler _handler;
 
@@ -28,19 +30,24 @@ public class CreatePayosPaymentUrlHandlerTests
             _unitOfWorkMock.Object,
             _payosServiceMock.Object,
             new Mock<IWalletRepository>().Object,
-            new Mock<IBookingServiceGateway>().Object);
+            _bookingGatewayMock.Object);
     }
 
     [Fact]
     public async Task Handle_WithValidCommand_ShouldSaveTransactionAndReturnPayosLink()
     {
         // Arrange
+        var bookingId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        _bookingGatewayMock.Setup(g => g.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            new BookingDetails(bookingId, "BK-1", userId, Guid.NewGuid(), Guid.NewGuid(), "A-01", "51F-12345",
+                "Pending", 50000m, false, DateTime.UtcNow.AddMinutes(10)));
         var command = new CreatePayosPaymentUrlCommand(
             Amount: 50000m,
             OrderInfo: "Thanh toan giu cho",
-            PaymentType: PaymentType.SessionFee,
-            OrderReferenceId: Guid.NewGuid().ToString(),
-            UserId: Guid.NewGuid(),
+            PaymentType: PaymentType.BookingDeposit,
+            OrderReferenceId: bookingId.ToString(),
+            UserId: userId,
             ReturnUrl: "http://localhost:5173/payment/payos-return",
             CancelUrl: "http://localhost:5173/payment/payos-return?cancel=true");
 
@@ -80,6 +87,23 @@ public class CreatePayosPaymentUrlHandlerTests
             t.OrderReferenceId == command.OrderReferenceId), It.IsAny<CancellationToken>()), Times.Once);
 
         _unitOfWorkMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_SessionFee_ShouldThrowBadRequest_AndNotSaveTransaction()
+    {
+        // A driver-chosen amount for a session fee must never become a payment link (BK-02).
+        var command = new CreatePayosPaymentUrlCommand(
+            Amount: 5000m,
+            OrderInfo: "Phi gui xe",
+            PaymentType: PaymentType.SessionFee,
+            OrderReferenceId: Guid.NewGuid().ToString(),
+            UserId: Guid.NewGuid());
+
+        var act = () => _handler.Handle(command, CancellationToken.None);
+
+        await act.Should().ThrowAsync<BadRequestException>();
+        _paymentRepoMock.Verify(x => x.AddAsync(It.IsAny<PaymentTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using SmartParking.Booking.Application.Common.Exceptions;
@@ -81,7 +82,7 @@ public sealed class VehicleOwnershipGrpcClient(
         }
         catch (RpcException ex)
         {
-            logger.LogError(ex, "Vehicle service unavailable while checking engine type for plate {PlateNumber}", plateNumber);
+            logger.LogError(ex, "Vehicle service unavailable while checking engine type for plate {PlateNumber}", PiiMask.Plate(plateNumber));
             throw new ServiceUnavailableException("Không thể kết nối đến dịch vụ quản lý phương tiện.");
         }
     }

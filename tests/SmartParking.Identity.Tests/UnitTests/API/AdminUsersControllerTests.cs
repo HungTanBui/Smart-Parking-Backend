@@ -266,7 +266,7 @@ public class AdminUsersControllerTests
             .Returns(Task.CompletedTask);
 
         // Act
-        var result = await _controller.DeleteUser(targetUserId.ToString(), CancellationToken.None);
+        var result = await _controller.DeleteUser(targetUserId.ToString(), new DeleteUserRequest { Reason = "Duplicate account" }, CancellationToken.None);
 
         // Assert
         var okResult = Assert.IsType<OkObjectResult>(result);
