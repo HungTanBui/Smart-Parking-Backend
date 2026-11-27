@@ -39,32 +39,33 @@ public class SubscriptionsController : ApiControllerBase
     /// Previews the fee and remaining random-plan quota for a monthly subscription.
     /// </summary>
     /// <param name="lotId">Parking lot identifier.</param>
-    /// <param name="planType">Slot allocation mode ("Fixed" or "Random").</param>
+    /// <param name="planType">Slot allocation mode (defaults to and only supports "Random").</param>
     /// <param name="startDate">Proposed start date (UTC).</param>
     /// <param name="months">Number of months (1..12).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Quote details including total amount and optional random quota.</returns>
+    /// <returns>Quote details including total amount and remaining random quota.</returns>
     [HttpGet("quote")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<SubscriptionQuoteDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetQuote(
         [FromQuery] Guid lotId,
-        [FromQuery] string planType = "Random",
+        [FromQuery] string? planType = "Random",
         [FromQuery] DateTime? startDate = null,
         [FromQuery] int months = 1,
         CancellationToken cancellationToken = default)
     {
         var startUtc = (startDate ?? DateTime.UtcNow).ToUniversalTime();
+        var normalizedPlanType = string.IsNullOrWhiteSpace(planType) ? "Random" : planType;
         var result = await _sender.Send(
-            new GetSubscriptionQuoteQuery(lotId, planType, startUtc, months),
+            new GetSubscriptionQuoteQuery(lotId, normalizedPlanType, startUtc, months),
             cancellationToken);
 
         return Ok(ApiResponse<SubscriptionQuoteDto>.Ok(result));
     }
 
     /// <summary>
-    /// Registers a new monthly parking subscription (Fixed or Random slot) in Pending status.
+    /// Registers a new monthly parking subscription (Random slot only) in Pending status.
     /// </summary>
     /// <param name="request">Subscription registration payload.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -78,11 +79,12 @@ public class SubscriptionsController : ApiControllerBase
         CancellationToken cancellationToken)
     {
         var userId = GetUserId();
+        var normalizedPlanType = string.IsNullOrWhiteSpace(request.PlanType) ? "Random" : request.PlanType;
         var command = new CreateSubscriptionCommand(
             userId,
             request.ParkingLotId,
-            request.PlanType,
-            request.SlotId,
+            normalizedPlanType,
+            null,
             request.PlateNumber,
             request.VehicleType,
             request.StartDate,
