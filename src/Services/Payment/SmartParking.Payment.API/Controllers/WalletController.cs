@@ -61,7 +61,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new GetWalletByUserIdQuery(userId.Value), cancellationToken);
@@ -89,7 +89,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var query = new GetWalletTransactionsQuery(userId.Value, page, pageSize, type);
@@ -115,7 +115,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var clientIp = HttpContext.GetClientIpAddress();
@@ -151,7 +151,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new SetWalletPinCommand(
@@ -181,7 +181,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new ChangeWalletPinCommand(
@@ -213,7 +213,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var email = User.FindFirst(ClaimTypes.Email)?.Value
@@ -250,7 +250,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new ResetWalletPinCommand(
@@ -281,7 +281,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new WithdrawWalletCommand(
@@ -316,7 +316,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new TransferWalletCommand(
@@ -345,7 +345,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new GetWalletQrQuery(userId.Value), cancellationToken);
@@ -373,7 +373,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new LookupWalletRecipientQuery(userId.Value, Phone: phone), cancellationToken);
@@ -401,7 +401,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new LookupWalletRecipientQuery(userId.Value, QrData: request.QrData), cancellationToken);
@@ -428,7 +428,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new PayBookingWithWalletCommand(
@@ -460,7 +460,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new UpdateWalletSettingsCommand(
@@ -493,7 +493,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new ToggleWalletLockCommand(
@@ -519,7 +519,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new GetLoyaltySummaryQuery(userId.Value), cancellationToken);
@@ -544,7 +544,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new GetLoyaltyHistoryQuery(userId.Value, page, pageSize), cancellationToken);
@@ -568,7 +568,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new RedeemLoyaltyPointsCommand(userId.Value, request.Points), cancellationToken);

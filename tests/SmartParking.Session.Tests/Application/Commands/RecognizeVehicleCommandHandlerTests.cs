@@ -580,4 +580,40 @@ public class RecognizeVehicleCommandHandlerTests
         result.EntryFullImageUrl.Should().BeNull();
         result.EntryCroppedPlateUrl.Should().BeNull();
     }
+
+    /// <summary>
+    /// Verifies that in check-out mode, an active session in another lot uses the fallback message when the lot name cannot be resolved.
+    /// </summary>
+    [Fact]
+    public async Task Handle_CheckOutMode_WhenActiveSessionInOtherLotAndLotNameNull_ReturnsFallbackOtherLotMessage()
+    {
+        var currentLotId = Guid.NewGuid();
+        var otherLotId = Guid.NewGuid();
+        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF };
+        var activeInOtherLot = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), otherLotId, Guid.NewGuid(), "B-04", "51K-882.99", "entry.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
+
+        _visionRecognizerMock
+            .Setup(v => v.RecognizePlateAsync(imageBytes, "image/jpeg", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VisionPlateRecognitionResult(
+                true, "51K-882.99", true, 96.5, "Car", "Sedan", null, null, "Recognized"));
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", currentLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ParkingSession?)null);
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(activeInOtherLot);
+        _parkingLotGatewayMock
+            .Setup(g => g.GetParkingLotNameAsync(otherLotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string?)null);
+
+        var result = await _handler.Handle(
+            new RecognizeVehicleCommand(imageBytes, "image/jpeg", "checkout", currentLotId),
+            CancellationToken.None);
+
+        result.Status.Should().Be("needs_review");
+        result.IsParkedInOtherLot.Should().BeTrue();
+        result.ActiveLotName.Should().BeNull();
+        result.ErrorMessage.Should().Be("Xe 51K-882.99 hiện đang đỗ ở bãi khác (Ô B-04).");
+    }
 }

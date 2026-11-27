@@ -146,7 +146,7 @@ internal static class SensorUseCaseHelpers
         if (hasExplicitLot)
         {
             var resolvedLot = await ResolveLotAsync(lotRepository, lotId, lotCode, allowDefaultFirstLot: false, cancellationToken)
-                ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+                ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
             var slotInLot = await slotRepository.GetByCodeInLotAsync(resolvedLot.Id, slotCode, cancellationToken)
                 ?? throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
@@ -169,7 +169,7 @@ internal static class SensorUseCaseHelpers
             ?? throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
 
         var parentLot = await lotRepository.GetSummaryAsync(singleSlot.ParkingLotId, cancellationToken)
-            ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+            ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
         return (parentLot, singleSlot);
     }
@@ -486,7 +486,7 @@ public sealed class GetSensorSystemStatusHandler : IRequestHandler<GetSensorSyst
         if (!string.IsNullOrWhiteSpace(request.LotIdOrCode))
         {
             var lot = await SensorUseCaseHelpers.ResolveLotAsync(_lotRepository, null, request.LotIdOrCode, allowDefaultFirstLot: false, cancellationToken)
-                ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+                ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
             if (!await _lotAccess.CanOperateAsync(request.Caller, lot.Id, cancellationToken))
             {
@@ -670,7 +670,7 @@ public sealed class GetSensorTelemetryEventsHandler
                 null,
                 request.LotIdOrCode,
                 allowDefaultFirstLot: false,
-                cancellationToken) ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+                cancellationToken) ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
             if (!await _lotAccess.CanOperateAsync(request.Caller, lot.Id, cancellationToken))
             {
@@ -899,7 +899,7 @@ public sealed class SimulateSensorBatchHandler : IRequestHandler<SimulateSensorB
             request.LotId,
             request.LotCode,
             allowDefaultFirstLot: true,
-            cancellationToken) ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+            cancellationToken) ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
         if (!await _lotAccess.CanOperateAsync(request.Caller, lot.Id, cancellationToken))
         {
@@ -1018,7 +1018,7 @@ public sealed class ConfigureSensorAutoSimulationHandler : IRequestHandler<Confi
         if (hasExplicitLot)
         {
             var lot = await SensorUseCaseHelpers.ResolveLotAsync(_lotRepository, request.LotId, request.LotCode, allowDefaultFirstLot: false, cancellationToken)
-                ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+                ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
             if (!await _lotAccess.CanManageAsync(request.Caller, lot.Id, cancellationToken))
             {

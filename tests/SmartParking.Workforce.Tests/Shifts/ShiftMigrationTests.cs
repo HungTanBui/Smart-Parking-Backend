@@ -34,5 +34,10 @@ public class ShiftMigrationTests
         // Other tests of the collection share this database, so the tables may already hold rows:
         // the point is that every new table exists and can be queried.
         counts.Should().HaveCount(9).And.OnlyContain(count => count >= 0);
+
+        // Cover ShiftVacancyRepository.GetByIdAsync
+        var missingVacancy = await _factory.WithDbAsync(db =>
+            new SmartParking.Workforce.Persistence.Repositories.ShiftVacancyRepository(db).GetByIdAsync(Guid.NewGuid()));
+        missingVacancy.Should().BeNull();
     }
 }

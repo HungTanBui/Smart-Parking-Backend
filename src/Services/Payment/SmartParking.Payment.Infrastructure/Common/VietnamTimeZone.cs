@@ -21,18 +21,24 @@ internal static class VietnamTimeZone
         return TimeZoneInfo.ConvertTimeFromUtc(utc, Instance);
     }
 
-    private static TimeZoneInfo ResolveTimeZone()
+    private static TimeZoneInfo ResolveTimeZone() =>
+        ResolveTimeZone(["Asia/Ho_Chi_Minh", "SE Asia Standard Time"]);
+
+    /// <summary>
+    /// Resolves the first available system time zone from <paramref name="candidateIds"/>,
+    /// falling back to a fixed UTC+7 custom time zone when none exist.
+    /// </summary>
+    /// <param name="candidateIds">Ordered candidate time zone identifiers.</param>
+    /// <returns>Resolved or fallback <see cref="TimeZoneInfo"/> for Vietnam.</returns>
+    internal static TimeZoneInfo ResolveTimeZone(IEnumerable<string> candidateIds)
     {
-        foreach (var id in new[] { "Asia/Ho_Chi_Minh", "SE Asia Standard Time" })
+        foreach (var id in candidateIds)
         {
             try
             {
                 return TimeZoneInfo.FindSystemTimeZoneById(id);
             }
-            catch (TimeZoneNotFoundException)
-            {
-            }
-            catch (InvalidTimeZoneException)
+            catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
             {
             }
         }

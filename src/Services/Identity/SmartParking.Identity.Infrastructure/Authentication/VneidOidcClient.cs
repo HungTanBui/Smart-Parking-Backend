@@ -46,7 +46,7 @@ public class VneidOidcClient : IVneidClient
         if (!_settings.IsEnabled)
         {
             _logger.LogWarning("VNeID login requested but VneidSettings is not configured.");
-            throw new ServiceUnavailableException(ErrorCodes.VneidNotConfigured, AuthMessages.VneidLoginNotConfigured);
+            throw new ServiceUnavailableException(ErrorCodes.VneidNotConfigured, ErrorCodes.MSG_VNEID_LOGIN_NOT_CONFIGURED);
         }
 
         IDictionary<string, object> claims;
@@ -58,21 +58,21 @@ public class VneidOidcClient : IVneidClient
                                        or ArgumentException or SecurityTokenException)
         {
             _logger.LogInformation("Rejected VNeID login: {Reason}", ex.Message);
-            throw new UnauthorizedException(ErrorCodes.VneidTokenInvalid, AuthMessages.VneidTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.VneidTokenInvalid, ErrorCodes.MSG_VNEID_TOKEN_INVALID);
         }
 
         // nonce ties the ID token to the browser session that started the login (replay protection)
         if (Claim(claims, "nonce") != nonce)
         {
             _logger.LogInformation("Rejected VNeID ID token: nonce mismatch.");
-            throw new UnauthorizedException(ErrorCodes.VneidTokenInvalid, AuthMessages.VneidTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.VneidTokenInvalid, ErrorCodes.MSG_VNEID_TOKEN_INVALID);
         }
 
         var subject = Claim(claims, "sub");
         var name = Claim(claims, "name");
         if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(name))
         {
-            throw new UnauthorizedException(ErrorCodes.VneidTokenInvalid, AuthMessages.VneidTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.VneidTokenInvalid, ErrorCodes.MSG_VNEID_TOKEN_INVALID);
         }
 
         return new VneidUserInfo(

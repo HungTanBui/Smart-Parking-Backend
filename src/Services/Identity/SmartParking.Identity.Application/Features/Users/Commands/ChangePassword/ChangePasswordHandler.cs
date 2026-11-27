@@ -42,7 +42,7 @@ public class ChangePasswordHandler : IRequestHandler<ChangePasswordCommand, bool
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         // Account created via Google has no password to verify against

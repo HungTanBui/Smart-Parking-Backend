@@ -500,19 +500,6 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<Guid>> GetReservationIdsByLotAsync(
-        Guid parkingLotId,
-        CancellationToken cancellationToken = default)
-    {
-        return await _context.Reservations
-            .AsNoTracking()
-            .Where(r => r.ParkingLotId == parkingLotId)
-            .Select(r => r.Id)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-    }
-
-    /// <inheritdoc/>
     public async Task<IReadOnlyList<LotReservationReferenceMetadata>> GetReservationReferenceMetadataByLotAsync(
         Guid parkingLotId,
         CancellationToken cancellationToken = default)

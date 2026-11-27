@@ -53,7 +53,7 @@ public class SessionsController : ApiControllerBase
     {
         if (request?.Image == null || request.Image.Length == 0)
         {
-            throw new BadRequestException(SessionMessages.InvalidImageUpload, CommonErrorCodes.ValidationError);
+            throw new BadRequestException(ErrorCodes.MSG_INVALID_IMAGE_UPLOAD, ErrorCodes.CODE_VALIDATION_FAILED);
         }
 
         // Recognition matches active sessions, so an operator without a lot would see other lots' vehicles.
@@ -73,7 +73,7 @@ public class SessionsController : ApiControllerBase
                 GetUserId()),
             cancellationToken);
 
-        return Ok(ApiResponse<RecognitionResponseDto>.Ok(result, SessionMessages.RecognitionSuccess));
+        return Ok(ApiResponse<RecognitionResponseDto>.Ok(result, ErrorCodes.MSG_RECOGNITION_SUCCESS));
     }
 
     /// <summary>
@@ -106,7 +106,7 @@ public class SessionsController : ApiControllerBase
 
         if (session == null)
         {
-            throw new NotFoundException(SessionMessages.SessionNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_SESSION_NOT_FOUND);
         }
 
         return Ok(ApiResponse<ParkingSessionDto>.Ok(session));

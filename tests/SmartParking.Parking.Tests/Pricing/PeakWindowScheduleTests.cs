@@ -97,7 +97,9 @@ public class PeakWindowScheduleTests
     {
         var terms = PricingTerms.Default with { PeakWindows = [Window("22:00", "02:00", PeakDays.Friday, 1.3m)] };
 
-        DynamicPricingPolicy.IsPeakHour(terms, Vn(day, hour, minute)).Should().Be(expected);
+        DynamicPricingPolicy.PeakMultiplierAt(terms, Vn(day, hour, minute)).HasValue.Should().Be(expected);
+        DynamicPricingPolicy.Evaluate(terms, Vn(day, hour, minute)).Reason
+            .Should().Be(expected ? DynamicPricingReason.PeakHour : DynamicPricingReason.None);
     }
 
     /// <summary>The peak multiplier is capped by the lot's maximum.</summary>
@@ -119,7 +121,7 @@ public class PeakWindowScheduleTests
     {
         var terms = PricingTerms.Default with { PeakWindows = [] };
 
-        DynamicPricingPolicy.IsPeakHour(terms, Vn(9, 8)).Should().BeFalse();
+        DynamicPricingPolicy.PeakMultiplierAt(terms, Vn(9, 8)).Should().BeNull();
         DynamicPricingPolicy.Evaluate(terms, Vn(9, 8)).Should().Be(DynamicPricingDecision.Standard);
     }
 
@@ -138,7 +140,7 @@ public class PeakWindowScheduleTests
     {
         var terms = PricingTerms.Default with { PeakWindows = [Window("08:00", "08:00", PeakDays.All)] };
 
-        DynamicPricingPolicy.IsPeakHour(terms, Vn(9, 8)).Should().BeFalse();
+        DynamicPricingPolicy.PeakMultiplierAt(terms, Vn(9, 8)).Should().BeNull();
     }
 
     /// <summary>Tariffs saved before the schedule keep the two-window behaviour.</summary>
@@ -152,7 +154,7 @@ public class PeakWindowScheduleTests
     public void TariffWithoutSchedule_KeepsTheOldTwoWindowBehaviour(int day, int hour, bool expected)
     {
         PricingTerms.Default.PeakWindows.Should().BeNull();
-        DynamicPricingPolicy.IsPeakHour(PricingTerms.Default, Vn(day, hour)).Should().Be(expected);
+        DynamicPricingPolicy.PeakMultiplierAt(PricingTerms.Default, Vn(day, hour)).HasValue.Should().Be(expected);
     }
 
     /// <summary>Tariffs saved before the schedule expose their windows as a schedule.</summary>

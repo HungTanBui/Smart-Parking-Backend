@@ -17,9 +17,9 @@ public class OcrCertificateCommandValidator : AbstractValidator<OcrCertificateCo
         // Real JPG/PNG content (magic bytes), not the file name or Content-Type
         RuleFor(x => x.FileBytes)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage(VehicleMessages.CertificateRequired)
+            .NotEmpty().WithMessage(ErrorCodes.MSG_CERTIFICATE_REQUIRED)
             .Must(bytes => bytes.Length <= MaxFileSizeInBytes && ImageFormatDetector.Detect(bytes) != ImageFormat.Unknown)
-            .WithMessage(VehicleMessages.CertificateInvalid)
+            .WithMessage(ErrorCodes.MSG_CERTIFICATE_INVALID)
             .OverridePropertyName("file");
     }
 }

@@ -28,7 +28,7 @@ public class EditVehicleHandler : IRequestHandler<EditVehicleCommand, VehicleDto
 
         if (!LicensePlate.TryCreate(request.LicensePlate, out var plate))
         {
-            throw new BusinessRuleException(VehicleMessages.PlateInvalid);
+            throw new BusinessRuleException(ErrorCodes.MSG_PLATE_INVALID);
         }
 
         if (!VehicleTypeParser.TryParseSupported(request.VehicleType, out var vehicleType))

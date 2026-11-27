@@ -23,8 +23,6 @@ public interface IUserSessionService
 
     Task<bool> ValidateSessionAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default);
 
-    Task<UserSessionModel?> GetCurrentSessionAsync(Guid userId, CancellationToken cancellationToken = default);
-
     Task<Guid?> GetUserIdByRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken = default);
 
     Task RevokeSessionAsync(Guid userId, CancellationToken cancellationToken = default);

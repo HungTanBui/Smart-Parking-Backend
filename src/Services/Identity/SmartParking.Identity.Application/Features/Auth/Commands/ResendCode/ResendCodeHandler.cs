@@ -52,7 +52,7 @@ public class ResendCodeHandler : IRequestHandler<ResendCodeCommand, bool>
 
         if (user.IsEmailVerified)
         {
-            throw new ConflictException(ErrorCodes.EmailAlreadyVerified, AuthMessages.EmailAlreadyVerified);
+            throw new ConflictException(ErrorCodes.EmailAlreadyVerified, ErrorCodes.MSG_EMAIL_ALREADY_VERIFIED);
         }
 
         var newCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();

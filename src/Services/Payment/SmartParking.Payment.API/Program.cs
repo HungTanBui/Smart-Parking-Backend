@@ -6,6 +6,7 @@ using SmartParking.Payment.API.Grpc;
 using SmartParking.Payment.API.Middlewares;
 using SmartParking.Payment.API.RateLimiting;
 using SmartParking.Payment.Application;
+using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Infrastructure;
 using SmartParking.Payment.Persistence;
 using SmartParking.Payment.Persistence.Context;
@@ -54,7 +55,7 @@ builder.Services.AddControllers()
                     e => string.IsNullOrEmpty(e.Key) ? "request" : char.ToLowerInvariant(e.Key[0]) + e.Key[1..],
                     e => e.Value!.Errors.Select(x => x.ErrorMessage).ToArray());
 
-            return new BadRequestObjectResult(ApiResponse<object>.Fail("Dữ liệu đầu vào không hợp lệ.", "VALIDATION_ERROR", errors));
+            return new BadRequestObjectResult(ApiResponse<object>.Fail(ErrorCodes.MSG_VALIDATION_FAILED, ErrorCodes.CODE_VALIDATION_FAILED, errors));
         };
     });
 

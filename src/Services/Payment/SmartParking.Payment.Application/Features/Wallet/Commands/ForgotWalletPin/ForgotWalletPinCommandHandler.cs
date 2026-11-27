@@ -42,7 +42,7 @@ public class ForgotWalletPinCommandHandler : IRequestHandler<ForgotWalletPinComm
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
         if (wallet == null)
         {
-            throw new NotFoundException(PaymentMessages.WalletNotFound);
+            throw new NotFoundException(PaymentMessages.WalletNotFound, ErrorCodes.CODE_WALLET_NOT_FOUND);
         }
 
         var isEmail = request.Channel.Equals("Email", StringComparison.OrdinalIgnoreCase);
