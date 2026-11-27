@@ -88,14 +88,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: true);
 
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 // Browsers cannot set headers on a WebSocket, so SignalR sends the JWT as ?access_token=; accept it on the hub path only.

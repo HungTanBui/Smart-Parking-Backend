@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Shared.Contracts.Errors;
 using SmartParking.Shared.Contracts.Seed;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
 using SmartParking.Shared.Infrastructure.Json;
@@ -79,6 +80,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 // Authentication: JWT issued by Identity + single-session check in Redis (same as the other services).
+builder.Services.AddAuditTrail<SmartParking.Workforce.Persistence.Context.WorkforceDbContext>();
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization(options =>
 {
@@ -98,14 +100,7 @@ builder.Services.AddWorkforceInfrastructure(builder.Configuration);
 
 builder.Services.AddCors(options =>
     options.AddPolicy("AllowAll", policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
-builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: true);
 
 var app = builder.Build();
 

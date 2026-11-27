@@ -19,5 +19,9 @@ public class UpdateUserRoleCommandValidator : AbstractValidator<UpdateUserRoleCo
             .NotEmpty().WithMessage(AdminUserMessages.RoleRequired)
             .Must(role => AllowedRoles.Contains(role))
             .WithMessage(AdminUserMessages.RoleInvalid);
+
+        RuleFor(x => x.Reason)
+            .Must(r => r is { Length: > 0 } && r.Trim().Length is >= 5 and <= 500)
+            .WithMessage(AdminUserMessages.ReasonRequired);
     }
 }

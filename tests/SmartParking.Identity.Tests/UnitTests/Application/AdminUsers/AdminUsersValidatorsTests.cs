@@ -202,7 +202,8 @@ public class AdminUsersValidatorsTests
     {
         var command = new UpdateUserRoleCommand(
             UserId: Guid.NewGuid().ToString(),
-            Role: "admin");
+            Role: "admin",
+            Reason: "Promoted to run lot B");
 
         var result = _updateRoleValidator.TestValidate(command);
         result.ShouldNotHaveAnyValidationErrors();

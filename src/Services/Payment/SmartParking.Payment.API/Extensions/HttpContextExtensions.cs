@@ -6,14 +6,12 @@ namespace SmartParking.Payment.API.Extensions;
 public static class HttpContextExtensions
 {
     /// <summary>
-    /// Resolves the client IP address from X-Forwarded-For or RemoteIpAddress.
+    /// Resolves the client IP address (already resolved from trusted forwarded headers).
     /// </summary>
     public static string GetClientIpAddress(this HttpContext httpContext)
     {
-        if (httpContext.Request.Headers.TryGetValue("X-Forwarded-For", out var forwardedFor) && !string.IsNullOrWhiteSpace(forwardedFor))
-        {
-            return forwardedFor.ToString().Split(',')[0].Trim();
-        }
+        // UseForwardedHeaders has already applied X-Forwarded-For when the hop is a trusted proxy;
+        // reading the header here would let any caller choose the IP stored in sessions and audit rows.
 
         return httpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
     }

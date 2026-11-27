@@ -4,15 +4,8 @@ public static class HttpContextExtensions
 {
     public static string GetClientIpAddress(this HttpContext httpContext)
     {
-        var forwardedHeader = httpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(forwardedHeader))
-        {
-            var ip = forwardedHeader.Split(',')[0].Trim();
-            if (!string.IsNullOrWhiteSpace(ip))
-            {
-                return ip;
-            }
-        }
+        // UseForwardedHeaders has already applied X-Forwarded-For when the hop is a trusted proxy;
+        // reading the header here would let any caller choose the IP stored in sessions and audit rows.
 
         return httpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown";
     }

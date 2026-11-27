@@ -9,6 +9,7 @@ using SmartParking.Workforce.Domain.Entities;
 using SmartParking.Workforce.Domain.Enums;
 using SmartParking.Workforce.Domain.Interfaces;
 using SmartParking.Workforce.Tests.Infrastructure;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Workforce.Tests.Shifts;
 
@@ -195,6 +196,10 @@ public class ManagerAttendanceSummaryMathTests
         var clock = new FakeTimeProvider();
         clock.Set(assignment.EndsAt.AddHours(1));
 
+        var audited = new List<AuditEntry>();
+        var audit = new Mock<IAuditTrail>();
+        audit.Setup(a => a.Record(It.IsAny<AuditEntry>())).Callback<AuditEntry>(audited.Add);
+
         var handler = new EditAttendanceHandler(
             assignments.Object,
             attendances.Object,
@@ -203,7 +208,8 @@ public class ManagerAttendanceSummaryMathTests
             locks.Object,
             directory,
             uow.Object,
-            clock);
+            clock,
+            audit.Object);
 
         var dto = await handler.Handle(
             new EditAttendanceCommand(lotId, assignment.Id, assignment.StartsAt, assignment.EndsAt, "Bổ sung chấm công", managerId),
@@ -217,6 +223,10 @@ public class ManagerAttendanceSummaryMathTests
         savedLog!.Source.Should().Be(AttendanceChangeSource.ManagerEdit);
         savedLog.Reason.Should().Be("Bổ sung chấm công");
         uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        var entry = audited.Should().ContainSingle().Subject;
+        entry.Action.Should().Be(AuditActions.AttendanceEdit);
+        entry.LotId.Should().Be(lotId);
+        entry.Reason.Should().Be("Bổ sung chấm công");
 
         isLocked = true;
         var lockedAct = () => handler.Handle(

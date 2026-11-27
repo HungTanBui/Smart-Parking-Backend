@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using System.Globalization;
 using Grpc.Core;
 using MediatR;
@@ -192,7 +193,7 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
                 throw new RpcException(new Status(StatusCode.AlreadyExists, ex.Message));
             }
 
-            _logger.LogWarning(ex, "OccupySlot failed for SlotCode={SlotCode}, Plate={Plate}", request.SlotCode, request.LicensePlate);
+            _logger.LogWarning(ex, "OccupySlot failed for SlotCode={SlotCode}, Plate={Plate}", request.SlotCode, PiiMask.Plate(request.LicensePlate));
             return new OccupySlotResponse { Success = false, Message = ex.Message };
         }
     }

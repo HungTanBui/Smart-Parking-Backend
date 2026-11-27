@@ -52,6 +52,6 @@ public class GetMySubscriptionsQueryHandler : IRequestHandler<GetMySubscriptions
         var now = DateTime.UtcNow;
         var dtos = items.Select(x => SubscriptionDto.FromEntity(x, now)).ToList();
 
-        return new PagedResult<SubscriptionDto>(dtos, total, page, pageSize);
+        return new PagedResult<SubscriptionDto>(dtos, page, pageSize, total);
     }
 }

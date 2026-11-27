@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
@@ -221,6 +222,7 @@ public sealed class AssignStaffHandler : IRequestHandler<AssignStaffCommand, Sta
 
 public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand, StaffAssignmentItem>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IParkingLotRepository _lotRepository;
     private readonly IStaffAssignmentRepository _assignmentRepository;
     private readonly LotAccess _lotAccess;
@@ -234,8 +236,10 @@ public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand,
         LotAccess lotAccess,
         IStaffAssignmentWriter writer,
         IStaffDirectory directory,
-        ILotStatusChangedNotifier? notifier = null)
+        ILotStatusChangedNotifier? notifier = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _lotRepository = lotRepository;
         _assignmentRepository = assignmentRepository;
         _lotAccess = lotAccess;
@@ -281,6 +285,13 @@ public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand,
         }
 
         newAssignment.SetParkingLot(targetLot);
+        // shortcut: the writer commits in its own transaction, so the audit row follows it (best-effort).
+        if (_auditTrail != null)
+            await _auditTrail.WriteNowAsync(new AuditEntry(AuditModules.Parking, AuditActions.StaffTransfer, "StaffAssignment", newAssignment.Id.ToString())
+            {
+                LotId = request.TargetLotId,
+                After = new { staffUserId = request.StaffUserId, lotId = request.TargetLotId }
+            }, cancellationToken);
         var item = StaffAssignmentItem.FromEntity(newAssignment);
         if (_notifier != null)
         {
@@ -302,6 +313,7 @@ public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand,
 
 public sealed class RevokeStaffAssignmentHandler : IRequestHandler<RevokeStaffAssignmentCommand, RevokedStaffAssignmentResult>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IStaffAssignmentRepository _assignmentRepository;
     private readonly LotAccess _lotAccess;
     private readonly ILotStatusChangedNotifier? _notifier;
@@ -309,8 +321,10 @@ public sealed class RevokeStaffAssignmentHandler : IRequestHandler<RevokeStaffAs
     public RevokeStaffAssignmentHandler(
         IStaffAssignmentRepository assignmentRepository,
         LotAccess lotAccess,
-        ILotStatusChangedNotifier? notifier = null)
+        ILotStatusChangedNotifier? notifier = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _assignmentRepository = assignmentRepository;
         _lotAccess = lotAccess;
         _notifier = notifier;
@@ -329,6 +343,13 @@ public sealed class RevokeStaffAssignmentHandler : IRequestHandler<RevokeStaffAs
         var now = DateTimeOffset.UtcNow;
         var reason = request.Note ?? "Quản trị viên thu hồi phân công bãi trực";
         assignment.Deactivate(now, reason);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Parking, AuditActions.StaffRevoke, "StaffAssignment", assignment.Id.ToString())
+        {
+            LotId = assignment.ParkingLotId,
+            Reason = request.Note,
+            Before = new { staffUserId = assignment.StaffUserId, active = true },
+            After = new { active = false }
+        });
         await _assignmentRepository.UpdateAsync(assignment, cancellationToken);
 
         var revoked = new RevokedStaffAssignmentResult(

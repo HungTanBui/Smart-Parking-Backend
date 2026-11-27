@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using SmartParking.Identity.Application.Interfaces.Auth;
@@ -47,13 +48,13 @@ public class AccountLockoutService : IAccountLockoutService
                 var isLocked = await db.KeyExistsAsync(lockKey);
                 if (isLocked)
                 {
-                    _logger.LogWarning("Account {Email} is currently locked out in Redis.", normalizedEmail);
+                    _logger.LogWarning("Account {Email} is currently locked out in Redis.", PiiMask.Email(normalizedEmail));
                     return true;
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Redis error checking lockout. Checking in-memory store for {Email}.", normalizedEmail);
+                _logger.LogWarning(ex, "Redis error checking lockout. Checking in-memory store for {Email}.", PiiMask.Email(normalizedEmail));
             }
         }
 
@@ -61,7 +62,7 @@ public class AccountLockoutService : IAccountLockoutService
         {
             if (lockExpiry > DateTime.UtcNow)
             {
-                _logger.LogWarning("Account {Email} is currently locked out in in-memory store.", normalizedEmail);
+                _logger.LogWarning("Account {Email} is currently locked out in in-memory store.", PiiMask.Email(normalizedEmail));
                 return true;
             }
 
@@ -94,17 +95,17 @@ public class AccountLockoutService : IAccountLockoutService
                     await db.StringSetAsync(lockKey, "locked", LockoutDuration);
                     await db.KeyDeleteAsync(countKey);
                     _logger.LogWarning("Account {Email} has reached {MaxAttempts} failed login attempts and is now locked out for {Minutes} minutes in Redis.",
-                        normalizedEmail, MaxFailedAttempts, LockoutDuration.TotalMinutes);
+                        PiiMask.Email(normalizedEmail), MaxFailedAttempts, LockoutDuration.TotalMinutes);
                     return true;
                 }
 
                 _logger.LogInformation("Account {Email} recorded failed login attempt ({Attempts}/{MaxAttempts}) in Redis.",
-                    normalizedEmail, attempts, MaxFailedAttempts);
+                    PiiMask.Email(normalizedEmail), attempts, MaxFailedAttempts);
                 return false;
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Redis error recording failed attempt. Falling back to in-memory store for {Email}.", normalizedEmail);
+                _logger.LogWarning(ex, "Redis error recording failed attempt. Falling back to in-memory store for {Email}.", PiiMask.Email(normalizedEmail));
             }
         }
 
@@ -122,7 +123,7 @@ public class AccountLockoutService : IAccountLockoutService
             _inMemoryLockouts[normalizedEmail] = now.Add(LockoutDuration);
             _inMemoryFailures.TryRemove(normalizedEmail, out _);
             _logger.LogWarning("Account {Email} locked out for {Minutes} minutes in in-memory store.",
-                normalizedEmail, LockoutDuration.TotalMinutes);
+                PiiMask.Email(normalizedEmail), LockoutDuration.TotalMinutes);
             return true;
         }
 
@@ -145,7 +146,7 @@ public class AccountLockoutService : IAccountLockoutService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Redis error resetting failed attempts for {Email}.", normalizedEmail);
+                _logger.LogWarning(ex, "Redis error resetting failed attempts for {Email}.", PiiMask.Email(normalizedEmail));
             }
         }
 
