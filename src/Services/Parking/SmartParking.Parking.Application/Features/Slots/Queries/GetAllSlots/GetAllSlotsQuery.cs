@@ -39,8 +39,11 @@ public class GetAllSlotsHandler : IRequestHandler<GetAllSlotsQuery, IEnumerable<
     }
 
     /// <summary>
-    /// Thực thi truy xuất danh sách ô đỗ từ cơ sở dữ liệu dựa theo điều kiện lọc tầng.
+    /// Retrieves parking slots from the database, optionally filtered by lot and floor number, and masks plate numbers for unauthorized callers.
     /// </summary>
+    /// <param name="request">The query containing optional floor number, lot identifier, and caller context.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The matching collection of <see cref="ParkingSlotDto"/> items.</returns>
     public async Task<IEnumerable<ParkingSlotDto>> Handle(GetAllSlotsQuery request, CancellationToken cancellationToken)
     {
         IEnumerable<ParkingSlot> slots;

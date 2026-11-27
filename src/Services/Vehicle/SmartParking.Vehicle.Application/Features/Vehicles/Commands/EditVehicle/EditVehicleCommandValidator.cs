@@ -6,6 +6,9 @@ namespace SmartParking.Vehicle.Application.Features.Vehicles.Commands.EditVehicl
 
 public class EditVehicleCommandValidator : AbstractValidator<EditVehicleCommand>
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="EditVehicleCommandValidator"/> class and configures validation rules for editing a vehicle.
+    /// </summary>
     public EditVehicleCommandValidator()
     {
         RuleFor(x => x.UserId)

@@ -247,18 +247,28 @@ public class ReservationRefundServiceTests
     /// <summary>
     /// Verifies that a PayOS gateway failure while cancelling a pending link logs a warning and still marks the local transaction Canceled.
     /// </summary>
-    [Fact]
-    public async Task SettleWithDetailsAsync_WhenPayosCancelThrowsNonCancellationException_ShouldLogWarningAndCancelLocally()
+    /// <summary>
+    /// Verifies that PayOS failures, including timeouts, preserve deposit refunds and locally settle the pending transaction.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettleWithDetailsAsync_WhenPayosCancelFails_ShouldRefundDepositsAndCancelLocally(bool timeout)
     {
+        var completed = Deposit("VNP_TIMEOUT_REFUND");
         var pendingPayos = PaymentTransaction.Create(
             "1122334455", 90000m, "pending payos",
             PaymentMethod.PayOs, PaymentType.BookingDeposit, _bookingId.ToString(), _userId);
         var payosMock = new Mock<IPayosService>();
         payosMock.Setup(p => p.CancelPaymentLinkAsync(1122334455L, "expired", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("PayOS timeout"));
+            .ThrowsAsync(timeout
+                ? new TaskCanceledException("PayOS timeout")
+                : new HttpRequestException("PayOS unavailable"));
         var loggerMock = new Mock<ILogger<ReservationRefundService>>();
         var uow = new Mock<IUnitOfWork>();
 
+        _payments.Setup(p => p.GetCompletedByOrderReferenceIdAsync(_bookingId.ToString(), PaymentType.BookingDeposit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentTransaction> { completed });
         _payments.Setup(p => p.GetPendingByOrderReferenceIdAsync(_bookingId.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<PaymentTransaction> { pendingPayos });
         _bookings.Setup(b => b.GetBookingDetailsAsync(_bookingId, It.IsAny<CancellationToken>())).ReturnsAsync(
@@ -270,8 +280,10 @@ public class ReservationRefundServiceTests
 
         var result = await service.SettleWithDetailsAsync(_bookingId, 100, "expired");
 
-        result.TotalRefunded.Should().Be(0m);
-        pendingPayos.Status.Should().Be(PaymentStatus.Canceled);
+        result.TotalRefunded.Should().Be(90000m);
+        _wallet.Balance.Should().Be(90000m);
+        _refunded.Should().Contain("VNP_TIMEOUT_REFUND");
+        pendingPayos.Status.Should().Be(PaymentStatus.Expired);
         _payments.Verify(p => p.Update(pendingPayos), Times.Once);
         uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         loggerMock.Verify(
@@ -282,6 +294,90 @@ public class ReservationRefundServiceTests
                 It.IsAny<Exception>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
+    }
+
+    /// <summary>
+    /// Verifies that cancellation requested by the caller propagates out of PayOS link cancellation.
+    /// </summary>
+    [Fact]
+    public async Task SettleWithDetailsAsync_WhenCallerCancels_ShouldPropagateCancellation()
+    {
+        var pendingPayos = PaymentTransaction.Create(
+            "1122334466", 90000m, "pending payos",
+            PaymentMethod.PayOs, PaymentType.BookingDeposit, _bookingId.ToString(), _userId);
+        var payosMock = new Mock<IPayosService>();
+        payosMock.Setup(p => p.CancelPaymentLinkAsync(1122334466L, "expired", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException("Caller cancelled"));
+        _payments.Setup(p => p.GetPendingByOrderReferenceIdAsync(_bookingId.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentTransaction> { pendingPayos });
+        _bookings.Setup(b => b.GetBookingDetailsAsync(_bookingId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            new BookingDetails(_bookingId, "BK-CANCEL", _userId, Guid.NewGuid(), Guid.NewGuid(), "A-01", "51F-12345", "Expired", 90000m, false, DateTime.UtcNow));
+        var service = new ReservationRefundService(
+            _payments.Object, _wallets.Object, _bookings.Object, Mock.Of<IUnitOfWork>(),
+            NullLogger<ReservationRefundService>.Instance, payosService: payosMock.Object);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        var act = () => service.SettleWithDetailsAsync(_bookingId, 100, "expired", cancellation.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        pendingPayos.Status.Should().Be(PaymentStatus.Pending);
+    }
+
+    /// <summary>
+    /// Verifies that a transaction returned by the pending query is ignored if it is no longer pending.
+    /// </summary>
+    [Fact]
+    public async Task SettleWithDetailsAsync_WhenRepositoryReturnsNonPendingTransaction_ShouldNotCancelIt()
+    {
+        var alreadyExpired = PaymentTransaction.Create(
+            "1122334477", 90000m, "expired payos",
+            PaymentMethod.PayOs, PaymentType.BookingDeposit, _bookingId.ToString(), _userId);
+        alreadyExpired.MarkAsExpired("already expired");
+        var payosMock = new Mock<IPayosService>();
+        _payments.Setup(p => p.GetPendingByOrderReferenceIdAsync(_bookingId.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentTransaction> { alreadyExpired });
+        _bookings.Setup(b => b.GetBookingDetailsAsync(_bookingId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            new BookingDetails(_bookingId, "BK-STALE", _userId, Guid.NewGuid(), Guid.NewGuid(), "A-01", "51F-12345", "Cancelled", 90000m, false, DateTime.UtcNow));
+        var service = new ReservationRefundService(
+            _payments.Object, _wallets.Object, _bookings.Object, Mock.Of<IUnitOfWork>(),
+            NullLogger<ReservationRefundService>.Instance, payosService: payosMock.Object);
+
+        await service.SettleWithDetailsAsync(_bookingId, 100, "cancelled");
+
+        alreadyExpired.Status.Should().Be(PaymentStatus.Expired);
+        payosMock.Verify(p => p.CancelPaymentLinkAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _payments.Verify(p => p.Update(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Verifies that duplicate rows and a repeated settlement cancel the same payment link only once.
+    /// </summary>
+    [Fact]
+    public async Task SettleWithDetailsAsync_WhenSettlementRepeats_ShouldCancelPayosLinkOnlyOnce()
+    {
+        var pendingPayos = PaymentTransaction.Create(
+            "1122334488", 90000m, "pending payos",
+            PaymentMethod.PayOs, PaymentType.BookingDeposit, _bookingId.ToString(), _userId);
+        var payosMock = new Mock<IPayosService>();
+        payosMock.Setup(p => p.CancelPaymentLinkAsync(1122334488L, "cancelled", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PayosPaymentLinkInfo("id", 1122334488L, 90000, 0, 90000, "CANCELLED", null, null, "cancelled"));
+        var uow = new Mock<IUnitOfWork>();
+        _payments.Setup(p => p.GetPendingByOrderReferenceIdAsync(_bookingId.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentTransaction> { pendingPayos, pendingPayos });
+        _bookings.Setup(b => b.GetBookingDetailsAsync(_bookingId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            new BookingDetails(_bookingId, "BK-IDEMPOTENT", _userId, Guid.NewGuid(), Guid.NewGuid(), "A-01", "51F-12345", "Cancelled", 90000m, false, DateTime.UtcNow));
+        var service = new ReservationRefundService(
+            _payments.Object, _wallets.Object, _bookings.Object, uow.Object,
+            NullLogger<ReservationRefundService>.Instance, payosService: payosMock.Object);
+
+        await service.SettleWithDetailsAsync(_bookingId, 100, "cancelled");
+        await service.SettleWithDetailsAsync(_bookingId, 100, "cancelled");
+
+        pendingPayos.Status.Should().Be(PaymentStatus.Canceled);
+        payosMock.Verify(p => p.CancelPaymentLinkAsync(1122334488L, "cancelled", It.IsAny<CancellationToken>()), Times.Once);
+        _payments.Verify(p => p.Update(pendingPayos), Times.Once);
+        uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>

@@ -37,6 +37,12 @@ public class ForgotWalletPinCommandHandler : IRequestHandler<ForgotWalletPinComm
         _logger = logger;
     }
 
+    /// <summary>
+    /// Generates and sends a one-time password (OTP) via email or SMS to reset the user's wallet PIN.
+    /// </summary>
+    /// <param name="request">The command specifying the user identifier and delivery channel.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The delivery channel, masked destination contact, and OTP expiration duration.</returns>
     public async Task<ForgotWalletPinResponseDto> Handle(ForgotWalletPinCommand request, CancellationToken cancellationToken)
     {
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);

@@ -113,6 +113,18 @@ public class SubscriptionLifecycleEdgeCaseTests
         subscription.Status.Should().Be(SubscriptionStatus.Cancelled);
     }
 
+    /// <summary>Checks the subscription hold expires only while pending and before its deadline.</summary>
+    [Fact]
+    public void IsHoldExpired_EvaluatesStatusAndHoldDeadline()
+    {
+        var (subscription, _) = Create();
+        subscription.IsHoldExpired(subscription.HoldExpiresAt.AddSeconds(-1)).Should().BeFalse();
+        subscription.IsHoldExpired(subscription.HoldExpiresAt).Should().BeTrue();
+
+        subscription.Activate(Now);
+        subscription.IsHoldExpired(DateTime.MaxValue).Should().BeFalse();
+    }
+
     /// <summary>Checks hold boundaries and terminal order transitions are idempotent.</summary>
     [Fact]
     public void Order_PaidOrCancelled_DoesNotExpireOrOverwritePayment()
