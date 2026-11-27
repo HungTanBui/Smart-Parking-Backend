@@ -13,8 +13,7 @@ using SmartParking.Session.Domain.ValueObjects;
 namespace SmartParking.Session.Tests.Application.Commands;
 
 /// <summary>
-/// US-5.5: a matching plate alone cannot take a car out. A walk-in shows its ticket number and a monthly pass holder
-/// its pass code, unless the operator records why the driver lost it. Booked stays are left to the booking flow.
+/// US-5.5: walk-ins show their ticket or provide a documented lost-ticket reason; monthly pass holders show their pass code.
 /// </summary>
 public class ExitTicketCheckTests
 {
@@ -27,11 +26,16 @@ public class ExitTicketCheckTests
     private readonly Mock<IParkingLotGrpcGateway> _parkingLot = new();
     private readonly Mock<INotificationSender> _notifications = new();
     private readonly Mock<IPrepaidBookingLookup> _bookings = new();
+    private readonly Mock<ILostTicketDocumentRepository> _documents = new();
+    private readonly Guid _documentId = Guid.NewGuid();
     private readonly Guid _lotId = Guid.NewGuid();
 
+    /// <summary>Builds a checkout handler with the test dependencies.</summary>
+    /// <returns>A checkout command handler.</returns>
     private ConfirmCheckOutCommandHandler Handler() =>
         new(_sessions.Object, _unitOfWork.Object, _images.Object, _parkingLot.Object, _notifications.Object,
-            NullLogger<ConfirmCheckOutCommandHandler>.Instance, FixedTimeProvider.Daytime, _bookings.Object);
+            NullLogger<ConfirmCheckOutCommandHandler>.Instance, FixedTimeProvider.Daytime, _bookings.Object,
+            lostTicketDocuments: _documents.Object);
 
     private ParkingSession Session(Guid? reservationId = null)
     {
@@ -51,11 +55,15 @@ public class ExitTicketCheckTests
     private static PrepaidBookingInfo MonthlyPass() =>
         new(Guid.NewGuid(), PassCode, 0, BookingType: "Monthly", EndTimeUtc: FixedTimeProvider.DaytimeUtc.AddDays(10));
 
-    private ConfirmCheckOutCommand CheckOut(ParkingSession session, string? code = null, string? lostReason = null) =>
+    /// <summary>Builds a check-out command for the selected ticket state.</summary>
+    /// <param name="session">Session to close.</param><param name="code">Typed ticket code.</param><param name="lostReason">Lost-ticket reason.</param>
+    /// <returns>A check-out command with document ids when a lost-ticket reason is provided.</returns>
+    private ConfirmCheckOutCommand CheckOut(ParkingSession session, string? code = null, string? lostReason = null, bool includeDocuments = true) =>
         new(SessionId: session.Id, EntryLicensePlate: Plate, ExitLicensePlate: Plate, AssignedSlot: null, Confidence: 95,
             TotalFeeVnd: null, FullImageBytes: null, FullImageContentType: null, CroppedPlateDataUrl: null,
             ParkingLotId: _lotId, StaffUserId: Guid.NewGuid(), StaffName: "Op", CallerRole: SessionRoles.Staff,
-            ExitTicketCode: code, LostTicketReason: lostReason);
+            ExitTicketCode: code, LostTicketReason: lostReason,
+            LostTicketDocumentIds: lostReason == null || !includeDocuments ? null : [_documentId]);
 
     private void NothingWasSaved()
     {
@@ -119,21 +127,69 @@ public class ExitTicketCheckTests
         session.Status.Should().Be(ParkingSessionStatus.Completed);
     }
 
+    /// <summary>Allows a walk-in lost-ticket check-out when its document ids are valid.</summary>
+    /// <returns>An asynchronous test operation.</returns>
     [Fact]
-    public async Task LostTicket_LetsTheCarOut_AndKeepsTheReasonOnTheSession()
+    public async Task WalkInLostTicket_WithDocuments_LeavesAndRecordsDocumentCount()
     {
         var walkIn = Session();
-        var holder = Session();
+        _documents.Setup(x => x.GetValidIdsAsync(walkIn.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { _documentId });
 
-        await Handler().Handle(CheckOut(walkIn, lostReason: "  Đã xem CCCD và cà vẹt  "), default);
-        FoundByPlate(holder, MonthlyPass()); // same plate and entry time as the walk-in, so set up only after it left
-        await Handler().Handle(CheckOut(holder, "000000", lostReason: "Mất điện thoại, đã xem CCCD"), default);
+        await Handler().Handle(CheckOut(walkIn, lostReason: "Reason"), default);
 
         walkIn.Status.Should().Be(ParkingSessionStatus.Completed);
-        walkIn.Notes.Should().Be("Khách mất vé: Đã xem CCCD và cà vẹt");
-        holder.Notes.Should().StartWith("Vé tháng " + PassCode).And.EndWith("Khách mất vé: Mất điện thoại, đã xem CCCD");
+        walkIn.Notes.Should().Contain("Reason").And.EndWith("(Số ảnh giấy tờ: 1)");
     }
 
+    /// <summary>Requires uploaded identity document ids for a lost-ticket check-out.</summary>
+    /// <returns>An asynchronous test operation.</returns>
+    [Fact]
+    public async Task WalkInLostTicket_WithoutDocumentIds_IsRejected()
+    {
+        var session = Session();
+        var act = () => Handler().Handle(CheckOut(session, lostReason: "Reason", includeDocuments: false), default);
+        (await act.Should().ThrowAsync<BadRequestException>()).Which.Message.Should().Be(SessionMessages.LostTicketDocumentIdsRequired);
+        session.Status.Should().Be(ParkingSessionStatus.Active);
+        NothingWasSaved();
+    }
+
+    /// <summary>Rejects document ids that belong to another session or are deleted.</summary>
+    /// <returns>An asynchronous test operation.</returns>
+    [Fact]
+    public async Task WalkInLostTicket_WithUnknownOrDeletedDocumentId_IsRejected()
+    {
+        var session = Session();
+        _documents.Setup(x => x.GetValidIdsAsync(session.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<Guid>());
+        var act = () => Handler().Handle(CheckOut(session, lostReason: "Reason"), default);
+        (await act.Should().ThrowAsync<BadRequestException>()).Which.Message.Should().Be(SessionMessages.LostTicketDocumentIdsInvalid);
+        session.Status.Should().Be(ParkingSessionStatus.Active);
+        NothingWasSaved();
+    }
+
+    /// <summary>Rejects a monthly pass lost-ticket request.</summary>
+    [Fact]
+    public void MonthlyPass_WithLostTicketReason_IsRejected()
+    {
+        var session = Session();
+        var act = () => ExitTicketCheck.Verify(session, MonthlyPass(), null, "Mất vé");
+        act.Should().Throw<BadRequestException>().Which.Message.Should().Be(SessionMessages.MonthlyPassLostTicketNotAllowed);
+    }
+
+    /// <summary>Accepts a lost-ticket reason when no monthly booking was found.</summary>
+    [Fact]
+    public void WalkIn_WithLostTicketReason_IsAccepted()
+    {
+        ExitTicketCheck.Verify(Session(), null, null, " Mất vé ").Should().Be("Mất vé");
+    }
+
+    /// <summary>Treats an unreachable Booking service as a walk-in for lost-ticket handling.</summary>
+    [Fact]
+    public void BookingUnavailable_WithLostTicketReason_IsAcceptedAsWalkIn()
+    {
+        ExitTicketCheck.Verify(Session(), null, null, "Mất vé").Should().Be("Mất vé");
+    }
     [Fact]
     public async Task BookedStays_AreNotAskedForACode()
     {

@@ -184,6 +184,11 @@ services:
       - SupabaseSettings__Url=${SUPABASE_URL:-}
       - SupabaseSettings__ServiceRoleKey=${SUPABASE_SERVICE_ROLE_KEY:-}
       - SupabaseSettings__SessionBucket=${SUPABASE_SESSION_BUCKET:-vehicle-images}
+      - SupabaseSettings__LostTicketDocumentsBucket=${LOST_TICKET_DOCUMENTS_BUCKET:-lost-ticket-documents}
+      - LostTicketDocuments__ActiveKeyId=${LOST_TICKET_DOCUMENTS_ACTIVE_KEY_ID:-active}
+      - LostTicketDocuments__Keys__${LOST_TICKET_DOCUMENTS_ACTIVE_KEY_ID:-active}=${LOST_TICKET_DOCUMENTS_KEY_BASE64:-}
+      - LostTicketDocuments__Bucket=${LOST_TICKET_DOCUMENTS_BUCKET:-lost-ticket-documents}
+      - LostTicketDocuments__RetentionDays=${LOST_TICKET_DOCUMENTS_RETENTION_DAYS:-30}
     volumes:
       - session_storage:/app/storage
     extra_hosts:

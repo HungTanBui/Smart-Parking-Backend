@@ -89,8 +89,12 @@ builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: 
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization();
 builder.Services.AddHostedService<CheckoutSyncWorker>();
+builder.Services.AddHostedService<LostTicketDocumentRetentionWorker>();
 
 var app = builder.Build();
+
+// Force key validation before accepting requests; production must supply the active encryption key.
+_ = app.Services.GetRequiredService<SmartParking.Session.Application.Common.Interfaces.ILostTicketDocumentProtector>();
 
 using (var scope = app.Services.CreateScope())
 {

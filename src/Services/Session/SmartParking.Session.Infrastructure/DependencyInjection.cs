@@ -8,6 +8,7 @@ using SmartParking.Session.Infrastructure.ExternalServices.Barrier;
 using SmartParking.Session.Infrastructure.ExternalServices.Vision;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Session.Infrastructure.Storage;
+using SmartParking.Session.Infrastructure.Security;
 using SmartParking.Shared.Grpc.Booking;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
@@ -18,6 +19,9 @@ namespace SmartParking.Session.Infrastructure;
 
 public static class DependencyInjection
 {
+    /// <summary>Registers Session infrastructure gateways, storage, and cryptographic services.</summary>
+    /// <param name="services">Service collection.</param><param name="configuration">Application configuration.</param>
+    /// <returns>The service collection.</returns>
     public static IServiceCollection AddSessionInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -53,6 +57,7 @@ public static class DependencyInjection
         services.Configure<SupabaseSessionStorageSettings>(options =>
         {
             configuration.GetSection(SupabaseSessionStorageSettings.SectionName).Bind(options);
+            options.LostTicketDocumentsBucket = configuration["LostTicketDocuments:Bucket"] ?? options.LostTicketDocumentsBucket;
             if (string.IsNullOrWhiteSpace(options.Url))
             {
                 options.Url = Environment.GetEnvironmentVariable("SUPABASE_URL") ?? string.Empty;
@@ -72,7 +77,10 @@ public static class DependencyInjection
         {
             client.Timeout = TimeSpan.FromSeconds(15);
         });
-        services.AddScoped<ISessionImageStorage, SupabaseSessionImageStorage>();
+        services.AddScoped<SupabaseSessionImageStorage>();
+        services.AddScoped<ISessionImageStorage>(sp => sp.GetRequiredService<SupabaseSessionImageStorage>());
+        services.AddScoped<ILostTicketDocumentStorage>(sp => sp.GetRequiredService<SupabaseSessionImageStorage>());
+        services.AddSingleton<ILostTicketDocumentProtector, AesGcmLostTicketDocumentProtector>();
 
         // gRPC Clients to Parking Service (:5102) and Vehicle Service (:5103)
         var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5102";

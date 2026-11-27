@@ -59,6 +59,48 @@ public interface ISessionImageStorage
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>Stores and deletes encrypted lost-ticket documents in private storage.</summary>
+public interface ILostTicketDocumentStorage
+{
+    /// <summary>Uploads encrypted bytes to the private document bucket.</summary>
+    /// <param name="sessionId">Owning session.</param><param name="documentId">Document identifier.</param><param name="content">Encrypted bytes.</param><param name="cancellationToken">Cancellation token.</param><returns>Private object path.</returns>
+    Task<string> UploadAsync(Guid sessionId, Guid documentId, byte[] content, CancellationToken cancellationToken = default);
+    /// <summary>Downloads encrypted bytes by private object path.</summary>
+    /// <param name="objectPath">Private path.</param><param name="cancellationToken">Cancellation token.</param><returns>Encrypted bytes or null.</returns>
+    Task<byte[]?> DownloadEncryptedAsync(string objectPath, CancellationToken cancellationToken = default);
+    /// <summary>Deletes an encrypted object from the private bucket and local storage.</summary>
+    /// <param name="objectPath">Private path.</param><param name="cancellationToken">Cancellation token.</param><returns>Asynchronous delete operation.</returns>
+    Task DeleteAsync(string objectPath, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Protects identity document bytes with authenticated encryption.</summary>
+public interface ILostTicketDocumentProtector
+{
+    /// <summary>Gets the active encryption key identifier.</summary><returns>Active key identifier.</returns>
+    string ActiveKeyId { get; }
+    /// <summary>Encrypts plain image bytes with the active AES-GCM key.</summary><param name="plainBytes">Plain image bytes.</param><returns>Nonce, tag, and ciphertext.</returns>
+    byte[] Encrypt(byte[] plainBytes);
+    /// <summary>Decrypts stored bytes with the named AES-GCM key.</summary><param name="encryptedBytes">Nonce, tag, and ciphertext.</param><param name="keyId">Encryption key identifier.</param><returns>Plain image bytes.</returns>
+    byte[] Decrypt(byte[] encryptedBytes, string keyId);
+}
+
+/// <summary>Persists lost-ticket document metadata and lifecycle changes.</summary>
+public interface ILostTicketDocumentRepository
+{
+    /// <summary>Gets a session and its active status.</summary><param name="sessionId">Session identifier.</param><param name="cancellationToken">Cancellation token.</param><returns>True when active, false when found inactive, or null when missing.</returns>
+    Task<bool?> IsSessionActiveAsync(Guid sessionId, CancellationToken cancellationToken = default);
+    /// <summary>Adds a document.</summary><param name="document">Document entity.</param><param name="cancellationToken">Cancellation token.</param><returns>Asynchronous add operation.</returns>
+    Task AddAsync(SmartParking.Session.Domain.Entities.LostTicketDocument document, CancellationToken cancellationToken = default);
+    /// <summary>Gets valid document ids belonging to a session.</summary><param name="sessionId">Session identifier.</param><param name="documentIds">Requested document identifiers.</param><param name="cancellationToken">Cancellation token.</param><returns>Ids belonging to that session and not deleted.</returns>
+    Task<IReadOnlyCollection<Guid>> GetValidIdsAsync(Guid sessionId, IReadOnlyCollection<Guid> documentIds, CancellationToken cancellationToken = default);
+    /// <summary>Gets a document for viewing under the specified session.</summary><param name="sessionId">Session identifier.</param><param name="documentId">Document identifier.</param><param name="nowUtc">Current time.</param><param name="cancellationToken">Cancellation token.</param><returns>Eligible document or null.</returns>
+    Task<SmartParking.Session.Domain.Entities.LostTicketDocument?> GetViewableAsync(Guid sessionId, Guid documentId, DateTime nowUtc, CancellationToken cancellationToken = default);
+    /// <summary>Gets expired, undeleted documents.</summary><param name="nowUtc">Current time.</param><param name="cancellationToken">Cancellation token.</param><returns>Expired documents.</returns>
+    Task<IReadOnlyList<SmartParking.Session.Domain.Entities.LostTicketDocument>> GetExpiredAsync(DateTime nowUtc, CancellationToken cancellationToken = default);
+    /// <summary>Marks a document as deleted and saves changes.</summary><param name="document">Document entity.</param><param name="deletedAtUtc">Deletion time.</param><param name="cancellationToken">Cancellation token.</param><returns>Asynchronous save operation.</returns>
+    Task MarkDeletedAsync(SmartParking.Session.Domain.Entities.LostTicketDocument document, DateTime deletedAtUtc, CancellationToken cancellationToken = default);
+}
+
 public sealed record SlotAvailabilityResult(
     bool IsAvailable,
     Guid SlotId,

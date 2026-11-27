@@ -12,7 +12,12 @@ public class SupabaseSessionStorageSettings
     public string Url { get; set; } = string.Empty;
     public string ServiceRoleKey { get; set; } = string.Empty;
     public string SessionBucket { get; set; } = "vehicle-images";
+    /// <summary>Gets or sets the private bucket for encrypted lost-ticket documents.</summary>
+    public string LostTicketDocumentsBucket { get; set; } = "lost-ticket-documents";
     public string LocalFallbackDirectory { get; set; } = "/app/storage/session-images";
+
+    /// <summary>Gets or sets the local directory used for private document objects.</summary>
+    public string LostTicketDocumentsFallbackDirectory { get; set; } = "/app/storage/lost-ticket-documents";
 
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(Url) &&
@@ -26,7 +31,7 @@ public class SupabaseSessionStorageSettings
 /// Stores session entry/exit images on persistent local storage (/app/storage/session-images)
 /// and mirrors to Supabase Storage when configured.
 /// </summary>
-public class SupabaseSessionImageStorage : ISessionImageStorage
+public class SupabaseSessionImageStorage : ISessionImageStorage, ILostTicketDocumentStorage
 {
     public const string HttpClientName = nameof(SupabaseSessionImageStorage);
 
@@ -159,6 +164,65 @@ public class SupabaseSessionImageStorage : ISessionImageStorage
             ? _settings.LocalFallbackDirectory
             : Path.Combine(AppContext.BaseDirectory, _settings.LocalFallbackDirectory);
         return Path.Combine(baseDir, sanitized);
+    }
+
+    /// <inheritdoc />
+    public async Task<string> UploadAsync(Guid sessionId, Guid documentId, byte[] content, CancellationToken cancellationToken = default)
+    {
+        var objectPath = $"lost-ticket-documents/{sessionId:N}/{documentId:N}.bin";
+        var localPath = GetLostTicketFilePath(objectPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
+        await File.WriteAllBytesAsync(localPath, content, cancellationToken);
+        if (_settings.IsConfigured && _baseUrl.Length > 0)
+        {
+            using var request = CreateSupabaseRequest(HttpMethod.Post, $"{_baseUrl}/storage/v1/object/{_settings.LostTicketDocumentsBucket}/{sessionId:N}/{documentId:N}.bin");
+            request.Headers.Add("x-upsert", "true");
+            request.Content = new ByteArrayContent(content);
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            var client = _httpClientFactory.CreateClient(HttpClientName);
+            using var response = await client.SendAsync(request, cancellationToken);
+            response.EnsureSuccessStatusCode();
+        }
+        return objectPath;
+    }
+
+    /// <inheritdoc />
+    public async Task<byte[]?> DownloadEncryptedAsync(string objectPath, CancellationToken cancellationToken = default)
+    {
+        var localPath = GetLostTicketFilePath(objectPath);
+        if (File.Exists(localPath)) return await File.ReadAllBytesAsync(localPath, cancellationToken);
+        var privatePath = objectPath.StartsWith("lost-ticket-documents/", StringComparison.Ordinal) ? objectPath["lost-ticket-documents/".Length..] : objectPath;
+        if (!_settings.IsConfigured || _baseUrl.Length == 0) return null;
+        using var request = CreateSupabaseRequest(HttpMethod.Get, $"{_baseUrl}/storage/v1/object/authenticated/{_settings.LostTicketDocumentsBucket}/{privatePath}");
+        var client = _httpClientFactory.CreateClient(HttpClientName);
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode) return null;
+        return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteAsync(string objectPath, CancellationToken cancellationToken = default)
+    {
+        var localPath = GetLostTicketFilePath(objectPath);
+        if (File.Exists(localPath)) File.Delete(localPath);
+        var privatePath = objectPath.StartsWith("lost-ticket-documents/", StringComparison.Ordinal) ? objectPath["lost-ticket-documents/".Length..] : objectPath;
+        if (!_settings.IsConfigured || _baseUrl.Length == 0) return;
+        using var request = CreateSupabaseRequest(HttpMethod.Delete, $"{_baseUrl}/storage/v1/object/{_settings.LostTicketDocumentsBucket}/{privatePath}");
+        var client = _httpClientFactory.CreateClient(HttpClientName);
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Resolves a private lost-ticket object path beneath its dedicated local storage directory.</summary>
+    /// <param name="objectPath">Storage object path.</param>
+    /// <returns>Absolute local file path.</returns>
+    private string GetLostTicketFilePath(string objectPath)
+    {
+        var relative = objectPath.Replace("lost-ticket-documents/", string.Empty, StringComparison.Ordinal).Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+        var baseDir = Path.IsPathRooted(_settings.LostTicketDocumentsFallbackDirectory)
+            ? _settings.LostTicketDocumentsFallbackDirectory
+            : Path.Combine(AppContext.BaseDirectory, _settings.LostTicketDocumentsFallbackDirectory);
+        return Path.Combine(baseDir, relative);
     }
 
     private HttpRequestMessage CreateSupabaseRequest(HttpMethod method, string url)
