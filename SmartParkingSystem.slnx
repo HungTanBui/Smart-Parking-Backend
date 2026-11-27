@@ -67,6 +67,7 @@
     <Project Path="src/Shared/SmartParking.Shared.Pricing/SmartParking.Shared.Pricing.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/SmartParking.ApiGateway.Tests/SmartParking.ApiGateway.Tests.csproj" />
     <Project Path="tests/SmartParking.Identity.Tests/SmartParking.Identity.Tests.csproj" />
     <Project Path="tests/SmartParking.Parking.Tests/SmartParking.Parking.Tests.csproj" />
     <Project Path="tests/SmartParking.Vehicle.Tests/SmartParking.Vehicle.Tests.csproj" />
