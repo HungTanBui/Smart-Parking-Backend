@@ -25,7 +25,7 @@ public static class DependencyInjection
 
         services.AddDbContext<WorkforceDbContext>(options =>
             options.UseSqlServer(connectionString, sql =>
-                sql.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(30), errorNumbersToAdd: null)));
+                sql.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(5), errorNumbersToAdd: null)));
 
         services.AddScoped<IShiftRepository, ShiftRepository>();
         services.AddScoped<ILotPositionRepository, LotPositionRepository>();

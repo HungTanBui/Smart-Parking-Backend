@@ -218,10 +218,33 @@ public sealed class InternalGrpcClientInterceptor : Interceptor
 }
 
 /// <summary>
-/// Builds intercepted gRPC <see cref="CallInvoker"/> instances configured with internal service authentication headers.
+/// Builds intercepted gRPC <see cref="CallInvoker"/> and pooled <see cref="GrpcChannel"/> instances
+/// configured with HTTP/2 multiplexing and keep-alive pings for internal service calls.
 /// </summary>
 public static class InternalGrpcChannelFactory
 {
+    /// <summary>
+    /// Creates a <see cref="GrpcChannel"/> configured with multiple HTTP/2 connections and keep-alive pings
+    /// so internal microservice calls stay warm across container bridges.
+    /// </summary>
+    /// <param name="address">Target internal gRPC endpoint URL.</param>
+    /// <returns>Configured <see cref="GrpcChannel"/> instance.</returns>
+    public static GrpcChannel CreateChannel(string address)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            EnableMultipleHttp2Connections = true,
+            PooledConnectionIdleTimeout = Timeout.InfiniteTimeSpan,
+            KeepAlivePingDelay = TimeSpan.FromSeconds(60),
+            KeepAlivePingTimeout = TimeSpan.FromSeconds(30)
+        };
+
+        return GrpcChannel.ForAddress(address, new GrpcChannelOptions
+        {
+            HttpHandler = handler
+        });
+    }
+
     /// <summary>
     /// Creates an intercepted gRPC <see cref="CallInvoker"/> targeting <paramref name="address"/> with caller headers attached.
     /// </summary>
@@ -231,7 +254,7 @@ public static class InternalGrpcChannelFactory
     /// <returns>An intercepted <see cref="CallInvoker"/> ready to construct typed gRPC clients.</returns>
     public static CallInvoker CreateCallInvoker(string address, IConfiguration configuration, string callerServiceName)
     {
-        var channel = GrpcChannel.ForAddress(address);
+        var channel = CreateChannel(address);
         var secret = InternalGrpcAuthHelper.ResolveSharedSecret(configuration);
         return channel.Intercept(new InternalGrpcClientInterceptor(callerServiceName, secret));
     }
