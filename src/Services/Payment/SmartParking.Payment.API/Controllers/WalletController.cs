@@ -32,7 +32,7 @@ using SmartParking.Shared.Contracts.Responses;
 namespace SmartParking.Payment.API.Controllers;
 
 /// <summary>
-/// Controller quản lý ví thanh toán người dùng, hỗ trợ nạp tiền, rút tiền và thanh toán trực tiếp cho đặt chỗ (Booking).
+/// Controller managing user payment wallets, supporting top-ups, withdrawals, and direct payments for bookings.
 /// </summary>
 [ApiController]
 [Route("api/v1/wallet")]
@@ -48,10 +48,10 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Lấy thông tin số dư và trạng thái ví của người dùng hiện tại (tự động tạo ví mới nếu chưa có).
+    /// Retrieves the balance and status of the current user's wallet (automatically creating a new wallet if one does not exist).
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Thông tin chi tiết ví và số dư khả dụng.</returns>
+    /// <returns>Detailed wallet information and available balance.</returns>
     [HttpGet]
     [ProducesResponseType(typeof(ApiResponse<WalletDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -61,7 +61,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new GetWalletByUserIdQuery(userId.Value), cancellationToken);
@@ -69,13 +69,13 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Lấy danh sách lịch sử biến động số dư / giao dịch ví có phân trang và lọc theo loại giao dịch.
+    /// Retrieves a paginated list of wallet balance/transaction history, optionally filtered by transaction type.
     /// </summary>
-    /// <param name="page">Số trang (mặc định 1).</param>
-    /// <param name="pageSize">Số bản ghi mỗi trang (mặc định 20).</param>
-    /// <param name="type">Loại giao dịch (Topup, Withdraw, Payment, Refund).</param>
+    /// <param name="page">Page number (default 1).</param>
+    /// <param name="pageSize">Number of records per page (default 20).</param>
+    /// <param name="type">Transaction type (Topup, Withdraw, Payment, Refund).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Danh sách giao dịch ví phân trang.</returns>
+    /// <returns>Paginated list of wallet transactions.</returns>
     [HttpGet("transactions")]
     [ProducesResponseType(typeof(ApiResponse<PagedWalletTransactionsDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -89,7 +89,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var query = new GetWalletTransactionsQuery(userId.Value, page, pageSize, type);
@@ -98,11 +98,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Nạp tiền vào ví người dùng (hỗ trợ nạp trực tiếp Direct hoặc tạo URL thanh toán qua cổng VNPAY / PayOS).
+    /// Tops up the user's wallet (supports direct top-up or generating a payment URL via VNPAY / PayOS).
     /// </summary>
-    /// <param name="request">Thông tin yêu cầu nạp tiền.</param>
+    /// <param name="request">Wallet top-up request details.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Kết quả nạp trực tiếp hoặc liên kết thanh toán cổng tương ứng.</returns>
+    /// <returns>The direct top-up result or the corresponding payment gateway URL.</returns>
     [HttpPost("topup")]
     [ProducesResponseType(typeof(ApiResponse<TopupWalletResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -115,7 +115,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var clientIp = HttpContext.GetClientIpAddress();
@@ -134,11 +134,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Thiết lập mã PIN bảo mật cho ví lần đầu.
+    /// Sets the wallet security PIN for the first time.
     /// </summary>
-    /// <param name="request">Mã PIN mới 6 số và xác nhận mã PIN.</param>
+    /// <param name="request">New 6-digit PIN and PIN confirmation.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Kết quả thiết lập mã PIN ví.</returns>
+    /// <returns>Result of setting the wallet PIN.</returns>
     [HttpPost("pin")]
     [ProducesResponseType(typeof(ApiResponse<object?>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -151,7 +151,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new SetWalletPinCommand(
@@ -164,11 +164,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Thay đổi mã PIN bảo mật của ví.
+    /// Changes the wallet security PIN.
     /// </summary>
-    /// <param name="request">Mã PIN cũ, mã PIN mới 6 số và xác nhận mã PIN mới.</param>
+    /// <param name="request">Old PIN, new 6-digit PIN, and new PIN confirmation.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Kết quả thay đổi mã PIN ví.</returns>
+    /// <returns>Result of changing the wallet PIN.</returns>
     [HttpPut("pin")]
     [ProducesResponseType(typeof(ApiResponse<object?>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -181,7 +181,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new ChangeWalletPinCommand(
@@ -195,11 +195,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Yêu cầu gửi mã OTP để đặt lại mã PIN ví qua Email hoặc SMS khi quên mã PIN.
+    /// Requests an OTP to reset the wallet PIN via Email or SMS when the PIN is forgotten.
     /// </summary>
-    /// <param name="request">Kênh nhận OTP ("Email" hoặc "Sms"); OTP luôn gửi tới email/SĐT của tài khoản.</param>
+    /// <param name="request">OTP delivery channel ("Email" or "Sms"); the OTP is always sent to the account's email or phone number.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Thông tin kênh gửi và thời gian hiệu lực của mã OTP.</returns>
+    /// <returns>Delivery channel information and OTP validity duration.</returns>
     [HttpPost("pin/forgot")]
     [ProducesResponseType(typeof(ApiResponse<ForgotWalletPinResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -213,7 +213,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var email = User.FindFirst(ClaimTypes.Email)?.Value
@@ -231,11 +231,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Xác thực mã OTP và đặt lại mã PIN ví mới (tự động mở khóa ví nếu đang bị khóa do nhập sai PIN).
+    /// Verifies the OTP and sets a new wallet PIN (automatically unlocks the wallet if it was locked due to incorrect PIN attempts).
     /// </summary>
-    /// <param name="request">Mã OTP, mã PIN mới 6 số và xác nhận mã PIN mới.</param>
+    /// <param name="request">OTP code, new 6-digit PIN, and new PIN confirmation.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Kết quả đặt lại mã PIN ví thành công.</returns>
+    /// <returns>Result indicating the wallet PIN was reset successfully.</returns>
     [HttpPut("pin/reset")]
     [HttpPost("pin/reset")]
     [ProducesResponseType(typeof(ApiResponse<object?>), StatusCodes.Status200OK)]
@@ -250,7 +250,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new ResetWalletPinCommand(
@@ -264,11 +264,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Yêu cầu rút tiền từ ví về tài khoản ngân hàng thụ hưởng (yêu cầu nhập mã PIN ví).
+    /// Requests a withdrawal from the wallet to a beneficiary bank account (requires the wallet PIN).
     /// </summary>
-    /// <param name="request">Thông tin rút tiền, tài khoản ngân hàng thụ hưởng và mã PIN.</param>
+    /// <param name="request">Withdrawal details, beneficiary bank account information, and wallet PIN.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Kết quả giao dịch rút tiền và số dư còn lại.</returns>
+    /// <returns>Withdrawal transaction result and remaining balance.</returns>
     [HttpPost("withdraw")]
     [ProducesResponseType(typeof(ApiResponse<WithdrawWalletResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -281,7 +281,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new WithdrawWalletCommand(
@@ -298,11 +298,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Chuyển tiền từ ví người dùng hiện tại sang ví người dùng khác trong hệ thống (yêu cầu mã PIN ví).
+    /// Transfers funds from the current user's wallet to another user's wallet within the system (requires the wallet PIN).
     /// </summary>
-    /// <param name="request">Thông tin người nhận, số tiền, mã PIN và lời nhắn.</param>
+    /// <param name="request">Recipient details, transfer amount, wallet PIN, and optional note.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Kết quả giao dịch chuyển tiền và số dư còn lại.</returns>
+    /// <returns>Transfer transaction result and remaining balance.</returns>
     [HttpPost("transfer")]
     [ProducesResponseType(typeof(ApiResponse<TransferWalletResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -316,7 +316,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new TransferWalletCommand(
@@ -332,10 +332,10 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Lấy mã Static QR định danh ví riêng của người dùng hiện tại để nhận tiền chuyển nội bộ SPACEIN.
+    /// Retrieves the current user's static QR code for receiving internal SPACEIN wallet transfers.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Thông tin mã QR, chuỗi payload ký số và URL hình ảnh mã QR.</returns>
+    /// <returns>QR code information, signed payload string, and QR code image URL.</returns>
     [HttpGet("qr")]
     [ProducesResponseType(typeof(ApiResponse<WalletQrDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -345,7 +345,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new GetWalletQrQuery(userId.Value), cancellationToken);
@@ -353,11 +353,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Tra cứu thông tin người nhận tiền theo số điện thoại trước khi thực hiện chuyển tiền.
+    /// Looks up recipient details by phone number before performing a wallet transfer.
     /// </summary>
-    /// <param name="phone">Số điện thoại người nhận.</param>
+    /// <param name="phone">Recipient's phone number.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Thông tin người thụ hưởng (tên, số điện thoại đã che, trạng thái ví).</returns>
+    /// <returns>Beneficiary details (name, masked phone number, and wallet status).</returns>
     [HttpGet("recipient")]
     [EnableRateLimiting(RecipientLookupRateLimit.PolicyName)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status429TooManyRequests)]
@@ -373,7 +373,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new LookupWalletRecipientQuery(userId.Value, Phone: phone), cancellationToken);
@@ -381,11 +381,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Giải mã và tra cứu thông tin người nhận từ chuỗi dữ liệu mã QR quét được.
+    /// Decodes and looks up recipient details from a scanned QR code payload string.
     /// </summary>
-    /// <param name="request">Dữ liệu mã QR quét được từ camera.</param>
+    /// <param name="request">QR code payload scanned from the camera.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Thông tin người thụ hưởng (tên, số điện thoại đã che, trạng thái ví).</returns>
+    /// <returns>Beneficiary details (name, masked phone number, and wallet status).</returns>
     [HttpPost("resolve-qr")]
     [EnableRateLimiting(RecipientLookupRateLimit.PolicyName)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status429TooManyRequests)]
@@ -401,7 +401,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new LookupWalletRecipientQuery(userId.Value, QrData: request.QrData), cancellationToken);
@@ -409,11 +409,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Thanh toán phí đặt trước chỗ đỗ xe (Booking/Reservation) trực tiếp từ số dư ví.
+    /// Pays a parking reservation/booking fee directly from the wallet balance.
     /// </summary>
-    /// <param name="request">Thông tin mã đặt chỗ cần thanh toán.</param>
+    /// <param name="request">Booking identifier and payment details.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Kết quả giao dịch thanh toán thành công và xác nhận đặt chỗ.</returns>
+    /// <returns>Successful payment transaction result and booking confirmation.</returns>
     [HttpPost("pay-booking")]
     [ProducesResponseType(typeof(ApiResponse<PayBookingWithWalletResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -428,7 +428,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new PayBookingWithWalletCommand(
@@ -442,11 +442,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Cập nhật cài đặt hạn mức ví (ngưỡng cảnh báo số dư thấp, hạn mức không cần PIN, hạn mức chi tiêu 1 ngày).
+    /// Updates wallet limit settings (low-balance alert threshold, PIN-free payment limit, and daily spending limit).
     /// </summary>
-    /// <param name="request">Thông tin các hạn mức mới.</param>
+    /// <param name="request">Updated wallet limit values.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Thông tin ví sau khi cập nhật hạn mức.</returns>
+    /// <returns>Updated wallet information after applying the new limits.</returns>
     [HttpPut("settings")]
     [ProducesResponseType(typeof(ApiResponse<WalletDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -460,7 +460,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new UpdateWalletSettingsCommand(
@@ -474,11 +474,11 @@ public class WalletController : ApiControllerBase
     }
 
     /// <summary>
-    /// Chuyển đổi trạng thái tạm khóa hoặc mở khóa ví.
+    /// Toggles the temporary lock or unlock status of the wallet.
     /// </summary>
-    /// <param name="request">Tuỳ chọn trạng thái khóa cụ thể, lý do và mã PIN (bắt buộc khi mở khóa ví đã có PIN).</param>
+    /// <param name="request">Optional target lock state, reason, and PIN (required when unlocking a wallet that has a PIN set).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Thông tin ví sau khi thay đổi trạng thái khóa.</returns>
+    /// <returns>Wallet information after updating the lock status.</returns>
     [HttpPut("lock")]
     [HttpPost("toggle-lock")]
     [ProducesResponseType(typeof(ApiResponse<WalletDto>), StatusCodes.Status200OK)]
@@ -493,7 +493,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var command = new ToggleWalletLockCommand(
@@ -519,7 +519,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new GetLoyaltySummaryQuery(userId.Value), cancellationToken);
@@ -544,7 +544,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new GetLoyaltyHistoryQuery(userId.Value, page, pageSize), cancellationToken);
@@ -568,7 +568,7 @@ public class WalletController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var result = await Sender.Send(new RedeemLoyaltyPointsCommand(userId.Value, request.Points), cancellationToken);

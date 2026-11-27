@@ -10,12 +10,15 @@ namespace SmartParking.Vehicle.Application.Features.Vehicles.Commands.UploadVehi
 /// </summary>
 public class UploadVehicleImageCommandValidator : AbstractValidator<UploadVehicleImageCommand>
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="UploadVehicleImageCommandValidator"/> class and configures validation rules for vehicle image uploads.
+    /// </summary>
     public UploadVehicleImageCommandValidator()
     {
         RuleFor(x => x.Content)
             .Must(content => content is { Length: > 0 and <= VehicleSettings.MaxImageBytes }
                              && ImageFormatDetector.Detect(content) != ImageFormat.Unknown)
-            .WithMessage(VehicleMessages.ImageInvalid)
+            .WithMessage(ErrorCodes.MSG_IMAGE_INVALID)
             .OverridePropertyName("file");
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.Domain.Entities;
+using SmartParking.Shared.Infrastructure.Auditing;
 
 namespace SmartParking.Session.Persistence.Context;
 
@@ -25,8 +26,11 @@ public class SessionDbContext : DbContext
         configurationBuilder.Properties<DateTime?>().HaveConversion<UtcDateTimeConverter>();
     }
 
+    /// <summary>Configures the persistence model.</summary>
+    /// <param name="modelBuilder">The model builder.</param>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.ApplyConfiguration(new AuditLogConfiguration());
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(SessionDbContext).Assembly);
         base.OnModelCreating(modelBuilder);
     }

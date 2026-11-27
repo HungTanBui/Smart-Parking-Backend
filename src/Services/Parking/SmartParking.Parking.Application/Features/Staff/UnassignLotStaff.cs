@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,6 +17,7 @@ public record UnassignLotStaffCommand(Guid LotId, Guid StaffUserId) : IRequest;
 
 public class UnassignLotStaffHandler : IRequestHandler<UnassignLotStaffCommand>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IStaffAssignmentRepository _assignments;
     private readonly IWorkforceGateway _workforce;
     private readonly ILogger<UnassignLotStaffHandler> _logger;
@@ -30,8 +32,10 @@ public class UnassignLotStaffHandler : IRequestHandler<UnassignLotStaffCommand>
         IStaffAssignmentRepository assignments,
         IWorkforceGateway workforce,
         ILogger<UnassignLotStaffHandler>? logger = null,
-        ILotStatusChangedNotifier? notifier = null)
+        ILotStatusChangedNotifier? notifier = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _assignments = assignments;
         _workforce = workforce;
         _logger = logger ?? NullLogger<UnassignLotStaffHandler>.Instance;
@@ -50,6 +54,12 @@ public class UnassignLotStaffHandler : IRequestHandler<UnassignLotStaffCommand>
         var assignment = await LotStaffLookup.FindActiveAsync(_assignments, request.LotId, request.StaffUserId, cancellationToken);
 
         assignment.Deactivate();
+        _auditTrail?.Record(new AuditEntry(AuditModules.Parking, AuditActions.StaffRevoke, "StaffAssignment", assignment.Id.ToString())
+        {
+            LotId = request.LotId,
+            Before = new { staffUserId = request.StaffUserId, active = true },
+            After = new { active = false }
+        });
         await _assignments.UpdateAsync(assignment, cancellationToken);
 
         try

@@ -4,13 +4,11 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.Common.Security;
 using SmartParking.Parking.Application.DTOs;
-using SmartParking.Parking.Application.Features.Pricing;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
-using SmartParking.Parking.Domain.ValueObjects;
 
 namespace SmartParking.Parking.Application.Features.Sensors;
 
@@ -133,27 +131,6 @@ internal static class SensorUseCaseHelpers
     }
 
     /// <summary>
-    /// Aggregates per-status counts from loaded slots for surge pricing recalculation.
-    /// </summary>
-    public static LotSlotCounts ComputeCounts(IReadOnlyCollection<ParkingSlot> slots)
-    {
-        int available = 0, reserved = 0, occupied = 0, maintenance = 0, unavailable = 0;
-        foreach (var slot in slots)
-        {
-            switch (slot.GetEffectiveStatus())
-            {
-                case SlotStatus.Available: available++; break;
-                case SlotStatus.Reserved: reserved++; break;
-                case SlotStatus.Occupied: occupied++; break;
-                case SlotStatus.Maintenance: maintenance++; break;
-                case SlotStatus.Unavailable: unavailable++; break;
-            }
-        }
-
-        return new LotSlotCounts(slots.Count, available, reserved, occupied, maintenance, unavailable);
-    }
-
-    /// <summary>
     /// Resolves both target parking lot and slot for operator simulation or ingestion APIs.
     /// Rejects ambiguous lot-less slot codes with <see cref="ConflictException"/>.
     /// </summary>
@@ -169,7 +146,7 @@ internal static class SensorUseCaseHelpers
         if (hasExplicitLot)
         {
             var resolvedLot = await ResolveLotAsync(lotRepository, lotId, lotCode, allowDefaultFirstLot: false, cancellationToken)
-                ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+                ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
             var slotInLot = await slotRepository.GetByCodeInLotAsync(resolvedLot.Id, slotCode, cancellationToken)
                 ?? throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
@@ -192,7 +169,7 @@ internal static class SensorUseCaseHelpers
             ?? throw new KeyNotFoundException(ParkingStructureMessages.SlotNotFound);
 
         var parentLot = await lotRepository.GetSummaryAsync(singleSlot.ParkingLotId, cancellationToken)
-            ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+            ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
         return (parentLot, singleSlot);
     }
@@ -218,7 +195,6 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
 {
     private readonly IParkingLotRepository _lotRepository;
     private readonly IParkingSlotRepository _slotRepository;
-    private readonly ILotPricingRepository _pricingRepository;
     private readonly ISender _sender;
     private readonly ILotStatusChangedNotifier? _notifier;
     private readonly ISensorTelemetryFeed? _telemetryFeed;
@@ -230,7 +206,6 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
     /// </summary>
     /// <param name="lotRepository">Parking lot repository.</param>
     /// <param name="slotRepository">Parking slot repository.</param>
-    /// <param name="pricingRepository">Lot pricing repository for surge state updates.</param>
     /// <param name="sender">MediatR sender for delegating locked status updates.</param>
     /// <param name="timeProvider">Time provider for UTC clock checks.</param>
     /// <param name="logger">Logger instance.</param>
@@ -239,7 +214,6 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
     public ProcessSensorTelemetryHandler(
         IParkingLotRepository lotRepository,
         IParkingSlotRepository slotRepository,
-        ILotPricingRepository pricingRepository,
         ISender sender,
         TimeProvider timeProvider,
         ILogger<ProcessSensorTelemetryHandler> logger,
@@ -248,7 +222,6 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
     {
         _lotRepository = lotRepository;
         _slotRepository = slotRepository;
-        _pricingRepository = pricingRepository;
         _sender = sender;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -258,7 +231,7 @@ public sealed class ProcessSensorTelemetryHandler : IRequestHandler<ProcessSenso
 
     /// <summary>
     /// Validates cross-service guards, delegates slot transition to <see cref="UpdateSlotStatusCommand"/>,
-    /// refreshes dynamic surge pricing state, records telemetry diagnostics, and broadcasts floor capacity updates.
+    /// records telemetry diagnostics, and broadcasts floor capacity updates.
     /// </summary>
     /// <param name="request">Telemetry processing command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -513,7 +486,7 @@ public sealed class GetSensorSystemStatusHandler : IRequestHandler<GetSensorSyst
         if (!string.IsNullOrWhiteSpace(request.LotIdOrCode))
         {
             var lot = await SensorUseCaseHelpers.ResolveLotAsync(_lotRepository, null, request.LotIdOrCode, allowDefaultFirstLot: false, cancellationToken)
-                ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+                ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
             if (!await _lotAccess.CanOperateAsync(request.Caller, lot.Id, cancellationToken))
             {
@@ -697,7 +670,7 @@ public sealed class GetSensorTelemetryEventsHandler
                 null,
                 request.LotIdOrCode,
                 allowDefaultFirstLot: false,
-                cancellationToken) ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+                cancellationToken) ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
             if (!await _lotAccess.CanOperateAsync(request.Caller, lot.Id, cancellationToken))
             {
@@ -926,7 +899,7 @@ public sealed class SimulateSensorBatchHandler : IRequestHandler<SimulateSensorB
             request.LotId,
             request.LotCode,
             allowDefaultFirstLot: true,
-            cancellationToken) ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+            cancellationToken) ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
         if (!await _lotAccess.CanOperateAsync(request.Caller, lot.Id, cancellationToken))
         {
@@ -1045,7 +1018,7 @@ public sealed class ConfigureSensorAutoSimulationHandler : IRequestHandler<Confi
         if (hasExplicitLot)
         {
             var lot = await SensorUseCaseHelpers.ResolveLotAsync(_lotRepository, request.LotId, request.LotCode, allowDefaultFirstLot: false, cancellationToken)
-                ?? throw new KeyNotFoundException(ParkingLotMessages.LotNotFound);
+                ?? throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
 
             if (!await _lotAccess.CanManageAsync(request.Caller, lot.Id, cancellationToken))
             {

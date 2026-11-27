@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Common.Exceptions;
@@ -14,6 +15,7 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserCommand>
 {
     private readonly IUserRepository _userRepository;
     private readonly IUserSessionService _userSessionService;
+    private readonly IAuditTrail? _auditTrail;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DeleteUserHandler"/> class with user repository and session service.
@@ -22,8 +24,10 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserCommand>
     /// <param name="userSessionService">Service managing distributed user sessions.</param>
     public DeleteUserHandler(
         IUserRepository userRepository,
-        IUserSessionService userSessionService)
+        IUserSessionService userSessionService,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _userRepository = userRepository;
         _userSessionService = userSessionService;
     }
@@ -49,19 +53,25 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserCommand>
 
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         // Safeguard: Do not allow current logged-in admin to delete themselves
         if (request.CurrentAdminId.HasValue && user.UserId == request.CurrentAdminId.Value)
         {
-            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, AdminUserMessages.SelfDeletionForbidden);
+            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, ErrorCodes.MSG_SELF_DELETION_FORBIDDEN);
         }
 
         await _userSessionService.RevokeSessionAsync(user.UserId, cancellationToken);
 
         user.SoftDelete();
         _userRepository.Update(user);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Identity, AuditActions.UserDeactivate, "User", user.UserId.ToString())
+        {
+            Reason = request.Reason,
+            Before = new { deleted = false, email = PiiMask.Email(user.Email) },
+            After = new { deleted = true }
+        });
         await _userRepository.SaveChangesAsync(cancellationToken);
     }
 }

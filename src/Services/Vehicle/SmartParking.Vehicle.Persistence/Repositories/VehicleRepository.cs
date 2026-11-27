@@ -67,16 +67,6 @@ public class VehicleRepository : IVehicleRepository
         return await _context.Vehicles.CountAsync(v => v.UserId == userId && v.IsActive, ct);
     }
 
-    public async Task<bool> ExistsActiveLicensePlateAsync(string normalizedPlate, Guid? excludeVehicleId = null, CancellationToken ct = default)
-    {
-        var clean = normalizedPlate.Trim().ToUpperInvariant();
-        return await _context.Vehicles.AnyAsync(
-            v => v.NormalizedLicensePlate == clean &&
-                 v.IsActive &&
-                 (!excludeVehicleId.HasValue || v.Id != excludeVehicleId.Value),
-            ct);
-    }
-
     public async Task AddAsync(Domain.Entities.Vehicle vehicle, CancellationToken ct = default)
     {
         await _context.Vehicles.AddAsync(vehicle, ct);

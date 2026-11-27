@@ -1,3 +1,4 @@
+using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Contracts.Seed;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddPersistenceServices(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
+builder.Services.AddAuditTrail<SmartParking.Identity.Persistence.IdentityDbContext>();
 
 // =============================================
 // 2. gRPC Server (service-to-service)
@@ -57,7 +59,7 @@ builder.Services.AddControllers()
             var response = new SmartParking.Identity.Application.Common.Models.Exceptions.ErrorMessage
             {
                 Success = false,
-                Message = SmartParking.Identity.Application.Common.Constants.CommonMessages.ValidationFailed,
+                Message = SmartParking.Identity.Application.Common.Constants.ErrorCodes.MSG_VALIDATION_FAILED,
                 ErrorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.ValidationFailed,
                 Errors = errorsDict
             };
@@ -97,13 +99,7 @@ builder.Services.AddCors(options =>
         policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
 });
 
-builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration);
 
 // =============================================
 // 5. Authentication & Authorization (JWT)
@@ -166,10 +162,12 @@ if (jwtSettings != null && !string.IsNullOrEmpty(jwtSettings.Secret))
                     var isSessionTerminated = context.AuthenticateFailure?.Message == "SESSION_TERMINATED";
                     var errorCode = isSessionTerminated
                         ? SmartParking.Identity.Application.Common.Constants.ErrorCodes.SessionTerminated
-                        : SmartParking.Identity.Application.Common.Constants.ErrorCodes.Unauthorized;
+                        : context.AuthenticateFailure != null
+                            ? SmartParking.Identity.Application.Common.Constants.ErrorCodes.SessionExpiredOrInvalid
+                            : SmartParking.Identity.Application.Common.Constants.ErrorCodes.Unauthorized;
                     var message = isSessionTerminated
-                        ? SmartParking.Identity.Application.Common.Constants.AuthMessages.SessionTerminated
-                        : SmartParking.Identity.Application.Common.Constants.AuthMessages.UnauthorizedAccess;
+                        ? SmartParking.Identity.Application.Common.Constants.ErrorCodes.MSG_SESSION_TERMINATED
+                        : SmartParking.Identity.Application.Common.Constants.ErrorCodes.MSG_UNAUTHORIZED_ACCESS;
 
                     var responsePayload = new
                     {
@@ -194,7 +192,7 @@ if (jwtSettings != null && !string.IsNullOrEmpty(jwtSettings.Secret))
                     context.Response.ContentType = "application/json";
 
                     var errorCode = SmartParking.Identity.Application.Common.Constants.ErrorCodes.Forbidden;
-                    var message = SmartParking.Identity.Application.Common.Constants.AuthMessages.ForbiddenAccess;
+                    var message = SmartParking.Identity.Application.Common.Constants.ErrorCodes.MSG_FORBIDDEN_ACCESS;
 
                     var responsePayload = new
                     {

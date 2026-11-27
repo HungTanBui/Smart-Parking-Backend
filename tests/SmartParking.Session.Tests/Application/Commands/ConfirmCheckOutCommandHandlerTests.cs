@@ -123,7 +123,7 @@ public class ConfirmCheckOutCommandHandlerTests
         _sessionRepositoryMock.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
 
         var command = new ConfirmCheckOutCommand(
-            SessionId: session.Id, EntryLicensePlate: null, ExitLicensePlate: "51K-882.99", AssignedSlot: null,
+            SessionId: session.Id, EntryLicensePlate: null!, ExitLicensePlate: "51K-882.99", AssignedSlot: null,
             Confidence: 95.0, TotalFeeVnd: 30_000, FullImageBytes: null, FullImageContentType: null,
             CroppedPlateDataUrl: null, ParkingLotId: null, StaffUserId: Guid.NewGuid(), StaffName: "Staff");
 
@@ -158,7 +158,7 @@ public class ConfirmCheckOutCommandHandlerTests
             .Callback(() => calls.Add("notify")).Returns(Task.CompletedTask);
 
         var command = new ConfirmCheckOutCommand(
-            SessionId: session.Id, EntryLicensePlate: null, ExitLicensePlate: "51K-882.99", AssignedSlot: null,
+            SessionId: session.Id, EntryLicensePlate: null!, ExitLicensePlate: "51K-882.99", AssignedSlot: null,
             Confidence: 95.0, TotalFeeVnd: 30_000, FullImageBytes: null, FullImageContentType: null,
             CroppedPlateDataUrl: null, ParkingLotId: null, StaffUserId: Guid.NewGuid(), StaffName: "Staff");
 

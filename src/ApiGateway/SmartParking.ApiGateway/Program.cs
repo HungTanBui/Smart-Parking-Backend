@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using SmartParking.ApiGateway;
 using SmartParking.Shared.Contracts.Responses;
 using SmartParking.Shared.Infrastructure.Configuration;
 
@@ -51,14 +52,12 @@ builder.Services.AddRateLimiter(options =>
         });
     });
 
-    // General policy for other endpoints: partition by authenticated user when present, falling back to client IP.
+    // General policy for other endpoints: 200 requests / 1 minute per signed-in user, or per IP for guests.
+    // Per user because the AI assistant calls the Backend through this Gateway from one address for every user:
+    // keyed by IP, all Navi users shared one 100/min budget (prompt-injection test 26/11/2026: ~24 of 58 chats hit RATE_LIMITED).
     options.AddPolicy("GeneralPolicy", httpContext =>
     {
-        var userId = httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-                     ?? httpContext.User.FindFirst("sub")?.Value;
-        var key = !string.IsNullOrWhiteSpace(userId)
-            ? $"user:{userId}"
-            : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+        var key = RateLimitPartitionKeys.ForGeneralPolicy(httpContext);
         return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 200,
@@ -161,9 +160,11 @@ var app = builder.Build();
 
 app.UseForwardedHeaders();
 app.UseCors("DefaultCors");
+// Authentication first (GeneralPolicy partitions by the signed-in user), the limiter before Authorization so a flood of
+// 401s on protected routes is limited too
 app.UseAuthentication();
-app.UseAuthorization();
 app.UseRateLimiter();
+app.UseAuthorization();
 
 // Map YARP proxy - routes defined in appsettings.json
 app.MapReverseProxy();

@@ -6,6 +6,7 @@ using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Commands.CancelReservation;
 
@@ -16,9 +17,11 @@ namespace SmartParking.Booking.Application.Features.Reservations.Commands.Cancel
 /// </summary>
 /// <param name="ReservationId">Reservation identifier.</param>
 /// <param name="Caller">The signed-in caller.</param>
+/// <param name="Reason">Optional cancellation reason for audit logging.</param>
 public record CancelReservationCommand(
     Guid ReservationId,
-    LotCaller Caller
+    LotCaller Caller,
+    string? Reason = null
 ) : IRequest<ReservationDto>;
 
 /// <summary>
@@ -33,6 +36,7 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     private readonly LotAccess _lotAccess;
     private readonly IBookingEventPublisher _events;
     private readonly IPaymentStatusClient? _paymentClient;
+    private readonly IAuditTrail? _auditTrail;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CancelReservationCommandHandler"/>.
@@ -44,6 +48,7 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     /// <param name="lotAccess">Per-lot permission checks.</param>
     /// <param name="events">Integration event publisher for outbox refund events.</param>
     /// <param name="paymentClient">Optional synchronous Payment gRPC settlement client.</param>
+    /// <param name="auditTrail">Optional audit trail service for recording administrative actions.</param>
     public CancelReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
@@ -51,7 +56,8 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         INotificationSender notifications,
         LotAccess lotAccess,
         IBookingEventPublisher events,
-        IPaymentStatusClient? paymentClient = null)
+        IPaymentStatusClient? paymentClient = null,
+        IAuditTrail? auditTrail = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -60,6 +66,7 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         _lotAccess = lotAccess;
         _events = events;
         _paymentClient = paymentClient;
+        _auditTrail = auditTrail;
     }
 
     /// <summary>
@@ -98,6 +105,8 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
             throw new BusinessRuleException(ErrorCodes.MSG_RESERVATION_IN_CHECKIN_WINDOW, ErrorCodes.CODE_RESERVATION_ALREADY_STARTED);
         }
 
+        var previousStatus = reservation.Status;
+        var previousRefundPercent = reservation.CancellationRefundPercent;
         var cancelReason = $"lượt đặt {reservation.ReservationCode} đã bị huỷ";
         reservation.MarkAsCancelled(refundPercent);
         _reservationRepository.Update(reservation);
@@ -108,6 +117,21 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         // The driver may have paid on the gateway while the booking was being cancelled (BUG-02); Payment refunds
         // whatever completed deposit exists and does nothing when none does.
         await _events.RequestRefundAsync(reservation.Id, refundPercent, cancelReason, cancellationToken);
+
+        if (reservation.UserId != request.Caller.UserId)
+        {
+            _auditTrail?.Record(new AuditEntry(
+                AuditModules.Booking,
+                AuditActions.ReservationCancelOnBehalf,
+                "Reservation",
+                reservation.Id.ToString())
+            {
+                LotId = reservation.ParkingLotId,
+                Reason = request.Reason,
+                Before = new { status = previousStatus.ToString(), refundPercent = previousRefundPercent },
+                After = new { status = reservation.Status.ToString(), refundPercent = reservation.CancellationRefundPercent }
+            });
+        }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

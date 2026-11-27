@@ -8,12 +8,14 @@ using Microsoft.AspNetCore.Routing;
 using SmartParking.Parking.API.Authorization;
 using SmartParking.Parking.Application.Common.Models.Exceptions;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.IsLotManagedBy;
+using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests.Authorization;
 
 /// <summary>
 /// Unit tests for <see cref="ManagedLotAccessFilter"/>.
 /// </summary>
+[Collection(ProcessWideStateCollection.Name)]
 public class ManagedLotAccessFilterTests
 {
     private readonly Mock<ISender> _senderMock = new();
@@ -25,6 +27,30 @@ public class ManagedLotAccessFilterTests
     public ManagedLotAccessFilterTests()
     {
         _filter = new ManagedLotAccessFilter(_senderMock.Object);
+    }
+
+    /// <summary>
+    /// Verifies that a denied attempt is audited once, throttled on an immediate retry, and audited again
+    /// after the in-memory throttle map grows past its limit and is cleared.
+    /// </summary>
+    [Fact]
+    public void ShouldAuditDenied_ThrottlesThenAuditsFirstKeyAgainAfterCacheClears()
+    {
+        var managerId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+
+        ManagedLotAccessFilter.ShouldAuditDenied(managerId, lotId, now).Should().BeTrue();
+        ManagedLotAccessFilter.ShouldAuditDenied(managerId, lotId, now.AddSeconds(30)).Should().BeFalse(
+            "the same manager probing the same lot is throttled within one minute");
+
+        for (var i = 0; i < 10_002; i++)
+        {
+            ManagedLotAccessFilter.ShouldAuditDenied(Guid.NewGuid(), lotId, now).Should().BeTrue();
+        }
+
+        ManagedLotAccessFilter.ShouldAuditDenied(managerId, lotId, now.AddSeconds(30)).Should().BeTrue(
+            "clearing the throttle map lets the first key be audited again");
     }
 
     /// <summary>

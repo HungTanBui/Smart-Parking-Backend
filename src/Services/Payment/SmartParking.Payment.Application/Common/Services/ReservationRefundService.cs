@@ -61,7 +61,8 @@ public sealed class ReservationRefundService(
     IBookingServiceGateway bookings,
     IUnitOfWork unitOfWork,
     ILogger<ReservationRefundService> logger,
-    IParkingLotGateway? parkingLotGateway = null) : IReservationRefundService
+    IParkingLotGateway? parkingLotGateway = null,
+    IPayosService? payosService = null) : IReservationRefundService
 {
     /// <summary>
     /// Settles all refundable deposits for the specified reservation and returns the total refunded amount.
@@ -95,7 +96,8 @@ public sealed class ReservationRefundService(
             .DistinctBy(d => d.Id)
             .OrderBy(d => d.PayDate ?? d.CreatedAt)
             .ToList();
-        if (deposits.Count == 0)
+        var pendingTransactions = await payments.GetPendingByOrderReferenceIdAsync(orderRef, cancellationToken) ?? Array.Empty<PaymentTransaction>();
+        if (deposits.Count == 0 && pendingTransactions.Count == 0)
         {
             return new ReservationRefundResult(0m, 0m, 0m);
         }
@@ -134,10 +136,16 @@ public sealed class ReservationRefundService(
                 }
             }
 
+            var isExpired = string.Equals(booking.Status, "Expired", StringComparison.OrdinalIgnoreCase);
+            var cancelledPending = await CancelPendingTransactionsSafelyAsync(pendingTransactions, reason, isExpired, cancellationToken);
             var cancelledTotal = walletRefunded + cashRefundQueued;
-            if (cancelledTotal > 0)
+            if (cancelledTotal > 0 || cancelledPending > 0)
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            if (cancelledTotal > 0)
+            {
                 await NotifyRevenueChangedSafelyAsync(booking.ParkingLotId, reservationId, cancellationToken);
             }
 
@@ -177,6 +185,60 @@ public sealed class ReservationRefundService(
             logger.LogInformation("Reservation {ReservationId} is {Status}; deposits settled when it expires or is confirmed", reservationId, booking.Status);
             return new ReservationRefundResult(0m, 0m, 0m);
         }
+    }
+
+    /// <summary>
+    /// Best-effort cancels pending gateway payment links (PayOS) and marks local pending transactions as cancelled or expired.
+    /// </summary>
+    /// <param name="pendingTransactions">Pending transactions associated with the closed reservation.</param>
+    /// <param name="reason">Cancellation reason passed to PayOS and recorded locally.</param>
+    /// <param name="isExpired">Whether the booking expired rather than being cancelled.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Number of pending transactions marked as cancelled or expired.</returns>
+    private async Task<int> CancelPendingTransactionsSafelyAsync(
+        IReadOnlyList<PaymentTransaction> pendingTransactions,
+        string reason,
+        bool isExpired,
+        CancellationToken cancellationToken)
+    {
+        var count = 0;
+        foreach (var pendingTx in pendingTransactions.DistinctBy(tx => tx.Id))
+        {
+            if (pendingTx.Status != PaymentStatus.Pending)
+            {
+                continue;
+            }
+
+            if (payosService != null
+                && pendingTx.PaymentMethod == PaymentMethod.PayOs
+                && long.TryParse(pendingTx.TransactionReference, out var orderCode)
+                && orderCode > 0)
+            {
+                try
+                {
+                    await payosService.CancelPaymentLinkAsync(orderCode, reason, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogWarning(ex,
+                        "Best-effort PayOS payment link cancellation failed for orderCode {OrderCode} (TransactionId {TransactionId}).",
+                        orderCode, pendingTx.Id);
+                }
+            }
+
+            if (isExpired)
+            {
+                pendingTx.MarkAsExpired(reason);
+            }
+            else
+            {
+                pendingTx.MarkAsCancelled(reason);
+            }
+            payments.Update(pendingTx);
+            count++;
+        }
+
+        return count;
     }
 
     /// <summary>

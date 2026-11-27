@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using FluentValidation;
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
@@ -36,6 +37,7 @@ public class AssignLotStaffCommandValidator : AbstractValidator<AssignLotStaffCo
 
 public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotStaffChangeResult>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IStaffDirectory _directory;
     private readonly IStaffAssignmentWriter _writer;
     private readonly IParkingLotRepository _lots;
@@ -45,8 +47,10 @@ public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotS
         IStaffDirectory directory,
         IStaffAssignmentWriter writer,
         IParkingLotRepository lots,
-        ILotStatusChangedNotifier? notifier = null)
+        ILotStatusChangedNotifier? notifier = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _directory = directory;
         _writer = writer;
         _lots = lots;
@@ -65,9 +69,16 @@ public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotS
         var assignment = StaffAssignment.Create(request.StaffUserId, request.LotId, request.ManagerId, note);
         if (!await _writer.TryAddIfStaffUnassignedAsync(assignment, cancellationToken))
         {
-            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.StaffAlreadyAssigned);
+            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.CODE_STAFF_ALREADY_ASSIGNED);
         }
 
+        // shortcut: the writer commits in its own transaction, so the audit row follows it (best-effort); move into the writer if assignments must never go unaudited.
+        if (_auditTrail != null)
+            await _auditTrail.WriteNowAsync(new AuditEntry(AuditModules.Parking, AuditActions.StaffAssign, "StaffAssignment", assignment.Id.ToString())
+            {
+                LotId = request.LotId,
+                After = new { staffUserId = request.StaffUserId }
+            }, cancellationToken);
         var lot = await _lots.GetByIdAsync(request.LotId, cancellationToken);
         var lotName = lot?.Name ?? string.Empty;
         var lotCode = lot?.Code ?? string.Empty;

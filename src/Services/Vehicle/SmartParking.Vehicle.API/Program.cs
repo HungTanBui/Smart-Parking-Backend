@@ -49,7 +49,7 @@ builder.Services.AddControllers()
                     // Binding messages come from the framework in English; the field name stays in the key.
                     e => e.Value!.Errors.Select(_ => VehicleMessages.InvalidInputValue).ToArray());
 
-            return new BadRequestObjectResult(ApiResponse.FailureResult(VehicleMessages.ValidationFailed, errors));
+            return new BadRequestObjectResult(ApiResponse.FailureResult(ErrorCodes.MSG_VALIDATION_FAILED, errors));
         };
     });
 builder.Services.AddTransient<ExceptionHandlingMiddleware>();
@@ -94,15 +94,8 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
-{
-    // XForwardedHost: links built by the API (e.g. Location on 201) point to the gateway, not to :5003
-    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+// XForwardedHost: links built by the API (e.g. Location on 201) point to the gateway, not to :5003
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: true);
 
 // =============================================
 // 5. Authentication & Authorization

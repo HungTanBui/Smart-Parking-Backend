@@ -12,6 +12,7 @@ using SmartParking.Parking.Infrastructure.Persistence.Context;
 using SmartParking.Parking.Infrastructure.Persistence.Seed;
 using SmartParking.Parking.Persistence;
 using SmartParking.Shared.Infrastructure.Authentication;
+using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Configuration;
 using SmartParking.Shared.Infrastructure.Json;
 
@@ -41,8 +42,8 @@ builder.Services.AddControllers()
             return new BadRequestObjectResult(new ErrorMessage
             {
                 Success = false,
-                Message = ParkingLotMessages.ValidationFailed,
-                ErrorCode = CommonErrorCodes.ValidationError,
+                Message = ErrorCodes.MSG_VALIDATION_FAILED,
+                ErrorCode = ErrorCodes.CODE_VALIDATION_FAILED,
                 Errors = errors
             });
         };
@@ -83,6 +84,7 @@ builder.Services.AddGrpc(options =>
 
 // Authentication: JWT issued by Identity + single-session check in Redis (shared with Vehicle).
 // Registered before Infrastructure so its Redis connection (short timeouts) is the one used.
+builder.Services.AddAuditTrail<SmartParking.Parking.Infrastructure.Persistence.Context.ParkingDbContext>();
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization(options =>
 {
@@ -119,15 +121,8 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
-{
-    // XForwardedHost: links built by the API (e.g. Location on 201) point to the gateway, not to :5002
-    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+// XForwardedHost: links built by the API (e.g. Location on 201) point to the gateway, not to :5002
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: true);
 
 var app = builder.Build();
 

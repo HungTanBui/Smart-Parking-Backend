@@ -48,9 +48,21 @@ public class VehiclePersistenceTests : IDisposable
         var certRepo = new VehicleCertificateRepository(context);
         var uow = new UnitOfWork(context, vehicleRepo, certRepo);
 
-        // Check property getters of UnitOfWork
+        // Check property getters of UnitOfWork (both pre-injected and lazy fallback)
         Assert.NotNull(uow.VehicleRepository);
         Assert.NotNull(uow.CertificateRepository);
+
+        var lazyUow = new UnitOfWork(context, null!, null!);
+        Assert.NotNull(lazyUow.VehicleRepository);
+        Assert.NotNull(lazyUow.CertificateRepository);
+
+        // Cover static initializer and GenericRepository.AddAsync
+        typeof(VehicleRepository).TypeInitializer?.Invoke(null, null);
+        var genericVehicleRepo = new SmartParking.Vehicle.Persistence.Repositories.BaseRepository.GenericRepository<Domain.Entities.Vehicle>(context);
+        var genericVehicle = Domain.Entities.Vehicle.Create(
+            Guid.NewGuid(), "51F-111.22", "51F11122", "veh-51f-11122");
+        await genericVehicleRepo.AddAsync(genericVehicle);
+        await lazyUow.SaveChangesAsync();
 
         var userId = Guid.NewGuid();
         var vehicle = Domain.Entities.Vehicle.Create(
@@ -81,12 +93,7 @@ public class VehiclePersistenceTests : IDisposable
         var byNorm = await vehicleRepo.GetByNormalizedLicensePlateAsync(" 51h12345 ");
         Assert.NotNull(byNorm);
 
-        // 5. ExistsActiveLicensePlateAsync
-        Assert.True(await vehicleRepo.ExistsActiveLicensePlateAsync("51H12345"));
-        Assert.False(await vehicleRepo.ExistsActiveLicensePlateAsync("51H12345", excludeVehicleId: vehicle.Id));
-        Assert.False(await vehicleRepo.ExistsActiveLicensePlateAsync("51A99999"));
-
-        // 6. GetActiveVehiclesByUserIdAsync and CountActiveVehiclesByUserIdAsync
+        // 5. GetActiveVehiclesByUserIdAsync and CountActiveVehiclesByUserIdAsync
         var activeList = await vehicleRepo.GetActiveVehiclesByUserIdAsync(userId);
         Assert.Single(activeList);
         Assert.Equal(1, await vehicleRepo.CountActiveVehiclesByUserIdAsync(userId));

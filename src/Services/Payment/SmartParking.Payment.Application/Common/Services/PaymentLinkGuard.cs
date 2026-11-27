@@ -14,7 +14,7 @@ public static class PaymentLinkGuard
     /// <summary>
     /// The gateway takes the money before Booking sees it, so refuse links that could only end in a refund:
     /// a top-up pointing at a reservation (F1), or a deposit for a booking that is not Pending, expired,
-    /// already paid or priced differently (F3, BUG-02, underpay).
+    /// already paid or priced differently (F3, BUG-02, underpay). Any other payment type is refused (BK-02).
     /// </summary>
     /// <param name="walletRepository">Wallet repository for validating wallet top-up targets.</param>
     /// <param name="bookingGateway">Gateway to Booking Service for verifying booking/subscription order status and amount.</param>
@@ -53,7 +53,8 @@ public static class PaymentLinkGuard
 
         if (paymentType is not (PaymentType.BookingDeposit or PaymentType.MonthlySubscription))
         {
-            return null;
+            // Session fees and debts are collected by staff; a driver-chosen amount must never mark them paid (BK-02).
+            throw new BadRequestException(PaymentMessages.PaymentTypeNotAllowed, ErrorCodes.CODE_PAYMENT_TYPE_NOT_ALLOWED);
         }
 
         if (!Guid.TryParse(orderReferenceId, out var bookingId))
@@ -66,7 +67,7 @@ public static class PaymentLinkGuard
 
         if (booking.UserId != Guid.Empty && userId.HasValue && booking.UserId != userId.Value)
         {
-            throw new ForbiddenException();
+            throw new ForbiddenException(PaymentMessages.ForbiddenAccess, ErrorCodes.CODE_FORBIDDEN);
         }
 
         if (BookingDepositRefunds.HoldsDeposit(booking.Status))

@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
@@ -31,10 +32,12 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         _slotRepository = slotRepository;
     }
 
-    /// <summary>Returns facility details and live slot counts for the lot and its floors.</summary>
-    /// <param name="request">Requested lot ID or code, or an empty value for the default lot.</param>
-    /// <param name="cancellationToken">Cancellation token for the queries.</param>
-    /// <returns>The facility summary and its slot counts.</returns>
+    /// <summary>
+    /// Aggregates parking facility information, slot availability/occupancy/maintenance counts, and per-floor summaries.
+    /// </summary>
+    /// <param name="request">The query containing an optional lot identifier or code.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The aggregated <see cref="ParkingFacilityInfoDto"/> for the requested or default parking lot.</returns>
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
         var search = request.LotId?.Trim();
@@ -50,7 +53,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         {
             throw new KeyNotFoundException(useDefaultLot
                 ? "Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu."
-                : "Không tìm thấy bãi đỗ.");
+                : ErrorCodes.MSG_LOT_NOT_FOUND);
         }
 
         var allSlots = (useDefaultLot

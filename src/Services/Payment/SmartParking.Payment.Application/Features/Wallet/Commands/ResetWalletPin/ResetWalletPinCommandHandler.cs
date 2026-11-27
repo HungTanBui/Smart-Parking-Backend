@@ -33,12 +33,18 @@ public class ResetWalletPinCommandHandler : IRequestHandler<ResetWalletPinComman
         _logger = logger;
     }
 
+    /// <summary>
+    /// Verifies the OTP, resets the user's wallet PIN, and unlocks the wallet if it was locked.
+    /// </summary>
+    /// <param name="request">The command containing the user identifier, OTP code, and new PIN.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><see langword="true"/> when the wallet PIN is reset successfully.</returns>
     public async Task<bool> Handle(ResetWalletPinCommand request, CancellationToken cancellationToken)
     {
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
         if (wallet == null)
         {
-            throw new NotFoundException(PaymentMessages.WalletNotFound);
+            throw new NotFoundException(PaymentMessages.WalletNotFound, ErrorCodes.CODE_WALLET_NOT_FOUND);
         }
 
         // 1. Xác thực mã OTP

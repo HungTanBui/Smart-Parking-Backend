@@ -6,10 +6,12 @@ using SmartParking.Payment.API.Grpc;
 using SmartParking.Payment.API.Middlewares;
 using SmartParking.Payment.API.RateLimiting;
 using SmartParking.Payment.Application;
+using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Infrastructure;
 using SmartParking.Payment.Persistence;
 using SmartParking.Payment.Persistence.Context;
 using SmartParking.Shared.Contracts.Responses;
+using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
 using SmartParking.Shared.Infrastructure.Json;
@@ -20,6 +22,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddPaymentApplication();
 builder.Services.AddPaymentPersistence(builder.Configuration);
+builder.Services.AddAuditTrail<PaymentDbContext>();
 builder.Services.AddPaymentInfrastructure(builder.Configuration, bus =>
 {
     bus.AddEntityFrameworkOutbox<PaymentDbContext>(o =>
@@ -52,7 +55,7 @@ builder.Services.AddControllers()
                     e => string.IsNullOrEmpty(e.Key) ? "request" : char.ToLowerInvariant(e.Key[0]) + e.Key[1..],
                     e => e.Value!.Errors.Select(x => x.ErrorMessage).ToArray());
 
-            return new BadRequestObjectResult(ApiResponse<object>.Fail("Dữ liệu đầu vào không hợp lệ.", "VALIDATION_ERROR", errors));
+            return new BadRequestObjectResult(ApiResponse<object>.Fail(ErrorCodes.MSG_VALIDATION_FAILED, ErrorCodes.CODE_VALIDATION_FAILED, errors));
         };
     });
 
@@ -95,14 +98,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
-                               Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: true);
 
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization();

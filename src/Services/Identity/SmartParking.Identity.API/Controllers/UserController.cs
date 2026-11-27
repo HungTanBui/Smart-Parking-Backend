@@ -45,7 +45,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(ErrorCodes.Unauthorized, ErrorCodes.MSG_UNAUTHORIZED_ACCESS);
         }
 
         var query = new GetProfileQuery(currentUserId.Value);
@@ -61,7 +61,7 @@ public class UserController : ApiControllerBase
             result.IsVneidVerified
         );
 
-        return Ok(ApiResponse<UserProfileResponse>.Ok(response, UserMessages.ProfileRetrievedSuccess));
+        return Ok(ApiResponse<UserProfileResponse>.Ok(response, ErrorCodes.MSG_PROFILE_RETRIEVED_SUCCESS));
     }
 
     /// <summary>
@@ -84,7 +84,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(ErrorCodes.Unauthorized, ErrorCodes.MSG_UNAUTHORIZED_ACCESS);
         }
 
         var command = new UpdateProfileCommand(
@@ -107,7 +107,7 @@ public class UserController : ApiControllerBase
             result.IsVneidVerified
         );
 
-        return Ok(ApiResponse<UserProfileResponse>.Ok(response, UserMessages.ProfileUpdatedSuccess));
+        return Ok(ApiResponse<UserProfileResponse>.Ok(response, ErrorCodes.MSG_PROFILE_UPDATED_SUCCESS));
     }
 
     /// <summary>
@@ -125,7 +125,7 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(ErrorCodes.Unauthorized, ErrorCodes.MSG_UNAUTHORIZED_ACCESS);
         }
 
         await _sender.Send(new LinkVneidCommand(
@@ -150,13 +150,13 @@ public class UserController : ApiControllerBase
         var currentUserId = User.GetUserId();
         if (!currentUserId.HasValue)
         {
-            throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(ErrorCodes.Unauthorized, ErrorCodes.MSG_UNAUTHORIZED_ACCESS);
         }
 
         var command = new ChangePasswordCommand(currentUserId.Value, request.OldPassword, request.NewPassword);
         await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult(UserMessages.PasswordChangeSuccess));
+        return Ok(ApiResponse.SuccessResult(ErrorCodes.MSG_PASSWORD_CHANGE_SUCCESS));
     }
 
     /// <summary>
@@ -185,7 +185,7 @@ public class UserController : ApiControllerBase
 
         return Ok(ApiResponse<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.PagedStaffResultDto>.Ok(
             result,
-            UserMessages.StaffListRetrievedSuccess));
+            ErrorCodes.MSG_STAFF_LIST_RETRIEVED_SUCCESS));
     }
 
     /// <summary>
@@ -213,7 +213,7 @@ public class UserController : ApiControllerBase
         if (User.IsInRole(Roles.Manager))
         {
             actingManagerUserId = User.GetUserId()
-                ?? throw new UnauthorizedException(ErrorCodes.Unauthorized, AuthMessages.UnauthorizedAccess);
+                ?? throw new UnauthorizedException(ErrorCodes.Unauthorized, ErrorCodes.MSG_UNAUTHORIZED_ACCESS);
         }
 
         var command = new UpdateProfileCommand(
@@ -238,6 +238,6 @@ public class UserController : ApiControllerBase
             result.PasswordLastChanged
         );
 
-        return Ok(ApiResponse<UserProfileResponse>.Ok(response, UserMessages.StaffProfileUpdatedSuccess));
+        return Ok(ApiResponse<UserProfileResponse>.Ok(response, ErrorCodes.MSG_STAFF_PROFILE_UPDATED_SUCCESS));
     }
 }

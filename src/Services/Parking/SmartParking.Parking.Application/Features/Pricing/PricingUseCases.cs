@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using SmartParking.Shared.Contracts.Errors;
 using FluentValidation;
 using MediatR;
@@ -33,13 +34,19 @@ public class GetEffectivePricingHandler : IRequestHandler<GetEffectivePricingQue
         _pricing = pricing;
     }
 
+    /// <summary>
+    /// Returns the tariff effective at the requested timestamp for a visible parking lot.
+    /// </summary>
+    /// <param name="request">Query containing lot identifier, UTC timestamp, and caller role flag.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The effective pricing policy DTO.</returns>
     public async Task<EffectivePricingDto> Handle(GetEffectivePricingQuery request, CancellationToken cancellationToken)
     {
         await StructureRules.GetVisibleLotAsync(_lots, request.LotId, request.CallerIsAdmin, cancellationToken);
 
         var atUtc = request.AtUtc.Kind == DateTimeKind.Local ? request.AtUtc.ToUniversalTime() : request.AtUtc;
         var policy = await _pricing.GetEffectiveAsync(request.LotId, atUtc, cancellationToken)
-            ?? throw new NotFoundException(CommonErrorCodes.NotFound, "pricing", PricingMessages.PricingNotFound);
+            ?? throw new NotFoundException(ErrorCodes.CODE_NOT_FOUND, "pricing", PricingMessages.PricingNotFound);
 
         var now = DateTime.UtcNow;
         var current = await _pricing.GetEffectiveAsync(request.LotId, now, cancellationToken);
@@ -367,12 +374,14 @@ public class UpdatePricingCommandValidator : AbstractValidator<UpdatePricingComm
 
 public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, PricingPolicyDto>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IParkingLotRepository _lots;
     private readonly ILotPricingRepository _pricing;
     private readonly IUnitOfWork _unitOfWork;
 
-    public UpdatePricingHandler(IParkingLotRepository lots, ILotPricingRepository pricing, IUnitOfWork unitOfWork)
+    public UpdatePricingHandler(IParkingLotRepository lots, ILotPricingRepository pricing, IUnitOfWork unitOfWork, IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _lots = lots;
         _pricing = pricing;
         _unitOfWork = unitOfWork;
@@ -449,6 +458,12 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
         var policy = LotPricingPolicy.Create(lot.Id, version, effectiveFrom, request.AdminId, terms);
         await _pricing.AddAsync(policy, cancellationToken);
 
+        _auditTrail?.Record(new AuditEntry(AuditModules.Parking, AuditActions.PricingUpdate, "LotPricingPolicy", policy.Id.ToString())
+        {
+            LotId = lot.Id,
+            Before = new { version = inForceThen?.Version },
+            After = new { version, effectiveFrom }
+        });
         try
         {
             await _unitOfWork.SaveChangesAsync(cancellationToken);

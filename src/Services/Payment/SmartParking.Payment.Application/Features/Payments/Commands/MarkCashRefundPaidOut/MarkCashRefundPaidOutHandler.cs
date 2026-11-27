@@ -5,13 +5,18 @@ using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Services;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Payment.Application.Features.Payments.Commands.MarkCashRefundPaidOut;
 
 /// <summary>
 /// Marks a pending cash refund Completed once, for someone who works at its lot.
 /// </summary>
-public class MarkCashRefundPaidOutHandler(IPaymentRepository payments, IParkingLotGateway parkingLots, IUnitOfWork unitOfWork)
+public class MarkCashRefundPaidOutHandler(
+    IPaymentRepository payments,
+    IParkingLotGateway parkingLots,
+    IUnitOfWork unitOfWork,
+    IAuditTrail? auditTrail = null)
     : IRequestHandler<MarkCashRefundPaidOutCommand, MarkCashRefundPaidOutResult>
 {
     /// <summary>
@@ -39,6 +44,13 @@ public class MarkCashRefundPaidOutHandler(IPaymentRepository payments, IParkingL
         }
 
         payments.Update(refund);
+        auditTrail?.Record(new AuditEntry(AuditModules.Payment, AuditActions.RefundCashPaidOut, "PaymentTransaction", refund.Id.ToString())
+        {
+            LotId = refund.LotId,
+            Reason = request.Note,
+            Before = new { status = nameof(PaymentStatus.Pending) },
+            After = new { status = nameof(PaymentStatus.Completed), amountVnd = refund.Amount }
+        });
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (refund.LotId is { } refundLotId && refundLotId != Guid.Empty)

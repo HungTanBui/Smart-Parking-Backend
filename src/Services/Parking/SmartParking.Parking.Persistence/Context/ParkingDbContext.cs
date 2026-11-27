@@ -54,6 +54,7 @@ public class ParkingDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ParkingDbContext).Assembly);
+        modelBuilder.ApplyConfiguration(new SmartParking.Shared.Infrastructure.Auditing.AuditLogConfiguration());
         base.OnModelCreating(modelBuilder);
     }
 }

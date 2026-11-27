@@ -35,7 +35,7 @@ public class OcrCertificateHandler : IRequestHandler<OcrCertificateCommand, OcrV
         // Nothing readable: no made-up data and no record saved; the user types the details instead
         if (result == null)
         {
-            throw new UnprocessableException(VehicleMessages.CertificateUnreadable);
+            throw new UnprocessableException(ErrorCodes.MSG_CERTIFICATE_UNREADABLE);
         }
 
         // Save OCR log / certificate history

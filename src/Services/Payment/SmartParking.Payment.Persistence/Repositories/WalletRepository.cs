@@ -109,13 +109,6 @@ public class WalletRepository : IWalletRepository
     }
 
     /// <inheritdoc/>
-    public async Task<WalletTransaction?> GetTransactionByIdAsync(Guid transactionId, CancellationToken cancellationToken = default)
-    {
-        return await _context.WalletTransactions
-            .FirstOrDefaultAsync(t => t.Id == transactionId, cancellationToken);
-    }
-
-    /// <inheritdoc/>
     public async Task<decimal> GetDailySpentAmountAsync(Guid walletId, DateTime fromUtc, CancellationToken cancellationToken = default)
     {
         return await _context.WalletTransactions

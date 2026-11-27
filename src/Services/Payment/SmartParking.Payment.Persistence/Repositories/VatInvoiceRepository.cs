@@ -29,12 +29,6 @@ public class VatInvoiceRepository : IVatInvoiceRepository
             .FirstOrDefaultAsync(v => v.PaymentId == paymentId, cancellationToken);
     }
 
-    public async Task<VatInvoice?> GetByInvoiceNumberAsync(string invoiceNumber, CancellationToken cancellationToken = default)
-    {
-        return await _context.VatInvoices
-            .FirstOrDefaultAsync(v => v.InvoiceNumber == invoiceNumber, cancellationToken);
-    }
-
     /// <summary>
     /// Atomically allocates the next sequential VAT invoice number using the SQL Server sequence.
     /// </summary>

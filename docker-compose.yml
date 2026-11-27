@@ -38,10 +38,12 @@ services:
       context: .
       dockerfile: src/Services/Identity/SmartParking.Identity.API/Dockerfile
     ports:
-      - "5001:5001"   # REST
+      - "127.0.0.1:5001:5001"   # REST; loopback only: other machines go through the gateway (8080)
       - "127.0.0.1:5101:5101"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
       - DemoData__Enabled=${DEMO_DATA_ENABLED:-}
       - DemoData__Password=${DEMO_DATA_PASSWORD:-}
       # appsettings binds to localhost, which is unreachable through the port mapping
@@ -76,10 +78,12 @@ services:
       context: .
       dockerfile: src/Services/Parking/SmartParking.Parking.API/Dockerfile
     ports:
-      - "5002:5002"   # REST
+      - "127.0.0.1:5002:5002"   # REST; loopback only: other machines go through the gateway (8080)
       - "127.0.0.1:5102:5102"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
       - Kestrel__Endpoints__Http__Url=http://+:5002
       - Kestrel__Endpoints__gRpc__Url=http://+:5102
       - ConnectionStrings__ParkingDb=Server=sqlserver;Database=SmartParking_Parking;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
@@ -120,10 +124,12 @@ services:
       context: .
       dockerfile: src/Services/Vehicle/SmartParking.Vehicle.API/Dockerfile
     ports:
-      - "5003:5003"   # REST
+      - "127.0.0.1:5003:5003"   # REST; loopback only: other machines go through the gateway (8080)
       - "127.0.0.1:5103:5103"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
       # appsettings binds to localhost, which is unreachable through the port mapping
       - Kestrel__Endpoints__Http__Url=http://+:5003
       - Kestrel__Endpoints__gRpc__Url=http://+:5103
@@ -155,10 +161,12 @@ services:
       context: .
       dockerfile: src/Services/Session/SmartParking.Session.API/Dockerfile
     ports:
-      - "5004:5004"   # REST
+      - "127.0.0.1:5004:5004"   # REST; loopback only: other machines go through the gateway (8080)
       - "127.0.0.1:5104:5104"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
       - Kestrel__Endpoints__Http__Url=http://+:5004
       - Kestrel__Endpoints__gRpc__Url=http://+:5104
       - ConnectionStrings__SessionDb=Server=sqlserver;Database=SmartParking_Session;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
@@ -192,10 +200,12 @@ services:
       context: .
       dockerfile: src/Services/Payment/SmartParking.Payment.API/Dockerfile
     ports:
-      - "5007:5007"   # REST
+      - "127.0.0.1:5007:5007"   # REST; loopback only: other machines go through the gateway (8080)
       - "127.0.0.1:5107:5107"   # gRPC, loopback only: internal service-to-service, not for the LAN
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
       - Kestrel__Endpoints__Http__Url=http://+:5007
       - Kestrel__Endpoints__gRpc__Url=http://+:5107
       - ConnectionStrings__PaymentDb=Server=sqlserver;Database=SmartParking_Payment;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
@@ -240,11 +250,13 @@ services:
       context: .
       dockerfile: src/Services/Notification/SmartParking.Notification.API/Dockerfile
     ports:
-      - "5009:5009"   # REST + SignalR hub
+      - "127.0.0.1:5009:5009"   # REST + SignalR hub; loopback only: other machines go through the gateway (8080)
     expose:
       - "5109"        # gRPC: internal network only, never published to the host
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
       - Kestrel__Endpoints__Http__Url=http://+:5009
       - Kestrel__Endpoints__gRpc__Url=http://+:5109
       - ConnectionStrings__NotificationDb=Server=sqlserver;Database=SmartParking_Notification;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
@@ -270,11 +282,13 @@ services:
       context: .
       dockerfile: src/Services/Booking/SmartParking.Booking.API/Dockerfile
     ports:
-      - "5008:5008"   # REST
+      - "127.0.0.1:5008:5008"   # REST; loopback only: other machines go through the gateway (8080)
     expose:
       - "5108"        # gRPC: internal network only
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
       - Kestrel__Endpoints__Http__Url=http://+:5008
       - Kestrel__Endpoints__gRpc__Url=http://+:5108
       - ConnectionStrings__BookingDb=Server=sqlserver;Database=SmartParking_Booking;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
@@ -309,11 +323,13 @@ services:
       context: .
       dockerfile: src/Services/Workforce/SmartParking.Workforce.API/Dockerfile
     ports:
-      - "5010:5010"   # REST
+      - "127.0.0.1:5010:5010"   # REST; loopback only: other machines go through the gateway (8080)
     expose:
       - "5110"        # gRPC: internal network only
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
       - Kestrel__Endpoints__Http__Url=http://+:5010
       - Kestrel__Endpoints__gRpc__Url=http://+:5110
       - ConnectionStrings__WorkforceDb=Server=sqlserver;Database=SmartParking_Workforce;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;

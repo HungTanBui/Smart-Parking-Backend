@@ -1,3 +1,4 @@
+using SmartParking.Shared.Contracts.Auditing;
 using MediatR;
 using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.Common.Exceptions;
@@ -178,15 +179,21 @@ public sealed class AssignStaffHandler : IRequestHandler<AssignStaffCommand, Sta
         _notifier = notifier;
     }
 
+    /// <summary>
+    /// Assigns a staff member to a parking lot after validating eligibility and manager permissions.
+    /// </summary>
+    /// <param name="request">Staff assignment command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The active staff assignment item.</returns>
     public async Task<StaffAssignmentItem> Handle(AssignStaffCommand request, CancellationToken cancellationToken)
     {
         if (request.StaffUserId == Guid.Empty || request.ParkingLotId == Guid.Empty)
         {
-            throw new BusinessRuleException("StaffUserId và ParkingLotId không được để trống.", CommonErrorCodes.ValidationError);
+            throw new BusinessRuleException("StaffUserId và ParkingLotId không được để trống.", ErrorCodes.CODE_VALIDATION_FAILED);
         }
 
         var lot = await _lotRepository.GetByIdAsync(request.ParkingLotId, cancellationToken)
-            ?? throw new NotFoundException(CommonErrorCodes.NotFound, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
+            ?? throw new NotFoundException(ErrorCodes.CODE_NOT_FOUND, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
 
         if (!await _lotAccess.CanManageAsync(request.Caller, lot.Id, cancellationToken))
         {
@@ -221,6 +228,7 @@ public sealed class AssignStaffHandler : IRequestHandler<AssignStaffCommand, Sta
 
 public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand, StaffAssignmentItem>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IParkingLotRepository _lotRepository;
     private readonly IStaffAssignmentRepository _assignmentRepository;
     private readonly LotAccess _lotAccess;
@@ -234,8 +242,10 @@ public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand,
         LotAccess lotAccess,
         IStaffAssignmentWriter writer,
         IStaffDirectory directory,
-        ILotStatusChangedNotifier? notifier = null)
+        ILotStatusChangedNotifier? notifier = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _lotRepository = lotRepository;
         _assignmentRepository = assignmentRepository;
         _lotAccess = lotAccess;
@@ -244,15 +254,21 @@ public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand,
         _notifier = notifier;
     }
 
+    /// <summary>
+    /// Transfers a staff member from their current active lots to a target parking lot.
+    /// </summary>
+    /// <param name="request">Staff transfer command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The new staff assignment item.</returns>
     public async Task<StaffAssignmentItem> Handle(TransferStaffCommand request, CancellationToken cancellationToken)
     {
         if (request.StaffUserId == Guid.Empty || request.TargetLotId == Guid.Empty)
         {
-            throw new BusinessRuleException("StaffUserId và TargetLotId không được để trống.", CommonErrorCodes.ValidationError);
+            throw new BusinessRuleException("StaffUserId và TargetLotId không được để trống.", ErrorCodes.CODE_VALIDATION_FAILED);
         }
 
         var targetLot = await _lotRepository.GetByIdAsync(request.TargetLotId, cancellationToken)
-            ?? throw new NotFoundException(CommonErrorCodes.NotFound, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
+            ?? throw new NotFoundException(ErrorCodes.CODE_NOT_FOUND, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
 
         if (!await _lotAccess.CanManageAsync(request.Caller, targetLot.Id, cancellationToken))
         {
@@ -277,10 +293,17 @@ public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand,
             currentAssignments.Select(a => a.Id).ToList(), newAssignment, $"Điều chuyển sang bãi {targetLot.Name}", cancellationToken);
         if (!moved)
         {
-            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.StaffAlreadyAssigned);
+            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.CODE_STAFF_ALREADY_ASSIGNED);
         }
 
         newAssignment.SetParkingLot(targetLot);
+        // shortcut: the writer commits in its own transaction, so the audit row follows it (best-effort).
+        if (_auditTrail != null)
+            await _auditTrail.WriteNowAsync(new AuditEntry(AuditModules.Parking, AuditActions.StaffTransfer, "StaffAssignment", newAssignment.Id.ToString())
+            {
+                LotId = request.TargetLotId,
+                After = new { staffUserId = request.StaffUserId, lotId = request.TargetLotId }
+            }, cancellationToken);
         var item = StaffAssignmentItem.FromEntity(newAssignment);
         if (_notifier != null)
         {
@@ -302,6 +325,7 @@ public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand,
 
 public sealed class RevokeStaffAssignmentHandler : IRequestHandler<RevokeStaffAssignmentCommand, RevokedStaffAssignmentResult>
 {
+    private readonly IAuditTrail? _auditTrail;
     private readonly IStaffAssignmentRepository _assignmentRepository;
     private readonly LotAccess _lotAccess;
     private readonly ILotStatusChangedNotifier? _notifier;
@@ -309,17 +333,25 @@ public sealed class RevokeStaffAssignmentHandler : IRequestHandler<RevokeStaffAs
     public RevokeStaffAssignmentHandler(
         IStaffAssignmentRepository assignmentRepository,
         LotAccess lotAccess,
-        ILotStatusChangedNotifier? notifier = null)
+        ILotStatusChangedNotifier? notifier = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _assignmentRepository = assignmentRepository;
         _lotAccess = lotAccess;
         _notifier = notifier;
     }
 
+    /// <summary>
+    /// Revokes an existing staff assignment after checking lot management permissions.
+    /// </summary>
+    /// <param name="request">Revocation command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Summary of the revoked assignment.</returns>
     public async Task<RevokedStaffAssignmentResult> Handle(RevokeStaffAssignmentCommand request, CancellationToken cancellationToken)
     {
         var assignment = await _assignmentRepository.GetByIdAsync(request.AssignmentId, cancellationToken)
-            ?? throw new NotFoundException(CommonErrorCodes.NotFound, "id", "Không tìm thấy thông tin phân công.");
+            ?? throw new NotFoundException(ErrorCodes.CODE_NOT_FOUND, "id", "Không tìm thấy thông tin phân công.");
 
         if (!await _lotAccess.CanManageAsync(request.Caller, assignment.ParkingLotId, cancellationToken))
         {
@@ -329,6 +361,13 @@ public sealed class RevokeStaffAssignmentHandler : IRequestHandler<RevokeStaffAs
         var now = DateTimeOffset.UtcNow;
         var reason = request.Note ?? "Quản trị viên thu hồi phân công bãi trực";
         assignment.Deactivate(now, reason);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Parking, AuditActions.StaffRevoke, "StaffAssignment", assignment.Id.ToString())
+        {
+            LotId = assignment.ParkingLotId,
+            Reason = request.Note,
+            Before = new { staffUserId = assignment.StaffUserId, active = true },
+            After = new { active = false }
+        });
         await _assignmentRepository.UpdateAsync(assignment, cancellationToken);
 
         var revoked = new RevokedStaffAssignmentResult(
