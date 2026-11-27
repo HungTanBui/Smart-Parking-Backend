@@ -87,6 +87,88 @@ public static class LoyaltyPolicyCalculator
     }
 
     /// <summary>
+    /// Represents a redeemable discount voucher tier in the SPACEIN loyalty catalog.
+    /// </summary>
+    /// <param name="TierKey">Canonical tier key (e.g., <c>VOUCHER_5K</c>).</param>
+    /// <param name="CodePrefix">Prefix used when generating voucher codes (e.g., <c>SP5K</c>).</param>
+    /// <param name="PointsCost">Points required to redeem this voucher.</param>
+    /// <param name="DiscountAmountVnd">Fixed discount amount in VND.</param>
+    /// <param name="MinOrderAmountVnd">Minimum booking subtotal in VND required to apply this voucher.</param>
+    /// <param name="ValidityDays">Number of days from redemption until expiration.</param>
+    /// <param name="Title">Display title in Vietnamese.</param>
+    /// <param name="Description">Human-readable eligibility description in Vietnamese.</param>
+    public sealed record LoyaltyVoucherPackage(
+        string TierKey,
+        string CodePrefix,
+        int PointsCost,
+        decimal DiscountAmountVnd,
+        decimal MinOrderAmountVnd,
+        int ValidityDays,
+        string Title,
+        string Description);
+
+    /// <summary>
+    /// Available voucher redemption tiers (5k, 10k, 20k VND).
+    /// Ratio stays aligned at 10 points = 1,000 VND with progressive minimum order thresholds.
+    /// </summary>
+    public static readonly IReadOnlyList<LoyaltyVoucherPackage> VoucherCatalog =
+    [
+        new(
+            TierKey: "VOUCHER_5K",
+            CodePrefix: "SP5K",
+            PointsCost: 50,
+            DiscountAmountVnd: 5_000m,
+            MinOrderAmountVnd: 15_000m,
+            ValidityDays: 30,
+            Title: "Voucher giảm 5.000 ₫",
+            Description: "Áp dụng cho đơn đặt chỗ từ 15.000 ₫ tại tất cả bãi đỗ SPACEIN."),
+        new(
+            TierKey: "VOUCHER_10K",
+            CodePrefix: "SP10K",
+            PointsCost: 100,
+            DiscountAmountVnd: 10_000m,
+            MinOrderAmountVnd: 30_000m,
+            ValidityDays: 30,
+            Title: "Voucher giảm 10.000 ₫",
+            Description: "Áp dụng cho đơn đặt chỗ từ 30.000 ₫ tại tất cả bãi đỗ SPACEIN."),
+        new(
+            TierKey: "VOUCHER_20K",
+            CodePrefix: "SP20K",
+            PointsCost: 200,
+            DiscountAmountVnd: 20_000m,
+            MinOrderAmountVnd: 50_000m,
+            ValidityDays: 30,
+            Title: "Voucher giảm 20.000 ₫",
+            Description: "Áp dụng cho đơn đặt chỗ từ 50.000 ₫ tại tất cả bãi đỗ SPACEIN.")
+    ];
+
+    /// <summary>
+    /// Resolves a voucher package from either its tier key (e.g., <c>VOUCHER_10K</c>) or its VND discount value.
+    /// </summary>
+    /// <param name="voucherAmountVnd">Optional VND discount value (5000, 10000, or 20000).</param>
+    /// <param name="tierKey">Optional canonical tier key.</param>
+    /// <returns>The matching <see cref="LoyaltyVoucherPackage"/>, or <c>null</c> if invalid.</returns>
+    public static LoyaltyVoucherPackage? ResolveVoucherPackage(decimal? voucherAmountVnd, string? tierKey = null)
+    {
+        if (!string.IsNullOrWhiteSpace(tierKey))
+        {
+            var byKey = VoucherCatalog.FirstOrDefault(p =>
+                string.Equals(p.TierKey, tierKey.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (byKey != null)
+            {
+                return byKey;
+            }
+        }
+
+        if (voucherAmountVnd.HasValue)
+        {
+            return VoucherCatalog.FirstOrDefault(p => p.DiscountAmountVnd == voucherAmountVnd.Value);
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Calculates the VND wallet credit for redeeming <paramref name="points"/>.
     /// </summary>
     /// <param name="points">Points to redeem (must be >= 100 and a multiple of 100).</param>

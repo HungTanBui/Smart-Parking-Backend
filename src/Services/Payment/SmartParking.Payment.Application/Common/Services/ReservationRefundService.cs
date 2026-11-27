@@ -126,7 +126,7 @@ public sealed class ReservationRefundService(
                     : 100;
                 var refundedAmount = await BookingDepositRefunds.RefundAsync(
                     payments, wallets, deposit, share, reason, logger, cancellationToken, createdWallets);
-                if (deposit.PaymentMethod == PaymentMethod.Cash)
+                if (RefundsToCashCounter(deposit))
                 {
                     cashRefundQueued += refundedAmount;
                 }
@@ -161,7 +161,7 @@ public sealed class ReservationRefundService(
             {
                 var refundedAmount = await BookingDepositRefunds.RefundAsync(
                     payments, wallets, deposit, 100, reason, logger, cancellationToken, createdWallets);
-                if (deposit.PaymentMethod == PaymentMethod.Cash)
+                if (RefundsToCashCounter(deposit))
                 {
                     cashRefundQueued += refundedAmount;
                 }
@@ -265,12 +265,20 @@ public sealed class ReservationRefundService(
         }
     }
 
+    /// <summary>
+    /// Determines whether a deposit must be queued for counter cash payout instead of refunded to a SPACEIN wallet.
+    /// </summary>
+    /// <param name="deposit">Completed deposit transaction being settled.</param>
+    /// <returns><c>true</c> only for anonymous cash deposits without a user account; otherwise <c>false</c>.</returns>
+    private static bool RefundsToCashCounter(PaymentTransaction deposit) =>
+        deposit.PaymentMethod == PaymentMethod.Cash && deposit.UserId is null;
+
     private async Task<PaymentTransaction?> FirstNotRefundedAsync(IReadOnlyList<PaymentTransaction> deposits, CancellationToken cancellationToken)
     {
         foreach (var deposit in deposits)
         {
-            // A cash deposit is refunded at the counter, so its marker is the queued cash refund, not a wallet row.
-            if (deposit.PaymentMethod == PaymentMethod.Cash)
+            // Anonymous cash deposits (without UserId) are refunded at the counter via a queued cash refund row.
+            if (RefundsToCashCounter(deposit))
             {
                 if (await payments.GetByReferenceAsync(PaymentTransaction.CashRefundReferencePrefix + deposit.TransactionReference, cancellationToken) == null)
                 {

@@ -289,7 +289,7 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
             booking.UserId,
             booking.StartTime,
             booking.EndTime,
-            booking.TotalAmount,
+            booking.OriginalAmount ?? booking.TotalAmount,
             booking.ReservationCode,
             booking.BookingType.ToString(),
             booking.IsSegmentedPriced);

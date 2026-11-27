@@ -4,6 +4,7 @@ using MediatR;
 using Moq;
 using SmartParking.Payment.API.Grpc;
 using SmartParking.Payment.Application.Common.Services;
+using SmartParking.Payment.Application.Features.Payments.Commands.RecordSessionCashPayment;
 using SmartParking.Payment.Application.Features.Payments.Commands.SettleReservationRefund;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
@@ -203,6 +204,52 @@ public class PaymentGrpcServiceTests
             && p.VehiclePlate == "51A-123.45"
             && p.VehicleType == "ev"
             && p.TransactionType == "HourlyBooking");
+    }
+
+    /// <summary>
+    /// Verifies RecordSessionCashPayment delegates to MediatR and maps the persisted payment identifier.
+    /// </summary>
+    [Fact]
+    public async Task RecordSessionCashPayment_WhenValid_ShouldReturnMappedResponse()
+    {
+        var sessionId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var paymentId = Guid.NewGuid();
+
+        _senderMock
+            .Setup(x => x.Send(
+                It.Is<RecordInternalSessionCashPaymentCommand>(c =>
+                    c.SessionId == sessionId && c.ParkingLotId == lotId && c.Amount == 30_000m && c.LicensePlate == "51H-123.45"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RecordInternalSessionCashPaymentResult(paymentId, "CASH_123", false));
+
+        var response = await _service.RecordSessionCashPayment(
+            new RecordSessionCashPaymentRequest
+            {
+                SessionId = sessionId.ToString(),
+                ParkingLotId = lotId.ToString(),
+                Amount = 30_000,
+                LicensePlate = "51H-123.45"
+            },
+            new TestServerCallContext());
+
+        response.PaymentId.Should().Be(paymentId.ToString());
+        response.TransactionReference.Should().Be("CASH_123");
+        response.AlreadyRecorded.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies RecordSessionCashPayment rejects invalid GUID identifiers with InvalidArgument.
+    /// </summary>
+    [Fact]
+    public async Task RecordSessionCashPayment_WithInvalidGuid_ShouldThrowInvalidArgument()
+    {
+        var act = async () => await _service.RecordSessionCashPayment(
+            new RecordSessionCashPaymentRequest { SessionId = "bad-guid", ParkingLotId = Guid.NewGuid().ToString(), Amount = 30_000 },
+            new TestServerCallContext());
+
+        var ex = await act.Should().ThrowAsync<RpcException>();
+        ex.Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
     }
 }
 

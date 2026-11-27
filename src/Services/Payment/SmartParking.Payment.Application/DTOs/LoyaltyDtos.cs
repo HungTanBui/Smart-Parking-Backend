@@ -91,3 +91,49 @@ public sealed record RedeemLoyaltyPointsResponseDto(
     int LifetimePoints,
     string Tier,
     decimal NewWalletBalance);
+
+/// <summary>
+/// DTO representing a loyalty discount voucher owned by the customer.
+/// </summary>
+public sealed record LoyaltyVoucherDto(
+    Guid Id,
+    string Code,
+    string Title,
+    string Description,
+    decimal DiscountAmount,
+    decimal MinOrderAmount,
+    int PointsCost,
+    string Status,
+    DateTime ExpiresAt,
+    DateTime? UsedAt,
+    DateTime CreatedAt)
+{
+    /// <summary>
+    /// Maps a <see cref="LoyaltyVoucher"/> domain entity to <see cref="LoyaltyVoucherDto"/>.
+    /// </summary>
+    /// <param name="entity">Voucher entity.</param>
+    /// <returns>Mapped DTO.</returns>
+    public static LoyaltyVoucherDto FromEntity(LoyaltyVoucher entity) =>
+        new(
+            entity.Id,
+            entity.Code,
+            entity.Title,
+            entity.Description,
+            entity.DiscountAmount,
+            entity.MinOrderAmount,
+            entity.PointsCost,
+            entity.GetEffectiveStatus().ToString().ToLowerInvariant(),
+            entity.ExpiresAt,
+            entity.UsedAt,
+            entity.CreatedAt);
+}
+
+/// <summary>
+/// Result returned after redeeming loyalty points for a parking discount voucher.
+/// </summary>
+public sealed record RedeemLoyaltyVoucherResponseDto(
+    LoyaltyVoucherDto Voucher,
+    int RedeemedPoints,
+    int RemainingPoints,
+    int LifetimePoints,
+    string Tier);

@@ -15,6 +15,8 @@ namespace SmartParking.Booking.Application.DTOs;
 /// <param name="StartTime">Reservation start time (UTC).</param>
 /// <param name="EndTime">Reservation end time (UTC). Ignored for monthly bookings.</param>
 /// <param name="BookingType">"Hourly" (default) or "Monthly".</param>
+/// <param name="VoucherCode">Optional discount voucher code applied at checkout.</param>
+/// <param name="PaymentMethod">Optional checkout payment method (<c>wallet</c>, <c>payos</c>, <c>vnpay</c>).</param>
 public sealed record CreateReservationRequest(
     Guid ParkingLotId,
     Guid? SlotId,
@@ -22,7 +24,9 @@ public sealed record CreateReservationRequest(
     string? VehicleType,
     DateTime StartTime,
     DateTime EndTime,
-    string? BookingType = null);
+    string? BookingType = null,
+    string? VoucherCode = null,
+    string? PaymentMethod = null);
 
 /// <summary>
 /// DTO representing reservation details returned to clients.
@@ -55,7 +59,12 @@ public sealed record ReservationDto(
     string? CustomerPhone = null,
     string? CustomerEmail = null,
     long PeakSurcharge = 0,
-    int PeakMinutes = 0)
+    int PeakMinutes = 0,
+    long? OriginalAmount = null,
+    long? BaseAmount = null,
+    long? OvernightAmount = null,
+    string? VoucherCode = null,
+    long? DiscountAmount = null)
 {
     /// <summary>
     /// Resolves the canonical 5-state history lifecycle status string (<c>Pending</c>, <c>Confirmed</c>,
@@ -113,7 +122,12 @@ public sealed record ReservationDto(
             entity.CancellationRefundPercent,
             entity.CreatedAt,
             PeakSurcharge: entity.PeakSurchargeVnd ?? 0,
-            PeakMinutes: entity.PeakMinutes ?? 0);
+            PeakMinutes: entity.PeakMinutes ?? 0,
+            OriginalAmount: entity.OriginalAmount,
+            BaseAmount: entity.BaseAmount,
+            OvernightAmount: entity.OvernightAmount,
+            VoucherCode: entity.VoucherCode,
+            DiscountAmount: entity.DiscountAmount);
     }
 }
 
