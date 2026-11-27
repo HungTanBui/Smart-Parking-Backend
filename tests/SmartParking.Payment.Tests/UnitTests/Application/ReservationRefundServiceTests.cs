@@ -188,14 +188,14 @@ public class ReservationRefundServiceTests
     }
 
     /// <summary>
-    /// Verifies that cancelling a booking with both wallet and cash deposits reports the WalletAndCash refund channel.
+    /// Verifies that cancelling a booking with both wallet and anonymous cash deposits reports the WalletAndCash refund channel.
     /// </summary>
     [Fact]
     public async Task SettleWithDetailsAsync_WhenCancelledWithWalletAndCashDeposits_ShouldReturnWalletAndCashChannel()
     {
         var lotId = Guid.NewGuid();
         var walletDeposit = Deposit("VNP_MIX_1");
-        var cashDeposit = PaymentTransaction.Create("CASH_MIX_1", 50000m, "cash deposit", PaymentMethod.Cash, PaymentType.BookingDeposit, _bookingId.ToString(), _userId, lotId);
+        var cashDeposit = PaymentTransaction.Create("CASH_MIX_1", 50000m, "cash deposit", PaymentMethod.Cash, PaymentType.BookingDeposit, _bookingId.ToString(), null, lotId);
         cashDeposit.MarkAsCompleted("C1", "CASH", "C1", "CASH", "00", DateTime.UtcNow);
 
         var service = Service("Cancelled", walletDeposit, cashDeposit);
@@ -206,6 +206,27 @@ public class ReservationRefundServiceTests
         result.CashRefundQueued.Should().Be(50000m);
         result.TotalRefunded.Should().Be(140000m);
         result.RefundChannel.Should().Be("WalletAndCash");
+    }
+
+    /// <summary>
+    /// Verifies that cancelling a booking with wallet and user-linked cash deposits refunds both amounts directly to the user's SPACEIN wallet.
+    /// </summary>
+    [Fact]
+    public async Task SettleWithDetailsAsync_WhenCancelledWithWalletAndCashDepositsWithUser_ShouldRefundBothToWallet()
+    {
+        var lotId = Guid.NewGuid();
+        var walletDeposit = Deposit("VNP_MIX_USER_1");
+        var cashDeposit = PaymentTransaction.Create("CASH_MIX_USER_1", 50000m, "cash deposit", PaymentMethod.Cash, PaymentType.BookingDeposit, _bookingId.ToString(), _userId, lotId);
+        cashDeposit.MarkAsCompleted("C2", "CASH", "C2", "CASH", "00", DateTime.UtcNow);
+
+        var service = Service("Cancelled", walletDeposit, cashDeposit);
+
+        var result = await service.SettleWithDetailsAsync(_bookingId, 100, "cancel");
+
+        result.WalletRefunded.Should().Be(140000m);
+        result.CashRefundQueued.Should().Be(0m);
+        result.TotalRefunded.Should().Be(140000m);
+        result.RefundChannel.Should().Be("Wallet");
     }
 
     /// <summary>

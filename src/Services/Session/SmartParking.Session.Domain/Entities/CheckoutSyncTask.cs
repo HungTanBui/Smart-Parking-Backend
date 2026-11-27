@@ -54,6 +54,12 @@ public class CheckoutSyncTask
     /// <summary>Gets whether Booking reservation completion succeeded or was skipped safely.</summary>
     public bool BookingCompleted { get; private set; }
 
+    /// <summary>Gets whether Payment Service session fee recording must succeed before closing the task.</summary>
+    public bool NeedsPaymentRecording { get; private set; }
+
+    /// <summary>Gets whether Payment Service confirmed (or safely skipped) session fee recording.</summary>
+    public bool PaymentRecorded { get; private set; }
+
     /// <summary>Gets the number of failed sync attempts.</summary>
     public int RetryCount { get; private set; }
 
@@ -73,7 +79,8 @@ public class CheckoutSyncTask
     public bool IsFullySynced =>
         (!NeedsFeeReconciliation || FeeReconciled) &&
         (!NeedsSlotRelease || SlotReleased) &&
-        (!NeedsBookingCompletion || BookingCompleted);
+        (!NeedsBookingCompletion || BookingCompleted) &&
+        (!NeedsPaymentRecording || PaymentRecorded);
 
     private CheckoutSyncTask() { }
 
@@ -90,6 +97,7 @@ public class CheckoutSyncTask
     /// <param name="needsSlotRelease">Whether Parking slot release is needed.</param>
     /// <param name="needsBookingCompletion">Whether Booking reservation completion is needed.</param>
     /// <param name="createdAtUtc">Creation UTC timestamp.</param>
+    /// <param name="needsPaymentRecording">Whether Payment Service fee recording is needed.</param>
     /// <returns>The initialized outbox task entity.</returns>
     public static CheckoutSyncTask Create(
         Guid sessionId,
@@ -101,7 +109,8 @@ public class CheckoutSyncTask
         bool needsFeeReconciliation,
         bool needsSlotRelease,
         bool needsBookingCompletion,
-        DateTime createdAtUtc)
+        DateTime createdAtUtc,
+        bool needsPaymentRecording = false)
     {
         return new CheckoutSyncTask
         {
@@ -118,10 +127,12 @@ public class CheckoutSyncTask
             SlotReleased = !needsSlotRelease,
             NeedsBookingCompletion = needsBookingCompletion,
             BookingCompleted = !needsBookingCompletion,
+            NeedsPaymentRecording = needsPaymentRecording,
+            PaymentRecorded = !needsPaymentRecording,
             RetryCount = 0,
             NextRetryAtUtc = createdAtUtc,
             CreatedAtUtc = createdAtUtc,
-            CompletedAtUtc = !needsFeeReconciliation && !needsSlotRelease && !needsBookingCompletion
+            CompletedAtUtc = !needsFeeReconciliation && !needsSlotRelease && !needsBookingCompletion && !needsPaymentRecording
                 ? createdAtUtc
                 : null
         };
@@ -171,6 +182,23 @@ public class CheckoutSyncTask
     public void MarkBookingCompleted()
     {
         BookingCompleted = true;
+    }
+
+    /// <summary>
+    /// Marks Payment Service fee recording as completed.
+    /// </summary>
+    public void MarkPaymentRecorded()
+    {
+        PaymentRecorded = true;
+    }
+
+    /// <summary>
+    /// Skips Payment Service fee recording when no fee is due or when recording cannot be retried.
+    /// </summary>
+    public void SkipPaymentRecording()
+    {
+        NeedsPaymentRecording = false;
+        PaymentRecorded = true;
     }
 
     /// <summary>

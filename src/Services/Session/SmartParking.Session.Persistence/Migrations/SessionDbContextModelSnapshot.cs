@@ -55,6 +55,9 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.Property<bool>("NeedsFeeReconciliation")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("NeedsPaymentRecording")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("NeedsSlotRelease")
                         .HasColumnType("bit");
 
@@ -63,6 +66,9 @@ namespace SmartParking.Session.Persistence.Migrations
 
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("PaymentRecorded")
+                        .HasColumnType("bit");
 
                     b.Property<Guid?>("ReservationId")
                         .HasColumnType("uniqueidentifier");

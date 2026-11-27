@@ -83,9 +83,34 @@ public class Reservation
     public ReservationStatus Status { get; private set; } = ReservationStatus.Pending;
 
     /// <summary>
-    /// 100% tổng tiền phí gửi xe cho toàn bộ khung giờ đặt chỗ (VND).
+    /// 100% tổng tiền phí gửi xe khách cần thanh toán sau khi áp dụng ưu đãi (VND).
     /// </summary>
     public long TotalAmount { get; private set; }
+
+    /// <summary>
+    /// Giá gốc trước giảm giá voucher (Base + Overnight + Peak), VND. NULL ở các đơn cũ hơn.
+    /// </summary>
+    public long? OriginalAmount { get; private set; }
+
+    /// <summary>
+    /// Phần phí gửi xe cơ bản theo khung giờ (hoặc vé tháng) trước phụ thu, VND.
+    /// </summary>
+    public long? BaseAmount { get; private set; }
+
+    /// <summary>
+    /// Phần phụ thu qua đêm (VND), nếu có.
+    /// </summary>
+    public long? OvernightAmount { get; private set; }
+
+    /// <summary>
+    /// Mã voucher giảm giá đã áp dụng cho đơn đặt chỗ (nếu có).
+    /// </summary>
+    public string? VoucherCode { get; private set; }
+
+    /// <summary>
+    /// Số tiền được giảm trực tiếp từ voucher (VND).
+    /// </summary>
+    public long? DiscountAmount { get; private set; }
 
     /// <summary>
     /// Peak-hour surcharge already included in <see cref="TotalAmount"/>, whole VND. NULL = booked before
@@ -189,10 +214,16 @@ public class Reservation
         BookingType bookingType = BookingType.Hourly,
         string? parkingLotName = null,
         long peakSurchargeVnd = 0,
-        int peakMinutes = 0)
+        int peakMinutes = 0,
+        long? originalAmount = null,
+        long? baseAmount = null,
+        long? overnightAmount = null,
+        string? voucherCode = null,
+        long? discountAmount = null)
     {
-        // The surcharge is a part of the total; anything else means a pricing bug upstream, not a price to charge
-        if (peakSurchargeVnd < 0 || peakSurchargeVnd > totalAmount)
+        var grossTotal = Math.Max(totalAmount, originalAmount ?? totalAmount);
+        // The surcharge is a part of the gross total; anything else means a pricing bug upstream, not a price to charge
+        if (peakSurchargeVnd < 0 || peakSurchargeVnd > grossTotal)
         {
             throw new ArgumentOutOfRangeException(nameof(peakSurchargeVnd), peakSurchargeVnd,
                 "Peak surcharge must be between 0 and the total amount.");
@@ -224,6 +255,11 @@ public class Reservation
             HoldExpiresAt = now.AddMinutes(holdDurationMinutes),
             Status = ReservationStatus.Pending,
             TotalAmount = Math.Max(0, totalAmount),
+            OriginalAmount = originalAmount,
+            BaseAmount = baseAmount,
+            OvernightAmount = overnightAmount,
+            VoucherCode = string.IsNullOrWhiteSpace(voucherCode) ? null : voucherCode.Trim().ToUpperInvariant(),
+            DiscountAmount = discountAmount,
             PeakSurchargeVnd = peakSurchargeVnd,
             PeakMinutes = peakMinutes,
             BookingType = bookingType,

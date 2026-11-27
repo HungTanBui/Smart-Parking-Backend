@@ -39,6 +39,8 @@ public class CheckoutSyncTaskConfiguration : IEntityTypeConfiguration<CheckoutSy
         builder.Property(x => x.SlotReleased).IsRequired();
         builder.Property(x => x.NeedsBookingCompletion).IsRequired();
         builder.Property(x => x.BookingCompleted).IsRequired();
+        builder.Property(x => x.NeedsPaymentRecording).IsRequired();
+        builder.Property(x => x.PaymentRecorded).IsRequired();
         builder.Property(x => x.RetryCount).IsRequired();
         builder.Property(x => x.NextRetryAtUtc).IsRequired();
         builder.Property(x => x.LastError).HasMaxLength(500);

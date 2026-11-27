@@ -33,11 +33,23 @@ public class CashRefundAtCounterTests
     private readonly Mock<IParkingLotGateway> _lots = new();
     private readonly Mock<IUnitOfWork> _uow = new();
     private readonly List<PaymentTransaction> _added = [];
+    private readonly HashSet<string> _walletRefundRefs = [];
 
     public CashRefundAtCounterTests()
     {
         _wallet = Wallet.Create(_userId);
         _wallets.Setup(w => w.GetByUserIdAsync(_userId, It.IsAny<CancellationToken>())).ReturnsAsync(_wallet);
+        _wallets.Setup(w => w.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()))
+            .Callback<WalletTransaction, CancellationToken>((t, _) =>
+            {
+                if (!string.IsNullOrEmpty(t.ReferenceId))
+                {
+                    _walletRefundRefs.Add(t.ReferenceId);
+                }
+            })
+            .Returns(Task.CompletedTask);
+        _wallets.Setup(w => w.HasRefundForReferenceAsync(_wallet.Id, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, string r, CancellationToken _) => _walletRefundRefs.Contains(r));
         _payments.Setup(p => p.AddAsync(It.IsAny<PaymentTransaction>(), It.IsAny<CancellationToken>()))
             .Callback<PaymentTransaction, CancellationToken>((t, _) => _added.Add(t)).Returns(Task.CompletedTask);
         _payments.Setup(p => p.GetByReferenceAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -45,13 +57,15 @@ public class CashRefundAtCounterTests
         _lots.Setup(l => l.IsStaffOnDutyAsync(_staff, _lot, It.IsAny<CancellationToken>())).ReturnsAsync(true);
     }
 
-    private PaymentTransaction CashDeposit()
+    private PaymentTransaction CashDeposit(Guid? userIdOverride)
     {
         var tx = PaymentTransaction.Create("CASH_abc", 90000m, "cash", PaymentMethod.Cash, PaymentType.BookingDeposit,
-            _bookingId.ToString(), _userId, _lot);
+            _bookingId.ToString(), userIdOverride, _lot);
         tx.MarkAsCompleted("CASH_abc", "CASH", null, "CASH_COUNTER", "00", DateTime.UtcNow);
         return tx;
     }
+
+    private PaymentTransaction CashDeposit() => CashDeposit(_userId);
 
     private ReservationRefundService Service(string status, PaymentTransaction deposit, int percent = 100)
     {
@@ -64,40 +78,34 @@ public class CashRefundAtCounterTests
     }
 
     [Fact]
-    public async Task CancelledCashDeposit_QueuesPendingCashRefund_AndLeavesWalletUntouched()
+    public async Task CancelledCashDeposit_WithUser_RefundsToWallet_WithoutCashEntry()
     {
         var service = Service("Cancelled", CashDeposit());
 
-        var queued = await service.SettleAsync(_bookingId, 100, "cancel");
+        var refunded = await service.SettleAsync(_bookingId, 100, "cancel");
 
-        queued.Should().Be(90000m);
-        var refund = _added.Should().ContainSingle().Subject;
-        refund.PaymentType.Should().Be(PaymentType.CashRefund);
-        refund.Status.Should().Be(PaymentStatus.Pending);
-        refund.TransactionReference.Should().Be("CASHREFUND_CASH_abc");
-        refund.OrderReferenceId.Should().Be(_bookingId.ToString());
-        refund.UserId.Should().Be(_userId);
-        refund.LotId.Should().Be(_lot);
-        refund.Amount.Should().Be(90000m);
-        _wallet.Balance.Should().Be(0m);
-        _wallets.Verify(w => w.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
+        refunded.Should().Be(90000m);
+        _wallet.Balance.Should().Be(90000m);
+        _added.Should().BeEmpty();
+        _wallets.Verify(w => w.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()), Times.Once);
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task CancelledCashDeposit_AtZeroPercent_QueuesNothing()
+    public async Task CancelledCashDeposit_AtZeroPercent_RefundsNothing()
     {
         var service = Service("Cancelled", CashDeposit(), 0);
 
-        var queued = await service.SettleAsync(_bookingId, 0, "late cancel");
+        var refunded = await service.SettleAsync(_bookingId, 0, "late cancel");
 
-        queued.Should().Be(0m);
+        refunded.Should().Be(0m);
+        _wallet.Balance.Should().Be(0m);
         _added.Should().BeEmpty();
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task CancelledCashDeposit_SettledTwice_QueuesOneRefund()
+    public async Task CancelledCashDeposit_SettledTwice_CreditsWalletOnce()
     {
         var service = Service("Cancelled", CashDeposit());
 
@@ -106,17 +114,35 @@ public class CashRefundAtCounterTests
 
         first.Should().Be(90000m);
         second.Should().Be(0m);
-        _added.Should().ContainSingle();
+        _wallet.Balance.Should().Be(90000m);
+        _added.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task CashRefund_AtFiftyPercent_QueuesHalf()
+    public async Task CashRefund_AtFiftyPercent_CreditsHalfToWallet()
     {
         var service = Service("Cancelled", CashDeposit(), 50);
 
         await service.SettleAsync(_bookingId, 50, "cancel");
 
-        _added.Single().Amount.Should().Be(45000m);
+        _wallet.Balance.Should().Be(45000m);
+        _added.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CancelledAnonymousCashDeposit_QueuesPendingCashRefund()
+    {
+        var service = Service("Cancelled", CashDeposit(userIdOverride: null));
+
+        var queued = await service.SettleAsync(_bookingId, 100, "cancel");
+
+        queued.Should().Be(90000m);
+        var refund = _added.Should().ContainSingle().Subject;
+        refund.PaymentType.Should().Be(PaymentType.CashRefund);
+        refund.Status.Should().Be(PaymentStatus.Pending);
+        refund.TransactionReference.Should().Be("CASHREFUND_CASH_abc");
+        refund.Amount.Should().Be(90000m);
+        _wallet.Balance.Should().Be(0m);
     }
 
     [Fact]

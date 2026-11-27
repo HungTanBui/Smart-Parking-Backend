@@ -40,4 +40,39 @@ public interface ILoyaltyRepository
         int page,
         int pageSize,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Adds a newly redeemed loyalty voucher to persistence.
+    /// </summary>
+    /// <param name="voucher">The voucher entity to add.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task AddVoucherAsync(LoyaltyVoucher voucher, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves all redeemed loyalty vouchers owned by a user, newest first.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of <see cref="LoyaltyVoucher"/> entities.</returns>
+    Task<IReadOnlyList<LoyaltyVoucher>> GetVouchersByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves a redeemed voucher by user and code.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="code">Voucher code (case-insensitive).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The matching voucher if found; otherwise <c>null</c>.</returns>
+    Task<LoyaltyVoucher?> GetVoucherByCodeAsync(
+        Guid userId,
+        string code,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Marks a loyalty voucher entity as modified in persistence.
+    /// </summary>
+    /// <param name="voucher">The modified voucher entity.</param>
+    void UpdateVoucher(LoyaltyVoucher voucher);
 }
