@@ -1,3 +1,4 @@
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Parking.Application.Common.Models.Exceptions
@@ -6,7 +7,7 @@ namespace SmartParking.Parking.Application.Common.Models.Exceptions
     public class NotFoundException(string? errorCode, string? errorField, string? errorMessage) : Exception(errorMessage), IAppError
     {
         public ErrorKind Kind => ErrorKind.NotFound;
-        public string ErrorCode { get; set; } = errorCode ?? CommonErrorCodes.NotFound;
+        public string ErrorCode { get; set; } = errorCode ?? ErrorCodes.CODE_NOT_FOUND;
         public string? ErrorField { get; set; } = errorField;
         public string? ErrorMessage { get; set; } = errorMessage;
     }

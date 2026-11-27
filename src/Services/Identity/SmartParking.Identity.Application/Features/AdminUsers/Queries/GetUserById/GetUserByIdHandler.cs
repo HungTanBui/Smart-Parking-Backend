@@ -8,24 +8,27 @@ using SmartParking.Identity.Domain.Interfaces;
 namespace SmartParking.Identity.Application.Features.AdminUsers.Queries.GetUserById;
 
 /// <summary>
-/// Handler xử lý query lấy chi tiết thông tin một tài khoản người dùng.
+/// Handler retrieving detailed account information for a user by ID or email.
 /// </summary>
 public class GetUserByIdHandler : IRequestHandler<GetUserByIdQuery, ManagedUserDto>
 {
     private readonly IUserRepository _userRepository;
 
     /// <summary>
-    /// Khởi tạo handler với repository người dùng.
+    /// Initializes a new instance of the <see cref="GetUserByIdHandler"/> class.
     /// </summary>
-    /// <param name="userRepository">Repository người dùng</param>
+    /// <param name="userRepository">Repository for user data lookup.</param>
     public GetUserByIdHandler(IUserRepository userRepository)
     {
         _userRepository = userRepository;
     }
 
     /// <summary>
-    /// Thực thi tìm kiếm tài khoản theo Guid hoặc email và trả về DTO tương ứng.
+    /// Finds a user account by GUID or email and maps it to a managed user DTO.
     /// </summary>
+    /// <param name="request">Query containing the target user identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The managed user DTO.</returns>
     public async Task<ManagedUserDto> Handle(GetUserByIdQuery request, CancellationToken cancellationToken)
     {
         User? user = null;
@@ -41,7 +44,7 @@ public class GetUserByIdHandler : IRequestHandler<GetUserByIdQuery, ManagedUserD
 
         if (user == null)
         {
-            throw new NotFoundException(AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         return new ManagedUserDto(

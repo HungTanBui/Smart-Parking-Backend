@@ -46,14 +46,14 @@ public class CreateUserHandler : IRequestHandler<CreateUserCommand, ManagedUserD
 
         if (await _userRepository.ExistsByEmailAsync(normalizedEmail, cancellationToken))
         {
-            throw new ConflictException(ErrorCodes.EmailAlreadyInUse, AuthMessages.EmailAlreadyInUse);
+            throw new ConflictException(ErrorCodes.EmailAlreadyInUse, ErrorCodes.MSG_EMAIL_ALREADY_IN_USE);
         }
 
         var roleId = ResolveRoleId(request.Role);
         var role = await _roleRepository.GetByIdAsync(roleId, cancellationToken);
         if (role == null)
         {
-            throw new NotFoundException(ErrorCodes.RoleNotFound, AuthMessages.RoleNotFound);
+            throw new NotFoundException(ErrorCodes.RoleNotFound, ErrorCodes.MSG_ROLE_NOT_FOUND);
         }
 
         // The validator already requires it; checked again so the handler never falls back to a shared password

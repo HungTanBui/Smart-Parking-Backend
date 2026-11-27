@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
@@ -57,7 +58,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
 
             if (lot == null || !lot.IsActive)
             {
-                throw new KeyNotFoundException("Không tìm thấy bãi đỗ.");
+                throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
             }
 
             allSlots = (await _slotRepository.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();

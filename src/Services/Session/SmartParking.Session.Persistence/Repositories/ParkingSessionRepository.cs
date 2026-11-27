@@ -120,53 +120,6 @@ public class ParkingSessionRepository : IParkingSessionRepository
     }
 
     /// <summary>
-    /// Retrieves the most recent active parking session in a parking lot.
-    /// </summary>
-    /// <param name="parkingLotId">Optional parking lot ID.</param>
-    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>The most recent active parking session or null.</returns>
-    public async Task<ParkingSession?> GetLatestActiveAsync(
-        Guid? parkingLotId = null,
-        CancellationToken cancellationToken = default)
-    {
-        var query = _context.ParkingSessions
-            .Where(x => x.Status == ParkingSessionStatus.Active);
-
-        if (parkingLotId.HasValue && parkingLotId.Value != Guid.Empty)
-        {
-            query = query.Where(x => x.ParkingLotId == parkingLotId.Value);
-        }
-
-        return await query
-            .OrderByDescending(x => x.EntryTimeUtc)
-            .FirstOrDefaultAsync(cancellationToken);
-    }
-
-    /// <summary>
-    /// Retrieves all currently active parking sessions with optional lot filter.
-    /// </summary>
-    /// <param name="parkingLotId">Optional parking lot ID filter.</param>
-    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>A read-only list of active parking sessions.</returns>
-    public async Task<IReadOnlyList<ParkingSession>> GetActiveSessionsAsync(
-        Guid? parkingLotId = null,
-        CancellationToken cancellationToken = default)
-    {
-        var query = _context.ParkingSessions
-            .AsNoTracking()
-            .Where(x => x.Status == ParkingSessionStatus.Active);
-
-        if (parkingLotId.HasValue && parkingLotId.Value != Guid.Empty)
-        {
-            query = query.Where(x => x.ParkingLotId == parkingLotId.Value);
-        }
-
-        return await query
-            .OrderByDescending(x => x.EntryTimeUtc)
-            .ToListAsync(cancellationToken);
-    }
-
-    /// <summary>
     /// Retrieves all parking sessions associated with a specific customer owner user ID.
     /// </summary>
     /// <param name="ownerUserId">The owner user ID.</param>
@@ -280,24 +233,6 @@ public class ParkingSessionRepository : IParkingSessionRepository
     {
         _context.ParkingSessions.Update(session);
         return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Gets distinct session identifiers associated with a parking lot for payment attribution.
-    /// </summary>
-    /// <param name="parkingLotId">The target parking lot identifier.</param>
-    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>A list of distinct session IDs for the parking lot.</returns>
-    public async Task<IReadOnlyList<Guid>> GetSessionIdsByLotAsync(
-        Guid parkingLotId,
-        CancellationToken cancellationToken = default)
-    {
-        return await _context.ParkingSessions
-            .AsNoTracking()
-            .Where(s => s.ParkingLotId == parkingLotId)
-            .Select(s => s.Id)
-            .Distinct()
-            .ToListAsync(cancellationToken);
     }
 
     /// <inheritdoc/>

@@ -72,7 +72,7 @@ public class UserSessionService : IUserSessionService
             var db = _redis.GetDatabase();
 
             // Revoke any previous refresh token mapping for this user
-            var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
+            var existingSession = await GetCurrentSessionAsync(userId);
             if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
             {
                 await db.KeyDeleteAsync(SessionCacheContract.ForRefreshToken(existingSession.RefreshToken));
@@ -125,7 +125,12 @@ public class UserSessionService : IUserSessionService
         return false;
     }
 
-    public async Task<UserSessionModel?> GetCurrentSessionAsync(Guid userId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Retrieves the active session model for the specified user from the in-memory store or Redis.
+    /// </summary>
+    /// <param name="userId">The user identifier.</param>
+    /// <returns>The active session model if found; otherwise, null.</returns>
+    private async Task<UserSessionModel?> GetCurrentSessionAsync(Guid userId)
     {
         if (!_redis.IsConnected)
         {
@@ -172,7 +177,7 @@ public class UserSessionService : IUserSessionService
 
             if (!userIdStr.IsNullOrEmpty && Guid.TryParse(userIdStr.ToString(), out var userId))
             {
-                var session = await GetCurrentSessionAsync(userId, cancellationToken);
+                var session = await GetCurrentSessionAsync(userId);
                 if (session != null && session.RefreshToken == refreshToken && session.RefreshTokenExpiryTime >= DateTime.UtcNow)
                 {
                     return userId;
@@ -208,7 +213,7 @@ public class UserSessionService : IUserSessionService
         try
         {
             var db = _redis.GetDatabase();
-            var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
+            var existingSession = await GetCurrentSessionAsync(userId);
 
             if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
             {

@@ -67,7 +67,7 @@ public static class PaymentLinkGuard
 
         if (booking.UserId != Guid.Empty && userId.HasValue && booking.UserId != userId.Value)
         {
-            throw new ForbiddenException();
+            throw new ForbiddenException(PaymentMessages.ForbiddenAccess, ErrorCodes.CODE_FORBIDDEN);
         }
 
         if (BookingDepositRefunds.HoldsDeposit(booking.Status))

@@ -33,7 +33,7 @@ public class GetProfileHandler : IRequestHandler<GetProfileQuery, UserProfileRes
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         var roleName = user.Role?.RoleName ?? "User";

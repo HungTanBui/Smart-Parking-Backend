@@ -29,12 +29,6 @@ public class ReceiptRepository : IReceiptRepository
             .FirstOrDefaultAsync(r => r.PaymentId == paymentId, cancellationToken);
     }
 
-    public async Task<PaymentReceipt?> GetByReceiptNumberAsync(string receiptNumber, CancellationToken cancellationToken = default)
-    {
-        return await _context.PaymentReceipts
-            .FirstOrDefaultAsync(r => r.ReceiptNumber == receiptNumber, cancellationToken);
-    }
-
     /// <summary>
     /// Atomically allocates the next payment receipt sequence number using the SQL Server sequence.
     /// </summary>

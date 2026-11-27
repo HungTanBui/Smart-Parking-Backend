@@ -11,10 +11,10 @@ public static class PiiMask
         return email[0] + "***" + email[at..];
     }
 
+    /// <summary>Masks a phone number keeping only the first 2 and last 2 characters.</summary>
     public static string? Phone(string? phone) => Keep(phone, 2, 2);
 
-    public static string? CitizenId(string? id) => Keep(id, 0, 3);
-
+    /// <summary>Masks a license plate keeping only the first 3 and last 2 characters.</summary>
     public static string? Plate(string? plate) => Keep(plate, 3, 2);
 
     private static string? Keep(string? value, int head, int tail)

@@ -15,7 +15,7 @@ public class UploadVehicleImageCommandValidator : AbstractValidator<UploadVehicl
         RuleFor(x => x.Content)
             .Must(content => content is { Length: > 0 and <= VehicleSettings.MaxImageBytes }
                              && ImageFormatDetector.Detect(content) != ImageFormat.Unknown)
-            .WithMessage(VehicleMessages.ImageInvalid)
+            .WithMessage(ErrorCodes.MSG_IMAGE_INVALID)
             .OverridePropertyName("file");
     }
 }

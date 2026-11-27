@@ -164,7 +164,7 @@ public static class ParkingPolicyRules
     /// </summary>
     /// <returns>The exception to throw.</returns>
     public static NotFoundException LotNotFound() =>
-        new(ParkingPolicyErrorCodes.ParkingLotNotFound, "lotId", ParkingLotMessages.LotNotFound);
+        new(ParkingPolicyErrorCodes.ParkingLotNotFound, "lotId", ErrorCodes.MSG_LOT_NOT_FOUND);
 
     /// <summary>
     /// Maps stored clauses to DTOs.

@@ -93,6 +93,19 @@ public class PaymentRepository : IPaymentRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<PaymentTransaction>> GetPendingByOrderReferenceIdAsync(
+        string orderReferenceId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .Where(x => x.OrderReferenceId == orderReferenceId
+                && x.Status == PaymentStatus.Pending
+                && x.PaymentType != PaymentType.CashRefund)
+            .OrderBy(x => x.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<PaymentTransaction>> GetPendingCashRefundsByLotAsync(
         Guid lotId,
         CancellationToken cancellationToken = default)

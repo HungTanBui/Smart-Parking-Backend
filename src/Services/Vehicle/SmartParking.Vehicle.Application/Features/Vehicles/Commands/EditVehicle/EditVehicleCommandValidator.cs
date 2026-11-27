@@ -14,7 +14,7 @@ public class EditVehicleCommandValidator : AbstractValidator<EditVehicleCommand>
 
         RuleFor(x => x.VehicleId)
             .NotEmpty()
-            .WithMessage(VehicleMessages.VehicleNotFound);
+            .WithMessage(ErrorCodes.MSG_VEHICLE_NOT_FOUND);
 
         RuleFor(x => x.LicensePlate).ValidLicensePlate();
         RuleFor(x => x.VehicleType).SupportedVehicleType();

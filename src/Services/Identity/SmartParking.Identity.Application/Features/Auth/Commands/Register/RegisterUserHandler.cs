@@ -100,13 +100,13 @@ public class RegisterUserHandler : IRequestHandler<RegisterUserCommand, Register
                 );
             }
 
-            throw new ConflictException(ErrorCodes.EmailAlreadyInUse, AuthMessages.EmailAlreadyInUse);
+            throw new ConflictException(ErrorCodes.EmailAlreadyInUse, ErrorCodes.MSG_EMAIL_ALREADY_IN_USE);
         }
 
         var userRole = await _roleRepository.GetByNameAsync(Roles.User, cancellationToken);
         if (userRole == null)
         {
-            throw new InvalidOperationException(AuthMessages.DefaultRoleNotFound);
+            throw new InvalidOperationException(ErrorCodes.MSG_DEFAULT_ROLE_NOT_FOUND);
         }
 
         var hashedPassword = _passwordHasher.Hash(request.Password);

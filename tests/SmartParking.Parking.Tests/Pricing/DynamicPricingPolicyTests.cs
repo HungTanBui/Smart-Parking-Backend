@@ -101,6 +101,10 @@ public class DynamicPricingPolicyTests
             .Should().Be((true, 1.2m, 1.5m));
     }
 
+    /// <summary>Verifies the default tariff exposes its two SRS 3.5.2 peak windows.</summary>
+    /// <param name="hour">Vietnam hour.</param>
+    /// <param name="minute">Vietnam minute.</param>
+    /// <param name="expected">Whether peak pricing applies.</param>
     [Theory]
     [InlineData(7, 30, true)]
     [InlineData(9, 0, false)]
@@ -109,35 +113,44 @@ public class DynamicPricingPolicyTests
     [InlineData(18, 59, true)]
     public void DefaultTariff_HasTwoPeakWindows(int hour, int minute, bool expected)
     {
-        DynamicPricingPolicy.IsPeakHour(PricingTerms.Default, Vn(hour, minute)).Should().Be(expected);
+        DynamicPricingPolicy.PeakMultiplierAt(PricingTerms.Default, Vn(hour, minute)).HasValue.Should().Be(expected);
+        DynamicPricingPolicy.Evaluate(PricingTerms.Default, Vn(hour, minute)).Reason
+            .Should().Be(expected ? DynamicPricingReason.PeakHour : DynamicPricingReason.None);
     }
 
+    /// <summary>Verifies weekday-only peak tariffs skip Saturday and Sunday.</summary>
+    /// <param name="day">Day of November 2026.</param>
+    /// <param name="weekend">Whether the day is a weekend.</param>
     [Theory]
     [InlineData(7, true)]  // Saturday 2026-11-07
     [InlineData(8, true)]  // Sunday 2026-11-08
     [InlineData(9, false)] // Monday 2026-11-09
     public void WeekdaysOnly_SkipsTheWeekend(int day, bool weekend)
     {
-        DynamicPricingPolicy.IsPeakHour(PricingTerms.Default, Vn(8, 0, day)).Should().Be(!weekend);
-        DynamicPricingPolicy.IsPeakHour(PricingTerms.Default with { PeakWeekdaysOnly = false }, Vn(8, 0, day)).Should().BeTrue();
+        DynamicPricingPolicy.PeakMultiplierAt(PricingTerms.Default, Vn(8, 0, day)).HasValue.Should().Be(!weekend);
+        DynamicPricingPolicy.PeakMultiplierAt(PricingTerms.Default with { PeakWeekdaysOnly = false }, Vn(8, 0, day)).Should().Be(1.2m);
     }
 
+    /// <summary>Verifies weekday checks evaluate in Vietnam time rather than UTC date.</summary>
     [Fact]
     public void WeekdaysOnly_UsesTheVietnamCalendarDay()
     {
         // Friday 23:30 UTC is Saturday 06:30 in Vietnam
         var terms = PricingTerms.Default with { PeakStart = new TimeOnly(6, 0), PeakEnd = new TimeOnly(7, 0) };
 
-        DynamicPricingPolicy.IsPeakHour(terms, new DateTime(2026, 11, 6, 23, 30, 0, DateTimeKind.Utc)).Should().BeFalse();
+        DynamicPricingPolicy.PeakMultiplierAt(terms, new DateTime(2026, 11, 6, 23, 30, 0, DateTimeKind.Utc)).Should().BeNull();
+        DynamicPricingPolicy.Evaluate(terms, new DateTime(2026, 11, 6, 23, 30, 0, DateTimeKind.Utc))
+            .Should().Be(DynamicPricingDecision.Standard);
     }
 
+    /// <summary>Verifies removing the second peak window leaves only the first window active.</summary>
     [Fact]
     public void SecondWindow_CanBeRemoved()
     {
         var terms = PricingTerms.Default with { SecondPeakStart = null, SecondPeakEnd = null };
 
-        DynamicPricingPolicy.IsPeakHour(terms, Vn(18)).Should().BeFalse();
-        DynamicPricingPolicy.IsPeakHour(terms, Vn(8)).Should().BeTrue();
+        DynamicPricingPolicy.PeakMultiplierAt(terms, Vn(18)).Should().BeNull();
+        DynamicPricingPolicy.PeakMultiplierAt(terms, Vn(8)).Should().Be(1.2m);
     }
 
     /// <summary>SRS TC4: entering in a peak hour applies the peak multiplier.</summary>

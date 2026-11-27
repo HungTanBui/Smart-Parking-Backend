@@ -17,12 +17,6 @@ public interface IPayrollRepository
     /// <returns>The latest rule set starting on or before the date, or null.</returns>
     Task<PayrollRuleSet?> GetRuleSetInForceAsync(DateOnly date, CancellationToken ct = default);
 
-    /// <summary>Gets a rule set by id.</summary>
-    /// <param name="id">The id.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The rule set, or null.</returns>
-    Task<PayrollRuleSet?> GetRuleSetAsync(Guid id, CancellationToken ct = default);
-
     /// <summary>Tells whether a rule set starts on a date.</summary>
     /// <param name="effectiveFrom">The date.</param>
     /// <param name="ct">Cancellation token.</param>

@@ -93,7 +93,7 @@ public class UpdateSlotStatusHandler : IRequestHandler<UpdateSlotStatusCommand, 
 
         if (slot == null)
         {
-            throw new KeyNotFoundException(ParkingLotMessages.SlotNotFound);
+            throw new KeyNotFoundException(ErrorCodes.MSG_SLOT_NOT_FOUND);
         }
 
         if (!isGuidIdentifier && !request.LotId.HasValue && await _slotRepository.CountByCodeAsync(request.SlotCode, cancellationToken) > 1)
