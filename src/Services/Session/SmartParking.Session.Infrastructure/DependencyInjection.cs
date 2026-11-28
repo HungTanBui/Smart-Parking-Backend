@@ -11,6 +11,7 @@ using SmartParking.Session.Infrastructure.Storage;
 using SmartParking.Shared.Grpc.Booking;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Grpc.Payment;
 using SmartParking.Shared.Grpc.Security;
 using SmartParking.Shared.Grpc.Vehicle;
 
@@ -105,6 +106,12 @@ public static class DependencyInjection
         services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(
             InternalGrpcChannelFactory.CreateCallInvoker(notificationGrpcUrl, configuration, "Session")));
         services.AddScoped<INotificationSender, NotificationGrpcSender>();
+
+        // Session check-out fee recording goes to Payment Service (:5107) automatically on exit.
+        var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
+        services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(paymentGrpcUrl, configuration, "Session")));
+        services.AddScoped<ISessionPaymentGateway, SessionPaymentGrpcGateway>();
 
         // Select entry barrier gateway by configuration: default to Simulated for IoT gate simulation unless Manual is configured.
         services.Configure<BarrierOptions>(

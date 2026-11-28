@@ -70,6 +70,21 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
         builder.Property(x => x.TotalAmount)
             .IsRequired();
 
+        builder.Property(x => x.OriginalAmount)
+            .IsRequired(false);
+
+        builder.Property(x => x.BaseAmount)
+            .IsRequired(false);
+
+        builder.Property(x => x.OvernightAmount)
+            .IsRequired(false);
+
+        builder.Property(x => x.VoucherCode)
+            .HasMaxLength(40);
+
+        builder.Property(x => x.DiscountAmount)
+            .IsRequired(false);
+
         // NULL marks a booking made before time-segmented peak pricing (old rule at check-out), so no default value
         builder.Property(x => x.PeakSurchargeVnd)
             .IsRequired(false);

@@ -28,6 +28,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     private readonly IPrepaidBookingLookup? _prepaidBookings;
     private readonly ICheckoutSyncTaskRepository? _syncTaskRepository;
     private readonly IAuditTrail? _auditTrail;
+    private readonly ISessionPaymentGateway? _paymentGateway;
 
     /// <summary>
     /// Creates the handler.
@@ -41,8 +42,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     /// <param name="timeProvider">Clock for the exit time; defaults to the system clock.</param>
     /// <param name="prepaidBookings">Optional Booking lookup used to resolve prepaid deductions and completions.</param>
     /// <param name="syncTaskRepository">Optional outbox repository storing retryable check-out synchronization tasks.</param>
-    /// <param name="prepaidBookings">Prepaid booking lookup.</param>
     /// <param name="auditTrail">Audit trail for fee overrides.</param>
+    /// <param name="paymentGateway">Optional Payment gRPC gateway for auto-recording non-zero session fees.</param>
     public ConfirmCheckOutCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
@@ -53,9 +54,11 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         TimeProvider? timeProvider = null,
         IPrepaidBookingLookup? prepaidBookings = null,
         ICheckoutSyncTaskRepository? syncTaskRepository = null,
-        IAuditTrail? auditTrail = null)
+        IAuditTrail? auditTrail = null,
+        ISessionPaymentGateway? paymentGateway = null)
     {
         _auditTrail = auditTrail;
+        _paymentGateway = paymentGateway;
         _prepaidBookings = prepaidBookings;
         _syncTaskRepository = syncTaskRepository;
         _logger = logger;
@@ -294,7 +297,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 needsFeeReconciliation: feePendingReconciliation,
                 needsSlotRelease: true,
                 needsBookingCompletion: needsBookingCompletion,
-                createdAtUtc: exitTimeUtc);
+                createdAtUtc: exitTimeUtc,
+                needsPaymentRecording: _paymentGateway != null && (feePendingReconciliation || session.TotalFeeVnd > 0));
             await _syncTaskRepository.AddAsync(syncTask, cancellationToken);
         }
 
@@ -394,6 +398,45 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             syncFailure ??= string.IsNullOrWhiteSpace(releaseResult.Message)
                 ? $"Parking Service chưa giải phóng được ô {session.SlotCode}."
                 : releaseResult.Message;
+        }
+
+        // 4. Auto-record non-zero session fee in Payment Service for lot revenue accounting
+        if (!feePendingReconciliation && _paymentGateway != null)
+        {
+            if (session.TotalFeeVnd > 0)
+            {
+                var paymentResult = await _paymentGateway.RecordSessionCashPaymentSafeAsync(
+                    session.Id,
+                    session.ParkingLotId,
+                    session.TotalFeeVnd,
+                    session.CheckOutStaffId,
+                    session.OwnerUserId,
+                    session.ExitLicensePlate ?? session.EntryLicensePlate,
+                    session.ExitTimeUtc ?? exitTimeUtc,
+                    cancellationToken);
+
+                if (paymentResult == null || paymentResult.Success)
+                {
+                    syncTask?.MarkPaymentRecorded();
+                }
+                else if (paymentResult.IsTransientFailure)
+                {
+                    syncFailure ??= string.IsNullOrWhiteSpace(paymentResult.Message)
+                        ? "Không thể kết nối Payment Service để ghi nhận phí gửi xe."
+                        : paymentResult.Message;
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        "Payment Service refused auto fee recording on check-out for Session={SessionId}: {Message}",
+                        session.Id, paymentResult.Message);
+                    syncTask?.SkipPaymentRecording();
+                }
+            }
+            else
+            {
+                syncTask?.SkipPaymentRecording();
+            }
         }
 
         if (_syncTaskRepository != null && syncTask != null)
