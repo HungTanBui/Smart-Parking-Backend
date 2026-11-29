@@ -16,6 +16,7 @@ public class ProcessVnpayIpnHandler : IRequestHandler<ProcessVnpayIpnCommand, Vn
     private readonly IUnitOfWork _unitOfWork;
     private readonly IVnpayService _vnpayService;
     private readonly IPaymentCompletionService _completionService;
+    private readonly INotificationSender? _notificationSender;
     private readonly ILogger<ProcessVnpayIpnHandler> _logger;
 
     /// <summary>
@@ -26,18 +27,21 @@ public class ProcessVnpayIpnHandler : IRequestHandler<ProcessVnpayIpnCommand, Vn
     /// <param name="vnpayService">The VNPAY gateway service.</param>
     /// <param name="completionService">Shared completion logic (status, wallet credit, receipt).</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="notificationSender">Optional notification sender for post-completion alerts.</param>
     public ProcessVnpayIpnHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
         IVnpayService vnpayService,
         IPaymentCompletionService completionService,
-        ILogger<ProcessVnpayIpnHandler> logger)
+        ILogger<ProcessVnpayIpnHandler> logger,
+        INotificationSender? notificationSender = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _vnpayService = vnpayService;
         _completionService = completionService;
         _logger = logger;
+        _notificationSender = notificationSender;
     }
 
     /// <summary>
@@ -79,10 +83,15 @@ public class ProcessVnpayIpnHandler : IRequestHandler<ProcessVnpayIpnCommand, Vn
 
         if (validation.IsSuccess)
         {
-            await _completionService.CompleteAsync(
+            var completed = await _completionService.CompleteAsync(
                 transaction,
                 VnpayCompletion.FromCallback(validation),
                 cancellationToken);
+
+            if (completed)
+            {
+                await VnpayCompletion.NotifyCompletedAsync(_notificationSender, transaction, _logger, cancellationToken);
+            }
 
             _logger.LogInformation("VNPAY IPN payment succeeded: TxnRef {TxnRef}, Amount {Amount}", validation.TransactionReference, validation.Amount);
             return new VnpayIpnResponseDto("00", "Confirm Success");

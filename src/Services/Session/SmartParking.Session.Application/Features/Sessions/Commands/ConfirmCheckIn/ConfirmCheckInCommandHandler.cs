@@ -198,7 +198,8 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                 ownerUserId: registeredVehicle?.OwnerUserId,
                 checkInStaffId: request.StaffUserId,
                 checkInStaffName: request.StaffName,
-                reservationId: booking?.ReservationId);
+                reservationId: booking?.ReservationId,
+                bookedEndTimeUtc: booking?.EndTimeUtc);
 
             await _sessionRepository.AddAsync(session, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);

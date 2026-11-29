@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SmartParking.Session.API.BackgroundServices;
 using SmartParking.Session.API.Grpc;
 using SmartParking.Session.API.Middlewares;
 using SmartParking.Session.Application;
 using SmartParking.Session.Application.Common.Constants;
+using SmartParking.Session.Application.Features.Sessions.Services;
 using SmartParking.Session.Infrastructure;
 using SmartParking.Session.Persistence;
 using SmartParking.Session.Persistence.Context;
@@ -88,7 +90,22 @@ builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: 
 
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization();
+builder.Services.Configure<OverstayMonitorOptions>(options =>
+{
+    builder.Configuration.GetSection(OverstayMonitorOptions.SectionName).Bind(options);
+    if (bool.TryParse(Environment.GetEnvironmentVariable("OVERSTAY_MONITOR_ENABLED"), out var enabled))
+    {
+        options.Enabled = enabled;
+    }
+
+    if (int.TryParse(Environment.GetEnvironmentVariable("OVERSTAY_MONITOR_POLL_SECONDS"), out var pollSeconds) && pollSeconds > 0)
+    {
+        options.PollIntervalSeconds = pollSeconds;
+    }
+});
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<OverstayMonitorOptions>>().Value);
 builder.Services.AddHostedService<CheckoutSyncWorker>();
+builder.Services.AddHostedService<SessionOverstayMonitorWorker>();
 
 var app = builder.Build();
 

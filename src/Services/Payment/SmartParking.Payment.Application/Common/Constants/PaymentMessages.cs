@@ -117,6 +117,7 @@ public static class PaymentMessages
     public const string ReceiptRetrievedSuccess = "Lấy thông tin biên lai thanh toán thành công.";
     public const string VatInvoiceCreatedSuccess = "Phát hành hóa đơn VAT thành công.";
     public const string VatInvoiceRetrievedSuccess = "Lấy thông tin hóa đơn VAT thành công.";
+    public const string VatInvoiceResentSuccess = "Đã gửi lại email hóa đơn VAT thành công.";
     public const string InvoiceAuditsRetrievedSuccess = "Lấy danh sách log kiểm toán hóa đơn thành công.";
 
     public const string PaymentNotCompleted = "Giao dịch thanh toán chưa hoàn tất thành công, không thể xuất biên lai hoặc hóa đơn VAT.";
@@ -136,4 +137,5 @@ public static class PaymentMessages
     public const string BuyerCitizenIdInvalid = "Số CCCD không hợp lệ (nếu nhập phải gồm đúng 12 chữ số).";
     public const string VatNotApplicableForTopup = "Giao dịch nạp tiền vào ví không áp dụng thuế VAT và không hỗ trợ xuất hóa đơn VAT.";
     public const string VatInvoiceTypeConflict = "Giao dịch này đã được xuất hóa đơn VAT ở phân loại khác và không thể chuyển đổi loại hóa đơn.";
+    public const string VatInvoiceResendCooldownFormat = "Vui lòng đợi {0} giây trước khi gửi lại email hóa đơn.";
 }

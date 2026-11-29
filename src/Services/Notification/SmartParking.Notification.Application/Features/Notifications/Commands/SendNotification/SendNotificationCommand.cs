@@ -10,8 +10,18 @@ using SmartParking.Notification.Domain.Interfaces;
 namespace SmartParking.Notification.Application.Features.Notifications.Commands.SendNotification;
 
 /// <summary>
-/// Internal request (gRPC) to store, push and optionally email one notification.
+/// Internal request (gRPC) to store, push and optionally email/external-push one notification.
 /// </summary>
+/// <param name="UserId">Recipient user identifier string.</param>
+/// <param name="Category">Notification category.</param>
+/// <param name="Title">Short notification title.</param>
+/// <param name="Body">Notification body text.</param>
+/// <param name="LinkUrl">Optional relative link path.</param>
+/// <param name="ReferenceId">Optional source record identifier.</param>
+/// <param name="DedupKey">Deduplication key unique per user.</param>
+/// <param name="SendEmail">Whether to queue an email notification.</param>
+/// <param name="SendPush">Whether to queue an external push notification.</param>
+/// <param name="Priority">Optional priority ("Normal" or "High"; null/empty defaults to Normal).</param>
 public record SendNotificationCommand(
     string UserId,
     string Category,
@@ -20,7 +30,9 @@ public record SendNotificationCommand(
     string? LinkUrl,
     string? ReferenceId,
     string DedupKey,
-    bool SendEmail) : IRequest<SendNotificationResult>;
+    bool SendEmail,
+    bool SendPush = false,
+    string? Priority = null) : IRequest<SendNotificationResult>;
 
 /// <summary>
 /// Shape checks for <see cref="SendNotificationCommand"/>.
@@ -70,7 +82,7 @@ public class SendNotificationCommandValidator : AbstractValidator<SendNotificati
 }
 
 /// <summary>
-/// Stores the notification once per (user, dedup key), pushes it to the hub and queues the email when wanted.
+/// Stores the notification once per (user, dedup key), pushes it to the hub and queues email/external push when wanted.
 /// </summary>
 public class SendNotificationCommandHandler : IRequestHandler<SendNotificationCommand, SendNotificationResult>
 {
@@ -78,6 +90,7 @@ public class SendNotificationCommandHandler : IRequestHandler<SendNotificationCo
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationPusher _pusher;
     private readonly INotificationEmailQueue _emailQueue;
+    private readonly INotificationPushQueue? _pushQueue;
     private readonly TimeProvider _clock;
     private readonly ILogger<SendNotificationCommandHandler> _logger;
 
@@ -90,13 +103,15 @@ public class SendNotificationCommandHandler : IRequestHandler<SendNotificationCo
     /// <param name="emailQueue">Background email queue.</param>
     /// <param name="clock">Clock.</param>
     /// <param name="logger">Logger.</param>
+    /// <param name="pushQueue">Optional background external push queue.</param>
     public SendNotificationCommandHandler(
         INotificationRepository repository,
         IUnitOfWork unitOfWork,
         INotificationPusher pusher,
         INotificationEmailQueue emailQueue,
         TimeProvider clock,
-        ILogger<SendNotificationCommandHandler> logger)
+        ILogger<SendNotificationCommandHandler> logger,
+        INotificationPushQueue? pushQueue = null)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
@@ -104,6 +119,7 @@ public class SendNotificationCommandHandler : IRequestHandler<SendNotificationCo
         _emailQueue = emailQueue;
         _clock = clock;
         _logger = logger;
+        _pushQueue = pushQueue;
     }
 
     /// <summary>
@@ -123,11 +139,28 @@ public class SendNotificationCommandHandler : IRequestHandler<SendNotificationCo
             return new SendNotificationResult(existing.Id, false);
         }
 
+        var priority = string.Equals(request.Priority, nameof(NotificationPriority.High), StringComparison.OrdinalIgnoreCase)
+            ? NotificationPriority.High
+            : NotificationPriority.Normal;
+
+        NotificationPreference? preference = null;
+        if (request.SendEmail || request.SendPush)
+        {
+            preference = await _repository.GetPreferenceAsync(userId, cancellationToken);
+        }
+
         var emailStatus = EmailDeliveryStatus.NotRequested;
         if (request.SendEmail)
         {
-            var preference = await _repository.GetPreferenceAsync(userId, cancellationToken);
             emailStatus = preference is { EmailEnabled: false } ? EmailDeliveryStatus.Disabled : EmailDeliveryStatus.Pending;
+        }
+
+        var pushStatus = PushDeliveryStatus.NotRequested;
+        if (request.SendPush)
+        {
+            pushStatus = preference is { PushEnabled: false } && priority != NotificationPriority.High
+                ? PushDeliveryStatus.Disabled
+                : PushDeliveryStatus.Pending;
         }
 
         var notification = UserNotification.Create(
@@ -139,7 +172,9 @@ public class SendNotificationCommandHandler : IRequestHandler<SendNotificationCo
             string.IsNullOrWhiteSpace(request.ReferenceId) ? null : request.ReferenceId,
             request.DedupKey,
             emailStatus,
-            _clock.GetUtcNow().UtcDateTime);
+            _clock.GetUtcNow().UtcDateTime,
+            pushStatus,
+            priority);
 
         if (!await _repository.TryInsertAsync(notification, cancellationToken))
         {
@@ -158,10 +193,23 @@ public class SendNotificationCommandHandler : IRequestHandler<SendNotificationCo
             _logger.LogWarning(ex, "Realtime push failed for notification {NotificationId}", notification.Id);
         }
 
+        var statusUpdated = false;
         if (emailStatus == EmailDeliveryStatus.Pending && !_emailQueue.TryEnqueue(notification.Id))
         {
             _logger.LogWarning("Email queue full; notification {NotificationId} email marked failed", notification.Id);
             notification.SetEmailStatus(EmailDeliveryStatus.Failed);
+            statusUpdated = true;
+        }
+
+        if (pushStatus == PushDeliveryStatus.Pending && _pushQueue is not null && !_pushQueue.TryEnqueue(notification.Id))
+        {
+            _logger.LogWarning("Push queue full; notification {NotificationId} push marked failed", notification.Id);
+            notification.SetPushStatus(PushDeliveryStatus.Failed);
+            statusUpdated = true;
+        }
+
+        if (statusUpdated)
+        {
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 

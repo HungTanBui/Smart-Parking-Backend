@@ -4,9 +4,11 @@ using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Notification.Application.Common.Interfaces;
 using SmartParking.Notification.Application.Features.Email;
 using SmartParking.Notification.Application.Features.Maintenance;
+using SmartParking.Notification.Application.Features.Push;
 using SmartParking.Notification.Infrastructure.Email;
 using SmartParking.Notification.Infrastructure.Identity;
 using SmartParking.Notification.Infrastructure.Mail;
+using SmartParking.Notification.Infrastructure.Push;
 using SmartParking.Shared.Grpc.Identity;
 
 namespace SmartParking.Notification.Infrastructure;
@@ -74,6 +76,58 @@ public static class DependencyInjection
         services.AddScoped<NotificationMaintenance>();
         services.AddHostedService<NotificationRetentionWorker>();
 
+        services.Configure<PushSettings>(options =>
+        {
+            configuration.GetSection(PushSettings.SectionName).Bind(options);
+
+            var envEnabled = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("WEB_PUSH_ENABLED"),
+                configuration["WEB_PUSH_ENABLED"],
+                configuration["PushSettings:WebPushEnabled"]);
+            if (bool.TryParse(envEnabled, out var enabled))
+            {
+                options.WebPushEnabled = enabled;
+            }
+
+            var envSubject = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("VAPID_SUBJECT"),
+                configuration["VAPID_SUBJECT"],
+                configuration["PushSettings:VapidSubject"]);
+            if (!string.IsNullOrWhiteSpace(envSubject))
+            {
+                options.VapidSubject = envSubject.Trim();
+            }
+
+            var envPublic = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("VAPID_PUBLIC_KEY"),
+                configuration["VAPID_PUBLIC_KEY"],
+                configuration["PushSettings:VapidPublicKey"]);
+            if (!string.IsNullOrWhiteSpace(envPublic))
+            {
+                options.VapidPublicKey = envPublic.Trim();
+            }
+
+            var envPrivate = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("VAPID_PRIVATE_KEY"),
+                configuration["VAPID_PRIVATE_KEY"],
+                configuration["PushSettings:VapidPrivateKey"]);
+            if (!string.IsNullOrWhiteSpace(envPrivate))
+            {
+                options.VapidPrivateKey = envPrivate.Trim();
+            }
+        });
+        services.AddSingleton<PushConfigurationProvider>();
+        services.AddSingleton<IPushConfigProvider>(sp => sp.GetRequiredService<PushConfigurationProvider>());
+        services.AddHttpClient<WebPushVapidSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddTransient<IPushSender>(sp => sp.GetRequiredService<WebPushVapidSender>());
+        services.AddSingleton<NotificationPushQueue>();
+        services.AddSingleton<INotificationPushQueue>(sp => sp.GetRequiredService<NotificationPushQueue>());
+        services.AddScoped<NotificationPushDelivery>();
+        services.AddHostedService<NotificationPushWorker>();
+
         return services;
     }
+
+    private static string? FirstNonEmpty(params string?[] candidates) =>
+        candidates.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
 }
