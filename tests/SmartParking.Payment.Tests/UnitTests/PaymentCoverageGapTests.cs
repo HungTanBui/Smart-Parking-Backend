@@ -509,6 +509,32 @@ public class PaymentCoverageGapTests
             .Returns(FailedUnary<GetLotSessionIdsResponse>(new InvalidOperationException("boom")));
         (await gw.GetLotSessionIdsAsync(lotId)).Should().BeEmpty();
         (await gw.GetLotSessionDetailsAsync(lotId)).Should().BeEmpty();
+
+        var debtSessionId = Guid.NewGuid();
+        var debtOwnerId = Guid.NewGuid();
+        var debtResp = new GetCompletedSessionsWithFeeResponse();
+        debtResp.Items.Add(new CompletedSessionWithFeeItem
+        {
+            SessionId = debtSessionId.ToString(),
+            SessionCode = "SES-001",
+            ParkingLotId = lotId.ToString(),
+            OwnerUserId = debtOwnerId.ToString(),
+            ExitTimeUtc = "2026-11-29T10:00:00Z",
+            TotalFeeVnd = 45000
+        });
+        debtResp.Items.Add(new CompletedSessionWithFeeItem { SessionId = "bad", OwnerUserId = debtOwnerId.ToString(), ExitTimeUtc = "2026-11-29T10:00:00Z", TotalFeeVnd = 10000 });
+        debtResp.Items.Add(new CompletedSessionWithFeeItem { SessionId = Guid.NewGuid().ToString(), OwnerUserId = "bad", ExitTimeUtc = "2026-11-29T10:00:00Z", TotalFeeVnd = 10000 });
+        debtResp.Items.Add(new CompletedSessionWithFeeItem { SessionId = Guid.NewGuid().ToString(), OwnerUserId = debtOwnerId.ToString(), ExitTimeUtc = "2026-11-29T10:00:00Z", TotalFeeVnd = 0 });
+        debtResp.Items.Add(new CompletedSessionWithFeeItem { SessionId = Guid.NewGuid().ToString(), OwnerUserId = debtOwnerId.ToString(), ExitTimeUtc = "not-a-date", TotalFeeVnd = 10000 });
+
+        client.Setup(c => c.GetCompletedSessionsWithFeeAsync(It.IsAny<GetCompletedSessionsWithFeeRequest>(), null, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Returns(Unary(debtResp));
+        var debtItems = await gw.GetCompletedSessionsWithFeeAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, 100);
+        debtItems.Should().ContainSingle(x => x.SessionId == debtSessionId && x.OwnerUserId == debtOwnerId && x.TotalFeeVnd == 45000);
+
+        client.Setup(c => c.GetCompletedSessionsWithFeeAsync(It.IsAny<GetCompletedSessionsWithFeeRequest>(), null, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Returns(FailedUnary<GetCompletedSessionsWithFeeResponse>(new RpcException(new Status(StatusCode.Unavailable, "down"))));
+        (await gw.GetCompletedSessionsWithFeeAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, 100)).Should().BeEmpty();
     }
 
     /// <summary>

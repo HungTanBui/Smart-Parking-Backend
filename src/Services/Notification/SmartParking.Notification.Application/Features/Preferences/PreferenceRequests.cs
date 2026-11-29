@@ -8,12 +8,16 @@ namespace SmartParking.Notification.Application.Features.Preferences;
 /// <summary>
 /// The caller's channel choices (defaults when never saved).
 /// </summary>
+/// <param name="UserId">Caller user identifier.</param>
 public record GetPreferencesQuery(Guid UserId) : IRequest<NotificationPreferencesDto>;
 
 /// <summary>
 /// Saves the caller's channel choices.
 /// </summary>
-public record UpdatePreferencesCommand(Guid UserId, bool EmailEnabled) : IRequest<NotificationPreferencesDto>;
+/// <param name="UserId">Caller user identifier.</param>
+/// <param name="EmailEnabled">Whether email notifications are enabled.</param>
+/// <param name="PushEnabled">Optional push toggle; null preserves the existing value on update or defaults to true on create.</param>
+public record UpdatePreferencesCommand(Guid UserId, bool EmailEnabled, bool? PushEnabled = null) : IRequest<NotificationPreferencesDto>;
 
 /// <summary>
 /// Handles <see cref="GetPreferencesQuery"/> and <see cref="UpdatePreferencesCommand"/>.
@@ -40,7 +44,7 @@ public class PreferenceHandlers :
     }
 
     /// <summary>
-    /// Reads the preference; no row means email on.
+    /// Reads the preference; no row means email and push are both on.
     /// </summary>
     /// <param name="request">The query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -48,7 +52,7 @@ public class PreferenceHandlers :
     public async Task<NotificationPreferencesDto> Handle(GetPreferencesQuery request, CancellationToken cancellationToken)
     {
         var preference = await _repository.GetPreferenceAsync(request.UserId, cancellationToken);
-        return new NotificationPreferencesDto(preference?.EmailEnabled ?? true);
+        return new NotificationPreferencesDto(preference?.EmailEnabled ?? true, preference?.PushEnabled ?? true);
     }
 
     /// <summary>
@@ -63,14 +67,14 @@ public class PreferenceHandlers :
         var preference = await _repository.GetPreferenceAsync(request.UserId, cancellationToken);
         if (preference == null)
         {
-            _repository.AddPreference(NotificationPreference.Create(request.UserId, request.EmailEnabled, now));
-        }
-        else
-        {
-            preference.Update(request.EmailEnabled, now);
+            var pushEnabled = request.PushEnabled ?? true;
+            _repository.AddPreference(NotificationPreference.Create(request.UserId, request.EmailEnabled, now, pushEnabled));
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return new NotificationPreferencesDto(request.EmailEnabled, pushEnabled);
         }
 
+        preference.Update(request.EmailEnabled, now, request.PushEnabled);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return new NotificationPreferencesDto(request.EmailEnabled);
+        return new NotificationPreferencesDto(preference.EmailEnabled, preference.PushEnabled);
     }
 }

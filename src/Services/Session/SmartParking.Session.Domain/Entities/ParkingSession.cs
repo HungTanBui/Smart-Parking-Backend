@@ -72,6 +72,9 @@ public class ParkingSession
     // Booking this stay was prepaid under; unique when set, so one booking opens at most one session.
     public Guid? ReservationId { get; private set; }
 
+    /// <summary>Gets the scheduled end time (UTC) of the linked reservation, if any.</summary>
+    public DateTime? BookedEndTimeUtc { get; private set; }
+
     /// <summary>Gets whether check-out completed with Booking unavailable and fee pending asynchronous reconciliation.</summary>
     public bool FeePendingReconciliation { get; private set; }
 
@@ -109,6 +112,7 @@ public class ParkingSession
     /// <param name="checkInStaffName">Staff name.</param>
     /// <param name="entryTimeUtc">Entry time; now when null.</param>
     /// <param name="reservationId">Booking the stay is prepaid under, if any.</param>
+    /// <param name="bookedEndTimeUtc">Scheduled end time (UTC) of the linked reservation, if any.</param>
     /// <returns>The active session.</returns>
     public static ParkingSession CreateCheckIn(
         Guid id,
@@ -128,7 +132,8 @@ public class ParkingSession
         Guid? checkInStaffId = null,
         string? checkInStaffName = null,
         DateTime? entryTimeUtc = null,
-        Guid? reservationId = null)
+        Guid? reservationId = null,
+        DateTime? bookedEndTimeUtc = null)
     {
         var formattedPlate = LicensePlateNormalizer.FormatDisplay(entryLicensePlate);
         var normalizedPlate = LicensePlateNormalizer.Normalize(entryLicensePlate);
@@ -174,7 +179,8 @@ public class ParkingSession
             DynamicMultiplier = pricing.DynamicMultiplier,
             PeakWindowsJson = pricing.PeakWindows is null ? null : PeakWindowJson.Serialize(pricing.PeakWindows),
             TotalFeeVnd = 0,
-            ReservationId = reservationId == Guid.Empty ? null : reservationId
+            ReservationId = reservationId == Guid.Empty ? null : reservationId,
+            BookedEndTimeUtc = bookedEndTimeUtc
         };
     }
 
@@ -211,11 +217,16 @@ public class ParkingSession
 
     /// <summary>Links an overlapping booking to a walk-in stay for prepaid credit.</summary>
     /// <param name="reservationId">Reservation to link.</param>
-    public void LinkReservation(Guid reservationId)
+    /// <param name="bookedEndTimeUtc">Optional scheduled end time (UTC) of the linked reservation.</param>
+    public void LinkReservation(Guid reservationId, DateTime? bookedEndTimeUtc = null)
     {
         if (ReservationId == null && reservationId != Guid.Empty)
         {
             ReservationId = reservationId;
+            if (bookedEndTimeUtc.HasValue)
+            {
+                BookedEndTimeUtc = bookedEndTimeUtc;
+            }
         }
     }
 

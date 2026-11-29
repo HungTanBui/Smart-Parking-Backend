@@ -153,4 +153,26 @@ public interface IPaymentRepository
     Task<IReadOnlyDictionary<string, long>> GetRefundedAmountsByTransactionReferencesAsync(
         IReadOnlyCollection<string> transactionReferences,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the subset of <paramref name="orderReferenceIds"/> that have at least one completed
+    /// <see cref="PaymentType.SessionFee"/> or <see cref="PaymentType.DebtSettlement"/> payment.
+    /// </summary>
+    /// <param name="orderReferenceIds">Candidate session or order reference identifiers.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Case-insensitive set of already-paid order reference identifiers.</returns>
+    Task<HashSet<string>> GetPaidOrderReferenceIdsAsync(
+        IReadOnlyCollection<string> orderReferenceIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets expired <see cref="PaymentType.DebtSettlement"/> transactions with an owner user and order reference
+    /// recorded since <paramref name="sinceUtc"/>.
+    /// </summary>
+    /// <param name="sinceUtc">Inclusive UTC lower boundary.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of expired debt settlement transactions.</returns>
+    Task<IReadOnlyList<PaymentTransaction>> GetExpiredDebtTransactionsAsync(
+        DateTime sinceUtc,
+        CancellationToken cancellationToken = default);
 }

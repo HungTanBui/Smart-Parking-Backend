@@ -7,6 +7,7 @@ using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.DTOs;
 using SmartParking.Payment.Application.Features.InvoiceAudits.Queries.GetInvoiceAuditLogs;
 using SmartParking.Payment.Application.Features.VatInvoices.Commands.CreateVatInvoice;
+using SmartParking.Payment.Application.Features.VatInvoices.Commands.ResendVatInvoiceEmail;
 using SmartParking.Payment.Application.Features.VatInvoices.Queries.GetVatInvoiceByPaymentId;
 using SmartParking.Payment.Application.Features.VatInvoices.Queries.GetVatInvoiceHtmlByPaymentId;
 using SmartParking.Shared.Contracts.Responses;
@@ -111,6 +112,37 @@ public class VatInvoicesController : ApiControllerBase
         var html = await Sender.Send(query, cancellationToken);
 
         return Content(html, "text/html; charset=utf-8");
+    }
+
+    /// <summary>
+    /// Resends an issued electronic VAT invoice email to the buyer address on record, subject to a 60-second cooldown.
+    /// </summary>
+    /// <param name="paymentId">Payment transaction GUID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Existing VAT invoice details.</returns>
+    [HttpPost("{paymentId:guid}/vat-invoice/resend-email")]
+    [ProducesResponseType(typeof(ApiResponse<VatInvoiceDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ResendVatInvoiceEmail(Guid paymentId, CancellationToken cancellationToken)
+    {
+        await EnsureCanViewPaymentAsync(paymentId, cancellationToken);
+
+        var actorId = GetUserId();
+        var actorEmail = GetUserEmail() ?? User.Identity?.Name;
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var userAgent = Request.Headers.UserAgent.ToString();
+
+        var command = new ResendVatInvoiceEmailCommand(
+            PaymentId: paymentId,
+            ActorId: actorId,
+            ActorEmail: actorEmail,
+            IpAddress: ipAddress,
+            UserAgent: userAgent);
+
+        var result = await Sender.Send(command, cancellationToken);
+
+        return Ok(ApiResponse<VatInvoiceDto>.Ok(result, PaymentMessages.VatInvoiceResentSuccess));
     }
 
     /// <summary>

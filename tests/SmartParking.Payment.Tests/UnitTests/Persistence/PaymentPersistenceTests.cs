@@ -377,6 +377,89 @@ public class PaymentPersistenceTests : IAsyncLifetime
             total.Should().Be(2);
             items.Should().HaveCount(1);
             items[0].ReferenceId.Should().Be("LOY_REF_2");
+
+            var voucher = LoyaltyVoucher.Create(wallet.Id, userId, "SP5K-DB01", "Voucher 5k", "Desc", 5000m, 15000m, 50);
+            await repo.AddVoucherAsync(voucher);
+            await db.SaveChangesAsync();
+
+            var loadedVouchers = await repo.GetVouchersByUserIdAsync(userId);
+            loadedVouchers.Should().ContainSingle(v => v.Code == "SP5K-DB01");
+
+            var byCode = await repo.GetVoucherByCodeAsync(userId, "sp5k-db01");
+            byCode.Should().NotBeNull();
+            byCode!.MarkAsUsed("BK-100");
+            repo.UpdateVoucher(byCode);
+            await db.SaveChangesAsync();
+
+            var reloaded = await repo.GetVoucherByCodeAsync(userId, "SP5K-DB01");
+            reloaded!.Status.Should().Be(LoyaltyVoucherStatus.Used);
+        }
+    }
+
+    [Fact]
+    public async Task PaymentRepository_DebtReminderQueries_ShouldFilterPaidAndExpiredDebtTransactions()
+    {
+        var now = DateTime.UtcNow;
+        var paidSessionRef = Guid.NewGuid().ToString();
+        var paidDebtRef = Guid.NewGuid().ToString();
+        var bookingOnlyRef = Guid.NewGuid().ToString();
+        var unpaidExpiredRef = Guid.NewGuid().ToString();
+        var userId = Guid.NewGuid();
+
+        var completedSession = PaymentTransaction.Create("SES_PAID_1", 30000m, "Session", PaymentMethod.Cash, PaymentType.SessionFee, paidSessionRef, userId, Guid.NewGuid());
+        completedSession.MarkAsCompleted("SES_PAID_1", "CASH", null, "CASH_COUNTER", "00", now);
+
+        var completedDebt = PaymentTransaction.Create("DEBT_PAID_1", 40000m, "Debt", PaymentMethod.PayOs, PaymentType.DebtSettlement, paidDebtRef, userId);
+        completedDebt.MarkAsCompleted("PL_1", "VietQR", "R1", "VietQR", "00", now);
+
+        var completedBooking = PaymentTransaction.Create("BK_PAID_1", 50000m, "Booking", PaymentMethod.Vnpay, PaymentType.BookingDeposit, bookingOnlyRef, userId);
+        completedBooking.MarkAsCompleted("VNP_1", "NCB", "R2", "ATM", "00", now);
+
+        var expiredDebtRecent = PaymentTransaction.Create("DEBT_EXP_RECENT", 45000m, "Debt", PaymentMethod.PayOs, PaymentType.DebtSettlement, unpaidExpiredRef, userId);
+        expiredDebtRecent.MarkAsExpired();
+
+        var expiredDebtNoUser = PaymentTransaction.Create("DEBT_EXP_NOUSER", 20000m, "Debt", PaymentMethod.PayOs, PaymentType.DebtSettlement, Guid.NewGuid().ToString(), null);
+        expiredDebtNoUser.MarkAsExpired();
+
+        var expiredDebtOld = PaymentTransaction.Create("DEBT_EXP_OLD", 25000m, "Debt", PaymentMethod.PayOs, PaymentType.DebtSettlement, Guid.NewGuid().ToString(), userId);
+        expiredDebtOld.MarkAsExpired();
+        typeof(PaymentTransaction).GetProperty(nameof(PaymentTransaction.ExpiredAtUtc))!
+            .SetValue(expiredDebtOld, now.AddDays(-10));
+
+        await using (var db = NewContext())
+        {
+            var repo = new PaymentRepository(db);
+            await repo.AddAsync(completedSession);
+            await repo.AddAsync(completedDebt);
+            await repo.AddAsync(completedBooking);
+            await repo.AddAsync(expiredDebtRecent);
+            await repo.AddAsync(expiredDebtNoUser);
+            await repo.AddAsync(expiredDebtOld);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new PaymentRepository(db);
+
+            (await repo.GetPaidOrderReferenceIdsAsync(Array.Empty<string>())).Should().BeEmpty();
+
+            var paidSet = await repo.GetPaidOrderReferenceIdsAsync(new[]
+            {
+                paidSessionRef,
+                paidDebtRef,
+                bookingOnlyRef,
+                unpaidExpiredRef,
+                " "
+            });
+
+            paidSet.Should().Contain(paidSessionRef);
+            paidSet.Should().Contain(paidDebtRef);
+            paidSet.Should().NotContain(bookingOnlyRef);
+            paidSet.Should().NotContain(unpaidExpiredRef);
+
+            var expiredDebts = await repo.GetExpiredDebtTransactionsAsync(now.AddDays(-7));
+            expiredDebts.Should().ContainSingle(x => x.TransactionReference == "DEBT_EXP_RECENT");
         }
     }
 }

@@ -123,6 +123,27 @@ public interface IParkingSessionRepository
     Task<IReadOnlyList<LotSessionReferenceMetadata>> GetSessionReferenceMetadataByLotAsync(
         Guid parkingLotId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves active parking sessions that have a registered owner or a scheduled booking end time.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A read-only list of active sessions ordered by entry time.</returns>
+    Task<IReadOnlyList<ParkingSession>> GetActiveSessionsWithOwnerAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves completed, reconciled parking sessions with a positive fee and a registered owner within an exit-time window.
+    /// </summary>
+    /// <param name="completedAfterUtc">Inclusive lower bound for <see cref="ParkingSession.ExitTimeUtc"/> (UTC).</param>
+    /// <param name="completedBeforeUtc">Inclusive upper bound for <see cref="ParkingSession.ExitTimeUtc"/> (UTC).</param>
+    /// <param name="limit">Maximum number of sessions to return.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A read-only list of matching completed sessions ordered by exit time.</returns>
+    Task<IReadOnlyList<ParkingSession>> GetCompletedWithFeeAsync(
+        DateTime completedAfterUtc,
+        DateTime completedBeforeUtc,
+        int limit,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IUnitOfWork
