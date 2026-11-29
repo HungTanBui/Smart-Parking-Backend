@@ -19,9 +19,12 @@ using SmartParking.Payment.Application.Features.Wallet.Commands.TopupWallet;
 using SmartParking.Payment.Application.Features.Wallet.Commands.TransferWallet;
 using SmartParking.Payment.Application.Features.Wallet.Commands.UpdateWalletSettings;
 using SmartParking.Payment.Application.Features.Wallet.Commands.WithdrawWallet;
+using SmartParking.Payment.Application.Features.Wallet.Commands.MarkLoyaltyVoucherUsed;
 using SmartParking.Payment.Application.Features.Wallet.Commands.RedeemLoyaltyPoints;
+using SmartParking.Payment.Application.Features.Wallet.Commands.RedeemLoyaltyVoucher;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetLoyaltyHistory;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetLoyaltySummary;
+using SmartParking.Payment.Application.Features.Wallet.Queries.GetLoyaltyVouchers;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletByUserId;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletQr;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetWalletTransactions;
@@ -574,6 +577,81 @@ public class WalletController : ApiControllerBase
         var result = await Sender.Send(new RedeemLoyaltyPointsCommand(userId.Value, request.Points), cancellationToken);
         return Ok(ApiResponse<RedeemLoyaltyPointsResponseDto>.Ok(result, "Quy đổi điểm thưởng thành công."));
     }
+
+    /// <summary>
+    /// Retrieves all loyalty discount vouchers redeemed by the authenticated user.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of owned loyalty vouchers.</returns>
+    [HttpGet("loyalty/vouchers")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<LoyaltyVoucherDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetLoyaltyVouchers(CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue)
+        {
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
+        }
+
+        var result = await Sender.Send(new GetLoyaltyVouchersQuery(userId.Value), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<LoyaltyVoucherDto>>.Ok(result, "Lấy danh sách voucher điểm thưởng thành công."));
+    }
+
+    /// <summary>
+    /// Redeems loyalty points into a discount parking voucher (5,000 / 10,000 / 20,000 VND).
+    /// </summary>
+    /// <param name="request">Selected voucher package payload.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Issued voucher details and updated loyalty point balances.</returns>
+    [HttpPost("loyalty/redeem-voucher")]
+    [ProducesResponseType(typeof(ApiResponse<RedeemLoyaltyVoucherResponseDto>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> RedeemLoyaltyVoucher(
+        [FromBody] RedeemLoyaltyVoucherRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue)
+        {
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
+        }
+
+        var result = await Sender.Send(
+            new RedeemLoyaltyVoucherCommand(userId.Value, request.VoucherAmount, request.TierKey),
+            cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, ApiResponse<RedeemLoyaltyVoucherResponseDto>.Ok(result, "Đổi voucher giảm giá thành công."));
+    }
+
+    /// <summary>
+    /// Marks a loyalty voucher owned by the authenticated user as used.
+    /// </summary>
+    /// <param name="code">Voucher code to consume.</param>
+    /// <param name="request">Optional booking or payment reference payload.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Updated voucher DTO.</returns>
+    [HttpPost("loyalty/vouchers/{code}/use")]
+    [ProducesResponseType(typeof(ApiResponse<LoyaltyVoucherDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> MarkLoyaltyVoucherUsed(
+        [FromRoute] string code,
+        [FromBody] UseLoyaltyVoucherRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue)
+        {
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
+        }
+
+        var result = await Sender.Send(
+            new MarkLoyaltyVoucherUsedCommand(userId.Value, code, request?.ReferenceId),
+            cancellationToken);
+        return Ok(ApiResponse<LoyaltyVoucherDto>.Ok(result, "Đã ghi nhận sử dụng voucher."));
+    }
 }
 
 /// <summary>
@@ -581,3 +659,16 @@ public class WalletController : ApiControllerBase
 /// </summary>
 /// <param name="Points">Number of points to redeem (minimum 100, multiple of 100).</param>
 public sealed record RedeemLoyaltyPointsRequest(int Points);
+
+/// <summary>
+/// Request payload for redeeming loyalty points into a discount parking voucher.
+/// </summary>
+/// <param name="VoucherAmount">Discount denomination in VND (5000, 10000, or 20000).</param>
+/// <param name="TierKey">Optional canonical package key (e.g., <c>VOUCHER_10K</c>).</param>
+public sealed record RedeemLoyaltyVoucherRequest(decimal? VoucherAmount = null, string? TierKey = null);
+
+/// <summary>
+/// Request payload for marking a loyalty voucher as used after checkout.
+/// </summary>
+/// <param name="ReferenceId">Optional booking or payment reference identifier.</param>
+public sealed record UseLoyaltyVoucherRequest(string? ReferenceId = null);

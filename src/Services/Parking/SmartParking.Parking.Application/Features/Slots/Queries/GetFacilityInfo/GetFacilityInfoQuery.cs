@@ -40,46 +40,25 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
     /// <returns>The aggregated <see cref="ParkingFacilityInfoDto"/> for the requested or default parking lot.</returns>
     public async Task<ParkingFacilityInfoDto> Handle(GetFacilityInfoQuery request, CancellationToken cancellationToken)
     {
-        ParkingLot? lot = null;
-        List<ParkingSlot> allSlots;
-
-        if (!string.IsNullOrWhiteSpace(request.LotId))
+        var search = request.LotId?.Trim();
+        var useDefaultLot = string.IsNullOrEmpty(search);
+        var lot = await _lotRepository.GetFacilitySummaryAsync(search, cancellationToken);
+        if (lot == null && (string.Equals(search, "lot-central", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(search, "central", StringComparison.OrdinalIgnoreCase)))
         {
-            var search = request.LotId.Trim();
-            if (Guid.TryParse(search, out var lotGuid))
-            {
-                lot = await _lotRepository.GetSummaryAsync(lotGuid, cancellationToken);
-            }
-            if (lot == null)
-            {
-                lot = await _lotRepository.GetByCodeAsync(search, cancellationToken);
-            }
-            if (lot == null && (search.Equals("lot-central", StringComparison.OrdinalIgnoreCase) || search.Equals("central", StringComparison.OrdinalIgnoreCase)))
-            {
-                lot = await _lotRepository.GetByCodeAsync("bai-xe-nguyen-hue", cancellationToken);
-            }
-
-            if (lot == null || !lot.IsActive)
-            {
-                throw new KeyNotFoundException(ErrorCodes.MSG_LOT_NOT_FOUND);
-            }
-
-            allSlots = (await _slotRepository.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
-        }
-        else
-        {
-            var lots = await _lotRepository.GetAllAsync(cancellationToken);
-            lot = lots.FirstOrDefault();
-
-            if (lot == null)
-            {
-                throw new KeyNotFoundException("Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu.");
-            }
-
-            allSlots = (await _slotRepository.GetAllSlotsAsync(cancellationToken)).ToList();
+            lot = await _lotRepository.GetFacilitySummaryAsync("bai-xe-nguyen-hue", cancellationToken);
         }
 
-        var fullLot = await _lotRepository.GetFullFacilityDetailsAsync(lot.Id, cancellationToken) ?? lot;
+        if (lot == null || (!useDefaultLot && !lot.IsActive))
+        {
+            throw new KeyNotFoundException(useDefaultLot
+                ? "Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu."
+                : ErrorCodes.MSG_LOT_NOT_FOUND);
+        }
+
+        var allSlots = (useDefaultLot
+            ? await _slotRepository.GetAllSlotsAsync(cancellationToken)
+            : await _slotRepository.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
 
         // Effective status: free slots of a floor under maintenance are not available, and expired holds revert to Available
         var nowUtc = DateTime.UtcNow;
@@ -90,7 +69,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         var maintenanceCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Maintenance);
         var unavailableCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Unavailable);
 
-        var floorSummaries = fullLot.Floors.OrderBy(f => f.FloorNumber).Select(f =>
+        var floorSummaries = lot.Floors.OrderBy(f => f.FloorNumber).Select(f =>
         {
             var floorSlots = allSlots.Where(s => s.FloorId == f.Id).ToList();
             return new ParkingFloorSummaryDto(

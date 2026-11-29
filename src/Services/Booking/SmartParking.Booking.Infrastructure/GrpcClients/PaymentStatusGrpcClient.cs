@@ -127,4 +127,32 @@ public class PaymentStatusGrpcClient : IPaymentStatusClient
             return null;
         }
     }
+
+    /// <inheritdoc/>
+    public async Task<(bool Valid, long DiscountAmount, string? Message)> ValidateLoyaltyVoucherAsync(
+        Guid userId,
+        string voucherCode,
+        long orderAmountVnd,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.ValidateLoyaltyVoucherAsync(
+                new ValidateLoyaltyVoucherRequest
+                {
+                    UserId = userId.ToString(),
+                    VoucherCode = voucherCode ?? string.Empty,
+                    OrderAmountVnd = orderAmountVnd
+                },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+
+            return (response.Valid, response.DiscountAmount, string.IsNullOrWhiteSpace(response.Message) ? null : response.Message);
+        }
+        catch (RpcException ex)
+        {
+            _logger.LogWarning(ex, "Payment gRPC ValidateLoyaltyVoucher failed for {UserId} ({StatusCode})", userId, ex.StatusCode);
+            throw new ServiceUnavailableException("Chưa kiểm tra được mã voucher vì dịch vụ thanh toán đang bận. Vui lòng thử lại sau ít phút.");
+        }
+    }
 }

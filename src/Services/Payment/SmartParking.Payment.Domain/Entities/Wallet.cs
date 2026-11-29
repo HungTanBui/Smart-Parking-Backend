@@ -395,5 +395,31 @@ public class Wallet
         LoyaltyPoints -= points;
         UpdatedAt = DateTime.UtcNow;
     }
+
+    /// <summary>
+    /// Deducts available loyalty points when redeeming a parking discount voucher
+    /// without reducing <see cref="LifetimeLoyaltyPoints"/> or altering wallet cash balance.
+    /// </summary>
+    /// <param name="pointsCost">Point cost of the selected voucher package.</param>
+    public void RedeemPointsForVoucher(int pointsCost)
+    {
+        if (Status != WalletStatus.Active)
+        {
+            throw new InvalidOperationException("Ví đang bị khóa, không thể đổi voucher.");
+        }
+
+        if (pointsCost <= 0)
+        {
+            throw new ArgumentException("Số điểm đổi voucher phải lớn hơn 0.", nameof(pointsCost));
+        }
+
+        if (LoyaltyPoints < pointsCost)
+        {
+            throw new InvalidOperationException($"Số điểm thưởng khả dụng không đủ ({LoyaltyPoints} điểm).");
+        }
+
+        LoyaltyPoints -= pointsCost;
+        UpdatedAt = DateTime.UtcNow;
+    }
 }
 

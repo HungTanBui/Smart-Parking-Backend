@@ -52,7 +52,7 @@ builder.Services.AddRateLimiter(options =>
         });
     });
 
-    // General policy for other endpoints: 100 requests / 1 minute per signed-in user, or per IP for guests.
+    // General policy for other endpoints: 200 requests / 1 minute per signed-in user, or per IP for guests.
     // Per user because the AI assistant calls the Backend through this Gateway from one address for every user:
     // keyed by IP, all Navi users shared one 100/min budget (prompt-injection test 26/11/2026: ~24 of 58 chats hit RATE_LIMITED).
     options.AddPolicy("GeneralPolicy", httpContext =>
@@ -60,7 +60,7 @@ builder.Services.AddRateLimiter(options =>
         var key = RateLimitPartitionKeys.ForGeneralPolicy(httpContext);
         return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = 100,
+            PermitLimit = 200,
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0
         });

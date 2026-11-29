@@ -48,30 +48,19 @@ public class MonthlySubscriptionTests
             LotId, "Central Lot", IsActive: true, IsBookable: true, Reason: string.Empty);
 
     [Fact]
-    public async Task CreateFixedSubscription_ShouldHoldSlotAndCalculateTotalAmount()
+    public async Task CreateFixedSubscription_ShouldThrowFixedPlanDisabled()
     {
-        _parking.Setup(p => p.GetBookableSlotAsync(SlotId, LotId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(MakeSlot());
-        _parking.Setup(p => p.HoldSlotAsync(SlotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), UserId, "51A-12345", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SlotHoldResult(true, "Held", "A-01", Guid.NewGuid(), Guid.NewGuid()));
-
         var handler = new CreateSubscriptionCommandHandler(
             _subRepo.Object, _resRepo.Object, _parking.Object, _uow.Object,
             NullLogger<CreateSubscriptionCommandHandler>.Instance, _options);
 
         var start = DateTime.UtcNow.AddMinutes(5);
-        var dto = await handler.Handle(new CreateSubscriptionCommand(
+        var act = () => handler.Handle(new CreateSubscriptionCommand(
             UserId, LotId, "Fixed", SlotId, "51a-12345", "car4", start, 3), CancellationToken.None);
 
-        dto.PlanType.Should().Be("Fixed");
-        dto.SlotId.Should().Be(SlotId);
-        dto.SlotCode.Should().Be("A-01");
-        dto.TotalMonths.Should().Be(3);
-        dto.MonthlyFee.Should().Be(PricingTerms.Default.MonthlyFee);
-        dto.TotalAmount.Should().Be(PricingTerms.Default.MonthlyFee * 3);
-        dto.Status.Should().Be("Pending");
-        dto.PendingOrderId.Should().NotBeNull();
-        _parking.Verify(p => p.HoldSlotAsync(SlotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), UserId, "51A-12345", It.IsAny<CancellationToken>()), Times.Once);
+        var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
+        ex.ErrorCode.Should().Be(SmartParking.Booking.Application.Common.Constants.ErrorCodes.CODE_SUBSCRIPTION_FIXED_PLAN_DISABLED);
+        _parking.Verify(p => p.HoldSlotAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -583,42 +572,25 @@ public class MonthlySubscriptionTests
         payments.Verify(p => p.SettleReservationDepositsAsync(orderId, 100, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Theory]
-    [InlineData("gas/oil", false)]
-    [InlineData("ev", true)]
-    [InlineData("hybrid", true)]
-    public async Task CreateFixedEvSubscription_RejectsGasAndAllowsEvOrHybrid(string engineType, bool expectedAllowed)
+    [Fact]
+    public async Task CreateSubscription_WithNullPlanType_ShouldDefaultToRandom()
     {
-        var evSlot = new BookableSlotInfo(
-            SlotId, "EV-01", Guid.NewGuid(), 0, Guid.NewGuid(), "Zone EV", "EV", "Available",
-            LotId, "Central Lot", IsActive: true, IsBookable: true, Reason: string.Empty);
-
-        var vehicleClient = new Mock<IVehicleOwnershipClient>();
-        vehicleClient.Setup(v => v.GetEngineTypeByPlateAsync("51A-12345", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(engineType);
-
-        _parking.Setup(p => p.GetBookableSlotAsync(SlotId, LotId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(evSlot);
-        _parking.Setup(p => p.HoldSlotAsync(SlotId, It.IsAny<Guid>(), It.IsAny<DateTime>(), UserId, "51A-12345", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SlotHoldResult(true, "Held", "EV-01", evSlot.FloorId, evSlot.ZoneId));
+        _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot(Guid.NewGuid(), "A-01") });
+        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(0);
 
         var handler = new CreateSubscriptionCommandHandler(
             _subRepo.Object, _resRepo.Object, _parking.Object, _uow.Object,
-            NullLogger<CreateSubscriptionCommandHandler>.Instance, _options, vehicleClient.Object);
+            NullLogger<CreateSubscriptionCommandHandler>.Instance, _options);
 
         var start = DateTime.UtcNow.AddMinutes(5);
-        var cmd = new CreateSubscriptionCommand(UserId, LotId, "Fixed", SlotId, "51A-12345", engineType, start, 1);
+        var dto = await handler.Handle(new CreateSubscriptionCommand(
+            UserId, LotId, null, null, "51A-12345", "car4", start, 1), CancellationToken.None);
 
-        if (expectedAllowed)
-        {
-            var dto = await handler.Handle(cmd, CancellationToken.None);
-            dto.SlotCode.Should().Be("EV-01");
-        }
-        else
-        {
-            var act = () => handler.Handle(cmd, CancellationToken.None);
-            var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
-            ex.ErrorCode.Should().Be(SmartParking.Booking.Application.Common.Constants.ErrorCodes.CODE_VEHICLE_SLOT_TYPE_MISMATCH);
-        }
+        dto.PlanType.Should().Be("Random");
+        dto.SlotId.Should().BeNull();
     }
 }

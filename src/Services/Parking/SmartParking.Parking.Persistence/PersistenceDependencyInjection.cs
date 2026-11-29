@@ -25,7 +25,7 @@ public static class PersistenceDependencyInjection
                 sqlOptions =>
                 {
                     sqlOptions.MigrationsAssembly(typeof(ParkingDbContext).Assembly.FullName);
-                    sqlOptions.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(30), errorNumbersToAdd: null);
+                    sqlOptions.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(5), errorNumbersToAdd: null);
                 }));
 
         services.AddScoped(typeof(IRepository<>), typeof(GenericRepository<>));

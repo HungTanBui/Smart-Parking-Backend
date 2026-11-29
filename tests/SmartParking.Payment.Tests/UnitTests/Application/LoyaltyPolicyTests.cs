@@ -3,9 +3,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Services;
+using SmartParking.Payment.Application.Features.Wallet.Commands.MarkLoyaltyVoucherUsed;
 using SmartParking.Payment.Application.Features.Wallet.Commands.RedeemLoyaltyPoints;
+using SmartParking.Payment.Application.Features.Wallet.Commands.RedeemLoyaltyVoucher;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetLoyaltyHistory;
 using SmartParking.Payment.Application.Features.Wallet.Queries.GetLoyaltySummary;
+using SmartParking.Payment.Application.Features.Wallet.Queries.GetLoyaltyVouchers;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -140,5 +143,87 @@ public class LoyaltyPolicyTests
 
         history.TotalCount.Should().Be(1);
         history.Items.Should().HaveCount(1);
+    }
+
+    [Theory]
+    [InlineData(5000, "VOUCHER_5K", 50, 15000, "SP5K-")]
+    [InlineData(10000, "VOUCHER_10K", 100, 30000, "SP10K-")]
+    [InlineData(20000, "VOUCHER_20K", 200, 50000, "SP20K-")]
+    public async Task RedeemLoyaltyVoucher_ShouldDeductPointsIssueVoucherAndPreserveGoldTier(
+        decimal voucherAmount,
+        string tierKey,
+        int expectedCost,
+        decimal expectedMinOrder,
+        string expectedPrefix)
+    {
+        var userId = Guid.NewGuid();
+        var wallet = Wallet.Create(userId, 50_000m);
+        wallet.EarnLoyaltyPoints(1250); // Gold tier
+
+        var walletRepo = new Mock<IWalletRepository>();
+        walletRepo.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(wallet);
+        var loyaltyRepo = new Mock<ILoyaltyRepository>();
+        var uow = new Mock<IUnitOfWork>();
+        uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var handler = new RedeemLoyaltyVoucherCommandHandler(walletRepo.Object, loyaltyRepo.Object, uow.Object);
+        var res = await handler.Handle(new RedeemLoyaltyVoucherCommand(userId, voucherAmount, tierKey), CancellationToken.None);
+
+        res.RedeemedPoints.Should().Be(expectedCost);
+        res.RemainingPoints.Should().Be(1250 - expectedCost);
+        res.LifetimePoints.Should().Be(1250);
+        res.Tier.Should().Be("Gold");
+        wallet.Balance.Should().Be(50_000m); // Does not credit cash into wallet
+        res.Voucher.Code.Should().StartWith(expectedPrefix);
+        res.Voucher.DiscountAmount.Should().Be(voucherAmount);
+        res.Voucher.MinOrderAmount.Should().Be(expectedMinOrder);
+        res.Voucher.Status.Should().Be("available");
+        loyaltyRepo.Verify(r => r.AddVoucherAsync(It.IsAny<LoyaltyVoucher>(), It.IsAny<CancellationToken>()), Times.Once);
+        loyaltyRepo.Verify(r => r.AddAsync(It.IsAny<LoyaltyTransaction>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RedeemLoyaltyVoucher_WhenInsufficientPoints_ShouldThrowBadRequest()
+    {
+        var userId = Guid.NewGuid();
+        var wallet = Wallet.Create(userId);
+        wallet.EarnLoyaltyPoints(65);
+
+        var walletRepo = new Mock<IWalletRepository>();
+        walletRepo.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(wallet);
+        var loyaltyRepo = new Mock<ILoyaltyRepository>();
+        var uow = new Mock<IUnitOfWork>();
+
+        var handler = new RedeemLoyaltyVoucherCommandHandler(walletRepo.Object, loyaltyRepo.Object, uow.Object);
+        var act = () => handler.Handle(new RedeemLoyaltyVoucherCommand(userId, 20000m, "VOUCHER_20K"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<BadRequestException>();
+    }
+
+    [Fact]
+    public async Task MarkLoyaltyVoucherUsed_ShouldTransitionAvailableVoucherToUsed()
+    {
+        var userId = Guid.NewGuid();
+        var voucher = LoyaltyVoucher.Create(
+            Guid.NewGuid(),
+            userId,
+            "SP20K-TEST01",
+            "Voucher giảm 20.000 ₫",
+            "Test",
+            20_000m,
+            50_000m,
+            200);
+
+        var loyaltyRepo = new Mock<ILoyaltyRepository>();
+        loyaltyRepo.Setup(r => r.GetVoucherByCodeAsync(userId, "SP20K-TEST01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(voucher);
+        var uow = new Mock<IUnitOfWork>();
+        uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var handler = new MarkLoyaltyVoucherUsedCommandHandler(loyaltyRepo.Object, uow.Object);
+        var dto = await handler.Handle(new MarkLoyaltyVoucherUsedCommand(userId, "SP20K-TEST01", "BK-001"), CancellationToken.None);
+
+        dto.Status.Should().Be("used");
+        dto.UsedAt.Should().NotBeNull();
     }
 }
