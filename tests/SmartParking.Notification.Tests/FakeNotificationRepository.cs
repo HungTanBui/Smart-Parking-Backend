@@ -11,6 +11,7 @@ public class FakeNotificationRepository : INotificationRepository, IUnitOfWork
 {
     public List<UserNotification> Rows { get; } = [];
     public List<NotificationPreference> Preferences { get; } = [];
+    public List<UserPushDevice> PushDevices { get; } = [];
     public int SaveCount { get; private set; }
 
     /// <inheritdoc />
@@ -74,6 +75,32 @@ public class FakeNotificationRepository : INotificationRepository, IUnitOfWork
     /// <inheritdoc />
     public virtual Task<int> DeleteCreatedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default) =>
         Task.FromResult(Rows.RemoveAll(x => x.CreatedAt < cutoff));
+
+    /// <inheritdoc />
+    public virtual Task<IReadOnlyList<Guid>> GetPendingPushIdsAsync(int max, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>>(Rows.Where(x => x.PushStatus == PushDeliveryStatus.Pending)
+            .OrderBy(x => x.CreatedAt).Select(x => x.Id).Take(max).ToList());
+
+    /// <inheritdoc />
+    public virtual Task<IReadOnlyList<UserPushDevice>> GetActivePushDevicesAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<UserPushDevice>>(PushDevices.Where(x => x.UserId == userId && x.IsActive)
+            .OrderByDescending(x => x.LastSeenAtUtc).ToList());
+
+    /// <inheritdoc />
+    public virtual Task<IReadOnlyList<UserPushDevice>> GetPushDevicesByUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<UserPushDevice>>(PushDevices.Where(x => x.UserId == userId)
+            .OrderByDescending(x => x.LastSeenAtUtc).ToList());
+
+    /// <inheritdoc />
+    public virtual Task<UserPushDevice?> GetPushDeviceAsync(Guid deviceId, Guid userId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(PushDevices.FirstOrDefault(x => x.Id == deviceId && x.UserId == userId));
+
+    /// <inheritdoc />
+    public virtual Task<UserPushDevice?> FindPushDeviceByHashAsync(Guid userId, string tokenHash, CancellationToken cancellationToken = default) =>
+        Task.FromResult(PushDevices.FirstOrDefault(x => x.UserId == userId && x.TokenHash == tokenHash));
+
+    /// <inheritdoc />
+    public void AddPushDevice(UserPushDevice device) => PushDevices.Add(device);
 
     /// <inheritdoc />
     public virtual Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

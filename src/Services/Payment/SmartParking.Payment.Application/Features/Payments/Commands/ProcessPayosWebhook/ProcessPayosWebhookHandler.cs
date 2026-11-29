@@ -19,6 +19,7 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPayosService _payosService;
     private readonly IPaymentCompletionService _completionService;
+    private readonly INotificationSender? _notificationSender;
     private readonly ILogger<ProcessPayosWebhookHandler> _logger;
 
     /// <summary>
@@ -29,18 +30,21 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
     /// <param name="payosService">The PayOS gateway service.</param>
     /// <param name="completionService">Shared completion logic (status, wallet credit, receipt).</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="notificationSender">Optional notification sender for post-completion alerts.</param>
     public ProcessPayosWebhookHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
         IPayosService payosService,
         IPaymentCompletionService completionService,
-        ILogger<ProcessPayosWebhookHandler> logger)
+        ILogger<ProcessPayosWebhookHandler> logger,
+        INotificationSender? notificationSender = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _payosService = payosService;
         _completionService = completionService;
         _logger = logger;
+        _notificationSender = notificationSender;
     }
 
     /// <summary>
@@ -92,7 +96,7 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
 
         if (isSuccess)
         {
-            await _completionService.CompleteAsync(
+            var completed = await _completionService.CompleteAsync(
                 transaction,
                 new PaymentCompletionDetails(
                     GatewayTransactionNo: webhookData.PaymentLinkId ?? webhookData.Reference,
@@ -103,6 +107,14 @@ public class ProcessPayosWebhookHandler : IRequestHandler<ProcessPayosWebhookCom
                     PayDate: DateTime.UtcNow,
                     TopupDescription: $"Nạp tiền từ ngân hàng qua chuyển khoản VietQR ({orderCodeStr})"),
                 cancellationToken);
+
+            if (completed)
+            {
+                await _notificationSender.SendSafeAsync(
+                    PaymentNotifications.ForCompletedTransaction(transaction),
+                    _logger,
+                    cancellationToken);
+            }
 
             _logger.LogInformation("PayOS payment succeeded for OrderCode {OrderCode}, Amount: {Amount}", webhookData.OrderCode, webhookData.Amount);
             return new PayosWebhookResponseDto(true, PaymentMessages.PayosWebhookSuccess);

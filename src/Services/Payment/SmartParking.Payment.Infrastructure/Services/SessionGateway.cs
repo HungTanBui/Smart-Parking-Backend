@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using SmartParking.Payment.Application.Common.Interfaces;
@@ -99,6 +100,62 @@ public class SessionGateway : ISessionGateway
         {
             _logger.LogWarning(ex, "Failed to fetch lot session details for {ParkingLotId}", parkingLotId);
             return Array.Empty<SessionReferenceMetadata>();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<CompletedSessionDebtInfo>> GetCompletedSessionsWithFeeAsync(
+        DateTime completedAfterUtc,
+        DateTime completedBeforeUtc,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.GetCompletedSessionsWithFeeAsync(
+                new GetCompletedSessionsWithFeeRequest
+                {
+                    CompletedAfterUtc = completedAfterUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                    CompletedBeforeUtc = completedBeforeUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                    Limit = limit
+                },
+                deadline: DateTime.UtcNow.Add(CallTimeout),
+                cancellationToken: cancellationToken);
+
+            var results = new List<CompletedSessionDebtInfo>(response.Items.Count);
+            foreach (var item in response.Items)
+            {
+                if (!Guid.TryParse(item.SessionId, out var sessionId) || sessionId == Guid.Empty)
+                    continue;
+                if (!Guid.TryParse(item.OwnerUserId, out var ownerUserId) || ownerUserId == Guid.Empty)
+                    continue;
+                if (item.TotalFeeVnd <= 0)
+                    continue;
+                if (!DateTime.TryParse(
+                        item.ExitTimeUtc,
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                        out var exitTimeUtc))
+                {
+                    continue;
+                }
+
+                var lotId = Guid.TryParse(item.ParkingLotId, out var parsedLotId) ? parsedLotId : Guid.Empty;
+                results.Add(new CompletedSessionDebtInfo(
+                    SessionId: sessionId,
+                    SessionCode: item.SessionCode ?? string.Empty,
+                    ParkingLotId: lotId,
+                    OwnerUserId: ownerUserId,
+                    ExitTimeUtc: exitTimeUtc,
+                    TotalFeeVnd: item.TotalFeeVnd));
+            }
+
+            return results;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Failed to fetch completed sessions with fee from Session service.");
+            return Array.Empty<CompletedSessionDebtInfo>();
         }
     }
 }

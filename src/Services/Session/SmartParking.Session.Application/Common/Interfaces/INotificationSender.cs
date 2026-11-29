@@ -13,8 +13,19 @@ namespace SmartParking.Session.Application.Common.Interfaces;
 /// <param name="ReferenceId">Id of the source record.</param>
 /// <param name="DedupKey">Same key for the same user is delivered once, so retries are safe.</param>
 /// <param name="SendEmail">Also email it (if the user keeps email on).</param>
+/// <param name="SendPush">Also dispatch an external Web Push / FCM notification.</param>
+/// <param name="Priority">Notification priority (<c>Normal</c> or <c>High</c>).</param>
 public sealed record NotificationMessage(
-    Guid UserId, string Category, string Title, string Body, string? LinkUrl, string? ReferenceId, string DedupKey, bool SendEmail);
+    Guid UserId,
+    string Category,
+    string Title,
+    string Body,
+    string? LinkUrl,
+    string? ReferenceId,
+    string DedupKey,
+    bool SendEmail,
+    bool SendPush = false,
+    string Priority = "Normal");
 
 /// <summary>
 /// Best-effort notification delivery. Call it only after the change is committed; it never throws.
@@ -43,7 +54,7 @@ public static class SessionNotifications
     public static NotificationMessage? CheckedIn(ParkingSession s) => s.OwnerUserId is not { } owner ? null : new(
         owner, "Session", "Xe của bạn đã vào bãi",
         $"Xe đã vào bãi lúc {Bold(Local(s.EntryTimeUtc))}, đỗ tại ô {Bold(s.SlotCode)}.",
-        null, s.Id.ToString(), $"session:{s.Id}:checkin", true);
+        null, s.Id.ToString(), $"session:{s.Id}:checkin", true, SendPush: true);
 
     /// <summary>Vehicle left; null when the vehicle has no registered owner.</summary>
     /// <param name="s">The session.</param>
@@ -51,7 +62,104 @@ public static class SessionNotifications
     public static NotificationMessage? CheckedOut(ParkingSession s) => s.OwnerUserId is not { } owner ? null : new(
         owner, "Session", "Xe của bạn đã ra khỏi bãi",
         $"Xe đã ra lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} từ ô {Bold(s.SlotCode)}. Phí gửi xe: {Bold(string.Create(Vi, $"{s.TotalFeeVnd:N0} đ"))}.",
-        null, s.Id.ToString(), $"session:{s.Id}:checkout", true);
+        null, s.Id.ToString(), $"session:{s.Id}:checkout", true, SendPush: true);
+
+    /// <summary>
+    /// High-priority security alert sent when check-out occurs with a plate mismatch and/or lost ticket;
+    /// null when the vehicle has no registered owner or neither anomaly occurred.
+    /// </summary>
+    /// <param name="s">The completed parking session.</param>
+    /// <param name="plateMismatch">Whether the exit plate differed from the entry plate.</param>
+    /// <param name="lostTicket">Whether check-out proceeded under the lost-ticket flow.</param>
+    /// <returns>The high-priority security alert notification, or null.</returns>
+    public static NotificationMessage? CheckoutSecurityAlert(ParkingSession s, bool plateMismatch, bool lostTicket)
+    {
+        if (s.OwnerUserId is not { } owner || (!plateMismatch && !lostTicket))
+        {
+            return null;
+        }
+
+        var detail = (plateMismatch, lostTicket) switch
+        {
+            (true, true) => "biển số ra không khớp biển số lúc vào và xác nhận mất vé",
+            (true, false) => "biển số ra không khớp biển số lúc vào",
+            _ => "xác nhận mất vé khi ra bãi"
+        };
+
+        return new NotificationMessage(
+            UserId: owner,
+            Category: "Session",
+            Title: "Cảnh báo an ninh khi xe ra bãi",
+            Body: $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} đã ra bãi lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} với cảnh báo {Bold(detail)}. Nếu không phải bạn thực hiện, vui lòng liên hệ quản lý bãi xe ngay.",
+            LinkUrl: null,
+            ReferenceId: s.Id.ToString(),
+            DedupKey: $"session:{s.Id}:security-alert",
+            SendEmail: true,
+            SendPush: true,
+            Priority: "High");
+    }
+
+    /// <summary>
+    /// Pre-expiry warning sent before a booked parking stay reaches its scheduled end time;
+    /// null when the session has no registered owner.
+    /// </summary>
+    /// <param name="s">The active parking session.</param>
+    /// <param name="endTimeUtc">Scheduled end time (UTC) of the reservation.</param>
+    /// <returns>The push notification, or null.</returns>
+    public static NotificationMessage? ExpiringSoon(ParkingSession s, DateTime endTimeUtc) =>
+        s.OwnerUserId is not { } owner ? null : new(
+            UserId: owner,
+            Category: "Session",
+            Title: "Sắp hết giờ đặt chỗ",
+            Body: $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} sắp hết giờ đặt chỗ lúc {Bold(Local(endTimeUtc))}. Vui lòng gia hạn hoặc ra bãi đúng giờ để tránh phí phát sinh.",
+            LinkUrl: null,
+            ReferenceId: s.Id.ToString(),
+            DedupKey: $"session:{s.Id}:expiring-15m",
+            SendEmail: false,
+            SendPush: true,
+            Priority: "Normal");
+
+    /// <summary>
+    /// Escalating overstay alert sent when a booked parking stay exceeds its scheduled end time;
+    /// null when the session has no registered owner.
+    /// </summary>
+    /// <param name="s">The active parking session.</param>
+    /// <param name="endTimeUtc">Scheduled end time (UTC) of the reservation.</param>
+    /// <param name="overstayMinutes">Elapsed minutes past <paramref name="endTimeUtc"/>.</param>
+    /// <param name="stage">Escalation stage (1, 2, or 3).</param>
+    /// <returns>The overstay notification, or null.</returns>
+    public static NotificationMessage? OverstayAlert(ParkingSession s, DateTime endTimeUtc, int overstayMinutes, int stage) =>
+        s.OwnerUserId is not { } owner ? null : new(
+            UserId: owner,
+            Category: "Session",
+            Title: "Cảnh báo quá hạn đỗ xe",
+            Body: $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} đã quá giờ đặt chỗ ({Bold(Local(endTimeUtc))}) khoảng {Bold($"{Math.Max(1, overstayMinutes)} phút")}. Phí phát sinh được tính theo thời gian đỗ thực tế.",
+            LinkUrl: null,
+            ReferenceId: s.Id.ToString(),
+            DedupKey: $"session:{s.Id}:overstay-{stage}",
+            SendEmail: stage >= 2,
+            SendPush: true,
+            Priority: stage >= 3 ? "High" : "Normal");
+
+    /// <summary>
+    /// High-priority alert sent when a non-reservation session stays parked past the long-stay threshold;
+    /// null when the session has no registered owner.
+    /// </summary>
+    /// <param name="s">The active parking session.</param>
+    /// <param name="parkedHours">Elapsed hours since check-in.</param>
+    /// <returns>The long-stay notification, or null.</returns>
+    public static NotificationMessage? LongStayAlert(ParkingSession s, int parkedHours) =>
+        s.OwnerUserId is not { } owner ? null : new(
+            UserId: owner,
+            Category: "Session",
+            Title: "Cảnh báo xe đỗ quá lâu",
+            Body: $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} đã đỗ liên tục {Bold($"{Math.Max(1, parkedHours)} giờ")} kể từ {Bold(Local(s.EntryTimeUtc))}. Vui lòng kiểm tra tình trạng gửi xe.",
+            LinkUrl: null,
+            ReferenceId: s.Id.ToString(),
+            DedupKey: $"session:{s.Id}:longstay-24h",
+            SendEmail: true,
+            SendPush: true,
+            Priority: "High");
 
     /// <summary>
     /// Staff screen notification when the entry barrier auto-opens (US-5.2).

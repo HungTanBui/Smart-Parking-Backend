@@ -37,7 +37,9 @@ public class NotificationGrpcSender : INotificationSender
                 LinkUrl = message.LinkUrl ?? string.Empty,
                 ReferenceId = message.ReferenceId ?? string.Empty,
                 DedupKey = message.DedupKey,
-                SendEmail = message.SendEmail
+                SendEmail = message.SendEmail,
+                SendPush = message.SendPush,
+                Priority = string.IsNullOrWhiteSpace(message.Priority) ? "Normal" : message.Priority
             }, deadline: DateTime.UtcNow.Add(CallTimeout), cancellationToken: cancellationToken);
         }
         catch (Exception ex)

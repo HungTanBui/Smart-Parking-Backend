@@ -328,4 +328,57 @@ public class PaymentRepository : IPaymentRepository
 
         return result;
     }
+
+    /// <inheritdoc/>
+    public async Task<HashSet<string>> GetPaidOrderReferenceIdsAsync(
+        IReadOnlyCollection<string> orderReferenceIds,
+        CancellationToken cancellationToken = default)
+    {
+        var distinctRefs = orderReferenceIds
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var paid = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (distinctRefs.Count == 0)
+        {
+            return paid;
+        }
+
+        foreach (var chunk in distinctRefs.Chunk(500))
+        {
+            var matched = await _context.PaymentTransactions
+                .AsNoTracking()
+                .Where(x => (x.PaymentType == PaymentType.SessionFee || x.PaymentType == PaymentType.DebtSettlement)
+                    && (x.Status == PaymentStatus.Completed || x.Status == PaymentStatus.Success)
+                    && x.OrderReferenceId != null
+                    && chunk.Contains(x.OrderReferenceId))
+                .Select(x => x.OrderReferenceId!)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+            foreach (var orderRef in matched)
+            {
+                paid.Add(orderRef);
+            }
+        }
+
+        return paid;
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<PaymentTransaction>> GetExpiredDebtTransactionsAsync(
+        DateTime sinceUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentTransactions
+            .AsNoTracking()
+            .Where(x => x.PaymentType == PaymentType.DebtSettlement
+                && x.Status == PaymentStatus.Expired
+                && x.UserId != null
+                && x.OrderReferenceId != null
+                && (x.ExpiredAtUtc ?? x.CreatedAt) >= sinceUtc)
+            .OrderBy(x => x.ExpiredAtUtc ?? x.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
 }
