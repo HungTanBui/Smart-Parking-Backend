@@ -97,6 +97,8 @@ public interface ILostTicketDocumentRepository
     Task<SmartParking.Session.Domain.Entities.LostTicketDocument?> GetViewableAsync(Guid sessionId, Guid documentId, DateTime nowUtc, CancellationToken cancellationToken = default);
     /// <summary>Gets expired, undeleted documents.</summary><param name="nowUtc">Current time.</param><param name="cancellationToken">Cancellation token.</param><returns>Expired documents.</returns>
     Task<IReadOnlyList<SmartParking.Session.Domain.Entities.LostTicketDocument>> GetExpiredAsync(DateTime nowUtc, CancellationToken cancellationToken = default);
+    /// <summary>Gets every document row of a session, deleted and expired included, in upload order.</summary><param name="sessionId">Session identifier.</param><param name="cancellationToken">Cancellation token.</param><returns>The session's document rows.</returns>
+    Task<IReadOnlyList<SmartParking.Session.Domain.Entities.LostTicketDocument>> GetBySessionAsync(Guid sessionId, CancellationToken cancellationToken = default);
     /// <summary>Marks a document as deleted and saves changes.</summary><param name="document">Document entity.</param><param name="deletedAtUtc">Deletion time.</param><param name="cancellationToken">Cancellation token.</param><returns>Asynchronous save operation.</returns>
     Task MarkDeletedAsync(SmartParking.Session.Domain.Entities.LostTicketDocument document, DateTime deletedAtUtc, CancellationToken cancellationToken = default);
 }

@@ -19,6 +19,7 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionTicket;
 using SmartParking.Session.Application.Features.Sessions.Commands.UploadLostTicketDocuments;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetLostTicketDocument;
+using SmartParking.Session.Application.Features.Sessions.Queries.ListLostTicketDocuments;
 using SmartParking.Session.Application.Features.Sessions.Queries.LookupBookingForCheckIn;
 using SmartParking.Shared.Contracts.Errors;
 
@@ -312,11 +313,28 @@ public class SessionsController : ApiControllerBase
         return File(image.Bytes, image.ContentType);
     }
 
+    /// <summary>Lists the lost-ticket identity document photos of a session, without image bytes.</summary>
+    /// <param name="sessionId">Owning parking session.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Photo metadata in upload order, in the standard API response.</returns>
+    [HttpGet("{sessionId:guid}/lost-ticket-documents")]
+    [Authorize(Roles = "Staff,Manager,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<LostTicketDocumentListItemDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ListLostTicketDocuments(Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(new EnsureSessionAccessCommand(GetUserId(), GetUserRole(), sessionId), cancellationToken);
+        var userId = GetUserId();
+        if (!userId.HasValue) throw new UnauthorizedException(SessionMessages.Forbidden);
+        var items = await Sender.Send(new ListLostTicketDocumentsQuery(sessionId, userId.Value, GetUserRole() ?? ""), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<LostTicketDocumentListItemDto>>.Ok(items));
+    }
+
     /// <summary>
     /// Retrieves paginated parking session history with optional plate/slot search and status filtering.
     /// </summary>
     /// <param name="search">Optional search query for license plate or slot code.</param>
-    /// <param name="status">Optional status filter (e.g., 'active', 'completed').</param>
+    /// <param name="status">Optional status filter (e.g., 'active', 'completed', or 'LostTicket' for sessions with a lost-ticket report).</param>
     /// <param name="lotId">Parking lot ID filter; required for Staff and Manager, optional for Admin.</param>
     /// <param name="page">Page number (defaults to 1).</param>
     /// <param name="pageSize">Page size (defaults to 20).</param>

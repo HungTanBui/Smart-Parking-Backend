@@ -9,6 +9,7 @@ using Moq;
 using SmartParking.Session.API.Controllers;
 using SmartParking.Session.API.DTOs;
 using SmartParking.Session.Application.Common.Constants;
+using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
@@ -19,6 +20,7 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionAcces
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
+using SmartParking.Session.Application.Features.Sessions.Queries.ListLostTicketDocuments;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.ValueObjects;
 using SmartParking.Shared.Contracts.Errors;
@@ -282,6 +284,74 @@ public class SessionsControllerAccessTests
         sent.FeeOverrideReason.Should().Be("Khách VIP");
         sent.ConfirmPlateMismatch.Should().BeTrue();
         sent.ParkingLotId.Should().Be(lotId);
+    }
+
+    /// <summary>The photo list endpoint is open to desk roles only, like the single photo endpoint.</summary>
+    [Fact]
+    public void LostTicketDocumentList_RequiresDeskRoles()
+    {
+        var method = typeof(SessionsController).GetMethod(nameof(SessionsController.ListLostTicketDocuments))!;
+
+        method.GetCustomAttributes<AuthorizeAttribute>().Select(a => a.Roles).Should().ContainSingle().Which.Should().Be("Staff,Manager,Admin");
+    }
+
+    /// <summary>Staff of the session's lot receive the photo metadata in the standard response envelope.</summary>
+    /// <returns>An asynchronous test operation.</returns>
+    [Fact]
+    public async Task LostTicketDocumentList_AsStaffOfTheLot_ReturnsItems()
+    {
+        SignIn("Staff");
+        var sessionId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(lotId, null));
+        _gatewayMock.Setup(g => g.CheckStaffLotAssignmentAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StaffAssignmentCheckResult(true, string.Empty, "Lot A"));
+        var documentId = Guid.NewGuid();
+        _senderMock.Setup(s => s.Send(It.IsAny<ListLostTicketDocumentsQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<LostTicketDocumentListItemDto>
+            {
+                new(documentId, "image/jpeg", 2048, _userId, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddDays(10), true)
+            });
+
+        var result = await _controller.ListLostTicketDocuments(sessionId);
+
+        var response = Assert.IsType<ApiResponse<IReadOnlyList<LostTicketDocumentListItemDto>>>(Assert.IsType<OkObjectResult>(result).Value);
+        response.Data.Should().ContainSingle().Which.Id.Should().Be(documentId);
+        _senderMock.Verify(s => s.Send(
+            It.Is<ListLostTicketDocumentsQuery>(q => q.SessionId == sessionId && q.UserId == _userId && q.Role == "Staff"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>Staff may not list the photos of a session of another lot.</summary>
+    /// <returns>An asynchronous test operation.</returns>
+    [Fact]
+    public async Task LostTicketDocumentList_AsStaffOfAnotherLot_Returns403()
+    {
+        SignIn("Staff");
+        var lotId = Guid.NewGuid();
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(lotId, null));
+        _gatewayMock.Setup(g => g.CheckStaffLotAssignmentAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StaffAssignmentCheckResult(false, SessionMessages.StaffNotAssignedToLot, null));
+
+        await ShouldFailWith(() => _controller.ListLostTicketDocuments(Guid.NewGuid()), ErrorKind.Forbidden, ErrorCodes.StaffNotAssignedToLot);
+        _senderMock.Verify(s => s.Send(It.IsAny<ListLostTicketDocumentsQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>An unknown session gives 404 before any photo is read.</summary>
+    /// <returns>An asynchronous test operation.</returns>
+    [Fact]
+    public async Task LostTicketDocumentList_UnknownSession_Returns404()
+    {
+        SignIn("Admin");
+        var access = new SessionAccessInfo(Guid.NewGuid(), null);
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(access);
+        _senderMock.Setup(s => s.Send(It.IsAny<ListLostTicketDocumentsQuery>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NotFoundException(SessionMessages.SessionDetailNotFound));
+
+        await ShouldFailWith(() => _controller.ListLostTicketDocuments(Guid.NewGuid()), ErrorKind.NotFound);
     }
 
     [Fact]
