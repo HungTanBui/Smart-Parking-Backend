@@ -54,7 +54,7 @@ public static class DependencyInjection
             }
         });
 
-        // Supabase / Local Fallback Image Storage
+        // Supabase session image storage (lost-ticket documents use the same settings and named client)
         services.Configure<SupabaseSessionStorageSettings>(options =>
         {
             configuration.GetSection(SupabaseSessionStorageSettings.SectionName).Bind(options);
@@ -80,7 +80,7 @@ public static class DependencyInjection
         });
         services.AddScoped<SupabaseSessionImageStorage>();
         services.AddScoped<ISessionImageStorage>(sp => sp.GetRequiredService<SupabaseSessionImageStorage>());
-        services.AddScoped<ILostTicketDocumentStorage>(sp => sp.GetRequiredService<SupabaseSessionImageStorage>());
+        services.AddScoped<ILostTicketDocumentStorage, SupabaseLostTicketDocumentStorage>();
         services.AddSingleton<ILostTicketDocumentProtector, AesGcmLostTicketDocumentProtector>();
 
         // gRPC Clients to Parking Service (:5102) and Vehicle Service (:5103)

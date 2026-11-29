@@ -68,7 +68,7 @@ public interface ILostTicketDocumentStorage
     /// <summary>Downloads encrypted bytes by private object path.</summary>
     /// <param name="objectPath">Private path.</param><param name="cancellationToken">Cancellation token.</param><returns>Encrypted bytes or null.</returns>
     Task<byte[]?> DownloadEncryptedAsync(string objectPath, CancellationToken cancellationToken = default);
-    /// <summary>Deletes an encrypted object from the private bucket and local storage.</summary>
+    /// <summary>Deletes an encrypted object from the private bucket.</summary>
     /// <param name="objectPath">Private path.</param><param name="cancellationToken">Cancellation token.</param><returns>Asynchronous delete operation.</returns>
     Task DeleteAsync(string objectPath, CancellationToken cancellationToken = default);
 }

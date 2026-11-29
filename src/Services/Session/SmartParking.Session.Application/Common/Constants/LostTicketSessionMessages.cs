@@ -15,4 +15,12 @@ public static partial class SessionMessages
     public const string LostTicketDocumentIdsInvalid = "Ảnh giấy tờ không thuộc phiên gửi xe này hoặc đã bị xóa.";
     /// <summary>Explains that the document is unavailable or expired.</summary>
     public const string LostTicketDocumentNotFound = "Không tìm thấy ảnh giấy tờ mất vé hoặc ảnh đã hết hạn.";
+    /// <summary>Explains that lost-ticket document storage is not configured.</summary>
+    public const string LostTicketDocumentStorageNotConfigured = "Chưa cấu hình nơi lưu ảnh giấy tờ mất vé (Supabase). Vui lòng báo quản trị.";
+    /// <summary>Explains that an identity document photo could not be stored.</summary>
+    public const string LostTicketDocumentUploadFailed = "Không lưu được ảnh giấy tờ, vui lòng thử lại hoặc báo quản trị.";
+    /// <summary>Explains that an identity document photo could not be read back.</summary>
+    public const string LostTicketDocumentViewFailed = "Không xem được ảnh giấy tờ, vui lòng thử lại hoặc báo quản trị.";
+    /// <summary>Explains that an expired identity document photo could not be removed.</summary>
+    public const string LostTicketDocumentDeleteFailed = "Không xóa được ảnh giấy tờ mất vé, vui lòng thử lại.";
 }

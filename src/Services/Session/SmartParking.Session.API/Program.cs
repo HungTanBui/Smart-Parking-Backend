@@ -96,6 +96,13 @@ var app = builder.Build();
 // Force key validation before accepting requests; production must supply the active encryption key.
 _ = app.Services.GetRequiredService<SmartParking.Session.Application.Common.Interfaces.ILostTicketDocumentProtector>();
 
+// Lost-ticket documents live only on Supabase; outside Development a missing destination must stop startup.
+if (!app.Environment.IsDevelopment())
+{
+    var supabaseSettings = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<SmartParking.Session.Infrastructure.Storage.SupabaseSessionStorageSettings>>().Value;
+    SmartParking.Session.Infrastructure.Storage.SupabaseLostTicketDocumentStorage.EnsureConfiguredOutsideDevelopment(supabaseSettings, isDevelopment: false);
+}
+
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;

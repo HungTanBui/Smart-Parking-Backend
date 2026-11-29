@@ -16,9 +16,7 @@ public class SupabaseSessionStorageSettings
     public string LostTicketDocumentsBucket { get; set; } = "lost-ticket-documents";
     public string LocalFallbackDirectory { get; set; } = "/app/storage/session-images";
 
-    /// <summary>Gets or sets the local directory used for private document objects.</summary>
-    public string LostTicketDocumentsFallbackDirectory { get; set; } = "/app/storage/lost-ticket-documents";
-
+    /// <summary>Gets whether the Supabase URL, service role key and the session image bucket are usable.</summary>
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(Url) &&
         !string.IsNullOrWhiteSpace(ServiceRoleKey) &&
@@ -31,7 +29,7 @@ public class SupabaseSessionStorageSettings
 /// Stores session entry/exit images on persistent local storage (/app/storage/session-images)
 /// and mirrors to Supabase Storage when configured.
 /// </summary>
-public class SupabaseSessionImageStorage : ISessionImageStorage, ILostTicketDocumentStorage
+public class SupabaseSessionImageStorage : ISessionImageStorage
 {
     public const string HttpClientName = nameof(SupabaseSessionImageStorage);
 
@@ -40,6 +38,10 @@ public class SupabaseSessionImageStorage : ISessionImageStorage, ILostTicketDocu
     private readonly ILogger<SupabaseSessionImageStorage> _logger;
     private readonly string _baseUrl;
 
+    /// <summary>Initializes the image storage with the Supabase settings and named HTTP client.</summary>
+    /// <param name="options">Supabase storage settings bound from configuration.</param>
+    /// <param name="httpClientFactory">Factory returning the named Supabase HTTP client.</param>
+    /// <param name="logger">Logger for upload and download diagnostics.</param>
     public SupabaseSessionImageStorage(
         IOptions<SupabaseSessionStorageSettings> options,
         IHttpClientFactory httpClientFactory,
@@ -166,65 +168,10 @@ public class SupabaseSessionImageStorage : ISessionImageStorage, ILostTicketDocu
         return Path.Combine(baseDir, sanitized);
     }
 
-    /// <inheritdoc />
-    public async Task<string> UploadAsync(Guid sessionId, Guid documentId, byte[] content, CancellationToken cancellationToken = default)
-    {
-        var objectPath = $"lost-ticket-documents/{sessionId:N}/{documentId:N}.bin";
-        var localPath = GetLostTicketFilePath(objectPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
-        await File.WriteAllBytesAsync(localPath, content, cancellationToken);
-        if (_settings.IsConfigured && _baseUrl.Length > 0)
-        {
-            using var request = CreateSupabaseRequest(HttpMethod.Post, $"{_baseUrl}/storage/v1/object/{_settings.LostTicketDocumentsBucket}/{sessionId:N}/{documentId:N}.bin");
-            request.Headers.Add("x-upsert", "true");
-            request.Content = new ByteArrayContent(content);
-            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-            var client = _httpClientFactory.CreateClient(HttpClientName);
-            using var response = await client.SendAsync(request, cancellationToken);
-            response.EnsureSuccessStatusCode();
-        }
-        return objectPath;
-    }
-
-    /// <inheritdoc />
-    public async Task<byte[]?> DownloadEncryptedAsync(string objectPath, CancellationToken cancellationToken = default)
-    {
-        var localPath = GetLostTicketFilePath(objectPath);
-        if (File.Exists(localPath)) return await File.ReadAllBytesAsync(localPath, cancellationToken);
-        var privatePath = objectPath.StartsWith("lost-ticket-documents/", StringComparison.Ordinal) ? objectPath["lost-ticket-documents/".Length..] : objectPath;
-        if (!_settings.IsConfigured || _baseUrl.Length == 0) return null;
-        using var request = CreateSupabaseRequest(HttpMethod.Get, $"{_baseUrl}/storage/v1/object/authenticated/{_settings.LostTicketDocumentsBucket}/{privatePath}");
-        var client = _httpClientFactory.CreateClient(HttpClientName);
-        using var response = await client.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode) return null;
-        return await response.Content.ReadAsByteArrayAsync(cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public async Task DeleteAsync(string objectPath, CancellationToken cancellationToken = default)
-    {
-        var localPath = GetLostTicketFilePath(objectPath);
-        if (File.Exists(localPath)) File.Delete(localPath);
-        var privatePath = objectPath.StartsWith("lost-ticket-documents/", StringComparison.Ordinal) ? objectPath["lost-ticket-documents/".Length..] : objectPath;
-        if (!_settings.IsConfigured || _baseUrl.Length == 0) return;
-        using var request = CreateSupabaseRequest(HttpMethod.Delete, $"{_baseUrl}/storage/v1/object/{_settings.LostTicketDocumentsBucket}/{privatePath}");
-        var client = _httpClientFactory.CreateClient(HttpClientName);
-        using var response = await client.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
-    }
-
-    /// <summary>Resolves a private lost-ticket object path beneath its dedicated local storage directory.</summary>
-    /// <param name="objectPath">Storage object path.</param>
-    /// <returns>Absolute local file path.</returns>
-    private string GetLostTicketFilePath(string objectPath)
-    {
-        var relative = objectPath.Replace("lost-ticket-documents/", string.Empty, StringComparison.Ordinal).Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
-        var baseDir = Path.IsPathRooted(_settings.LostTicketDocumentsFallbackDirectory)
-            ? _settings.LostTicketDocumentsFallbackDirectory
-            : Path.Combine(AppContext.BaseDirectory, _settings.LostTicketDocumentsFallbackDirectory);
-        return Path.Combine(baseDir, relative);
-    }
-
+    /// <summary>Builds a Supabase request authenticated with the service role key.</summary>
+    /// <param name="method">HTTP method.</param>
+    /// <param name="url">Absolute request URL.</param>
+    /// <returns>The authenticated request.</returns>
     private HttpRequestMessage CreateSupabaseRequest(HttpMethod method, string url)
     {
         var request = new HttpRequestMessage(method, url);
@@ -233,6 +180,9 @@ public class SupabaseSessionImageStorage : ISessionImageStorage, ILostTicketDocu
         return request;
     }
 
+    /// <summary>Extracts the scheme and authority from the configured Supabase URL.</summary>
+    /// <param name="url">Configured URL.</param>
+    /// <returns>The normalized base URL, or an empty string when the URL is missing or invalid.</returns>
     private static string NormalizeBaseUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url))

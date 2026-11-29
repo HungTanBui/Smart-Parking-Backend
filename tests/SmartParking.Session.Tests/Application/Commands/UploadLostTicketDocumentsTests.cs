@@ -104,4 +104,51 @@ public sealed class UploadLostTicketDocumentsTests
         decrypted.Should().NotContain(new byte[] { 0x45, 0x58, 0x49, 0x46 });
         decrypted.Should().StartWith(new byte[] { 0xff, 0xd8 });
     }
+
+    /// <summary>Saves the document rows only after every image has been stored.</summary>
+    /// <returns>An asynchronous test operation.</returns>
+    [Fact]
+    public async Task Upload_WhenEveryFileSucceeds_SavesRowsOnce()
+    {
+        await Handler().Handle(new(_sessionId, [Jpeg(), Jpeg()], _userId, "Staff", 30), default);
+
+        _unit.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _documents.Verify(x => x.AddAsync(It.IsAny<LostTicketDocument>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _storage.Verify(x => x.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>Removes objects already stored when a later file fails, and saves no rows.</summary>
+    /// <returns>An asynchronous test operation.</returns>
+    [Fact]
+    public async Task Upload_WhenSecondFileFails_DeletesFirstObjectAndSavesNothing()
+    {
+        var firstPath = $"lost-ticket-documents/{_sessionId:N}/first.bin";
+        _storage.SetupSequence(x => x.UploadAsync(_sessionId, It.IsAny<Guid>(), It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(firstPath)
+            .ThrowsAsync(new ServiceUnavailableException("Không lưu được ảnh giấy tờ, vui lòng thử lại hoặc báo quản trị."));
+
+        var act = () => Handler().Handle(new(_sessionId, [Jpeg(), Jpeg()], _userId, "Staff", 30), default);
+
+        await act.Should().ThrowAsync<ServiceUnavailableException>();
+        _storage.Verify(x => x.DeleteAsync(firstPath, It.IsAny<CancellationToken>()), Times.Once);
+        _unit.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _documents.Verify(x => x.AddAsync(It.IsAny<LostTicketDocument>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>Still surfaces the original upload error when removing the partial object also fails.</summary>
+    /// <returns>An asynchronous test operation.</returns>
+    [Fact]
+    public async Task Upload_WhenCleanupFails_StillThrowsTheUploadError()
+    {
+        _storage.SetupSequence(x => x.UploadAsync(_sessionId, It.IsAny<Guid>(), It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("first.bin")
+            .ThrowsAsync(new ServiceUnavailableException("upload failed"));
+        _storage.Setup(x => x.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ServiceUnavailableException("delete failed"));
+
+        var act = () => Handler().Handle(new(_sessionId, [Jpeg(), Jpeg()], _userId, "Staff", 30), default);
+
+        (await act.Should().ThrowAsync<ServiceUnavailableException>()).WithMessage("upload failed");
+        _unit.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
 }
