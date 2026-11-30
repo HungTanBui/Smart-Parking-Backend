@@ -159,7 +159,8 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
                     policy.MonthlyFee,
                     policy.MaxDynamicMultiplier),
             Revenue: revenue,
-            RevenueNote: revenue != null ? ParkingLotMessages.RevenueSynced : ParkingLotMessages.RevenuePending);
+            RevenueNote: revenue != null ? ParkingLotMessages.RevenueSynced : ParkingLotMessages.RevenuePending,
+            AvailableReportYears: revenue?.AvailableYears?.Distinct().OrderByDescending(y => y).ToList());
     }
 
     /// <summary>

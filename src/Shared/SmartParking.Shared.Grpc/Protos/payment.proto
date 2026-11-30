@@ -9,6 +9,7 @@ service PaymentGrpc {
   rpc GetPaymentStatus (GetPaymentStatusRequest) returns (GetPaymentStatusResponse);
   rpc SettleReservationRefund (SettleReservationRefundRequest) returns (SettleReservationRefundResponse);
   rpc GetLotRevenue (GetLotRevenueRequest) returns (GetLotRevenueResponse);
+  rpc GetLotRevenueReport (GetLotRevenueReportRequest) returns (GetLotRevenueReportResponse);
 }
 
 message GetPaymentByBookingIdRequest {
@@ -67,6 +68,43 @@ message GetLotRevenueResponse {
   int32 total_transactions = 6;
   repeated PaymentMethodBreakdownItem by_method = 7;
   repeated LotPaymentItem payments = 8;
+  repeated int32 available_years = 9;
+  repeated string available_months = 10;
+}
+
+message GetLotRevenueReportRequest {
+  string parking_lot_id = 1;
+  string from_utc = 2;
+  string to_utc = 3;
+  repeated string reference_ids = 4;
+}
+
+message GetLotRevenueReportResponse {
+  int64 gross_revenue = 1;
+  int64 total_refunded = 2;
+  int64 net_revenue = 3;
+  int32 total_transactions = 4;
+  repeated int32 available_years = 5;
+  repeated ReportMethodBreakdownItem by_method = 6;
+  repeated ReportTransactionTypeBreakdownItem by_transaction_type = 7;
+  repeated LotPaymentItem payments = 8;
+  repeated string available_months = 9;
+}
+
+message ReportMethodBreakdownItem {
+  string method = 1;
+  int64 gross_amount = 2;
+  int64 refunded_amount = 3;
+  int64 net_amount = 4;
+  int32 count = 5;
+}
+
+message ReportTransactionTypeBreakdownItem {
+  string transaction_type = 1;
+  int64 gross_amount = 2;
+  int64 refunded_amount = 3;
+  int64 net_amount = 4;
+  int32 count = 5;
 }
 
 message PaymentMethodBreakdownItem {

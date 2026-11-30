@@ -199,6 +199,33 @@ public class ParkingSlotRepository : IParkingSlotRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Returns UTC timestamps of all status history transitions for a parking lot without loading full history entities.
+    /// </summary>
+    /// <param name="lotId">Target parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of UTC transition timestamps.</returns>
+    public async Task<IReadOnlyList<DateTime>> GetStatusHistoryTimestampsOfLotAsync(
+        Guid lotId,
+        CancellationToken cancellationToken = default)
+    {
+        var slotIds = await _context.ParkingSlots.IgnoreQueryFilters()
+            .Where(s => s.ParkingLotId == lotId)
+            .Select(s => s.Id)
+            .ToListAsync(cancellationToken);
+
+        if (slotIds.Count == 0)
+        {
+            return Array.Empty<DateTime>();
+        }
+
+        return await _context.SlotStatusHistories
+            .AsNoTracking()
+            .Where(h => slotIds.Contains(h.SlotId))
+            .Select(h => h.ChangedAt)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<ParkingSlot>> GetByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default)
     {
         return await _context.ParkingSlots

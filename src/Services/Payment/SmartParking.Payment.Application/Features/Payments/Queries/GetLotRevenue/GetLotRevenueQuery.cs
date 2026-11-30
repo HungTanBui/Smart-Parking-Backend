@@ -18,6 +18,19 @@ public sealed record GetLotRevenueQuery(
     IReadOnlyList<string>? ExtraReferenceIds = null) : IRequest<LotRevenueResult>;
 
 /// <summary>
+/// Query to compute period-scoped revenue breakdowns and full payment ledger for Excel export.
+/// </summary>
+/// <param name="ParkingLotId">Target parking lot identifier.</param>
+/// <param name="FromUtc">Optional inclusive lower UTC bound; <c>null</c> includes all history.</param>
+/// <param name="ToUtc">Optional exclusive upper UTC bound; <c>null</c> includes up to now.</param>
+/// <param name="ExtraReferenceIds">Optional pre-supplied order reference IDs (bookings, subscriptions, sessions).</param>
+public sealed record GetLotRevenueReportQuery(
+    Guid ParkingLotId,
+    DateTime? FromUtc = null,
+    DateTime? ToUtc = null,
+    IReadOnlyList<string>? ExtraReferenceIds = null) : IRequest<LotRevenueReportResult>;
+
+/// <summary>
 /// Aggregated revenue metrics and recent payment items for a single parking lot.
 /// </summary>
 /// <param name="TotalRevenue">All-time net completed revenue in VND after refunds.</param>
@@ -28,6 +41,8 @@ public sealed record GetLotRevenueQuery(
 /// <param name="TotalTransactions">Total number of completed revenue transactions matched to the lot.</param>
 /// <param name="ByMethod">Breakdown of net revenue and count per payment method.</param>
 /// <param name="Payments">Recent completed payment rows ordered newest first.</param>
+/// <param name="AvailableYears">Distinct Vietnam calendar years having completed revenue transactions.</param>
+/// <param name="AvailableMonths">Distinct Vietnam calendar months (<c>yyyy-MM</c>) having completed revenue transactions.</param>
 public sealed record LotRevenueResult(
     long TotalRevenue,
     long MonthlyRevenue,
@@ -36,7 +51,32 @@ public sealed record LotRevenueResult(
     long TotalRefunded,
     int TotalTransactions,
     IReadOnlyList<PaymentMethodRevenueItem> ByMethod,
-    IReadOnlyList<LotPaymentRecord> Payments);
+    IReadOnlyList<LotPaymentRecord> Payments,
+    IReadOnlyList<int>? AvailableYears = null,
+    IReadOnlyList<string>? AvailableMonths = null);
+
+/// <summary>
+/// Period-scoped lot revenue report result without the 200-transaction recent cap.
+/// </summary>
+/// <param name="GrossRevenue">Gross completed payment amount in VND within the queried period.</param>
+/// <param name="TotalRefunded">Total refunded amount in VND within the queried period.</param>
+/// <param name="NetRevenue">Net revenue in VND (<paramref name="GrossRevenue"/> minus <paramref name="TotalRefunded"/>).</param>
+/// <param name="TotalTransactions">Completed revenue transaction count within the queried period.</param>
+/// <param name="AvailableYears">Distinct Vietnam calendar years having completed revenue across all time.</param>
+/// <param name="ByMethod">Period-scoped revenue breakdown by payment method.</param>
+/// <param name="ByTransactionType">Period-scoped revenue breakdown by detailed transaction type.</param>
+/// <param name="Payments">All completed payments within the queried period ordered newest first.</param>
+/// <param name="AvailableMonths">Distinct Vietnam calendar months (<c>yyyy-MM</c>) having completed revenue across all time.</param>
+public sealed record LotRevenueReportResult(
+    long GrossRevenue,
+    long TotalRefunded,
+    long NetRevenue,
+    int TotalTransactions,
+    IReadOnlyList<int> AvailableYears,
+    IReadOnlyList<ReportMethodBreakdown> ByMethod,
+    IReadOnlyList<ReportTransactionTypeBreakdown> ByTransactionType,
+    IReadOnlyList<LotPaymentRecord> Payments,
+    IReadOnlyList<string>? AvailableMonths = null);
 
 /// <summary>
 /// Net revenue and transaction count grouped by a single payment method.
@@ -45,6 +85,36 @@ public sealed record LotRevenueResult(
 /// <param name="Amount">Net revenue amount in VND.</param>
 /// <param name="Count">Number of completed transactions using this method.</param>
 public sealed record PaymentMethodRevenueItem(string Method, long Amount, int Count);
+
+/// <summary>
+/// Period-scoped gross, refunded, net, and count breakdown for a payment method.
+/// </summary>
+/// <param name="Method">Payment method name.</param>
+/// <param name="GrossAmount">Gross paid amount in VND.</param>
+/// <param name="RefundedAmount">Total refunded amount in VND.</param>
+/// <param name="NetAmount">Net revenue amount in VND.</param>
+/// <param name="Count">Transaction count.</param>
+public sealed record ReportMethodBreakdown(
+    string Method,
+    long GrossAmount,
+    long RefundedAmount,
+    long NetAmount,
+    int Count);
+
+/// <summary>
+/// Period-scoped gross, refunded, net, and count breakdown for a detailed transaction classification.
+/// </summary>
+/// <param name="TransactionType">Detailed transaction classification code.</param>
+/// <param name="GrossAmount">Gross paid amount in VND.</param>
+/// <param name="RefundedAmount">Total refunded amount in VND.</param>
+/// <param name="NetAmount">Net revenue amount in VND.</param>
+/// <param name="Count">Transaction count.</param>
+public sealed record ReportTransactionTypeBreakdown(
+    string TransactionType,
+    long GrossAmount,
+    long RefundedAmount,
+    long NetAmount,
+    int Count);
 
 /// <summary>
 /// Individual completed payment record attributed to a parking lot.
