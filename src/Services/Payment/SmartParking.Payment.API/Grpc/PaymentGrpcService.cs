@@ -192,6 +192,33 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             response.Payments.Add(MapLotPaymentItem(p));
         }
 
+        if (result.DailyBreakdown != null)
+        {
+            foreach (var d in result.DailyBreakdown)
+            {
+                response.DailyBreakdown.Add(new SmartParking.Shared.Grpc.Payment.DailyRevenueItem
+                {
+                    Date = d.Date,
+                    NetRevenue = d.NetRevenue,
+                    RefundedAmount = d.RefundedAmount,
+                    TransactionCount = d.TransactionCount
+                });
+            }
+        }
+
+        if (result.ByPaymentType != null)
+        {
+            foreach (var t in result.ByPaymentType)
+            {
+                response.ByPaymentType.Add(new PaymentTypeBreakdownItem
+                {
+                    PaymentType = t.PaymentType,
+                    Amount = t.Amount,
+                    Count = t.Count
+                });
+            }
+        }
+
         return response;
     }
 

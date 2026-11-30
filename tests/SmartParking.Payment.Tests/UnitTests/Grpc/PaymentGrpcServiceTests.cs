@@ -186,7 +186,9 @@ public class PaymentGrpcServiceTests
             ByMethod: [new PaymentMethodRevenueItem("Wallet", 100_000, 1), new PaymentMethodRevenueItem("Cash", 50_000, 1)],
             Payments: [new LotPaymentRecord(Guid.NewGuid(), "TXN-1", 110_000, 10_000, "Wallet", "BookingDeposit", "RES-1", paidAt, "Dat cho", "51A-123.45", "ev", "HourlyBooking")],
             AvailableYears: [2026, 2025],
-            AvailableMonths: ["2026-09", "2025-05"]);
+            AvailableMonths: ["2026-09", "2025-05"],
+            DailyBreakdown: [new SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue.DailyRevenueItem("2026-11-20", 150_000, 10_000, 2)],
+            ByPaymentType: [new PaymentTypeRevenueItem("HourlyBooking", 100_000, 1), new PaymentTypeRevenueItem("ManualHourly", 50_000, 1)]);
 
         _senderMock
             .Setup(x => x.Send(It.Is<GetLotRevenueQuery>(q => q.ParkingLotId == lotId), It.IsAny<CancellationToken>()))
@@ -203,6 +205,10 @@ public class PaymentGrpcServiceTests
         response.AvailableYears.Should().Equal(2026, 2025);
         response.AvailableMonths.Should().Equal("2026-09", "2025-05");
         response.ByMethod.Should().HaveCount(2);
+        response.DailyBreakdown.Should().ContainSingle(d =>
+            d.Date == "2026-11-20" && d.NetRevenue == 150_000 && d.RefundedAmount == 10_000 && d.TransactionCount == 2);
+        response.ByPaymentType.Should().HaveCount(2);
+        response.ByPaymentType.Should().Contain(t => t.PaymentType == "HourlyBooking" && t.Amount == 100_000 && t.Count == 1);
         response.Payments.Should().ContainSingle(p =>
             p.TransactionReference == "TXN-1"
             && p.VehiclePlate == "51A-123.45"

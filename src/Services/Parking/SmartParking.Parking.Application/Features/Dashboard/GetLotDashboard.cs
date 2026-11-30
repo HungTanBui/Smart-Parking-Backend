@@ -160,7 +160,8 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
                     policy.MaxDynamicMultiplier),
             Revenue: revenue,
             RevenueNote: revenue != null ? ParkingLotMessages.RevenueSynced : ParkingLotMessages.RevenuePending,
-            AvailableReportYears: revenue?.AvailableYears?.Distinct().OrderByDescending(y => y).ToList());
+            AvailableReportYears: revenue?.AvailableYears?.Distinct().OrderByDescending(y => y).ToList(),
+            Heatmap: BuildHeatmap(resolvedSlots, traffic));
     }
 
     /// <summary>
@@ -307,7 +308,100 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
             })
             .ToList();
 
-    /// <summary>Check-ins / check-outs per hour and day, peak hour and average parking time from the status history.</summary>
+    /// <summary>
+    /// Builds combined temporal (7x24 weekday-hourly) and spatial (zone and slot level) heatmap metrics.
+    /// </summary>
+    /// <param name="resolvedSlots">Live reconciled lot slots.</param>
+    /// <param name="traffic">Traffic statistics computed from slot status transition history.</param>
+    /// <returns>Constructed <see cref="DashboardHeatmapDto"/>.</returns>
+    private static DashboardHeatmapDto BuildHeatmap(
+        IReadOnlyList<(ParkingSlot Slot, SlotStatus Status)> resolvedSlots,
+        TrafficStats traffic)
+    {
+        var zones = resolvedSlots
+            .GroupBy(x => (x.Slot.FloorId, x.Slot.ZoneId))
+            .Select(group =>
+            {
+                var firstSlot = group.First().Slot;
+                var zoneCode = ResolveZoneCode(firstSlot);
+                var zoneName = !string.IsNullOrWhiteSpace(firstSlot.Zone?.ZoneName)
+                    ? firstSlot.Zone.ZoneName
+                    : $"Khu {zoneCode}";
+
+                int available = 0, reserved = 0, occupied = 0, maintenance = 0, unavailable = 0, checkIns = 0;
+                foreach (var (slot, status) in group)
+                {
+                    checkIns += traffic.SlotCheckIns.GetValueOrDefault(slot.Id);
+                    switch (status)
+                    {
+                        case SlotStatus.Available: available++; break;
+                        case SlotStatus.Reserved: reserved++; break;
+                        case SlotStatus.Occupied: occupied++; break;
+                        case SlotStatus.Maintenance: maintenance++; break;
+                        case SlotStatus.Unavailable: unavailable++; break;
+                    }
+                }
+
+                var total = group.Count();
+                var rate = total == 0 ? 0 : Math.Round((occupied + reserved) * 100.0 / total, 1);
+                return new ZoneHeatmapDto(
+                    group.Key.ZoneId,
+                    group.Key.FloorId,
+                    zoneCode,
+                    zoneName,
+                    total,
+                    available,
+                    reserved,
+                    occupied,
+                    maintenance,
+                    unavailable,
+                    rate,
+                    checkIns);
+            })
+            .OrderBy(z => z.FloorId)
+            .ThenBy(z => z.ZoneCode, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var slotHeatmaps = resolvedSlots
+            .OrderBy(x => x.Slot.SlotCode, StringComparer.OrdinalIgnoreCase)
+            .Select(x => new SlotHeatmapDto(
+                x.Slot.Id,
+                x.Slot.FloorId,
+                x.Slot.ZoneId,
+                x.Slot.SlotCode,
+                x.Status.ToString(),
+                x.Slot.SlotType.Normalize().ToString(),
+                x.Slot.IsNearElevator,
+                x.Slot.Row,
+                x.Slot.Col,
+                traffic.SlotCheckIns.GetValueOrDefault(x.Slot.Id)))
+            .ToList();
+
+        return new DashboardHeatmapDto(traffic.WeekdayHourly, zones, slotHeatmaps);
+    }
+
+    /// <summary>
+    /// Resolves a short zone code from the slot's navigation property or extracts it from <see cref="ParkingSlot.SlotCode"/> when the zone entity is absent.
+    /// </summary>
+    /// <param name="slot">Parking slot entity.</param>
+    /// <returns>Uppercase zone code.</returns>
+    private static string ResolveZoneCode(ParkingSlot slot)
+    {
+        if (!string.IsNullOrWhiteSpace(slot.Zone?.ZoneCode))
+            return slot.Zone.ZoneCode;
+
+        var parts = slot.SlotCode.Split('-', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+        {
+            var token = new string(parts[1].TakeWhile(char.IsLetter).ToArray());
+            if (!string.IsNullOrWhiteSpace(token))
+                return token.ToUpperInvariant();
+        }
+
+        return "Z";
+    }
+
+    /// <summary>Check-ins / check-outs per hour and day, peak hour, average parking time, and heatmap matrices from the status history.</summary>
     private sealed record TrafficStats(
         int CheckIns,
         int CheckOuts,
@@ -315,10 +409,13 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
         int PeakHourCheckIns,
         double? AverageParkingMinutes,
         IReadOnlyList<HourlyTrafficDto> Hourly,
-        IReadOnlyList<DailyTrafficDto> Daily)
+        IReadOnlyList<DailyTrafficDto> Daily,
+        IReadOnlyList<WeekdayHeatmapRowDto> WeekdayHourly,
+        IReadOnlyDictionary<Guid, int> SlotCheckIns)
     {
         /// <summary>
-        /// Computes Vietnam-time hourly/daily check-in and check-out series, peak hour, and mean stay duration from slot status transitions.
+        /// Computes Vietnam-time hourly/daily check-in and check-out series, peak hour, mean stay duration,
+        /// 7x24 weekday-hourly matrix, and per-slot check-in counts from slot status transitions.
         /// </summary>
         /// <param name="history">Ordered slot status history entries within [<paramref name="from"/>, <paramref name="to"/>].</param>
         /// <param name="from">Inclusive Vietnam start date.</param>
@@ -328,6 +425,8 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
         {
             var hourlyIn = new int[24];
             var hourlyOut = new int[24];
+            var weekdayHourly = Enumerable.Range(0, 7).Select(_ => new int[24]).ToArray();
+            var slotCheckIns = new Dictionary<Guid, int>();
             var dailyIn = new Dictionary<DateOnly, int>();
             var dailyOut = new Dictionary<DateOnly, int>();
             var lastCheckIn = new Dictionary<Guid, DateTime>();
@@ -341,6 +440,9 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
                 if (change.NewStatus == SlotStatus.Occupied && change.OldStatus != SlotStatus.Occupied)
                 {
                     hourlyIn[local.Hour]++;
+                    var isoWeekday = ((int)local.DayOfWeek + 6) % 7;
+                    weekdayHourly[isoWeekday][local.Hour]++;
+                    slotCheckIns[change.SlotId] = slotCheckIns.GetValueOrDefault(change.SlotId) + 1;
                     dailyIn[day] = dailyIn.GetValueOrDefault(day) + 1;
                     lastCheckIn[change.SlotId] = change.ChangedAt;
                 }
@@ -365,6 +467,10 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
                 daily.Add(new DailyTrafficDto(day.ToString("yyyy-MM-dd"), dailyIn.GetValueOrDefault(day), dailyOut.GetValueOrDefault(day)));
             }
 
+            var weekdayRows = Enumerable.Range(0, 7)
+                .Select(d => new WeekdayHeatmapRowDto(d, weekdayHourly[d]))
+                .ToList();
+
             return new TrafficStats(
                 checkIns,
                 hourlyOut.Sum(),
@@ -372,7 +478,9 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
                 peakCount,
                 durations.Count == 0 ? null : Math.Round(durations.Average(), 1),
                 Enumerable.Range(0, 24).Select(h => new HourlyTrafficDto(h, hourlyIn[h], hourlyOut[h])).ToList(),
-                daily);
+                daily,
+                weekdayRows,
+                slotCheckIns);
         }
     }
 }
