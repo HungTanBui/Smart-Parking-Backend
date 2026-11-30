@@ -54,6 +54,14 @@ public sealed class PaymentLotRevenueGrpcGateway : ILotRevenueGateway
                 .Select(m => new RevenueByMethodDto(m.Method, m.Amount, m.Count))
                 .ToList();
 
+            var dailyBreakdown = response.DailyBreakdown
+                .Select(d => new DailyRevenueDto(d.Date, d.NetRevenue, d.RefundedAmount, d.TransactionCount))
+                .ToList();
+
+            var byPaymentType = response.ByPaymentType
+                .Select(t => new RevenueByTypeDto(t.PaymentType, t.Amount, t.Count))
+                .ToList();
+
             var recent = response.Payments.Select(MapPaymentItem).ToList();
             var availableYears = response.AvailableYears.Distinct().OrderByDescending(y => y).ToList();
             var availableMonths = response.AvailableMonths
@@ -72,7 +80,9 @@ public sealed class PaymentLotRevenueGrpcGateway : ILotRevenueGateway
                 ByMethod: byMethod,
                 RecentPayments: recent,
                 AvailableYears: availableYears.Count > 0 ? availableYears : null,
-                AvailableMonths: availableMonths.Count > 0 ? availableMonths : null);
+                AvailableMonths: availableMonths.Count > 0 ? availableMonths : null,
+                DailyBreakdown: dailyBreakdown,
+                ByPaymentType: byPaymentType);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

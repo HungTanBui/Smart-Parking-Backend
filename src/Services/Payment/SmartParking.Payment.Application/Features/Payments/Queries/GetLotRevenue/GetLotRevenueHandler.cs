@@ -78,6 +78,9 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
             methodStats[canonical] = (0L, 0);
         }
 
+        var dailyStats = new Dictionary<DateOnly, (long NetRevenue, long RefundedAmount, int TransactionCount)>();
+        var typeStats = new Dictionary<string, (long Amount, int Count)>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var item in collected.Payments)
         {
             var net = Math.Max(0L, item.Amount - item.RefundedAmount);
@@ -88,10 +91,25 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
                 monthlyRevenue += net;
             if (item.PaidAtUtc >= vnDayStartUtc)
                 dailyRevenue += net;
-            if ((!request.FromUtc.HasValue || item.PaidAtUtc >= request.FromUtc.Value)
-                && (!request.ToUtc.HasValue || item.PaidAtUtc < request.ToUtc.Value))
+
+            var inRange = (!request.FromUtc.HasValue || item.PaidAtUtc >= request.FromUtc.Value)
+                && (!request.ToUtc.HasValue || item.PaidAtUtc < request.ToUtc.Value);
+            if (inRange)
             {
                 rangeRevenue += net;
+
+                var vnDate = DateOnly.FromDateTime(item.PaidAtUtc.Add(LotRevenueCollector.VietnamOffset));
+                var dayCurrent = dailyStats.GetValueOrDefault(vnDate);
+                dailyStats[vnDate] = (
+                    dayCurrent.NetRevenue + net,
+                    dayCurrent.RefundedAmount + item.RefundedAmount,
+                    dayCurrent.TransactionCount + 1);
+
+                var typeKey = !string.IsNullOrWhiteSpace(item.TransactionType)
+                    ? item.TransactionType
+                    : item.PaymentType;
+                var typeCurrent = typeStats.GetValueOrDefault(typeKey);
+                typeStats[typeKey] = (typeCurrent.Amount + net, typeCurrent.Count + 1);
             }
 
             var current = methodStats.GetValueOrDefault(item.PaymentMethod);
@@ -103,6 +121,14 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
             .Concat(methodStats
                 .Where(kv => !LotRevenueCollector.CanonicalMethods.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && kv.Value.Count > 0)
                 .Select(kv => new PaymentMethodRevenueItem(kv.Key, kv.Value.Amount, kv.Value.Count)))
+            .ToList();
+
+        var dailyBreakdown = BuildDailyBreakdown(dailyStats, request.FromUtc, request.ToUtc);
+        var byPaymentType = typeStats
+            .Select(kv => new PaymentTypeRevenueItem(kv.Key, kv.Value.Amount, kv.Value.Count))
+            .OrderByDescending(x => x.Amount)
+            .ThenByDescending(x => x.Count)
+            .ThenBy(x => x.PaymentType, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var limit = request.RecentLimit <= 0 ? 25 : Math.Min(request.RecentLimit, 200);
@@ -121,7 +147,43 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
             ByMethod: breakdown,
             Payments: recent,
             AvailableYears: collected.AvailableYears,
-            AvailableMonths: collected.AvailableMonths);
+            AvailableMonths: collected.AvailableMonths,
+            DailyBreakdown: dailyBreakdown,
+            ByPaymentType: byPaymentType);
+    }
+
+    /// <summary>
+    /// Builds an ordered list of daily revenue points in Vietnam time (UTC+7), filling zero-revenue dates when the queried span is within 92 days.
+    /// </summary>
+    /// <param name="dailyStats">Aggregated metrics keyed by Vietnam calendar date.</param>
+    /// <param name="fromUtc">Optional inclusive lower UTC bound.</param>
+    /// <param name="toUtc">Optional exclusive upper UTC bound.</param>
+    /// <returns>Chronologically ordered list of <see cref="DailyRevenueItem"/> entries.</returns>
+    private static IReadOnlyList<DailyRevenueItem> BuildDailyBreakdown(
+        IReadOnlyDictionary<DateOnly, (long NetRevenue, long RefundedAmount, int TransactionCount)> dailyStats,
+        DateTime? fromUtc,
+        DateTime? toUtc)
+    {
+        if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value < toUtc.Value)
+        {
+            var vnFrom = DateOnly.FromDateTime(DateTime.SpecifyKind(fromUtc.Value, DateTimeKind.Utc).Add(LotRevenueCollector.VietnamOffset));
+            var vnTo = DateOnly.FromDateTime(DateTime.SpecifyKind(toUtc.Value.AddTicks(-1), DateTimeKind.Utc).Add(LotRevenueCollector.VietnamOffset));
+            if (vnTo >= vnFrom && vnTo.DayNumber - vnFrom.DayNumber < 92)
+            {
+                var series = new List<DailyRevenueItem>(vnTo.DayNumber - vnFrom.DayNumber + 1);
+                for (var day = vnFrom; day <= vnTo; day = day.AddDays(1))
+                {
+                    var entry = dailyStats.GetValueOrDefault(day);
+                    series.Add(new DailyRevenueItem(day.ToString("yyyy-MM-dd"), entry.NetRevenue, entry.RefundedAmount, entry.TransactionCount));
+                }
+                return series;
+            }
+        }
+
+        return dailyStats
+            .OrderBy(kv => kv.Key)
+            .Select(kv => new DailyRevenueItem(kv.Key.ToString("yyyy-MM-dd"), kv.Value.NetRevenue, kv.Value.RefundedAmount, kv.Value.TransactionCount))
+            .ToList();
     }
 }
 
