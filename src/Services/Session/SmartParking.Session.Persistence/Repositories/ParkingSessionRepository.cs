@@ -273,4 +273,42 @@ public class ParkingSessionRepository : IParkingSessionRepository
             })
             .ToList();
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ParkingSession>> GetActiveSessionsWithOwnerAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(x => x.Status == ParkingSessionStatus.Active &&
+                        (x.OwnerUserId != null || x.BookedEndTimeUtc != null))
+            .OrderBy(x => x.EntryTimeUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ParkingSession>> GetCompletedWithFeeAsync(
+        DateTime completedAfterUtc,
+        DateTime completedBeforeUtc,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0)
+        {
+            return Array.Empty<ParkingSession>();
+        }
+
+        return await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(x => x.Status == ParkingSessionStatus.Completed &&
+                        x.TotalFeeVnd > 0 &&
+                        x.OwnerUserId != null &&
+                        !x.FeePendingReconciliation &&
+                        x.ExitTimeUtc != null &&
+                        x.ExitTimeUtc >= completedAfterUtc &&
+                        x.ExitTimeUtc <= completedBeforeUtc)
+            .OrderBy(x => x.ExitTimeUtc)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
 }

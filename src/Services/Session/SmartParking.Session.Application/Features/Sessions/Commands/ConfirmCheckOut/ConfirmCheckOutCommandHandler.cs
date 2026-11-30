@@ -228,7 +228,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                         }
                         else
                         {
-                            session.LinkReservation(prepaid.ReservationId);
+                            session.LinkReservation(prepaid.ReservationId, prepaid.EndTimeUtc);
                         }
                     }
 
@@ -459,6 +459,12 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         if (!session.FeePendingReconciliation && SessionNotifications.CheckedOut(session) is { } notification)
         {
             await _notifications.SendAsync(notification, cancellationToken);
+        }
+
+        if ((!plateMatches || lostTicketReason != null) &&
+            SessionNotifications.CheckoutSecurityAlert(session, !plateMatches, lostTicketReason != null) is { } securityAlert)
+        {
+            await _notifications.SendAsync(securityAlert, cancellationToken);
         }
 
         return ParkingSessionDto.From(session);

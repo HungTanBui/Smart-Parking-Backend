@@ -7,11 +7,12 @@ using SmartParking.Shared.Grpc.Payment;
 namespace SmartParking.Parking.Infrastructure.Services;
 
 /// <summary>
-/// gRPC gateway fetching aggregated lot revenue metrics and recent payment items from Payment Service.
+/// gRPC gateway fetching aggregated lot revenue metrics, report breakdowns, and payment rows from Payment Service.
 /// </summary>
 public sealed class PaymentLotRevenueGrpcGateway : ILotRevenueGateway
 {
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan ReportCallTimeout = TimeSpan.FromSeconds(30);
     private readonly PaymentGrpc.PaymentGrpcClient _client;
     private readonly ILogger<PaymentLotRevenueGrpcGateway> _logger;
 
@@ -53,32 +54,20 @@ public sealed class PaymentLotRevenueGrpcGateway : ILotRevenueGateway
                 .Select(m => new RevenueByMethodDto(m.Method, m.Amount, m.Count))
                 .ToList();
 
-            var recent = response.Payments
-                .Select(p =>
-                {
-                    _ = Guid.TryParse(p.Id, out var paymentId);
-                    var paidAt = DateTime.TryParse(
-                            p.PaidAtUtc,
-                            CultureInfo.InvariantCulture,
-                            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
-                            out var dt)
-                        ? dt
-                        : DateTime.UtcNow;
+            var dailyBreakdown = response.DailyBreakdown
+                .Select(d => new DailyRevenueDto(d.Date, d.NetRevenue, d.RefundedAmount, d.TransactionCount))
+                .ToList();
 
-                    return new DashboardPaymentItemDto(
-                        Id: paymentId,
-                        TransactionReference: p.TransactionReference,
-                        Amount: p.Amount,
-                        RefundedAmount: p.RefundedAmount,
-                        PaymentMethod: p.PaymentMethod,
-                        PaymentType: p.PaymentType,
-                        OrderReferenceId: p.OrderReferenceId,
-                        PaidAtUtc: paidAt,
-                        OrderInfo: p.OrderInfo,
-                        VehiclePlate: p.VehiclePlate,
-                        VehicleType: p.VehicleType,
-                        TransactionType: p.TransactionType);
-                })
+            var byPaymentType = response.ByPaymentType
+                .Select(t => new RevenueByTypeDto(t.PaymentType, t.Amount, t.Count))
+                .ToList();
+
+            var recent = response.Payments.Select(MapPaymentItem).ToList();
+            var availableYears = response.AvailableYears.Distinct().OrderByDescending(y => y).ToList();
+            var availableMonths = response.AvailableMonths
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Distinct(StringComparer.Ordinal)
+                .OrderByDescending(m => m, StringComparer.Ordinal)
                 .ToList();
 
             return new DashboardRevenueDto(
@@ -89,12 +78,98 @@ public sealed class PaymentLotRevenueGrpcGateway : ILotRevenueGateway
                 TotalRefunded: response.TotalRefunded,
                 TotalTransactions: response.TotalTransactions,
                 ByMethod: byMethod,
-                RecentPayments: recent);
+                RecentPayments: recent,
+                AvailableYears: availableYears.Count > 0 ? availableYears : null,
+                AvailableMonths: availableMonths.Count > 0 ? availableMonths : null,
+                DailyBreakdown: dailyBreakdown,
+                ByPaymentType: byPaymentType);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Failed to fetch lot revenue from Payment gRPC for lot {ParkingLotId}.", parkingLotId);
             return null;
         }
+    }
+
+    /// <inheritdoc/>
+    public async Task<LotRevenueReportDto?> GetLotRevenueReportAsync(
+        Guid parkingLotId,
+        DateTime? fromUtc = null,
+        DateTime? toUtc = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.GetLotRevenueReportAsync(
+                new GetLotRevenueReportRequest
+                {
+                    ParkingLotId = parkingLotId.ToString(),
+                    FromUtc = fromUtc.HasValue ? DateTime.SpecifyKind(fromUtc.Value, DateTimeKind.Utc).ToString("O") : string.Empty,
+                    ToUtc = toUtc.HasValue ? DateTime.SpecifyKind(toUtc.Value, DateTimeKind.Utc).ToString("O") : string.Empty
+                },
+                deadline: DateTime.UtcNow.Add(ReportCallTimeout),
+                cancellationToken: cancellationToken);
+
+            var availableYears = response.AvailableYears.Distinct().OrderByDescending(y => y).ToList();
+            var availableMonths = response.AvailableMonths
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Distinct(StringComparer.Ordinal)
+                .OrderByDescending(m => m, StringComparer.Ordinal)
+                .ToList();
+            var byMethod = response.ByMethod
+                .Select(m => new ReportMethodRevenueDto(m.Method, m.GrossAmount, m.RefundedAmount, m.NetAmount, m.Count))
+                .ToList();
+            var byTxType = response.ByTransactionType
+                .Select(t => new ReportTransactionTypeRevenueDto(t.TransactionType, t.GrossAmount, t.RefundedAmount, t.NetAmount, t.Count))
+                .ToList();
+            var payments = response.Payments.Select(MapPaymentItem).ToList();
+
+            return new LotRevenueReportDto(
+                GrossRevenue: response.GrossRevenue,
+                TotalRefunded: response.TotalRefunded,
+                NetRevenue: response.NetRevenue,
+                TotalTransactions: response.TotalTransactions,
+                AvailableYears: availableYears,
+                ByMethod: byMethod,
+                ByTransactionType: byTxType,
+                Payments: payments,
+                AvailableMonths: availableMonths);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to fetch lot revenue report from Payment gRPC for lot {ParkingLotId}.", parkingLotId);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Maps a protobuf <see cref="LotPaymentItem"/> into a <see cref="DashboardPaymentItemDto"/>.
+    /// </summary>
+    /// <param name="p">Protobuf payment item returned by Payment Service.</param>
+    /// <returns>Mapped <see cref="DashboardPaymentItemDto"/>.</returns>
+    private static DashboardPaymentItemDto MapPaymentItem(LotPaymentItem p)
+    {
+        _ = Guid.TryParse(p.Id, out var paymentId);
+        var paidAt = DateTime.TryParse(
+                p.PaidAtUtc,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                out var dt)
+            ? dt
+            : DateTime.UtcNow;
+
+        return new DashboardPaymentItemDto(
+            Id: paymentId,
+            TransactionReference: p.TransactionReference,
+            Amount: p.Amount,
+            RefundedAmount: p.RefundedAmount,
+            PaymentMethod: p.PaymentMethod,
+            PaymentType: p.PaymentType,
+            OrderReferenceId: p.OrderReferenceId,
+            PaidAtUtc: paidAt,
+            OrderInfo: p.OrderInfo,
+            VehiclePlate: p.VehiclePlate,
+            VehicleType: p.VehicleType,
+            TransactionType: p.TransactionType);
     }
 }

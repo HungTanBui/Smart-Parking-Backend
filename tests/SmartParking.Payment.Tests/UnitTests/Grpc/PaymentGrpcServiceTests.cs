@@ -184,7 +184,11 @@ public class PaymentGrpcServiceTests
             TotalRefunded: 10_000,
             TotalTransactions: 2,
             ByMethod: [new PaymentMethodRevenueItem("Wallet", 100_000, 1), new PaymentMethodRevenueItem("Cash", 50_000, 1)],
-            Payments: [new LotPaymentRecord(Guid.NewGuid(), "TXN-1", 110_000, 10_000, "Wallet", "BookingDeposit", "RES-1", paidAt, "Dat cho", "51A-123.45", "ev", "HourlyBooking")]);
+            Payments: [new LotPaymentRecord(Guid.NewGuid(), "TXN-1", 110_000, 10_000, "Wallet", "BookingDeposit", "RES-1", paidAt, "Dat cho", "51A-123.45", "ev", "HourlyBooking")],
+            AvailableYears: [2026, 2025],
+            AvailableMonths: ["2026-09", "2025-05"],
+            DailyBreakdown: [new SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue.DailyRevenueItem("2026-11-20", 150_000, 10_000, 2)],
+            ByPaymentType: [new PaymentTypeRevenueItem("HourlyBooking", 100_000, 1), new PaymentTypeRevenueItem("ManualHourly", 50_000, 1)]);
 
         _senderMock
             .Setup(x => x.Send(It.Is<GetLotRevenueQuery>(q => q.ParkingLotId == lotId), It.IsAny<CancellationToken>()))
@@ -198,12 +202,53 @@ public class PaymentGrpcServiceTests
         response.MonthlyRevenue.Should().Be(150_000);
         response.DailyRevenue.Should().Be(50_000);
         response.TotalRefunded.Should().Be(10_000);
+        response.AvailableYears.Should().Equal(2026, 2025);
+        response.AvailableMonths.Should().Equal("2026-09", "2025-05");
         response.ByMethod.Should().HaveCount(2);
+        response.DailyBreakdown.Should().ContainSingle(d =>
+            d.Date == "2026-11-20" && d.NetRevenue == 150_000 && d.RefundedAmount == 10_000 && d.TransactionCount == 2);
+        response.ByPaymentType.Should().HaveCount(2);
+        response.ByPaymentType.Should().Contain(t => t.PaymentType == "HourlyBooking" && t.Amount == 100_000 && t.Count == 1);
         response.Payments.Should().ContainSingle(p =>
             p.TransactionReference == "TXN-1"
             && p.VehiclePlate == "51A-123.45"
             && p.VehicleType == "ev"
             && p.TransactionType == "HourlyBooking");
+    }
+
+    [Fact]
+    public async Task GetLotRevenueReport_WhenValidLot_ShouldMapPeriodBreakdownsAndAllPayments()
+    {
+        var lotId = Guid.NewGuid();
+        var paidAt = new DateTime(2026, 5, 10, 4, 0, 0, DateTimeKind.Utc);
+        var expected = new LotRevenueReportResult(
+            GrossRevenue: 1_500_000,
+            TotalRefunded: 100_000,
+            NetRevenue: 1_400_000,
+            TotalTransactions: 2,
+            AvailableYears: [2025, 2026],
+            ByMethod: [new ReportMethodBreakdown("Wallet", 1_500_000, 100_000, 1_400_000, 2)],
+            ByTransactionType: [new ReportTransactionTypeBreakdown("MonthlySubscription", 1_500_000, 100_000, 1_400_000, 2)],
+            Payments: [new LotPaymentRecord(Guid.NewGuid(), "TXN-SUB-1", 1_500_000, 100_000, "Wallet", "MonthlySubscription", "SUB-1", paidAt, "Ve thang", "51K-999.99", "ev", "MonthlySubscription")],
+            AvailableMonths: ["2025-05", "2026-05"]);
+
+        _senderMock
+            .Setup(x => x.Send(It.Is<GetLotRevenueReportQuery>(q => q.ParkingLotId == lotId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        var response = await _service.GetLotRevenueReport(
+            new GetLotRevenueReportRequest { ParkingLotId = lotId.ToString() },
+            new TestServerCallContext());
+
+        response.GrossRevenue.Should().Be(1_500_000);
+        response.TotalRefunded.Should().Be(100_000);
+        response.NetRevenue.Should().Be(1_400_000);
+        response.TotalTransactions.Should().Be(2);
+        response.AvailableYears.Should().Equal(2025, 2026);
+        response.AvailableMonths.Should().Equal("2025-05", "2026-05");
+        response.ByMethod.Should().ContainSingle(m => m.Method == "Wallet" && m.NetAmount == 1_400_000);
+        response.ByTransactionType.Should().ContainSingle(t => t.TransactionType == "MonthlySubscription" && t.Count == 2);
+        response.Payments.Should().ContainSingle(p => p.TransactionReference == "TXN-SUB-1");
     }
 
     /// <summary>

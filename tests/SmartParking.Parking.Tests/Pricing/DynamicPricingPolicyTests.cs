@@ -1,6 +1,7 @@
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
+using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests.Pricing;
 
@@ -15,8 +16,12 @@ public class DynamicPricingPolicyTests
         new DateTime(2026, 11, day, hour, minute, 0, DateTimeKind.Utc).AddHours(-7);
 
     /// <summary>One peak window, the peak multiplier and the cap set to <paramref name="multiplier"/>.</summary>
+    /// <param name="peakStart">Window start, Vietnam time "HH:mm".</param>
+    /// <param name="peakEnd">Window end, Vietnam time "HH:mm".</param>
+    /// <param name="multiplier">Peak multiplier and cap.</param>
+    /// <returns>The tariff, with the schedule its legacy fields stand for.</returns>
     private static PricingTerms Terms(string peakStart = "17:00", string peakEnd = "19:00", decimal multiplier = 1.5m) =>
-        PricingTerms.Default with
+        (PricingTerms.Default with
         {
             PeakStart = TimeOnly.Parse(peakStart),
             PeakEnd = TimeOnly.Parse(peakEnd),
@@ -25,7 +30,7 @@ public class DynamicPricingPolicyTests
             PeakWeekdaysOnly = false,
             PeakMultiplier = multiplier,
             MaxDynamicMultiplier = multiplier
-        };
+        }).LegacyScheduled();
 
     /// <summary>Evaluate takes no slot counts any more: outside peak hours the price is normal however full the lot is.</summary>
     [Fact]
@@ -128,7 +133,7 @@ public class DynamicPricingPolicyTests
     public void WeekdaysOnly_SkipsTheWeekend(int day, bool weekend)
     {
         DynamicPricingPolicy.PeakMultiplierAt(PricingTerms.Default, Vn(8, 0, day)).HasValue.Should().Be(!weekend);
-        DynamicPricingPolicy.PeakMultiplierAt(PricingTerms.Default with { PeakWeekdaysOnly = false }, Vn(8, 0, day)).Should().Be(1.2m);
+        DynamicPricingPolicy.PeakMultiplierAt((PricingTerms.Default with { PeakWeekdaysOnly = false }).LegacyScheduled(), Vn(8, 0, day)).Should().Be(1.2m);
     }
 
     /// <summary>Verifies weekday checks evaluate in Vietnam time rather than UTC date.</summary>
@@ -136,7 +141,7 @@ public class DynamicPricingPolicyTests
     public void WeekdaysOnly_UsesTheVietnamCalendarDay()
     {
         // Friday 23:30 UTC is Saturday 06:30 in Vietnam
-        var terms = PricingTerms.Default with { PeakStart = new TimeOnly(6, 0), PeakEnd = new TimeOnly(7, 0) };
+        var terms = (PricingTerms.Default with { PeakStart = new TimeOnly(6, 0), PeakEnd = new TimeOnly(7, 0) }).LegacyScheduled();
 
         DynamicPricingPolicy.PeakMultiplierAt(terms, new DateTime(2026, 11, 6, 23, 30, 0, DateTimeKind.Utc)).Should().BeNull();
         DynamicPricingPolicy.Evaluate(terms, new DateTime(2026, 11, 6, 23, 30, 0, DateTimeKind.Utc))
@@ -147,7 +152,7 @@ public class DynamicPricingPolicyTests
     [Fact]
     public void SecondWindow_CanBeRemoved()
     {
-        var terms = PricingTerms.Default with { SecondPeakStart = null, SecondPeakEnd = null };
+        var terms = (PricingTerms.Default with { SecondPeakStart = null, SecondPeakEnd = null }).LegacyScheduled();
 
         DynamicPricingPolicy.PeakMultiplierAt(terms, Vn(18)).Should().BeNull();
         DynamicPricingPolicy.PeakMultiplierAt(terms, Vn(8)).Should().Be(1.2m);

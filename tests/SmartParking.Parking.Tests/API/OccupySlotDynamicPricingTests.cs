@@ -9,6 +9,7 @@ using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests.API;
 
@@ -50,11 +51,11 @@ public class OccupySlotDynamicPricingTests
     private void Tariff(TimeOnly peakStart, TimeOnly peakEnd, decimal multiplier = 1.5m)
     {
         // One window, every day: the tests do not depend on the weekday
-        var terms = PricingTerms.Default with
+        var terms = (PricingTerms.Default with
         {
             PeakStart = peakStart, PeakEnd = peakEnd, SecondPeakStart = null, SecondPeakEnd = null, PeakWeekdaysOnly = false,
             PeakMultiplier = multiplier, MaxDynamicMultiplier = multiplier
-        };
+        }).LegacyScheduled();
         _pricing.Setup(r => r.GetEffectiveAsync(_lot.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(LotPricingPolicy.Create(_lot.Id, 2, DateTime.UtcNow.AddDays(-1), null, terms));
     }

@@ -23,6 +23,9 @@ public class NotificationDbContext : DbContext
     /// <summary>Per-user channel choices.</summary>
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
 
+    /// <summary>Registered external push devices and browser subscriptions.</summary>
+    public DbSet<UserPushDevice> UserPushDevices => Set<UserPushDevice>();
+
     /// <summary>
     /// Reads every DateTime back as UTC so the API serialises it with "Z".
     /// </summary>
@@ -45,6 +48,8 @@ public class NotificationDbContext : DbContext
             b.HasKey(x => x.Id);
             b.Property(x => x.Category).HasConversion<string>().HasMaxLength(20);
             b.Property(x => x.EmailStatus).HasConversion<string>().HasMaxLength(20);
+            b.Property(x => x.PushStatus).HasConversion<string>().HasMaxLength(20);
+            b.Property(x => x.Priority).HasConversion<string>().HasMaxLength(20);
             b.Property(x => x.Title).HasMaxLength(200).IsRequired();
             b.Property(x => x.Body).HasMaxLength(1000).IsRequired();
             b.Property(x => x.LinkUrl).HasMaxLength(500);
@@ -59,6 +64,20 @@ public class NotificationDbContext : DbContext
             b.ToTable("NotificationPreferences");
             b.HasKey(x => x.UserId);
             b.Property(x => x.UserId).ValueGeneratedNever();
+        });
+
+        modelBuilder.Entity<UserPushDevice>(b =>
+        {
+            b.ToTable("UserPushDevices");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Platform).HasConversion<string>().HasMaxLength(20);
+            b.Property(x => x.EndpointOrToken).HasMaxLength(2048).IsRequired();
+            b.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
+            b.Property(x => x.P256dh).HasMaxLength(512);
+            b.Property(x => x.Auth).HasMaxLength(512);
+            b.Property(x => x.DeviceName).HasMaxLength(200);
+            b.HasIndex(x => new { x.UserId, x.TokenHash }).IsUnique();
+            b.HasIndex(x => new { x.UserId, x.IsActive });
         });
     }
 }
