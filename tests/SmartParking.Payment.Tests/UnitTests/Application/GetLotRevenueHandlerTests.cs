@@ -291,4 +291,64 @@ public class GetLotRevenueHandlerTests
         allTime.Payments.Should().HaveCount(206);
         allTime.ByTransactionType.Should().Contain(t => t.TransactionType == "MonthlyRenewal" && t.Count == 1 && t.NetAmount == 1_500_000);
     }
+
+    [Fact]
+    public async Task Handle_BuildsDailyBreakdownAndByPaymentTypeWithinBoundsAndSpanLimits()
+    {
+        var lotId = Guid.NewGuid();
+        _bookingGatewayMock
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _sessionGatewayMock
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        // VN UTC+7: 2026-11-10 00:00 VN = 2026-11-09 17:00 UTC .. 2026-11-13 00:00 VN = 2026-11-12 17:00 UTC (3 days: Nov 10, 11, 12)
+        var fromUtc = new DateTime(2026, 11, 9, 17, 0, 0, DateTimeKind.Utc);
+        var toUtc = new DateTime(2026, 11, 12, 17, 0, 0, DateTimeKind.Utc);
+
+        var txNov10 = PaymentTransaction.Create("D1", 100_000m, "Phí gửi xe", PaymentMethod.PayOs, PaymentType.SessionFee, "S1", lotId: lotId);
+        txNov10.MarkAsCompleted(null, null, null, null, null, fromUtc.AddHours(2)); // 2026-11-10 02:00 VN
+
+        var txNov12 = PaymentTransaction.Create("D2", 50_000m, "Đặt chỗ", PaymentMethod.Wallet, PaymentType.BookingDeposit, "B1", lotId: lotId);
+        txNov12.MarkAsCompleted(null, null, null, null, null, fromUtc.AddDays(2).AddHours(5)); // 2026-11-12 05:00 VN
+
+        var txOutOfRange = PaymentTransaction.Create("OUT", 90_000m, "Ngoài kỳ", PaymentMethod.Cash, PaymentType.DebtSettlement, "S2", lotId: lotId);
+        txOutOfRange.MarkAsCompleted(null, null, null, null, null, toUtc.AddMinutes(5)); // 2026-11-13 VN
+
+        _paymentRepoMock
+            .Setup(r => r.GetCompletedRevenuePaymentsForLotAsync(lotId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([txNov10, txNov12, txOutOfRange]);
+        _walletRepoMock
+            .Setup(r => r.GetRefundedAmountsByReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase) { ["D1"] = 20_000L });
+        _paymentRepoMock
+            .Setup(r => r.GetRefundedAmountsByTransactionReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+
+        var boundedResult = await _handler.Handle(
+            new GetLotRevenueQuery(lotId, FromUtc: fromUtc, ToUtc: toUtc, RecentLimit: 25),
+            CancellationToken.None);
+
+        boundedResult.DailyBreakdown.Should().NotBeNull();
+        boundedResult.DailyBreakdown.Should().HaveCount(3);
+        boundedResult.DailyBreakdown![0].Should().Be(new DailyRevenueItem("2026-11-10", 80_000L, 20_000L, 1));
+        boundedResult.DailyBreakdown![1].Should().Be(new DailyRevenueItem("2026-11-11", 0L, 0L, 0));
+        boundedResult.DailyBreakdown![2].Should().Be(new DailyRevenueItem("2026-11-12", 50_000L, 0L, 1));
+
+        boundedResult.ByPaymentType.Should().NotBeNull();
+        boundedResult.ByPaymentType.Should().Contain(t => t.PaymentType == "HourlySession" && t.Amount == 80_000L && t.Count == 1);
+        boundedResult.ByPaymentType.Should().Contain(t => t.PaymentType == "HourlyBooking" && t.Amount == 50_000L && t.Count == 1);
+        boundedResult.ByPaymentType.Should().NotContain(t => t.PaymentType == "DebtSettlement");
+
+        // Long span (> 92 days) falls back to only dates having transactions (including Nov 13) instead of padding 100+ zero days
+        var longSpanResult = await _handler.Handle(
+            new GetLotRevenueQuery(lotId, FromUtc: fromUtc.AddDays(-100), ToUtc: toUtc.AddDays(5)),
+            CancellationToken.None);
+
+        longSpanResult.DailyBreakdown.Should().HaveCount(3);
+        longSpanResult.DailyBreakdown![0].Date.Should().Be("2026-11-10");
+        longSpanResult.DailyBreakdown![1].Date.Should().Be("2026-11-12");
+        longSpanResult.DailyBreakdown![2].Date.Should().Be("2026-11-13");
+    }
 }

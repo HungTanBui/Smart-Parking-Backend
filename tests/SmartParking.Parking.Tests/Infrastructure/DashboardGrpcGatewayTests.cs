@@ -82,6 +82,8 @@ public class DashboardGrpcGatewayTests
         var now = DateTime.UtcNow; var lot = Guid.NewGuid(); var id = Guid.NewGuid();
         var response = new GetLotRevenueResponse { TotalRevenue = 1000, MonthlyRevenue = 400, DailyRevenue = 100, RangeRevenue = 500, TotalRefunded = 20, TotalTransactions = 2 };
         response.ByMethod.Add(new PaymentMethodBreakdownItem { Method = "Wallet", Amount = 980, Count = 2 });
+        response.DailyBreakdown.Add(new DailyRevenueItem { Date = "2026-11-01", NetRevenue = 980, RefundedAmount = 20, TransactionCount = 2 });
+        response.ByPaymentType.Add(new PaymentTypeBreakdownItem { PaymentType = "HourlySession", Amount = 980, Count = 2 });
         response.Payments.Add(new LotPaymentItem { Id = id.ToString(), PaidAtUtc = "2026-11-01T07:00:00+07:00", Amount = 1000, RefundedAmount = 20, PaymentMethod = "Wallet", PaymentType = "SessionFee", OrderReferenceId = "order", TransactionReference = "TX", OrderInfo = "Parking", VehiclePlate = "51A12345", VehicleType = "ev", TransactionType = "HourlySession" });
         response.Payments.Add(new LotPaymentItem { Id = "invalid", PaidAtUtc = "bad" });
         using var cts = new CancellationTokenSource(); var client = new Mock<PaymentGrpc.PaymentGrpcClient>();
@@ -90,6 +92,8 @@ public class DashboardGrpcGatewayTests
         result!.TotalRevenue.Should().Be(1000); result.MonthlyRevenue.Should().Be(400); result.DailyRevenue.Should().Be(100);
         result.RangeRevenue.Should().Be(500); result.TotalRefunded.Should().Be(20); result.TotalTransactions.Should().Be(2);
         result.ByMethod.Should().ContainSingle().Which.Method.Should().Be("Wallet");
+        result.DailyBreakdown.Should().ContainSingle().Which.Should().Be(new SmartParking.Parking.Application.DTOs.DailyRevenueDto("2026-11-01", 980, 20, 2));
+        result.ByPaymentType.Should().ContainSingle().Which.Should().Be(new SmartParking.Parking.Application.DTOs.RevenueByTypeDto("HourlySession", 980, 2));
         result.RecentPayments[0].Id.Should().Be(id); result.RecentPayments[0].VehicleType.Should().Be("ev");
         result.RecentPayments[0].PaidAtUtc.Should().Be(new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc));
         result.RecentPayments[1].Id.Should().Be(Guid.Empty); result.RecentPayments[1].PaidAtUtc.Should().BeOnOrAfter(now);

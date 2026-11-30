@@ -43,6 +43,8 @@ public sealed record GetLotRevenueReportQuery(
 /// <param name="Payments">Recent completed payment rows ordered newest first.</param>
 /// <param name="AvailableYears">Distinct Vietnam calendar years having completed revenue transactions.</param>
 /// <param name="AvailableMonths">Distinct Vietnam calendar months (<c>yyyy-MM</c>) having completed revenue transactions.</param>
+/// <param name="DailyBreakdown">Daily net revenue, refund, and transaction count breakdown in Vietnam time for the queried range.</param>
+/// <param name="ByPaymentType">Breakdown of net revenue and transaction count grouped by service/transaction type for the queried range.</param>
 public sealed record LotRevenueResult(
     long TotalRevenue,
     long MonthlyRevenue,
@@ -53,7 +55,26 @@ public sealed record LotRevenueResult(
     IReadOnlyList<PaymentMethodRevenueItem> ByMethod,
     IReadOnlyList<LotPaymentRecord> Payments,
     IReadOnlyList<int>? AvailableYears = null,
-    IReadOnlyList<string>? AvailableMonths = null);
+    IReadOnlyList<string>? AvailableMonths = null,
+    IReadOnlyList<DailyRevenueItem>? DailyBreakdown = null,
+    IReadOnlyList<PaymentTypeRevenueItem>? ByPaymentType = null);
+
+/// <summary>
+/// Net revenue, refund total, and transaction count aggregated for a single Vietnam calendar date.
+/// </summary>
+/// <param name="Date">Vietnam calendar date formatted as yyyy-MM-dd.</param>
+/// <param name="NetRevenue">Net completed revenue in VND after deducting refunds.</param>
+/// <param name="RefundedAmount">Total refunded amount in VND on that date.</param>
+/// <param name="TransactionCount">Number of completed transactions on that date.</param>
+public sealed record DailyRevenueItem(string Date, long NetRevenue, long RefundedAmount, int TransactionCount);
+
+/// <summary>
+/// Net revenue and transaction count grouped by detailed service or transaction classification.
+/// </summary>
+/// <param name="PaymentType">Transaction/service type code (e.g. HourlySession, HourlyBooking, MonthlySubscription, DebtSettlement).</param>
+/// <param name="Amount">Net revenue amount in VND.</param>
+/// <param name="Count">Completed transaction count.</param>
+public sealed record PaymentTypeRevenueItem(string PaymentType, long Amount, int Count);
 
 /// <summary>
 /// Period-scoped lot revenue report result without the 200-transaction recent cap.

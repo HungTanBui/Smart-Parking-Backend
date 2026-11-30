@@ -13,6 +13,8 @@ namespace SmartParking.Parking.Application.DTOs;
 /// <param name="RecentPayments">Most recent completed payment items ordered newest first.</param>
 /// <param name="AvailableYears">Distinct Vietnam calendar years having completed revenue transactions.</param>
 /// <param name="AvailableMonths">Distinct Vietnam calendar months (<c>yyyy-MM</c>) having completed revenue transactions.</param>
+/// <param name="DailyBreakdown">Daily net revenue, refunds, and transaction counts within the queried Vietnam-date range.</param>
+/// <param name="ByPaymentType">Net revenue and transaction counts grouped by detailed transaction/service type.</param>
 public sealed record DashboardRevenueDto(
     long TotalRevenue,
     long MonthlyRevenue,
@@ -23,7 +25,33 @@ public sealed record DashboardRevenueDto(
     IReadOnlyList<RevenueByMethodDto> ByMethod,
     IReadOnlyList<DashboardPaymentItemDto> RecentPayments,
     IReadOnlyList<int>? AvailableYears = null,
-    IReadOnlyList<string>? AvailableMonths = null);
+    IReadOnlyList<string>? AvailableMonths = null,
+    IReadOnlyList<DailyRevenueDto>? DailyBreakdown = null,
+    IReadOnlyList<RevenueByTypeDto>? ByPaymentType = null);
+
+/// <summary>
+/// Net revenue, refunded amount, and transaction count for one Vietnam calendar day.
+/// </summary>
+/// <param name="Date">Vietnam calendar date formatted as yyyy-MM-dd.</param>
+/// <param name="NetRevenue">Net completed revenue in VND after refunds.</param>
+/// <param name="RefundedAmount">Total refunded amount in VND.</param>
+/// <param name="TransactionCount">Number of completed revenue transactions on that day.</param>
+public sealed record DailyRevenueDto(
+    string Date,
+    long NetRevenue,
+    long RefundedAmount,
+    int TransactionCount);
+
+/// <summary>
+/// Net revenue and transaction count grouped by service/transaction type.
+/// </summary>
+/// <param name="PaymentType">Transaction/service type code.</param>
+/// <param name="Amount">Net revenue amount in VND.</param>
+/// <param name="Count">Completed transaction count.</param>
+public sealed record RevenueByTypeDto(
+    string PaymentType,
+    long Amount,
+    int Count);
 
 /// <summary>
 /// Period-scoped revenue report payload returned by Payment Service for Excel export.
