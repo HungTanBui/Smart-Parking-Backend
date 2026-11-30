@@ -39,12 +39,17 @@ public class WalletReconciliationAndEvidenceTests
             IsHoldExpired: false,
             HoldExpiresAt: DateTime.UtcNow.AddMinutes(10));
 
+    /// <summary>Keeps an uncertain debit pending reconciliation.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenConfirmTimesOut_ShouldKeepPendingReconciliationWithoutRefunding()
     {
         var userId = Guid.NewGuid();
         var bookingId = Guid.NewGuid();
         var wallet = WalletEntity.Create(userId);
+        wallet.SetPin("test-hash");
+        var pinHasher = new Mock<IPinHasher>();
+        pinHasher.Setup(h => h.VerifyPin("012345", "test-hash")).Returns(true);
         wallet.Deposit(100_000m);
 
         PaymentTransaction? savedPayment = null;
@@ -63,9 +68,9 @@ public class WalletReconciliationAndEvidenceTests
             _paymentRepoMock.Object,
             _bookingGatewayMock.Object,
             _uowMock.Object,
-            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance, pinHasher.Object);
 
-        var response = await handler.Handle(new PayBookingWithWalletCommand(userId, bookingId), CancellationToken.None);
+        var response = await handler.Handle(new PayBookingWithWalletCommand(userId, bookingId, Pin: "012345"), CancellationToken.None);
 
         response.Status.Should().Be("Confirming");
         wallet.Balance.Should().Be(50_000m);
@@ -76,6 +81,8 @@ public class WalletReconciliationAndEvidenceTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>Returns the existing payment when a customer retries during reconciliation.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenUserClicksAgainDuringReconciliation_ShouldNotDoubleDeduct()
     {
@@ -101,7 +108,7 @@ public class WalletReconciliationAndEvidenceTests
             _paymentRepoMock.Object,
             _bookingGatewayMock.Object,
             _uowMock.Object,
-            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance, Mock.Of<IPinHasher>());
 
         // 1. Booking still Pending -> returns Confirming without charging wallet again
         _bookingGatewayMock.Setup(b => b.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>()))

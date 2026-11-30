@@ -21,7 +21,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
     private readonly IPaymentRepository _paymentRepository;
     private readonly IBookingServiceGateway _bookingServiceGateway;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IPinHasher? _pinHasher;
+    private readonly IPinHasher _pinHasher;
     private readonly ISender? _sender;
     private readonly ILoyaltyAwardService? _loyaltyAwardService;
     private readonly IParkingLotGateway? _parkingLotGateway;
@@ -30,13 +30,22 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
     /// <summary>
     /// Initializes a new instance of <see cref="PayBookingWithWalletCommandHandler"/>.
     /// </summary>
+    /// <param name="walletRepository">Stores wallet balances and PIN attempts.</param>
+    /// <param name="paymentRepository">Stores payment records.</param>
+    /// <param name="bookingServiceGateway">Reads and confirms the order.</param>
+    /// <param name="unitOfWork">Persists wallet and payment changes.</param>
+    /// <param name="logger">Logs payment outcomes.</param>
+    /// <param name="pinHasher">Verifies the submitted wallet PIN.</param>
+    /// <param name="sender">Issues receipts when available.</param>
+    /// <param name="loyaltyAwardService">Awards loyalty points for completed payments.</param>
+    /// <param name="parkingLotGateway">Notifies the lot of revenue changes.</param>
     public PayBookingWithWalletCommandHandler(
         IWalletRepository walletRepository,
         IPaymentRepository paymentRepository,
         IBookingServiceGateway bookingServiceGateway,
         IUnitOfWork unitOfWork,
         ILogger<PayBookingWithWalletCommandHandler> logger,
-        IPinHasher? pinHasher = null,
+        IPinHasher pinHasher,
         ISender? sender = null,
         ILoyaltyAwardService? loyaltyAwardService = null,
         IParkingLotGateway? parkingLotGateway = null)
@@ -190,41 +199,30 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
                 ErrorCodes.CODE_DAILY_SPENDING_LIMIT_EXCEEDED);
         }
 
-        // 4. Kiểm tra hạn mức thanh toán không cần PIN
-        if (wallet.PinFreePaymentLimit > 0 && totalAmount > wallet.PinFreePaymentLimit)
+        if (string.IsNullOrWhiteSpace(request.Pin))
         {
-            if (string.IsNullOrWhiteSpace(request.Pin))
-            {
-                throw new BadRequestException(
-                    string.Format(PaymentMessages.PinRequiredForAmount, totalAmount, wallet.PinFreePaymentLimit),
-                    ErrorCodes.CODE_PIN_REQUIRED);
-            }
-
-            if (!wallet.HasPin)
-            {
-                throw new BadRequestException(PaymentMessages.WalletPinNotSet, ErrorCodes.CODE_WALLET_PIN_NOT_SET);
-            }
-
-            if (_pinHasher != null)
-            {
-                var isPinValid = _pinHasher.VerifyPin(request.Pin, wallet.PinHash!);
-                if (!isPinValid)
-                {
-                    wallet.RecordFailedPinAttempt();
-                    await _walletRepository.UpdateAsync(wallet, cancellationToken);
-                    await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-                    var remainingAttempts = Math.Max(0, 5 - wallet.FailedPinAttempts);
-                    var errorMsg = wallet.Status == WalletStatus.Locked
-                        ? PaymentMessages.WalletLocked
-                        : $"Mã PIN không chính xác. Bạn còn {remainingAttempts} lần thử.";
-
-                    throw new BadRequestException(errorMsg, ErrorCodes.CODE_INVALID_WALLET_PIN);
-                }
-
-                wallet.ResetFailedPinAttempts();
-            }
+            throw new BadRequestException(PaymentMessages.PaymentPinRequired, ErrorCodes.CODE_PIN_REQUIRED);
         }
+
+        if (!wallet.HasPin)
+        {
+            throw new BadRequestException(PaymentMessages.WalletPinNotSet, ErrorCodes.CODE_WALLET_PIN_NOT_SET);
+        }
+
+        if (!_pinHasher.VerifyPin(request.Pin, wallet.PinHash!))
+        {
+            wallet.RecordFailedPinAttempt();
+            await _walletRepository.UpdateAsync(wallet, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            var remainingAttempts = Math.Max(0, 5 - wallet.FailedPinAttempts);
+            var errorMsg = wallet.Status == WalletStatus.Locked
+                ? PaymentMessages.WalletLocked
+                : $"Mã PIN không chính xác. Bạn còn {remainingAttempts} lần thử.";
+            throw new BadRequestException(errorMsg, ErrorCodes.CODE_INVALID_WALLET_PIN);
+        }
+
+        wallet.ResetFailedPinAttempts();
 
         // 5. Kiểm tra số dư ví
         if (wallet.Balance < totalAmount)

@@ -100,7 +100,7 @@ public static class PaymentMessages
     public const string NoContactInfoFound = "Không tìm thấy thông tin Email hoặc Số điện thoại để gửi mã OTP.";
     public const string InvalidOtpFormat = "Mã OTP phải gồm đúng 6 chữ số.";
     public const string DailySpendingLimitExceeded = "Giao dịch vượt quá hạn mức chi tiêu tối đa trong ngày ({0:N0} VND). Hôm nay bạn đã chi tiêu {1:N0} VND.";
-    public const string PinRequiredForAmount = "Giao dịch ({0:N0} VND) vượt quá hạn mức thanh toán không cần PIN ({1:N0} VND). Vui lòng nhập mã PIN ví để xác thực.";
+    public const string PaymentPinRequired = "Vui lòng nhập mã PIN ví để xác nhận thanh toán.";
     public const string LowBalanceAlertFormat = "Số dư ví hiện tại ({0:N0} VND) đã xuống dưới ngưỡng cảnh báo ({1:N0} VND). Vui lòng nạp thêm tiền để không gián đoạn giao dịch.";
     public const string InvalidSettingsLimit = "Hạn mức cài đặt phải lớn hơn hoặc bằng 0.";
     public const string WalletQrFetchedSuccess = "Lấy mã QR ví thành công.";
