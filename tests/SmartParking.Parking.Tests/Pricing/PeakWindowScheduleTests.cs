@@ -143,7 +143,10 @@ public class PeakWindowScheduleTests
         DynamicPricingPolicy.PeakMultiplierAt(terms, Vn(9, 8)).Should().BeNull();
     }
 
-    /// <summary>Tariffs saved before the schedule keep the two-window behaviour.</summary>
+    /// <summary>
+    /// The default tariff keeps the two-window behaviour; its schedule is now stored instead of derived from the
+    /// legacy fields (single-source change), with the same peak hours.
+    /// </summary>
     /// <param name="day">Day of November 2026.</param>
     /// <param name="hour">Vietnam hour.</param>
     /// <param name="expected">Whether it is peak time.</param>
@@ -151,22 +154,22 @@ public class PeakWindowScheduleTests
     [InlineData(9, 8, true)]
     [InlineData(9, 18, true)]
     [InlineData(14, 8, false)]
-    public void TariffWithoutSchedule_KeepsTheOldTwoWindowBehaviour(int day, int hour, bool expected)
+    public void DefaultTariff_KeepsTheTwoWindowBehaviour(int day, int hour, bool expected)
     {
-        PricingTerms.Default.PeakWindows.Should().BeNull();
+        PricingTerms.Default.PeakWindows.Should().Equal(PricingTerms.Default.LegacyWindows());
         DynamicPricingPolicy.PeakMultiplierAt(PricingTerms.Default, Vn(day, hour)).HasValue.Should().Be(expected);
     }
 
-    /// <summary>Tariffs saved before the schedule expose their windows as a schedule.</summary>
+    /// <summary>The legacy fields convert to the schedule they stand for (what the data migration wrote).</summary>
     [Fact]
-    public void TariffWithoutSchedule_ExposesItsTwoWindowsAsASchedule()
+    public void LegacyFields_ConvertToTheirTwoWindowSchedule()
     {
         PricingTerms.Default.EffectivePeakWindows.Should().Equal(
             Window("07:00", "09:00", PeakDays.Weekdays),
             Window("17:00", "19:00", PeakDays.Weekdays));
 
         (PricingTerms.Default with { SecondPeakStart = null, SecondPeakEnd = null, PeakWeekdaysOnly = false })
-            .EffectivePeakWindows.Should().Equal(Window("07:00", "09:00", PeakDays.All));
+            .LegacyWindows().Should().Equal(Window("07:00", "09:00", PeakDays.All));
     }
 
     /// <summary>ISO day numbers convert to day flags and back.</summary>
@@ -279,7 +282,7 @@ public class PeakWindowScheduleTests
             PeakWindows = [Window("17:00", "19:00", PeakDays.Weekdays), Window("07:00", "09:00", PeakDays.Weekdays)]
         }).WithLegacySummary();
 
-        PricingTerms.Default.LegacyFieldsDescribeSchedule().Should().BeTrue("a legacy tariff has nothing else");
+        PricingTerms.Default.LegacyFieldsDescribeSchedule().Should().BeTrue("the default schedule is its legacy summary");
         twoWeekday.LegacyFieldsDescribeSchedule().Should().BeTrue("the order the windows were entered does not matter");
         MallSchedule().WithLegacySummary().LegacyFieldsDescribeSchedule().Should().BeFalse("weekend windows and own multipliers");
         (twoWeekday with { PeakWindows = [Window("07:00", "09:00", PeakDays.Weekdays, 1.3m)] }).WithLegacySummary()
@@ -295,7 +298,7 @@ public class PeakWindowScheduleTests
     {
         var summary = MallSchedule().WithLegacySummary();
 
-        (summary with { PeakWindows = null }).HasSameLegacyPeakAs(summary).Should().BeTrue();
+        (summary with { PeakWindows = [] }).HasSameLegacyPeakAs(summary).Should().BeTrue();
         (summary with { HourlyPrice = 99_000 }).HasSameLegacyPeakAs(summary).Should().BeTrue();
         (summary with { PeakStart = TimeOnly.Parse("06:00") }).HasSameLegacyPeakAs(summary).Should().BeFalse();
         (summary with { PeakWeekdaysOnly = !summary.PeakWeekdaysOnly }).HasSameLegacyPeakAs(summary).Should().BeFalse();

@@ -28,11 +28,11 @@ public class LotPricingPolicyConfiguration : IEntityTypeConfiguration<LotPricing
         builder.Property(x => x.MaxDynamicMultiplier).HasPrecision(3, 2);
         builder.Property(x => x.PeakMultiplier).HasPrecision(3, 2);
 
-        // Weekly peak schedule (null = version saved before it existed)
+        // Weekly peak schedule, the only peak source; old versions were filled in by FillLegacyPeakWindows
         builder.Property(x => x.PeakWindows)
             .HasColumnName("PeakWindowsJson")
             .HasConversion(PeakWindowsJsonConverter.Converter, PeakWindowsJsonConverter.Comparer)
-            .IsRequired(false);
+            .IsRequired();
 
         // Lots are never hard-deleted by the API (only the seeder rebuilds an untouched seed lot)
         builder.HasOne(x => x.ParkingLot)

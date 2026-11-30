@@ -4,9 +4,9 @@ namespace SmartParking.Parking.Domain.ValueObjects;
 
 /// <summary>
 /// Tariff parameters of SRS 3.5.1 (money in whole VND). Overnight and peak times are local (Vietnam) wall-clock times.
-/// Dynamic pricing (SRS 3.5.2, US-6.2): entering in a peak window [PeakStart, PeakEnd) or [SecondPeakStart, SecondPeakEnd)
-/// — Monday to Friday only when <see cref="PeakWeekdaysOnly"/> — applies <see cref="PeakMultiplier"/>, never above
-/// <see cref="MaxDynamicMultiplier"/>. How full the lot is does not change the price (team decision 25/11).
+/// Dynamic pricing (SRS 3.5.2, US-6.2): entering in a window of <see cref="PeakWindows"/> applies its multiplier (or
+/// <see cref="PeakMultiplier"/>), never above <see cref="MaxDynamicMultiplier"/>. The legacy peak fields only keep a
+/// summary for older clients. How full the lot is does not change the price (team decision 25/11).
 /// </summary>
 /// <param name="GraceMinutes">Free minutes after entry before any fee.</param>
 /// <param name="RoundingMinutes">Billing rounds the stay up to this many minutes.</param>
@@ -69,32 +69,34 @@ public sealed record PricingTerms(
         SecondPeakStart: new TimeOnly(17, 0),
         SecondPeakEnd: new TimeOnly(19, 0),
         PeakWeekdaysOnly: true,
-        PeakMultiplier: 1.2m);
+        PeakMultiplier: 1.2m)
+    {
+        // Exactly the two legacy windows above, so lots created with the default keep the same peak prices
+        PeakWindows =
+        [
+            new PeakWindow(new TimeOnly(7, 0), new TimeOnly(9, 0), PeakDays.Weekdays),
+            new PeakWindow(new TimeOnly(17, 0), new TimeOnly(19, 0), PeakDays.Weekdays)
+        ]
+    };
 
     /// <summary>
-    /// Weekly peak-hour schedule. Null for tariffs saved before the schedule existed: those keep evaluating the two
-    /// windows and <see cref="PeakWeekdaysOnly"/> exactly as before, so no lot changes price on upgrade.
-    /// An empty list means no peak hours.
+    /// Weekly peak-hour schedule, the only source the price is computed from. An empty list means no peak hours.
+    /// Tariffs saved before the schedule existed had it filled in from their legacy fields by a data migration.
     /// </summary>
-    public IReadOnlyList<PeakWindow>? PeakWindows { get; init; }
+    public required IReadOnlyList<PeakWindow> PeakWindows { get; init; }
 
     /// <summary>
-    /// The schedule to show and edit: <see cref="PeakWindows"/>, or the two legacy windows when it is not set.
+    /// The schedule to show and edit. Kept as a name for the callers written when the schedule could be missing.
     /// </summary>
-    public IReadOnlyList<PeakWindow> EffectivePeakWindows => PeakWindows ?? LegacyWindows();
+    public IReadOnlyList<PeakWindow> EffectivePeakWindows => PeakWindows;
 
     /// <summary>
     /// Copy whose legacy columns summarise the schedule (first two windows; weekdays-only when every window is), so
     /// readers that only know those fields still see something sensible.
     /// </summary>
-    /// <returns>The terms with the summary columns filled in; unchanged when there is no schedule.</returns>
+    /// <returns>The terms with the summary columns filled in.</returns>
     public PricingTerms WithLegacySummary()
     {
-        if (PeakWindows is null)
-        {
-            return this;
-        }
-
         var first = PeakWindows.ElementAtOrDefault(0);
         var second = PeakWindows.ElementAtOrDefault(1);
         return this with
@@ -121,7 +123,7 @@ public sealed record PricingTerms(
         /// <returns>The tariff with neutral peak fields.</returns>
         static PricingTerms WithoutPeak(PricingTerms t) => t with
         {
-            PeakWindows = null,
+            PeakWindows = [],
             PeakStart = TimeOnly.MinValue,
             PeakEnd = TimeOnly.MinValue,
             SecondPeakStart = null,
@@ -153,14 +155,9 @@ public sealed record PricingTerms(
     /// multiplier, both on weekdays or both every day. Only then can a client that only knows those fields edit it
     /// without losing anything.
     /// </summary>
-    /// <returns>True for a legacy tariff or a schedule equal to its legacy summary.</returns>
+    /// <returns>True for a schedule equal to its legacy summary.</returns>
     public bool LegacyFieldsDescribeSchedule()
     {
-        if (PeakWindows is null)
-        {
-            return true;
-        }
-
         /// <summary>Windows in a fixed order, so the order they were entered does not matter.</summary>
         /// <param name="windows">Windows to sort.</param>
         /// <returns>Windows sorted by start, end and days.</returns>
@@ -171,11 +168,30 @@ public sealed record PricingTerms(
     }
 
     /// <summary>
+    /// Whether <see cref="LegacyWindows"/> prices exactly like the legacy rule did. The legacy rule checked the weekdays
+    /// flag on the entry day, the schedule on the day a window starts; they differ only for a weekdays-only window
+    /// running past midnight (one ending exactly at 00:00 has no part after midnight).
+    /// </summary>
+    /// <returns>False when a weekdays-only legacy window continues after midnight.</returns>
+    public bool LegacyWindowsPriceExactly()
+    {
+        /// <summary>Whether the window has a part after midnight.</summary>
+        /// <param name="start">Window start.</param>
+        /// <param name="end">Window end (exclusive).</param>
+        /// <returns>True when the window continues into the next day.</returns>
+        static bool RunsPastMidnight(TimeOnly start, TimeOnly end) => start > end && end != TimeOnly.MinValue;
+
+        return !PeakWeekdaysOnly
+            || !(RunsPastMidnight(PeakStart, PeakEnd)
+                 || (SecondPeakStart is { } start && SecondPeakEnd is { } end && RunsPastMidnight(start, end)));
+    }
+
+    /// <summary>
     /// Schedule equivalent of the legacy fields: the first window, the second one when set, both on weekdays or every
-    /// day.
+    /// day. The data migration that filled in old tariffs wrote exactly this.
     /// </summary>
     /// <returns>One or two windows.</returns>
-    private List<PeakWindow> LegacyWindows()
+    public List<PeakWindow> LegacyWindows()
     {
         var days = PeakWeekdaysOnly ? PeakDays.Weekdays : PeakDays.All;
         var windows = new List<PeakWindow> { new(PeakStart, PeakEnd, days) };
