@@ -39,6 +39,9 @@ public interface IParkingSlotRepository
     /// <summary>Status changes of the lot's slots (deleted slots included) in [fromUtc, toUtc), oldest first.</summary>
     Task<IReadOnlyList<SlotStatusHistory>> GetStatusHistoryOfLotAsync(Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
 
+    /// <summary>Returns UTC timestamps of all slot status transitions for the given parking lot (deleted slots included).</summary>
+    Task<IReadOnlyList<DateTime>> GetStatusHistoryTimestampsOfLotAsync(Guid lotId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<ParkingSlot>> GetByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default);
 
     /// <summary>Tracked slot of the given lot (with zone), or null.</summary>

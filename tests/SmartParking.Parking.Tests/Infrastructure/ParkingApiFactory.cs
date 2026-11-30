@@ -213,11 +213,19 @@ public sealed class FakeLotBookingSnapshotGateway : ILotBookingSnapshotGateway
 public sealed class FakeLotRevenueGateway : ILotRevenueGateway
 {
     private readonly Dictionary<Guid, DashboardRevenueDto?> _byLot = new();
+    private readonly Dictionary<Guid, LotRevenueReportDto?> _reportsByLot = new();
 
     public void SetRevenue(Guid lotId, DashboardRevenueDto? revenue) =>
         _byLot[lotId] = revenue;
 
-    public void Clear() => _byLot.Clear();
+    public void SetRevenueReport(Guid lotId, LotRevenueReportDto? report) =>
+        _reportsByLot[lotId] = report;
+
+    public void Clear()
+    {
+        _byLot.Clear();
+        _reportsByLot.Clear();
+    }
 
     public Task<DashboardRevenueDto?> GetLotRevenueAsync(
         Guid parkingLotId,
@@ -226,4 +234,11 @@ public sealed class FakeLotRevenueGateway : ILotRevenueGateway
         int recentLimit = 25,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(_byLot.GetValueOrDefault(parkingLotId));
+
+    public Task<LotRevenueReportDto?> GetLotRevenueReportAsync(
+        Guid parkingLotId,
+        DateTime? fromUtc = null,
+        DateTime? toUtc = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(_reportsByLot.GetValueOrDefault(parkingLotId));
 }

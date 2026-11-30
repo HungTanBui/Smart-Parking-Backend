@@ -145,21 +145,8 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             throw new RpcException(new Status(StatusCode.InvalidArgument, "ParkingLotId must be a valid GUID."));
         }
 
-        DateTime? fromUtc = DateTime.TryParse(
-            request.FromUtc,
-            System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
-            out var parsedFrom)
-            ? parsedFrom
-            : null;
-
-        DateTime? toUtc = DateTime.TryParse(
-            request.ToUtc,
-            System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
-            out var parsedTo)
-            ? parsedTo
-            : null;
+        DateTime? fromUtc = ParseOptionalUtc(request.FromUtc);
+        DateTime? toUtc = ParseOptionalUtc(request.ToUtc);
 
         var result = await _sender.Send(
             new GetLotRevenueQuery(
@@ -180,6 +167,16 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             TotalTransactions = result.TotalTransactions
         };
 
+        if (result.AvailableYears != null)
+        {
+            response.AvailableYears.AddRange(result.AvailableYears);
+        }
+
+        if (result.AvailableMonths != null)
+        {
+            response.AvailableMonths.AddRange(result.AvailableMonths);
+        }
+
         foreach (var item in result.ByMethod)
         {
             response.ByMethod.Add(new PaymentMethodBreakdownItem
@@ -192,21 +189,76 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
 
         foreach (var p in result.Payments)
         {
-            response.Payments.Add(new LotPaymentItem
+            response.Payments.Add(MapLotPaymentItem(p));
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Computes period-scoped lot revenue breakdowns and full transaction ledger for dashboard Excel export.
+    /// </summary>
+    /// <param name="request">Lot revenue report request containing lot ID and optional UTC bounds.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Period-scoped <see cref="GetLotRevenueReportResponse"/>.</returns>
+    public override async Task<GetLotRevenueReportResponse> GetLotRevenueReport(
+        GetLotRevenueReportRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "ParkingLotId must be a valid GUID."));
+        }
+
+        var result = await _sender.Send(
+            new GetLotRevenueReportQuery(
+                lotId,
+                ParseOptionalUtc(request.FromUtc),
+                ParseOptionalUtc(request.ToUtc),
+                request.ReferenceIds.Count > 0 ? request.ReferenceIds.ToList() : null),
+            context.CancellationToken);
+
+        var response = new GetLotRevenueReportResponse
+        {
+            GrossRevenue = result.GrossRevenue,
+            TotalRefunded = result.TotalRefunded,
+            NetRevenue = result.NetRevenue,
+            TotalTransactions = result.TotalTransactions
+        };
+
+        response.AvailableYears.AddRange(result.AvailableYears);
+        if (result.AvailableMonths != null)
+        {
+            response.AvailableMonths.AddRange(result.AvailableMonths);
+        }
+
+        foreach (var item in result.ByMethod)
+        {
+            response.ByMethod.Add(new ReportMethodBreakdownItem
             {
-                Id = p.Id.ToString(),
-                TransactionReference = p.TransactionReference,
-                Amount = p.Amount,
-                RefundedAmount = p.RefundedAmount,
-                PaymentMethod = p.PaymentMethod,
-                PaymentType = p.PaymentType,
-                OrderReferenceId = p.OrderReferenceId,
-                PaidAtUtc = p.PaidAtUtc.ToString("O"),
-                OrderInfo = p.OrderInfo,
-                VehiclePlate = p.VehiclePlate,
-                VehicleType = p.VehicleType,
-                TransactionType = p.TransactionType
+                Method = item.Method,
+                GrossAmount = item.GrossAmount,
+                RefundedAmount = item.RefundedAmount,
+                NetAmount = item.NetAmount,
+                Count = item.Count
             });
+        }
+
+        foreach (var item in result.ByTransactionType)
+        {
+            response.ByTransactionType.Add(new ReportTransactionTypeBreakdownItem
+            {
+                TransactionType = item.TransactionType,
+                GrossAmount = item.GrossAmount,
+                RefundedAmount = item.RefundedAmount,
+                NetAmount = item.NetAmount,
+                Count = item.Count
+            });
+        }
+
+        foreach (var p in result.Payments)
+        {
+            response.Payments.Add(MapLotPaymentItem(p));
         }
 
         return response;
@@ -238,13 +290,7 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
         Guid? ownerUserId = Guid.TryParse(request.OwnerUserId, out var parsedOwner) && parsedOwner != Guid.Empty
             ? parsedOwner
             : null;
-        DateTime? paidAtUtc = DateTime.TryParse(
-            request.PaidAtUtc,
-            System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
-            out var parsedPaidAt)
-            ? parsedPaidAt
-            : null;
+        DateTime? paidAtUtc = ParseOptionalUtc(request.PaidAtUtc);
 
         var result = await _sender.Send(
             new RecordInternalSessionCashPaymentCommand(
@@ -296,4 +342,40 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             Message = result.Message
         };
     }
+
+    /// <summary>
+    /// Parses an optional ISO-8601 timestamp string into a UTC <see cref="DateTime"/>.
+    /// </summary>
+    /// <param name="raw">Raw timestamp string from gRPC request.</param>
+    /// <returns>Parsed UTC <see cref="DateTime"/>, or <c>null</c> when empty or invalid.</returns>
+    private static DateTime? ParseOptionalUtc(string? raw) =>
+        DateTime.TryParse(
+            raw,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var parsed)
+            ? parsed
+            : null;
+
+    /// <summary>
+    /// Maps a <see cref="LotPaymentRecord"/> domain/application projection into a gRPC <see cref="LotPaymentItem"/>.
+    /// </summary>
+    /// <param name="p">Lot payment record.</param>
+    /// <returns>Mapped protobuf payment item.</returns>
+    private static LotPaymentItem MapLotPaymentItem(LotPaymentRecord p) =>
+        new()
+        {
+            Id = p.Id.ToString(),
+            TransactionReference = p.TransactionReference,
+            Amount = p.Amount,
+            RefundedAmount = p.RefundedAmount,
+            PaymentMethod = p.PaymentMethod,
+            PaymentType = p.PaymentType,
+            OrderReferenceId = p.OrderReferenceId,
+            PaidAtUtc = p.PaidAtUtc.ToString("O"),
+            OrderInfo = p.OrderInfo,
+            VehiclePlate = p.VehiclePlate,
+            VehicleType = p.VehicleType,
+            TransactionType = p.TransactionType
+        };
 }

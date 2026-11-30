@@ -31,6 +31,9 @@ public static class ParkingLotMessages
     public const string ManagerIdInvalid = "Mã quản lý không hợp lệ.";
     public const string DashboardRangeInvalid = "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.";
     public const string DashboardRangeTooLong = "Khoảng thống kê tối đa 92 ngày.";
+    public const string DashboardExportScopeInvalid = "Phạm vi xuất báo cáo chỉ chấp nhận: all, year hoặc month.";
+    public const string DashboardExportYearInvalid = "Năm báo cáo không hợp lệ.";
+    public const string DashboardExportMonthInvalid = "Tháng báo cáo phải từ 1 đến 12 và không vượt quá tháng hiện tại.";
     public const string RevenuePending = "Doanh thu và kênh thanh toán sẽ có khi module thanh toán hoàn thành.";
     public const string RevenueSynced = "Doanh thu được tổng hợp trực tiếp từ Payment Service (đã trừ hoàn tiền).";
 

@@ -27,7 +27,8 @@ public sealed record LotDashboardDto(
     IReadOnlyList<SlotTypeUsageDto> SlotTypes,
     DashboardPricingDto? Pricing,
     DashboardRevenueDto? Revenue,
-    string RevenueNote);
+    string RevenueNote,
+    IReadOnlyList<int>? AvailableReportYears = null);
 
 /// <summary>Check-ins / check-outs during one hour of the day (0–23, Vietnam time), summed over the range.</summary>
 public sealed record HourlyTrafficDto(int Hour, int CheckIns, int CheckOuts);
