@@ -121,6 +121,49 @@ public class ManagerParkingLotsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Exports a styled multi-sheet Excel (<c>.xlsx</c>) revenue, traffic, and operations report
+    /// for a parking lot covering <c>all</c> time, a single <c>year</c>, or a single <c>month</c>.
+    /// </summary>
+    /// <param name="lotId">Target parking lot identifier.</param>
+    /// <param name="scope">Report scope: <c>all</c>, <c>year</c>, or <c>month</c>.</param>
+    /// <param name="year">Target calendar year in Vietnam time (required when <paramref name="scope"/> is <c>year</c> or <c>month</c>).</param>
+    /// <param name="month">Target calendar month 1–12 (required when <paramref name="scope"/> is <c>month</c>).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Downloadable <c>.xlsx</c> report workbook.</returns>
+    [HttpGet("{lotId:guid}/dashboard/export")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ExportDashboard(
+        Guid lotId,
+        [FromQuery] string scope = "all",
+        [FromQuery] int? year = null,
+        [FromQuery] int? month = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Sender.Send(new ExportLotDashboardReportQuery(lotId, scope, year, month), cancellationToken);
+        return File(
+            result.Content,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            result.FileName);
+    }
+
+    /// <summary>
+    /// Returns available Vietnam-time years and months (<c>yyyy-MM</c>) with recorded activity or revenue for report filtering.
+    /// </summary>
+    /// <param name="lotId">Target parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Available years and months ordered newest first.</returns>
+    [HttpGet("{lotId:guid}/dashboard/export-options")]
+    [ProducesResponseType(typeof(ApiResponse<LotDashboardExportOptionsDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetDashboardExportOptions(Guid lotId, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetLotDashboardExportOptionsQuery(lotId), cancellationToken);
+        return Ok(ApiResponse<LotDashboardExportOptionsDto>.Ok(result));
+    }
+
+    /// <summary>
     /// Staff currently on duty at the lot (read-only): name, phone, on duty since (UTC), note. Names come from
     /// Identity; when it cannot be reached the list is still returned with <c>directoryAvailable = false</c>.
     /// </summary>

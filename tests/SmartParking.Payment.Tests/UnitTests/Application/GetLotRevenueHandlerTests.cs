@@ -208,5 +208,87 @@ public class GetLotRevenueHandlerTests
             p.VehiclePlate == "51G-661.20" && p.VehicleType == "gas/oil" && p.TransactionType == "ManualHourly");
         result.Payments[2].Should().Match<LotPaymentRecord>(p =>
             p.VehiclePlate == "61A-245.90" && p.VehicleType == "hybrid" && p.TransactionType == "MonthlyRenewal");
+        result.AvailableYears.Should().NotBeNull().And.Contain(DateTime.UtcNow.AddHours(7).Year);
+    }
+
+    [Fact]
+    public async Task ReportHandler_ScopesToRequestedWindow_AndDoesNotCapTransactions()
+    {
+        var lotId = Guid.NewGuid();
+        _bookingGatewayMock
+            .Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _sessionGatewayMock
+            .Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var txs = new List<PaymentTransaction>();
+        // 205 payments in 2025 (UTC+7) to verify no 200-row cap
+        for (var i = 0; i < 205; i++)
+        {
+            var tx = PaymentTransaction.Create(
+                $"TX-2025-{i:000}",
+                50_000m,
+                $"Gui xe {i:000} · 51A-100.01 · Ô tô (Xăng)",
+                i % 2 == 0 ? PaymentMethod.Wallet : PaymentMethod.PayOs,
+                PaymentType.SessionFee,
+                $"SES-2025-{i:000}",
+                lotId: lotId);
+            tx.MarkAsCompleted(null, null, null, null, null, new DateTime(2025, 6, 15, 2, 0, 0, DateTimeKind.Utc).AddMinutes(i));
+            txs.Add(tx);
+        }
+
+        // 1 payment in 2026 (UTC+7)
+        var tx2026 = PaymentTransaction.Create(
+            "TX-2026-001",
+            1_500_000m,
+            "Gia hạn vé tháng 51K-888.88 · Ô tô (Điện)",
+            PaymentMethod.Vnpay,
+            PaymentType.MonthlySubscription,
+            "SUB-2026-001",
+            lotId: lotId);
+        tx2026.MarkAsCompleted(null, null, null, null, null, new DateTime(2026, 3, 10, 5, 0, 0, DateTimeKind.Utc));
+        txs.Add(tx2026);
+
+        _paymentRepoMock
+            .Setup(r => r.GetCompletedRevenuePaymentsForLotAsync(lotId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(txs);
+        _walletRepoMock
+            .Setup(r => r.GetRefundedAmountsByReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase) { ["TX-2025-000"] = 20_000L });
+        _paymentRepoMock
+            .Setup(r => r.GetRefundedAmountsByTransactionReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+
+        var reportHandler = new GetLotRevenueReportHandler(
+            _paymentRepoMock.Object,
+            _walletRepoMock.Object,
+            _bookingGatewayMock.Object,
+            _sessionGatewayMock.Object,
+            NullLogger<GetLotRevenueReportHandler>.Instance);
+
+        // Year 2025 VN = [2024-12-31 17:00Z, 2025-12-31 17:00Z)
+        var year2025 = await reportHandler.Handle(
+            new GetLotRevenueReportQuery(
+                lotId,
+                new DateTime(2024, 12, 31, 17, 0, 0, DateTimeKind.Utc),
+                new DateTime(2025, 12, 31, 17, 0, 0, DateTimeKind.Utc)),
+            CancellationToken.None);
+
+        year2025.TotalTransactions.Should().Be(205);
+        year2025.Payments.Should().HaveCount(205);
+        year2025.GrossRevenue.Should().Be(205L * 50_000L);
+        year2025.TotalRefunded.Should().Be(20_000L);
+        year2025.NetRevenue.Should().Be(205L * 50_000L - 20_000L);
+        year2025.AvailableYears.Should().Equal(2025, 2026);
+        year2025.AvailableMonths.Should().Equal("2025-06", "2026-03");
+        year2025.ByMethod.Should().Contain(m => m.Method == "Vnpay" && m.Count == 0 && m.NetAmount == 0);
+        year2025.ByTransactionType.Should().NotContain(t => t.TransactionType == "MonthlyRenewal");
+
+        // All time unbounded
+        var allTime = await reportHandler.Handle(new GetLotRevenueReportQuery(lotId), CancellationToken.None);
+        allTime.TotalTransactions.Should().Be(206);
+        allTime.Payments.Should().HaveCount(206);
+        allTime.ByTransactionType.Should().Contain(t => t.TransactionType == "MonthlyRenewal" && t.Count == 1 && t.NetAmount == 1_500_000);
     }
 }

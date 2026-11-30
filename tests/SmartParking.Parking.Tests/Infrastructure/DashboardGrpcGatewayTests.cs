@@ -96,6 +96,54 @@ public class DashboardGrpcGatewayTests
         client.VerifyAll();
     }
 
+    /// <summary>Checks report RPC request bounds and full period breakdown mapping.</summary>
+    /// <returns>The report gateway assertion task.</returns>
+    [Fact]
+    public async Task RevenueReport_Response_MapsScopedBreakdownsAndYears()
+    {
+        var lot = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var from = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var to = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var response = new GetLotRevenueReportResponse
+        {
+            GrossRevenue = 500_000,
+            TotalRefunded = 50_000,
+            NetRevenue = 450_000,
+            TotalTransactions = 1
+        };
+        response.AvailableYears.Add(2025);
+        response.AvailableYears.Add(2026);
+        response.AvailableMonths.Add("2025-05");
+        response.AvailableMonths.Add("2026-01");
+        response.ByMethod.Add(new ReportMethodBreakdownItem { Method = "PayOs", GrossAmount = 500_000, RefundedAmount = 50_000, NetAmount = 450_000, Count = 1 });
+        response.ByTransactionType.Add(new ReportTransactionTypeBreakdownItem { TransactionType = "HourlyBooking", GrossAmount = 500_000, RefundedAmount = 50_000, NetAmount = 450_000, Count = 1 });
+        response.Payments.Add(new LotPaymentItem { Id = id.ToString(), TransactionReference = "TX-RPT-1", Amount = 500_000, RefundedAmount = 50_000, PaymentMethod = "PayOs", PaymentType = "BookingDeposit", PaidAtUtc = "2026-01-10T03:00:00Z", TransactionType = "HourlyBooking" });
+
+        var client = new Mock<PaymentGrpc.PaymentGrpcClient>();
+        client.Setup(c => c.GetLotRevenueReportAsync(
+                It.Is<GetLotRevenueReportRequest>(r => r.ParkingLotId == lot.ToString() && r.FromUtc == from.ToString("O") && r.ToUtc == to.ToString("O")),
+                It.IsAny<Metadata>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Reply(response));
+
+        var result = await new PaymentLotRevenueGrpcGateway(client.Object, NullLogger<PaymentLotRevenueGrpcGateway>.Instance)
+            .GetLotRevenueReportAsync(lot, from, to, CancellationToken.None);
+
+        result.Should().NotBeNull();
+        result!.GrossRevenue.Should().Be(500_000);
+        result.TotalRefunded.Should().Be(50_000);
+        result.NetRevenue.Should().Be(450_000);
+        result.AvailableYears.Should().Equal(2026, 2025);
+        result.AvailableMonths.Should().Equal("2026-01", "2025-05");
+        result.ByMethod.Should().ContainSingle(m => m.Method == "PayOs" && m.NetAmount == 450_000);
+        result.ByTransactionType.Should().ContainSingle(t => t.TransactionType == "HourlyBooking" && t.Count == 1);
+        result.Payments.Should().ContainSingle(p => p.TransactionReference == "TX-RPT-1");
+        client.VerifyAll();
+    }
+
     /// <summary>Checks the registered placeholder logs the status change.</summary>
     /// <returns>The notification assertion task.</returns>
     [Fact]

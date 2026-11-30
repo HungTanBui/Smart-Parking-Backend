@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -11,6 +11,7 @@ using SmartParking.Parking.Application.Features.ParkingLots.Commands.ChangeParki
 using SmartParking.Parking.Application.Features.ParkingLots.Commands.UpdateParkingLot;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLotById;
 using SmartParking.Parking.Application.Features.ParkingLots.Queries.GetParkingLots;
+using SmartParking.Parking.Application.Interfaces;
 
 namespace SmartParking.Parking.Tests.API;
 
@@ -228,5 +229,47 @@ public class ManagerParkingLotsControllerTests
         okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
         var apiResponse = Assert.IsType<ApiResponse<LotDashboardDto>>(okResult.Value);
         apiResponse.Data!.CheckIns.Should().Be(100);
+    }
+
+    /// <summary>
+    /// Tests that ExportDashboard returns 200 FileContentResult with the Excel content type and file name.
+    /// </summary>
+    [Fact]
+    public async Task ExportDashboard_ShouldReturnExcelFileContentResult()
+    {
+        var lotId = Guid.NewGuid();
+        var bytes = new byte[] { 0x50, 0x4B, 0x03, 0x04 };
+        _senderMock
+            .Setup(s => s.Send(
+                It.Is<ExportLotDashboardReportQuery>(q => q.LotId == lotId && q.Scope == "year" && q.Year == 2025),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReportExportResult("bao-cao-my-lot-2025.xlsx", bytes));
+
+        var result = await _controller.ExportDashboard(lotId, "year", 2025, null, CancellationToken.None);
+
+        var fileResult = Assert.IsType<FileContentResult>(result);
+        fileResult.ContentType.Should().Be("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        fileResult.FileDownloadName.Should().Be("bao-cao-my-lot-2025.xlsx");
+        fileResult.FileContents.Should().Equal(bytes);
+    }
+
+    /// <summary>
+    /// Tests that GetDashboardExportOptions returns 200 OK with available years and months.
+    /// </summary>
+    [Fact]
+    public async Task GetDashboardExportOptions_ShouldReturnOkWithOptionsDto()
+    {
+        var lotId = Guid.NewGuid();
+        var expected = new LotDashboardExportOptionsDto([2026, 2025], ["2026-09", "2025-12"]);
+        _senderMock
+            .Setup(s => s.Send(It.Is<GetLotDashboardExportOptionsQuery>(q => q.LotId == lotId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        var result = await _controller.GetDashboardExportOptions(lotId, CancellationToken.None);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var apiResponse = Assert.IsType<ApiResponse<LotDashboardExportOptionsDto>>(okResult.Value);
+        apiResponse.Data!.AvailableYears.Should().Equal(2026, 2025);
+        apiResponse.Data.AvailableMonths.Should().Equal("2026-09", "2025-12");
     }
 }
