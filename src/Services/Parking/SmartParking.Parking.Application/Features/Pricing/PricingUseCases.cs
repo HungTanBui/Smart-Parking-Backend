@@ -444,7 +444,11 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
             SecondPeakStart: secondPeakStart,
             SecondPeakEnd: secondPeakEnd,
             PeakWeekdaysOnly: request.PeakWeekdaysOnly ?? fallback.PeakWeekdaysOnly,
-            PeakMultiplier: request.PeakMultiplier ?? fallback.PeakMultiplier);
+            PeakMultiplier: request.PeakMultiplier ?? fallback.PeakMultiplier)
+        {
+            // Placeholder until the schedule is resolved from the request just below
+            PeakWindows = fallback.PeakWindows
+        };
         terms = terms with { PeakWindows = ResolvePeakWindows(request, fallback, terms) };
 
         // Saving the tariff already in force at that time would only add a confusing duplicate version
@@ -481,17 +485,18 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
 
     /// <summary>
     /// Weekly schedule of the new version: the one sent; otherwise the current one, unless an older client changed
-    /// the legacy peak fields of a schedule they fully describe (then those fields are the schedule again). An older
+    /// the legacy peak fields of a schedule they fully describe (then those fields become the schedule). An older
     /// client changing them on a schedule they cannot describe is refused, so windows it never showed are not lost.
     /// </summary>
     /// <param name="request">The update request.</param>
     /// <param name="fallback">Tariff currently in force.</param>
     /// <param name="sent">New terms built from the request, legacy peak fields included.</param>
-    /// <returns>The schedule to store; null means the legacy two-window fields apply.</returns>
+    /// <returns>The schedule to store.</returns>
     /// <exception cref="SmartParking.Parking.Application.Common.Exceptions.BusinessRuleException">
-    /// An older client changed the peak hours of a weekly schedule.
+    /// An older client changed the peak hours of a weekly schedule, or sent a weekdays-only legacy window running
+    /// past midnight (the schedule would price it differently from the legacy rule).
     /// </exception>
-    private static IReadOnlyList<PeakWindow>? ResolvePeakWindows(UpdatePricingCommand request, PricingTerms fallback, PricingTerms sent)
+    private static IReadOnlyList<PeakWindow> ResolvePeakWindows(UpdatePricingCommand request, PricingTerms fallback, PricingTerms sent)
     {
         if (request.PeakWindows != null)
         {
@@ -501,7 +506,7 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
 
         var legacyPeakSent = request.PeakStart != null || request.PeakEnd != null || request.SecondPeakStart != null
             || request.SecondPeakEnd != null || request.PeakWeekdaysOnly.HasValue;
-        if (!legacyPeakSent || fallback.PeakWindows is null || sent.HasSameLegacyPeakAs(fallback))
+        if (!legacyPeakSent || sent.HasSameLegacyPeakAs(fallback))
         {
             // Older clients always send the legacy fields back; unchanged ones must not wipe the schedule
             return fallback.PeakWindows;
@@ -509,7 +514,15 @@ public class UpdatePricingHandler : IRequestHandler<UpdatePricingCommand, Pricin
 
         if (fallback.LegacyFieldsDescribeSchedule())
         {
-            return null;
+            // Before the single-source change these fields were stored as-is and priced by the legacy rule; as a
+            // schedule they price the same, except a weekdays-only window past midnight, which is refused instead
+            if (!sent.LegacyWindowsPriceExactly())
+            {
+                throw new SmartParking.Parking.Application.Common.Exceptions.BusinessRuleException(
+                    PricingMessages.PeakLegacyWindowPastMidnight, PricingErrorCodes.PeakLegacyWindowPastMidnight);
+            }
+
+            return sent.LegacyWindows();
         }
 
         throw new SmartParking.Parking.Application.Common.Exceptions.BusinessRuleException(

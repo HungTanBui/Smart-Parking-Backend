@@ -141,6 +141,8 @@ public class PricingPeakWindowApiTests : ParkingApiTestBase
         (await GetAsync<PeakPricingData>(PricingUrl(lot.Id))).Data!.PeakEnd.Should().Be("09:30");
     }
 
+    /// <summary>A legacy-field window may cross midnight when it applies every day.</summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task PeakWindow_MayCrossMidnight()
     {
@@ -148,7 +150,42 @@ public class PricingPeakWindowApiTests : ParkingApiTestBase
         var lot = await CreateOkAsync(manager);
 
         var put = await PutAsync<PeakPricingData>(
+            PricingUrl(lot.Id), new { hourlyPrice = 10_000L, peakStart = "22:00", peakEnd = "02:00", peakWeekdaysOnly = false }, manager);
+
+        put.Status.Should().Be(HttpStatusCode.OK, put.Body);
+    }
+
+    /// <summary>
+    /// Decision 30/11 (single-source change): a weekdays-only window past midnight sent through the legacy fields is
+    /// refused, because as a schedule it would be priced on the day it starts instead of the entry day.
+    /// </summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task LegacyWeekdaysOnlyWindowPastMidnight_Returns400_AndSavesNothing()
+    {
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+
+        var put = await PutAsync<PeakPricingData>(
             PricingUrl(lot.Id), new { hourlyPrice = 10_000L, peakStart = "22:00", peakEnd = "02:00" }, manager);
+
+        put.Status.Should().Be(HttpStatusCode.BadRequest, put.Body);
+        put.Body.Should().Contain("PEAK_LEGACY_WINDOW_PAST_MIDNIGHT");
+        (await GetAsync<PeakPricingData>(PricingUrl(lot.Id))).Data!.PeakStart.Should().Be("07:00");
+    }
+
+    /// <summary>The same weekdays-only window past midnight is accepted through the weekly schedule.</summary>
+    /// <returns>The completed test.</returns>
+    [Fact]
+    public async Task WeekdaysOnlyWindowPastMidnight_IsAccepted_ThroughTheSchedule()
+    {
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+
+        var put = await PutAsync<PeakPricingData>(
+            PricingUrl(lot.Id),
+            new { hourlyPrice = 10_000L, peakWindows = new[] { new { start = "22:00", end = "02:00", days = new[] { 1, 2, 3, 4, 5 } } } },
+            manager);
 
         put.Status.Should().Be(HttpStatusCode.OK, put.Body);
     }

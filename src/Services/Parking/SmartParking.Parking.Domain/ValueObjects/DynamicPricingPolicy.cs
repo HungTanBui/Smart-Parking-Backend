@@ -12,7 +12,7 @@ public sealed record DynamicPricingDecision(decimal Multiplier, DynamicPricingRe
 /// <summary>
 /// Dynamic pricing of SRS 3.5.2 (US-6.2):
 /// <list type="bullet">
-/// <item>peak hours: entry time in one of the lot's peak windows (Monday to Friday when the tariff says so) →
+/// <item>peak hours: entry time in one of the lot's peak windows (on the days of the window) → its own multiplier or
 /// <see cref="PricingTerms.PeakMultiplier"/>;</item>
 /// <item>the result never exceeds <see cref="PricingTerms.MaxDynamicMultiplier"/>.</item>
 /// </list>
@@ -45,11 +45,6 @@ public static class DynamicPricingPolicy
     /// <returns>The multiplier, or null outside peak hours.</returns>
     public static decimal? PeakMultiplierAt(PricingTerms terms, DateTime atUtc)
     {
-        if (terms.PeakWindows is null)
-        {
-            return IsLegacyPeakHour(terms, atUtc) ? terms.PeakMultiplier : null;
-        }
-
         decimal? best = null;
         foreach (var window in terms.PeakWindows)
         {
@@ -121,25 +116,6 @@ public static class DynamicPricingPolicy
         }
 
         return window.Days.HasFlag(PeakWindow.DayFlag(startDay));
-    }
-
-    /// <summary>
-    /// Peak check of tariffs saved before the weekly schedule: two windows sharing one weekdays flag, checked on
-    /// the entry day.
-    /// </summary>
-    /// <param name="terms">Tariff without a weekly schedule.</param>
-    /// <param name="atUtc">Entry time in UTC.</param>
-    /// <returns>True during one of the two legacy windows.</returns>
-    private static bool IsLegacyPeakHour(PricingTerms terms, DateTime atUtc)
-    {
-        var local = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc) + VietnamOffset;
-        if (terms.PeakWeekdaysOnly && local.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-        {
-            return false;
-        }
-
-        return IsInPeakWindow(terms.PeakStart, terms.PeakEnd, atUtc)
-            || (terms.SecondPeakStart is { } start && terms.SecondPeakEnd is { } end && IsInPeakWindow(start, end, atUtc));
     }
 
     /// <summary>

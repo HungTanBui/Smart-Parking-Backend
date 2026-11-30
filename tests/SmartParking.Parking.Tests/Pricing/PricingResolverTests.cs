@@ -92,6 +92,11 @@ public class PricingMigrationTests : IAsyncLifetime
         await db.Database.EnsureDeletedAsync();
     }
 
+    /// <summary>
+    /// A lot created before tariffs existed gets the default tariff as version 1 after every migration, including the
+    /// schedule filled in by FillLegacyPeakWindows.
+    /// </summary>
+    /// <returns>The completed test.</returns>
     [Fact]
     public async Task ExistingLots_GetDefaultTariff_Version1()
     {
@@ -113,6 +118,8 @@ VALUES ({lotId}, 'bai-cu', N'Bãi cũ', N'1 Đường A', 0, 0, 86, 42, 3.8, SYS
         var policy = await db.LotPricingPolicies.SingleAsync(p => p.ParkingLotId == lotId);
         policy.Version.Should().Be(1);
         policy.CreatedBy.Should().BeNull();
-        policy.Terms.Should().Be(PricingTerms.Default);
+        // Compared by content: the schedule list filled in by FillLegacyPeakWindows is a different instance
+        policy.Terms.Should().BeEquivalentTo(PricingTerms.Default);
+        policy.Terms.PeakWindows.Should().Equal(PricingTerms.Default.PeakWindows);
     }
 }

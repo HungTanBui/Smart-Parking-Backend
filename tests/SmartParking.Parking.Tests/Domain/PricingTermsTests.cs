@@ -19,7 +19,8 @@ public class PricingTermsTests
         baseTerms.HasSameLegacyPeakAs(baseTerms with { SecondPeakStart = new TimeOnly(16, 0) }).Should().BeFalse();
         baseTerms.HasSameLegacyPeakAs(baseTerms with { SecondPeakEnd = new TimeOnly(20, 0) }).Should().BeFalse();
 
+        // A second window with one end missing does not exist: the legacy fields convert to the first window only
         var partialSecond = baseTerms with { SecondPeakEnd = null };
-        partialSecond.EffectivePeakWindows.Should().HaveCount(1);
+        partialSecond.LegacyWindows().Should().HaveCount(1);
     }
 }
