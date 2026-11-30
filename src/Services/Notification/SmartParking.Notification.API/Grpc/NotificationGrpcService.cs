@@ -63,7 +63,9 @@ public class NotificationGrpcService : NotificationGrpc.NotificationGrpcBase
                 string.IsNullOrWhiteSpace(request.LinkUrl) ? null : request.LinkUrl,
                 string.IsNullOrWhiteSpace(request.ReferenceId) ? null : request.ReferenceId,
                 request.DedupKey,
-                request.SendEmail), context.CancellationToken);
+                request.SendEmail,
+                request.SendPush,
+                string.IsNullOrWhiteSpace(request.Priority) ? null : request.Priority), context.CancellationToken);
 
             return new SendNotificationResponse { NotificationId = result.NotificationId.ToString(), Created = result.Created };
         }

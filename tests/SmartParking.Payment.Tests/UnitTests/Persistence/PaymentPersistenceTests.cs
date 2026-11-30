@@ -110,10 +110,6 @@ public class PaymentPersistenceTests : IAsyncLifetime
             await repo.AddTransactionAsync(wTxn);
             await db.SaveChangesAsync();
 
-            var txById = await repo.GetTransactionByIdAsync(wTxn.Id);
-            txById.Should().NotBeNull();
-            txById!.Amount.Should().Be(50000m);
-
             var count = await repo.CountTransactionsByWalletIdAsync(wallet.Id);
             count.Should().Be(1);
 
@@ -176,11 +172,6 @@ public class PaymentPersistenceTests : IAsyncLifetime
             var byPayment = await repo.GetByPaymentIdAsync(payment.Id);
             byPayment.Should().NotBeNull();
 
-            var byNumber = await repo.GetByReceiptNumberAsync("REC-20261112-0001");
-            byNumber.Should().NotBeNull();
-
-            (await repo.GetByReceiptNumberAsync("REC-NON")).Should().BeNull();
-
             var nextSeq = await repo.GetNextSequenceForDateAsync(DateTime.UtcNow);
             var secondSeq = await repo.GetNextSequenceForDateAsync(DateTime.UtcNow);
             nextSeq.Should().Be(1);
@@ -228,9 +219,6 @@ public class PaymentPersistenceTests : IAsyncLifetime
 
             var byPayment = await repo.GetByPaymentIdAsync(payment.Id);
             byPayment.Should().NotBeNull();
-
-            var byNumber = await repo.GetByInvoiceNumberAsync("INV-20261112-0001");
-            byNumber.Should().NotBeNull();
 
             var nextSeq = await repo.GetNextInvoiceNumberSequenceAsync();
             var secondSeq = await repo.GetNextInvoiceNumberSequenceAsync();
@@ -300,15 +288,178 @@ public class PaymentPersistenceTests : IAsyncLifetime
             var byPayment = await repo.GetByPaymentIdAsync(paymentId);
             byPayment.Should().HaveCount(1);
 
-            var byInvoice = await repo.GetByInvoiceIdAsync(invoiceId);
-            byInvoice.Should().HaveCount(1);
-
             var (items, total) = await repo.GetPagedAsync(paymentId, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(1), 1, 10);
             total.Should().Be(1);
             items.Should().HaveCount(1);
 
             var (emptyItems, emptyTotal) = await repo.GetPagedAsync(Guid.NewGuid(), null, null, 1, 10);
             emptyTotal.Should().Be(0);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="PaymentRepository.GetPendingByOrderReferenceIdAsync"/> returns only non-CashRefund Pending transactions for the target order ordered by creation time.
+    /// </summary>
+    [Fact]
+    public async Task PaymentRepository_GetPendingByOrderReferenceIdAsync_ShouldFilterAndOrderCorrectly()
+    {
+        var orderRef = Guid.NewGuid().ToString();
+        var otherOrderRef = Guid.NewGuid().ToString();
+
+        var firstPending = PaymentTransaction.Create("PEND_1", 50000m, "First pending", PaymentMethod.PayOs, PaymentType.BookingDeposit, orderRef, Guid.NewGuid());
+        await Task.Delay(15);
+        var secondPending = PaymentTransaction.Create("PEND_2", 50000m, "Second pending", PaymentMethod.Vnpay, PaymentType.BookingDeposit, orderRef, Guid.NewGuid());
+
+        var completedTx = PaymentTransaction.Create("COMP_1", 50000m, "Completed", PaymentMethod.Vnpay, PaymentType.BookingDeposit, orderRef, Guid.NewGuid());
+        completedTx.MarkAsCompleted("1", "NCB", "1", "ATM", "00", DateTime.UtcNow);
+
+        var cashOriginal = PaymentTransaction.Create("CASH_ORIG_1", 50000m, "Cash", PaymentMethod.Cash, PaymentType.BookingDeposit, orderRef, Guid.NewGuid(), Guid.NewGuid());
+        var cashRefundPending = PaymentTransaction.CreateCashRefund(cashOriginal, 50000m, "refund");
+
+        var otherOrderPending = PaymentTransaction.Create("OTHER_1", 50000m, "Other", PaymentMethod.PayOs, PaymentType.BookingDeposit, otherOrderRef, Guid.NewGuid());
+
+        await using (var db = NewContext())
+        {
+            var repo = new PaymentRepository(db);
+            await repo.AddAsync(secondPending);
+            await repo.AddAsync(firstPending);
+            await repo.AddAsync(completedTx);
+            await repo.AddAsync(cashRefundPending);
+            await repo.AddAsync(otherOrderPending);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new PaymentRepository(db);
+            var results = await repo.GetPendingByOrderReferenceIdAsync(orderRef);
+
+            results.Should().HaveCount(2);
+            results[0].TransactionReference.Should().Be("PEND_1");
+            results[1].TransactionReference.Should().Be("PEND_2");
+        }
+    }
+
+    /// <summary>
+    /// Verifies all <see cref="LoyaltyRepository"/> CRUD and query methods against EF Core.
+    /// </summary>
+    [Fact]
+    public async Task LoyaltyRepository_ShouldExecuteAllMethods()
+    {
+        var userId = Guid.NewGuid();
+        var wallet = Wallet.Create(userId, 0m);
+
+        await using (var db = NewContext())
+        {
+            await new WalletRepository(db).AddAsync(wallet);
+            await db.SaveChangesAsync();
+        }
+
+        var tx1 = LoyaltyTransaction.Create(wallet.Id, userId, LoyaltyTransactionType.Earn, 10, 10, 10, 100000m, "Earn 1", "LOY_REF_1");
+        await Task.Delay(15);
+        var tx2 = LoyaltyTransaction.Create(wallet.Id, userId, LoyaltyTransactionType.Earn, 20, 30, 30, 200000m, "Earn 2", "LOY_REF_2");
+
+        await using (var db = NewContext())
+        {
+            var repo = new LoyaltyRepository(db);
+            await repo.AddAsync(tx1);
+            await repo.AddAsync(tx2);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new LoyaltyRepository(db);
+            (await repo.ExistsByReferenceAsync("LOY_REF_1", LoyaltyTransactionType.Earn)).Should().BeTrue();
+            (await repo.ExistsByReferenceAsync("LOY_REF_1", LoyaltyTransactionType.Redeem)).Should().BeFalse();
+
+            var (items, total) = await repo.GetPagedByUserIdAsync(userId, 1, 1);
+            total.Should().Be(2);
+            items.Should().HaveCount(1);
+            items[0].ReferenceId.Should().Be("LOY_REF_2");
+
+            var voucher = LoyaltyVoucher.Create(wallet.Id, userId, "SP5K-DB01", "Voucher 5k", "Desc", 5000m, 15000m, 50);
+            await repo.AddVoucherAsync(voucher);
+            await db.SaveChangesAsync();
+
+            var loadedVouchers = await repo.GetVouchersByUserIdAsync(userId);
+            loadedVouchers.Should().ContainSingle(v => v.Code == "SP5K-DB01");
+
+            var byCode = await repo.GetVoucherByCodeAsync(userId, "sp5k-db01");
+            byCode.Should().NotBeNull();
+            byCode!.MarkAsUsed("BK-100");
+            repo.UpdateVoucher(byCode);
+            await db.SaveChangesAsync();
+
+            var reloaded = await repo.GetVoucherByCodeAsync(userId, "SP5K-DB01");
+            reloaded!.Status.Should().Be(LoyaltyVoucherStatus.Used);
+        }
+    }
+
+    [Fact]
+    public async Task PaymentRepository_DebtReminderQueries_ShouldFilterPaidAndExpiredDebtTransactions()
+    {
+        var now = DateTime.UtcNow;
+        var paidSessionRef = Guid.NewGuid().ToString();
+        var paidDebtRef = Guid.NewGuid().ToString();
+        var bookingOnlyRef = Guid.NewGuid().ToString();
+        var unpaidExpiredRef = Guid.NewGuid().ToString();
+        var userId = Guid.NewGuid();
+
+        var completedSession = PaymentTransaction.Create("SES_PAID_1", 30000m, "Session", PaymentMethod.Cash, PaymentType.SessionFee, paidSessionRef, userId, Guid.NewGuid());
+        completedSession.MarkAsCompleted("SES_PAID_1", "CASH", null, "CASH_COUNTER", "00", now);
+
+        var completedDebt = PaymentTransaction.Create("DEBT_PAID_1", 40000m, "Debt", PaymentMethod.PayOs, PaymentType.DebtSettlement, paidDebtRef, userId);
+        completedDebt.MarkAsCompleted("PL_1", "VietQR", "R1", "VietQR", "00", now);
+
+        var completedBooking = PaymentTransaction.Create("BK_PAID_1", 50000m, "Booking", PaymentMethod.Vnpay, PaymentType.BookingDeposit, bookingOnlyRef, userId);
+        completedBooking.MarkAsCompleted("VNP_1", "NCB", "R2", "ATM", "00", now);
+
+        var expiredDebtRecent = PaymentTransaction.Create("DEBT_EXP_RECENT", 45000m, "Debt", PaymentMethod.PayOs, PaymentType.DebtSettlement, unpaidExpiredRef, userId);
+        expiredDebtRecent.MarkAsExpired();
+
+        var expiredDebtNoUser = PaymentTransaction.Create("DEBT_EXP_NOUSER", 20000m, "Debt", PaymentMethod.PayOs, PaymentType.DebtSettlement, Guid.NewGuid().ToString(), null);
+        expiredDebtNoUser.MarkAsExpired();
+
+        var expiredDebtOld = PaymentTransaction.Create("DEBT_EXP_OLD", 25000m, "Debt", PaymentMethod.PayOs, PaymentType.DebtSettlement, Guid.NewGuid().ToString(), userId);
+        expiredDebtOld.MarkAsExpired();
+        typeof(PaymentTransaction).GetProperty(nameof(PaymentTransaction.ExpiredAtUtc))!
+            .SetValue(expiredDebtOld, now.AddDays(-10));
+
+        await using (var db = NewContext())
+        {
+            var repo = new PaymentRepository(db);
+            await repo.AddAsync(completedSession);
+            await repo.AddAsync(completedDebt);
+            await repo.AddAsync(completedBooking);
+            await repo.AddAsync(expiredDebtRecent);
+            await repo.AddAsync(expiredDebtNoUser);
+            await repo.AddAsync(expiredDebtOld);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new PaymentRepository(db);
+
+            (await repo.GetPaidOrderReferenceIdsAsync(Array.Empty<string>())).Should().BeEmpty();
+
+            var paidSet = await repo.GetPaidOrderReferenceIdsAsync(new[]
+            {
+                paidSessionRef,
+                paidDebtRef,
+                bookingOnlyRef,
+                unpaidExpiredRef,
+                " "
+            });
+
+            paidSet.Should().Contain(paidSessionRef);
+            paidSet.Should().Contain(paidDebtRef);
+            paidSet.Should().NotContain(bookingOnlyRef);
+            paidSet.Should().NotContain(unpaidExpiredRef);
+
+            var expiredDebts = await repo.GetExpiredDebtTransactionsAsync(now.AddDays(-7));
+            expiredDebts.Should().ContainSingle(x => x.TransactionReference == "DEBT_EXP_RECENT");
         }
     }
 }

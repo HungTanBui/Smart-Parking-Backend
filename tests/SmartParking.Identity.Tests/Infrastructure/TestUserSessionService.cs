@@ -70,26 +70,6 @@ public sealed class TestUserSessionService : IUserSessionService
             s.RefreshTokenExpiryTime >= DateTime.UtcNow);
     }
 
-    public Task<UserSessionModel?> GetCurrentSessionAsync(Guid userId, CancellationToken cancellationToken = default)
-    {
-        if (_redis.IsConnected)
-        {
-            return _redisService.GetCurrentSessionAsync(userId, cancellationToken);
-        }
-
-        if (_sessions.TryGetValue(userId, out var s))
-        {
-            if (s.RefreshTokenExpiryTime >= DateTime.UtcNow)
-            {
-                return Task.FromResult<UserSessionModel?>(s);
-            }
-
-            _sessions.TryRemove(userId, out _);
-        }
-
-        return Task.FromResult<UserSessionModel?>(null);
-    }
-
     public Task<Guid?> GetUserIdByRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken = default)
     {
         if (_redis.IsConnected)

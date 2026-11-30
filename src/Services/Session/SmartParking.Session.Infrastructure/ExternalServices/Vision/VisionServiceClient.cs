@@ -181,24 +181,9 @@ public class VisionServiceClient : IVisionPlateRecognizer
     /// </summary>
     /// <param name="bytes">Raw image byte array.</param>
     /// <returns>The matched license plate text if present; otherwise <c>null</c>.</returns>
-    private static string? TryExtractPlateFromBytes(byte[] bytes)
-    {
-        try
-        {
-            var text = ExtractPrintableAscii(bytes);
-            var match = Regex.Match(
-                text,
-                @"\b(\d{2}[A-Z]{1,2}[- ]?\d{3,5}(\.\d{2})?)\b",
-                RegexOptions.IgnoreCase,
-                TimeSpan.FromSeconds(2));
-
-            return match.Success ? match.Value.Trim() : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    private static string? TryExtractPlateFromBytes(byte[] bytes) =>
+        TryMatchPrintableAscii(bytes, @"\b(\d{2}[A-Z]{1,2}[- ]?\d{3,5}(\.\d{2})?)\b", TimeSpan.FromSeconds(2))
+            ?.Value.Trim();
 
     /// <summary>
     /// Extracts an optional demo simulator confidence override (<c>SIM_CONF:&lt;0..100&gt;</c>) from embedded metadata.
@@ -207,23 +192,28 @@ public class VisionServiceClient : IVisionPlateRecognizer
     /// <returns>The clamped confidence percentage in [0, 100], or <c>null</c> when no simulator tag is embedded.</returns>
     private static double? TryExtractSimulatedConfidenceFromBytes(byte[] bytes)
     {
+        var match = TryMatchPrintableAscii(bytes, @"SIM_CONF:(\d{1,3})", TimeSpan.FromSeconds(1));
+        return match is not null && int.TryParse(match.Groups[1].Value, out var parsed)
+            ? Math.Clamp(parsed, 0, 100)
+            : null;
+    }
+
+    /// <summary>
+    /// Evaluates a regular expression with timeout against printable ASCII bytes extracted from an image buffer.
+    /// </summary>
+    /// <param name="bytes">Raw image byte array.</param>
+    /// <param name="pattern">Regular expression pattern to evaluate.</param>
+    /// <param name="timeout">Maximum match duration before aborting.</param>
+    /// <returns>The successful <see cref="Match"/> or <c>null</c> if unmatched or timed out.</returns>
+    private static Match? TryMatchPrintableAscii(byte[] bytes, string pattern, TimeSpan timeout)
+    {
         try
         {
             var text = ExtractPrintableAscii(bytes);
-            var match = Regex.Match(
-                text,
-                @"SIM_CONF:(\d{1,3})",
-                RegexOptions.IgnoreCase,
-                TimeSpan.FromSeconds(1));
-
-            if (match.Success && int.TryParse(match.Groups[1].Value, out var parsed))
-            {
-                return Math.Clamp(parsed, 0, 100);
-            }
-
-            return null;
+            var match = Regex.Match(text, pattern, RegexOptions.IgnoreCase, timeout);
+            return match.Success ? match : null;
         }
-        catch
+        catch (RegexMatchTimeoutException)
         {
             return null;
         }

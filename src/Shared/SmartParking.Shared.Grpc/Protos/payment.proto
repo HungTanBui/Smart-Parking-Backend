@@ -10,6 +10,8 @@ service PaymentGrpc {
   rpc SettleReservationRefund (SettleReservationRefundRequest) returns (SettleReservationRefundResponse);
   rpc GetLotRevenue (GetLotRevenueRequest) returns (GetLotRevenueResponse);
   rpc GetLotRevenueReport (GetLotRevenueReportRequest) returns (GetLotRevenueReportResponse);
+  rpc RecordSessionCashPayment (RecordSessionCashPaymentRequest) returns (RecordSessionCashPaymentResponse);
+  rpc ValidateLoyaltyVoucher (ValidateLoyaltyVoucherRequest) returns (ValidateLoyaltyVoucherResponse);
 }
 
 message GetPaymentByBookingIdRequest {
@@ -126,4 +128,32 @@ message LotPaymentItem {
   string vehicle_plate = 10;
   string vehicle_type = 11;
   string transaction_type = 12;
+}
+
+message RecordSessionCashPaymentRequest {
+  string session_id = 1;
+  string parking_lot_id = 2;
+  int64 amount = 3;
+  string staff_user_id = 4;
+  string owner_user_id = 5;
+  string license_plate = 6;
+  string paid_at_utc = 7;
+}
+
+message RecordSessionCashPaymentResponse {
+  string payment_id = 1;
+  string transaction_reference = 2;
+  bool already_recorded = 3;
+}
+
+message ValidateLoyaltyVoucherRequest {
+  string user_id = 1;
+  string voucher_code = 2;
+  int64 order_amount_vnd = 3;
+}
+
+message ValidateLoyaltyVoucherResponse {
+  bool valid = 1;
+  int64 discount_amount = 2;
+  string message = 3;
 }

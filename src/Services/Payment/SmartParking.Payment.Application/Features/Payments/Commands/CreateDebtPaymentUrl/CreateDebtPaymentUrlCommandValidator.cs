@@ -24,11 +24,13 @@ public class CreateDebtPaymentUrlCommandValidator : AbstractValidator<CreateDebt
 
         RuleFor(x => x.SessionId)
             .NotEmpty()
-            .WithMessage(PaymentMessages.SessionIdRequired);
+            .WithMessage(PaymentMessages.SessionIdRequired)
+            .WithErrorCode(ErrorCodes.CODE_SESSION_ID_REQUIRED);
 
         RuleFor(x => x.LicensePlate)
             .NotEmpty()
-            .WithMessage(PaymentMessages.LicensePlateRequired);
+            .WithMessage(PaymentMessages.LicensePlateRequired)
+            .WithErrorCode(ErrorCodes.CODE_LICENSE_PLATE_REQUIRED);
 
         RuleFor(x => x.Amount)
             .MustBeVndAmount(PaymentRuleExtensions.MinGatewayAmount, PaymentMessages.GatewayAmountTooSmall);
@@ -41,6 +43,7 @@ public class CreateDebtPaymentUrlCommandValidator : AbstractValidator<CreateDebt
 
         RuleFor(x => x.PaymentMethod)
             .Must(m => m == PaymentMethod.PayOs || m == PaymentMethod.Vnpay)
-            .WithMessage(PaymentMessages.DebtPaymentMethodInvalid);
+            .WithMessage(PaymentMessages.DebtPaymentMethodInvalid)
+            .WithErrorCode(ErrorCodes.CODE_DEBT_PAYMENT_METHOD_INVALID);
     }
 }

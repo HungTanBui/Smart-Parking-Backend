@@ -19,6 +19,7 @@ public class NotificationMaintenance
 
     private readonly INotificationRepository _repository;
     private readonly INotificationEmailQueue _emailQueue;
+    private readonly INotificationPushQueue? _pushQueue;
     private readonly TimeProvider _clock;
 
     /// <summary>
@@ -27,11 +28,17 @@ public class NotificationMaintenance
     /// <param name="repository">Notification store.</param>
     /// <param name="emailQueue">Background email queue.</param>
     /// <param name="clock">Clock.</param>
-    public NotificationMaintenance(INotificationRepository repository, INotificationEmailQueue emailQueue, TimeProvider clock)
+    /// <param name="pushQueue">Optional background push queue.</param>
+    public NotificationMaintenance(
+        INotificationRepository repository,
+        INotificationEmailQueue emailQueue,
+        TimeProvider clock,
+        INotificationPushQueue? pushQueue = null)
     {
         _repository = repository;
         _emailQueue = emailQueue;
         _clock = clock;
+        _pushQueue = pushQueue;
     }
 
     /// <summary>
@@ -43,6 +50,22 @@ public class NotificationMaintenance
     {
         var ids = await _repository.GetPendingEmailIdsAsync(MaxRequeuedOnStartup, cancellationToken);
         return ids.Count(_emailQueue.TryEnqueue);
+    }
+
+    /// <summary>
+    /// Queues again the external push notifications still Pending (lost from the in-memory queue by a restart), oldest first.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>How many were queued.</returns>
+    public async Task<int> RequeuePendingPushesAsync(CancellationToken cancellationToken)
+    {
+        if (_pushQueue is null)
+        {
+            return 0;
+        }
+
+        var ids = await _repository.GetPendingPushIdsAsync(MaxRequeuedOnStartup, cancellationToken);
+        return ids.Count(_pushQueue.TryEnqueue);
     }
 
     /// <summary>

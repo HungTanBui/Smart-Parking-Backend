@@ -35,12 +35,18 @@ public class WithdrawWalletCommandHandler : IRequestHandler<WithdrawWalletComman
         _logger = logger;
     }
 
+    /// <summary>
+    /// Processes a wallet withdrawal to the specified bank account after verifying the user's PIN and balance.
+    /// </summary>
+    /// <param name="request">The command containing the withdrawal amount, bank account details, PIN, and optional note.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The completed withdrawal details and remaining wallet balance.</returns>
     public async Task<WithdrawWalletResponseDto> Handle(WithdrawWalletCommand request, CancellationToken cancellationToken)
     {
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
         if (wallet == null)
         {
-            throw new NotFoundException(PaymentMessages.WalletNotFound);
+            throw new NotFoundException(PaymentMessages.WalletNotFound, ErrorCodes.CODE_WALLET_NOT_FOUND);
         }
 
         if (wallet.Status != WalletStatus.Active)

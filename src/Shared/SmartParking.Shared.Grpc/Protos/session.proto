@@ -9,6 +9,7 @@ service SessionGrpc {
   rpc GetActiveSessionByUser (GetActiveSessionByUserRequest) returns (GetSessionByIdResponse);
   rpc HasActiveSessionByPlate (HasActiveSessionByPlateRequest) returns (HasActiveSessionByPlateResponse);
   rpc GetLotSessionIds (GetLotSessionIdsRequest) returns (GetLotSessionIdsResponse);
+  rpc GetCompletedSessionsWithFee (GetCompletedSessionsWithFeeRequest) returns (GetCompletedSessionsWithFeeResponse);
 }
 
 message HasActiveSessionByPlateRequest {
@@ -57,4 +58,23 @@ message LotSessionDetail {
   string body_type = 4;
   bool entry_auto_accepted = 5;
   bool has_reservation = 6;
+}
+
+message GetCompletedSessionsWithFeeRequest {
+  string completed_after_utc = 1;
+  string completed_before_utc = 2;
+  int32 limit = 3;
+}
+
+message CompletedSessionWithFeeItem {
+  string session_id = 1;
+  string session_code = 2;
+  string parking_lot_id = 3;
+  string owner_user_id = 4;
+  string exit_time_utc = 5;
+  int64 total_fee_vnd = 6;
+}
+
+message GetCompletedSessionsWithFeeResponse {
+  repeated CompletedSessionWithFeeItem items = 1;
 }

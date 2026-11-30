@@ -9,7 +9,6 @@ public interface IInvoiceAuditLogRepository
 {
     Task AddAsync(InvoiceAuditLog log, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<InvoiceAuditLog>> GetByPaymentIdAsync(Guid paymentId, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<InvoiceAuditLog>> GetByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default);
     Task<(IReadOnlyList<InvoiceAuditLog> Items, int TotalCount)> GetPagedAsync(
         Guid? paymentId,
         DateTime? fromUtc,

@@ -47,7 +47,10 @@ public class AdminParkingLotsController : ApiControllerBase
         return Ok(ApiResponse<PagedResult<ParkingLotDto>>.Ok(result));
     }
 
-    /// <summary>Tạo bãi đỗ. Không gửi code thì mã được tạo từ tên; managerId (tùy chọn) giao luôn bãi cho quản lý.</summary>
+    /// <summary>Creates a new parking lot and optionally assigns a manager.</summary>
+    /// <param name="request">The creation request payload.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created parking lot wrapped in an API response.</returns>
     [HttpPost]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -77,10 +80,14 @@ public class AdminParkingLotsController : ApiControllerBase
         var result = await Sender.Send(command, cancellationToken);
         return Created(
             $"/api/v1/parking-lots/{result.Id}",
-            ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Created));
+            ApiResponse<ParkingLotDto>.Ok(result, ErrorCodes.MSG_PARKING_LOT_CREATED));
     }
 
-    /// <summary>Giao bãi cho quản lý / đổi quản lý / bỏ quản lý (managerId = null).</summary>
+    /// <summary>Assigns, changes, or removes the manager of a parking lot.</summary>
+    /// <param name="lotId">The parking lot identifier.</param>
+    /// <param name="request">The manager assignment request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated parking lot.</returns>
     [HttpPut("{lotId:guid}/manager")]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -89,24 +96,30 @@ public class AdminParkingLotsController : ApiControllerBase
         var result = await Sender.Send(new AssignLotManagerCommand(lotId, GetUserId(), request.ManagerId), cancellationToken);
         return Ok(ApiResponse<ParkingLotDto>.Ok(
             result,
-            request.ManagerId.HasValue ? ParkingLotMessages.ManagerAssigned : ParkingLotMessages.ManagerRemoved));
+            request.ManagerId.HasValue ? ErrorCodes.MSG_MANAGER_ASSIGNED : ErrorCodes.MSG_MANAGER_REMOVED));
     }
 
-    /// <summary>Ngừng hoạt động bãi: ẩn khỏi danh sách công khai, giữ nguyên dữ liệu.</summary>
+    /// <summary>Deactivates a parking lot so it is hidden from public listings while preserving its data.</summary>
+    /// <param name="lotId">The parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The deactivated parking lot.</returns>
     [HttpPost("{lotId:guid}/deactivate")]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Deactivate(Guid lotId, CancellationToken cancellationToken)
     {
         var result = await Sender.Send(new SetParkingLotActiveCommand(lotId, GetUserId(), Active: false), cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Deactivated));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ErrorCodes.MSG_PARKING_LOT_DEACTIVATED));
     }
 
-    /// <summary>Cho bãi hoạt động lại.</summary>
+    /// <summary>Reactivates a previously deactivated parking lot.</summary>
+    /// <param name="lotId">The parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The reactivated parking lot.</returns>
     [HttpPost("{lotId:guid}/activate")]
     [ProducesResponseType(typeof(ApiResponse<ParkingLotDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Activate(Guid lotId, CancellationToken cancellationToken)
     {
         var result = await Sender.Send(new SetParkingLotActiveCommand(lotId, GetUserId(), Active: true), cancellationToken);
-        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ParkingLotMessages.Activated));
+        return Ok(ApiResponse<ParkingLotDto>.Ok(result, ErrorCodes.MSG_PARKING_LOT_ACTIVATED));
     }
 }

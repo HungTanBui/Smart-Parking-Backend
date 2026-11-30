@@ -18,12 +18,18 @@ public class GoogleTokenValidator : IGoogleTokenValidator
         _logger = logger;
     }
 
+    /// <summary>
+    /// Validates a Google OAuth ID token and returns the verified user profile claims.
+    /// </summary>
+    /// <param name="idToken">The Google ID token string.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The validated Google user information.</returns>
     public async Task<GoogleUserInfo> ValidateAsync(string idToken, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_googleSettings.ClientId))
         {
             _logger.LogWarning("Google login requested but GoogleSettings:ClientId is not configured.");
-            throw new ServiceUnavailableException(ErrorCodes.GoogleNotConfigured, AuthMessages.GoogleLoginNotConfigured);
+            throw new ServiceUnavailableException(ErrorCodes.GoogleNotConfigured, ErrorCodes.MSG_GOOGLE_LOGIN_NOT_CONFIGURED);
         }
 
         GoogleJsonWebSignature.Payload payload;
@@ -44,12 +50,12 @@ public class GoogleTokenValidator : IGoogleTokenValidator
         catch (Exception ex) when (ex is InvalidJwtException or ArgumentException or FormatException)
         {
             _logger.LogInformation("Rejected Google ID token: {Reason}", ex.Message);
-            throw new UnauthorizedException(ErrorCodes.GoogleTokenInvalid, AuthMessages.GoogleTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.GoogleTokenInvalid, ErrorCodes.MSG_GOOGLE_TOKEN_INVALID);
         }
 
         if (string.IsNullOrWhiteSpace(payload.Subject) || string.IsNullOrWhiteSpace(payload.Email))
         {
-            throw new UnauthorizedException(ErrorCodes.GoogleTokenInvalid, AuthMessages.GoogleTokenInvalid);
+            throw new UnauthorizedException(ErrorCodes.GoogleTokenInvalid, ErrorCodes.MSG_GOOGLE_TOKEN_INVALID);
         }
 
         return new GoogleUserInfo(

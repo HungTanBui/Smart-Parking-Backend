@@ -25,6 +25,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
     private readonly ISender? _sender;
     private readonly ILoyaltyAwardService? _loyaltyAwardService;
     private readonly IParkingLotGateway? _parkingLotGateway;
+    private readonly INotificationSender? _notificationSender;
     private readonly ILogger<PayBookingWithWalletCommandHandler> _logger;
 
     /// <summary>
@@ -39,7 +40,8 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         IPinHasher? pinHasher = null,
         ISender? sender = null,
         ILoyaltyAwardService? loyaltyAwardService = null,
-        IParkingLotGateway? parkingLotGateway = null)
+        IParkingLotGateway? parkingLotGateway = null,
+        INotificationSender? notificationSender = null)
     {
         _walletRepository = walletRepository;
         _paymentRepository = paymentRepository;
@@ -50,6 +52,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         _sender = sender;
         _loyaltyAwardService = loyaltyAwardService;
         _parkingLotGateway = parkingLotGateway;
+        _notificationSender = notificationSender;
     }
 
     /// <summary>
@@ -65,7 +68,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
         if (wallet == null)
         {
-            throw new NotFoundException(PaymentMessages.WalletNotFound);
+            throw new NotFoundException(PaymentMessages.WalletNotFound, ErrorCodes.CODE_WALLET_NOT_FOUND);
         }
 
         if (wallet.Status != WalletStatus.Active)
@@ -77,7 +80,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         var booking = await _bookingServiceGateway.GetBookingDetailsAsync(request.BookingId, cancellationToken);
         if (booking == null)
         {
-            throw new NotFoundException(PaymentMessages.BookingNotFound);
+            throw new NotFoundException(PaymentMessages.BookingNotFound, ErrorCodes.CODE_BOOKING_NOT_FOUND);
         }
 
         if (booking.UserId != Guid.Empty && booking.UserId != request.UserId)
@@ -123,6 +126,11 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
                         LicensePlate: booking.PlateNumber,
                         Notes: pendingReconcile.OrderInfo,
                         ActorId: request.UserId),
+                    cancellationToken);
+
+                await _notificationSender.SendSafeAsync(
+                    PaymentNotifications.ForCompletedTransaction(pendingReconcile),
+                    _logger,
                     cancellationToken);
 
                 return new PayBookingWithWalletResponseDto(
@@ -383,6 +391,11 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
                 _logger.LogWarning(ex, "Best-effort lot revenue notification failed for wallet payment {PaymentId}.", paymentTx.Id);
             }
         }
+
+        await _notificationSender.SendSafeAsync(
+            PaymentNotifications.ForCompletedTransaction(paymentTx),
+            _logger,
+            cancellationToken);
 
         return new PayBookingWithWalletResponseDto(
             PaymentId: paymentTx.Id,

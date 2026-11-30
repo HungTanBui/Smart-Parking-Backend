@@ -99,6 +99,54 @@ public interface INotificationRepository
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Rows deleted.</returns>
     Task<int> DeleteCreatedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ids of notifications whose external push is still Pending, oldest first.
+    /// </summary>
+    /// <param name="max">Upper bound on the number of ids.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>At most <paramref name="max"/> ids.</returns>
+    Task<IReadOnlyList<Guid>> GetPendingPushIdsAsync(int max, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets all active tracked push devices belonging to the user.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Active push devices ordered by most recently seen.</returns>
+    Task<IReadOnlyList<UserPushDevice>> GetActivePushDevicesAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets all push devices (active and inactive) belonging to the user.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>All push devices for the user.</returns>
+    Task<IReadOnlyList<UserPushDevice>> GetPushDevicesByUserAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets a tracked push device only if it belongs to the user.
+    /// </summary>
+    /// <param name="deviceId">Device identifier.</param>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The push device or null.</returns>
+    Task<UserPushDevice?> GetPushDeviceAsync(Guid deviceId, Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Finds a tracked push device for the user by its SHA-256 token hash.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="tokenHash">Lowercase SHA-256 hex digest of the endpoint or token.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The push device or null.</returns>
+    Task<UserPushDevice?> FindPushDeviceByHashAsync(Guid userId, string tokenHash, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Adds a push device registration (saved by the unit of work).
+    /// </summary>
+    /// <param name="device">The push device entity.</param>
+    void AddPushDevice(UserPushDevice device);
 }
 
 /// <summary>

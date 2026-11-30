@@ -34,7 +34,7 @@ public sealed record ConflictingReservationDto(
         }
 
         return r.StartTime - nowUtc > TimeSpan.FromHours(1)
-            ? Build(r, true, 100, "Huỷ bây giờ được hoàn 100% vào ví (tiền mặt hoàn tại quầy).")
+            ? Build(r, true, 100, "Huỷ bây giờ được hoàn 100% vào ví SPACEIN.")
             : Build(r, true, 0, "Huỷ bây giờ không được hoàn tiền vì còn dưới 1 giờ tới giờ bắt đầu.");
     }
 

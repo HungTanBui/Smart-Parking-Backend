@@ -281,6 +281,17 @@ public class BookingPersistenceTests : IAsyncLifetime
             (await repo.GetHistoryPagedByUserAsync(userId, "cancelled", null, 1, 10, now)).Items
                 .Select(x => x.Id).Should().BeEquivalentTo(new[] { cancelled.Id, unpaidExpired.Id });
 
+            (await repo.GetHistoryPagedByUserAsync(userId, "pending", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { livePending.Id });
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "canceled", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { cancelled.Id, unpaidExpired.Id });
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "completed", null, 1, 10, now)).Items
+                .Select(x => x.Id).Should().BeEquivalentTo(new[] { completedStay.Id });
+
+            (await repo.GetHistoryPagedByUserAsync(userId, "unknown_status", null, 1, 10, now)).TotalCount.Should().Be(7);
+
             // Lapsed unpaid Pending hold behaves identically to Cancelled in history & summary
             var lapsedSummary = await repo.GetHistorySummaryByUserAsync(lapsedUserId, null, now);
             lapsedSummary.Total.Should().Be(1);
@@ -296,6 +307,40 @@ public class BookingPersistenceTests : IAsyncLifetime
 
             var emptySummary = await repo.GetHistorySummaryByUserAsync(Guid.NewGuid(), null, now);
             emptySummary.Total.Should().Be(0);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="UnitOfWork.SaveChangesAsync"/> translates SQL Server unique index violations
+    /// into <see cref="SmartParking.Booking.Application.Common.Exceptions.UniqueConstraintViolationException"/>.
+    /// </summary>
+    [Fact]
+    public async Task UnitOfWork_SaveChangesAsync_OnDuplicatePendingUser_ThrowsUniqueConstraintViolationException()
+    {
+        var userId = Guid.NewGuid();
+        var start = DateTime.UtcNow.AddHours(1);
+        var first = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "U-01",
+            userId, "51A-11111", "car4", start, start.AddHours(1), 20_000, 15);
+        var second = Reservation.CreatePending(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "U-02",
+            userId, "51A-22222", "car4", start.AddHours(2), start.AddHours(3), 20_000, 15);
+
+        await using (var db = NewContext())
+        {
+            var repo = new ReservationRepository(db);
+            var uow = new UnitOfWork(db);
+            await repo.AddAsync(first);
+            await uow.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var repo = new ReservationRepository(db);
+            var uow = new UnitOfWork(db);
+            await repo.AddAsync(second);
+            Func<Task> act = () => uow.SaveChangesAsync();
+            await act.Should().ThrowAsync<SmartParking.Booking.Application.Common.Exceptions.UniqueConstraintViolationException>();
         }
     }
 }

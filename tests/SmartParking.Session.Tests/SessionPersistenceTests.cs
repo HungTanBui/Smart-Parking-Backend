@@ -117,32 +117,7 @@ public class SessionPersistenceTests : IDisposable
             Assert.Null(notFoundSlot);
         }
 
-        // 5. GetLatestActiveAsync
-        using (var context = new SessionDbContext(_options))
-        {
-            var repo = new ParkingSessionRepository(context);
-            var latestWithLot = await repo.GetLatestActiveAsync(lotId);
-            Assert.NotNull(latestWithLot);
-
-            var latestNoLot = await repo.GetLatestActiveAsync(null);
-            Assert.NotNull(latestNoLot);
-
-            var latestEmpty = await repo.GetLatestActiveAsync(Guid.NewGuid());
-            Assert.Null(latestEmpty);
-        }
-
-        // 6. GetActiveSessionsAsync
-        using (var context = new SessionDbContext(_options))
-        {
-            var repo = new ParkingSessionRepository(context);
-            var activeLot = await repo.GetActiveSessionsAsync(lotId);
-            Assert.Single(activeLot);
-
-            var activeAll = await repo.GetActiveSessionsAsync(null);
-            Assert.NotEmpty(activeAll);
-        }
-
-        // 7. GetByOwnerUserIdAsync
+        // 5. GetByOwnerUserIdAsync
         using (var context = new SessionDbContext(_options))
         {
             var repo = new ParkingSessionRepository(context);
@@ -388,6 +363,127 @@ public class SessionPersistenceTests : IDisposable
             Assert.Equal(10_000, finalSession.TotalFeeVnd);
             Assert.True(finalSession.SlotReleased);
             Assert.True(finalSession.BookingCompleted);
+        }
+    }
+
+    /// <summary>
+    /// Verifies <see cref="ParkingSessionRepository.GetActiveSessionsWithOwnerAsync"/> and
+    /// <see cref="ParkingSessionRepository.GetCompletedWithFeeAsync"/> filtering, ordering, limits, and <see cref="ParkingSession.BookedEndTimeUtc"/>.
+    /// </summary>
+    [Fact]
+    public async Task Repository_GetActiveSessionsWithOwnerAndCompletedWithFee_ShouldFilterAndOrderCorrectly()
+    {
+        var lotId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var baseUtc = new DateTime(2026, 11, 28, 8, 0, 0, DateTimeKind.Utc);
+        var bookedEndUtc = baseUtc.AddHours(2);
+
+        // Active with owner only (later entry)
+        var activeOwner = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-01", "51A-100.01",
+            "/img/1.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddMinutes(30));
+
+        // Active with BookedEndTimeUtc only (earlier entry)
+        var activeBooked = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-02", "51A-100.02",
+            "/img/2.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: null, entryTimeUtc: baseUtc, reservationId: Guid.NewGuid(), bookedEndTimeUtc: bookedEndUtc);
+
+        // Active walk-in without owner or booked end (excluded from GetActiveSessionsWithOwnerAsync)
+        var activeWalkIn = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-03", "51A-100.03",
+            "/img/3.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: null, entryTimeUtc: baseUtc.AddMinutes(-10));
+
+        // Completed with fee > 0, owner, reconciled (included in window)
+        var completedValid1 = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-04", "51A-100.04",
+            "/img/4.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-3));
+        completedValid1.CompleteCheckOut("51A-100.04", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(10), overriddenFeeVnd: 20_000);
+
+        var completedValid2 = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-05", "51A-100.05",
+            "/img/5.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-4));
+        completedValid2.CompleteCheckOut("51A-100.05", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(20), overriddenFeeVnd: 35_000);
+
+        // Excluded: zero fee, no owner, pending reconciliation, out of window
+        var completedZeroFee = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-06", "51A-100.06",
+            "/img/6.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddMinutes(5));
+        completedZeroFee.CompleteCheckOut("51A-100.06", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(12), overriddenFeeVnd: 0);
+
+        var completedNoOwner = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-07", "51A-100.07",
+            "/img/7.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: null, entryTimeUtc: baseUtc.AddHours(-2));
+        completedNoOwner.CompleteCheckOut("51A-100.07", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(15), overriddenFeeVnd: 25_000);
+
+        var completedPending = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-08", "51A-100.08",
+            "/img/8.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-2));
+        completedPending.CompleteCheckOut("51A-100.08", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(18), feePendingReconciliation: true);
+
+        using (var setupCtx = new SessionDbContext(_options))
+        {
+            var repo = new ParkingSessionRepository(setupCtx);
+            foreach (var s in new[] { activeOwner, activeBooked, activeWalkIn, completedValid1, completedValid2, completedZeroFee, completedNoOwner, completedPending })
+            {
+                await repo.AddAsync(s);
+            }
+            await setupCtx.SaveChangesAsync();
+        }
+
+        using (var queryCtx = new SessionDbContext(_options))
+        {
+            var repo = new ParkingSessionRepository(queryCtx);
+
+            var activeResults = await repo.GetActiveSessionsWithOwnerAsync();
+            Assert.Equal(2, activeResults.Count);
+            Assert.Equal(activeBooked.Id, activeResults[0].Id);
+            Assert.Equal(bookedEndUtc, activeResults[0].BookedEndTimeUtc);
+            Assert.Equal(activeOwner.Id, activeResults[1].Id);
+
+            var completedResults = await repo.GetCompletedWithFeeAsync(baseUtc, baseUtc.AddMinutes(25), 10);
+            Assert.Equal(2, completedResults.Count);
+            Assert.Equal(completedValid1.Id, completedResults[0].Id);
+            Assert.Equal(completedValid2.Id, completedResults[1].Id);
+
+            var limited = await repo.GetCompletedWithFeeAsync(baseUtc, baseUtc.AddMinutes(25), 1);
+            Assert.Single(limited);
+            Assert.Equal(completedValid1.Id, limited[0].Id);
+
+            var empty = await repo.GetCompletedWithFeeAsync(baseUtc, baseUtc.AddMinutes(25), 0);
+            Assert.Empty(empty);
+        }
+    }
+
+    /// <summary>
+    /// Verifies EF Core migrations apply cleanly on SQL Server LocalDB including <c>AddBookedEndTimeToParkingSession</c>.
+    /// </summary>
+    [Fact]
+    public async Task SessionDbContext_MigrateAsync_AppliesAllMigrationsCleanly()
+    {
+        var dbName = $"Test_SessionMigrate_{Guid.NewGuid():N}";
+        var conn = $"Server=(localdb)\\MSSQLLocalDB;Database={dbName};Trusted_Connection=True;MultipleActiveResultSets=true";
+        var opts = new DbContextOptionsBuilder<SessionDbContext>().UseSqlServer(conn).Options;
+
+        try
+        {
+            await using var ctx = new SessionDbContext(opts);
+            await ctx.Database.MigrateAsync();
+
+            var pending = await ctx.Database.GetPendingMigrationsAsync();
+            Assert.Empty(pending);
+        }
+        finally
+        {
+            await using var cleanup = new SessionDbContext(opts);
+            await cleanup.Database.EnsureDeletedAsync();
         }
     }
 }

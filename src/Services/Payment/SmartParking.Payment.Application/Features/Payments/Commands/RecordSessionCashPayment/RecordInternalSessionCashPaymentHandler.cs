@@ -1,0 +1,165 @@
+using MediatR;
+using Microsoft.Extensions.Logging;
+using SmartParking.Payment.Application.Common.Interfaces;
+using SmartParking.Payment.Application.Common.Services;
+using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
+using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Domain.Enums;
+using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Shared.Contracts.Auditing;
+
+namespace SmartParking.Payment.Application.Features.Payments.Commands.RecordSessionCashPayment;
+
+/// <summary>
+/// Handles <see cref="RecordInternalSessionCashPaymentCommand"/> idempotently by persisting a completed
+/// cash transaction for the parking session, issuing a receipt, and broadcasting lot revenue updates.
+/// </summary>
+public class RecordInternalSessionCashPaymentHandler
+    : IRequestHandler<RecordInternalSessionCashPaymentCommand, RecordInternalSessionCashPaymentResult>
+{
+    private readonly IPaymentRepository _paymentRepository;
+    private readonly IParkingLotGateway _parkingLotGateway;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ISender? _sender;
+    private readonly ILoyaltyAwardService? _loyaltyAwardService;
+    private readonly IAuditTrail? _auditTrail;
+    private readonly ILogger<RecordInternalSessionCashPaymentHandler> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="RecordInternalSessionCashPaymentHandler"/>.
+    /// </summary>
+    /// <param name="paymentRepository">Payment repository.</param>
+    /// <param name="parkingLotGateway">Parking gateway for lot revenue SignalR notifications.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="logger">Logger instance.</param>
+    /// <param name="sender">Optional MediatR sender for best-effort receipt issuance.</param>
+    /// <param name="loyaltyAwardService">Optional loyalty service.</param>
+    /// <param name="auditTrail">Optional audit trail.</param>
+    public RecordInternalSessionCashPaymentHandler(
+        IPaymentRepository paymentRepository,
+        IParkingLotGateway parkingLotGateway,
+        IUnitOfWork unitOfWork,
+        ILogger<RecordInternalSessionCashPaymentHandler> logger,
+        ISender? sender = null,
+        ILoyaltyAwardService? loyaltyAwardService = null,
+        IAuditTrail? auditTrail = null)
+    {
+        _paymentRepository = paymentRepository;
+        _parkingLotGateway = parkingLotGateway;
+        _unitOfWork = unitOfWork;
+        _logger = logger;
+        _sender = sender;
+        _loyaltyAwardService = loyaltyAwardService;
+        _auditTrail = auditTrail;
+    }
+
+    /// <summary>
+    /// Records the session fee payment if not already recorded, avoiding duplicates via unique order/type lookup.
+    /// </summary>
+    /// <param name="request">Internal payment recording request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created or existing payment identifier and deduplication flag.</returns>
+    public async Task<RecordInternalSessionCashPaymentResult> Handle(
+        RecordInternalSessionCashPaymentCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (request.Amount <= 0)
+        {
+            return new RecordInternalSessionCashPaymentResult(Guid.Empty, string.Empty, false);
+        }
+
+        var orderRef = request.SessionId.ToString();
+        var existing = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+            orderRef, PaymentType.SessionFee, cancellationToken);
+        if (existing is { Count: > 0 })
+        {
+            var first = existing[0];
+            return new RecordInternalSessionCashPaymentResult(first.Id, first.TransactionReference, true);
+        }
+
+        var paidAtUtc = request.PaidAtUtc.HasValue
+            ? DateTime.SpecifyKind(request.PaidAtUtc.Value, DateTimeKind.Utc)
+            : DateTime.UtcNow;
+
+        var txnRef = "CASH_" + Guid.NewGuid().ToString("N");
+        var plate = string.IsNullOrWhiteSpace(request.LicensePlate) ? orderRef : request.LicensePlate.Trim();
+        var info = $"Thu phí gửi xe tự động ({plate}) tại bãi {request.ParkingLotId}";
+        if (request.StaffUserId is { } staffId && staffId != Guid.Empty)
+        {
+            info += $" · NV {staffId}";
+        }
+
+        var payment = PaymentTransaction.Create(
+            transactionReference: txnRef,
+            amount: request.Amount,
+            orderInfo: info.Length > 255 ? info[..255] : info,
+            paymentMethod: PaymentMethod.Cash,
+            paymentType: PaymentType.SessionFee,
+            orderReferenceId: orderRef,
+            userId: request.OwnerUserId is { } ownerId && ownerId != Guid.Empty ? ownerId : null,
+            lotId: request.ParkingLotId);
+
+        payment.MarkAsCompleted(
+            vnpayTransactionNo: txnRef,
+            bankCode: "CASH",
+            bankTranNo: null,
+            cardType: "CASH_AUTO_CHECKOUT",
+            responseCode: "00",
+            payDate: paidAtUtc);
+
+        await _paymentRepository.AddAsync(payment, cancellationToken);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Payment, AuditActions.PaymentCashRecord, "PaymentTransaction", payment.Id.ToString())
+        {
+            LotId = payment.LotId,
+            After = new { amountVnd = payment.Amount, paymentId = payment.Id, autoRecordedOnCheckOut = true }
+        });
+
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Saving auto cash payment for Session {OrderReferenceId} failed; re-checking idempotency.", orderRef);
+            var concurrent = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+                orderRef, PaymentType.SessionFee, cancellationToken);
+            if (concurrent is { Count: > 0 })
+            {
+                return new RecordInternalSessionCashPaymentResult(concurrent[0].Id, concurrent[0].TransactionReference, true);
+            }
+
+            throw;
+        }
+
+        if (_loyaltyAwardService != null && payment.UserId.HasValue)
+        {
+            await _loyaltyAwardService.AwardForPaymentAsync(payment, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        _logger.LogInformation(
+            "Auto-recorded session cash payment {PaymentId} of {Amount} VND for Session {SessionId} at Lot {LotId}.",
+            payment.Id, request.Amount, request.SessionId, request.ParkingLotId);
+
+        await ReceiptIssuanceHelper.TryIssueReceiptAsync(
+            _sender,
+            _logger,
+            new CreateReceiptCommand(
+                PaymentId: payment.Id,
+                PayerName: "Khách thanh toán tại cổng",
+                Notes: null,
+                ActorId: request.StaffUserId is { } actor && actor != Guid.Empty ? actor : null),
+            cancellationToken);
+
+        try
+        {
+            await _parkingLotGateway.NotifyLotRevenueChangedAsync(request.ParkingLotId, "cash_payment", cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Best-effort lot revenue notification failed for auto session payment {PaymentId}.", payment.Id);
+        }
+
+        return new RecordInternalSessionCashPaymentResult(payment.Id, payment.TransactionReference, false);
+    }
+}

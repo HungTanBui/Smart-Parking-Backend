@@ -26,7 +26,7 @@ public class AddVehicleHandler : IRequestHandler<AddVehicleCommand, VehicleDto>
         // The validator already checked the format; re-check so the handler is safe on its own
         if (!LicensePlate.TryCreate(request.LicensePlate, out var plate))
         {
-            throw new BusinessRuleException(VehicleMessages.PlateInvalid);
+            throw new BusinessRuleException(ErrorCodes.MSG_PLATE_INVALID);
         }
 
         if (!VehicleTypeParser.TryParseSupported(request.VehicleType, out var vehicleType))
@@ -40,7 +40,7 @@ public class AddVehicleHandler : IRequestHandler<AddVehicleCommand, VehicleDto>
         var activeCount = await _vehicleRepository.CountActiveVehiclesByUserIdAsync(request.UserId, cancellationToken);
         if (activeCount >= _settings.MaxVehiclesPerUser)
         {
-            throw new BusinessRuleException(string.Format(VehicleMessages.MaxVehiclesReached, _settings.MaxVehiclesPerUser));
+            throw new BusinessRuleException(string.Format(ErrorCodes.MSG_MAX_VEHICLES_REACHED, _settings.MaxVehiclesPerUser));
         }
 
         var vehicle = Domain.Entities.Vehicle.Create(

@@ -179,15 +179,21 @@ public sealed class AssignStaffHandler : IRequestHandler<AssignStaffCommand, Sta
         _notifier = notifier;
     }
 
+    /// <summary>
+    /// Assigns a staff member to a parking lot after validating eligibility and manager permissions.
+    /// </summary>
+    /// <param name="request">Staff assignment command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The active staff assignment item.</returns>
     public async Task<StaffAssignmentItem> Handle(AssignStaffCommand request, CancellationToken cancellationToken)
     {
         if (request.StaffUserId == Guid.Empty || request.ParkingLotId == Guid.Empty)
         {
-            throw new BusinessRuleException("StaffUserId và ParkingLotId không được để trống.", CommonErrorCodes.ValidationError);
+            throw new BusinessRuleException("StaffUserId và ParkingLotId không được để trống.", ErrorCodes.CODE_VALIDATION_FAILED);
         }
 
         var lot = await _lotRepository.GetByIdAsync(request.ParkingLotId, cancellationToken)
-            ?? throw new NotFoundException(CommonErrorCodes.NotFound, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
+            ?? throw new NotFoundException(ErrorCodes.CODE_NOT_FOUND, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
 
         if (!await _lotAccess.CanManageAsync(request.Caller, lot.Id, cancellationToken))
         {
@@ -248,15 +254,21 @@ public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand,
         _notifier = notifier;
     }
 
+    /// <summary>
+    /// Transfers a staff member from their current active lots to a target parking lot.
+    /// </summary>
+    /// <param name="request">Staff transfer command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The new staff assignment item.</returns>
     public async Task<StaffAssignmentItem> Handle(TransferStaffCommand request, CancellationToken cancellationToken)
     {
         if (request.StaffUserId == Guid.Empty || request.TargetLotId == Guid.Empty)
         {
-            throw new BusinessRuleException("StaffUserId và TargetLotId không được để trống.", CommonErrorCodes.ValidationError);
+            throw new BusinessRuleException("StaffUserId và TargetLotId không được để trống.", ErrorCodes.CODE_VALIDATION_FAILED);
         }
 
         var targetLot = await _lotRepository.GetByIdAsync(request.TargetLotId, cancellationToken)
-            ?? throw new NotFoundException(CommonErrorCodes.NotFound, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
+            ?? throw new NotFoundException(ErrorCodes.CODE_NOT_FOUND, "parkingLotId", "Không tìm thấy bãi đỗ xe mục tiêu.");
 
         if (!await _lotAccess.CanManageAsync(request.Caller, targetLot.Id, cancellationToken))
         {
@@ -281,7 +293,7 @@ public sealed class TransferStaffHandler : IRequestHandler<TransferStaffCommand,
             currentAssignments.Select(a => a.Id).ToList(), newAssignment, $"Điều chuyển sang bãi {targetLot.Name}", cancellationToken);
         if (!moved)
         {
-            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.StaffAlreadyAssigned);
+            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.CODE_STAFF_ALREADY_ASSIGNED);
         }
 
         newAssignment.SetParkingLot(targetLot);
@@ -330,10 +342,16 @@ public sealed class RevokeStaffAssignmentHandler : IRequestHandler<RevokeStaffAs
         _notifier = notifier;
     }
 
+    /// <summary>
+    /// Revokes an existing staff assignment after checking lot management permissions.
+    /// </summary>
+    /// <param name="request">Revocation command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Summary of the revoked assignment.</returns>
     public async Task<RevokedStaffAssignmentResult> Handle(RevokeStaffAssignmentCommand request, CancellationToken cancellationToken)
     {
         var assignment = await _assignmentRepository.GetByIdAsync(request.AssignmentId, cancellationToken)
-            ?? throw new NotFoundException(CommonErrorCodes.NotFound, "id", "Không tìm thấy thông tin phân công.");
+            ?? throw new NotFoundException(ErrorCodes.CODE_NOT_FOUND, "id", "Không tìm thấy thông tin phân công.");
 
         if (!await _lotAccess.CanManageAsync(request.Caller, assignment.ParkingLotId, cancellationToken))
         {

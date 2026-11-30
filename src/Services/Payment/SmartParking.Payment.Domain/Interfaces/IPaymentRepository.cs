@@ -53,6 +53,16 @@ public interface IPaymentRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets pending gateway or payment transactions (excluding counter cash refunds) for an order reference, oldest first.
+    /// </summary>
+    /// <param name="orderReferenceId">The business reference ID (e.g., Reservation ID).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Pending transactions ordered by creation timestamp ascending.</returns>
+    Task<IReadOnlyList<PaymentTransaction>> GetPendingByOrderReferenceIdAsync(
+        string orderReferenceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets the pending cash refunds of one lot, oldest first.
     /// </summary>
     Task<IReadOnlyList<PaymentTransaction>> GetPendingCashRefundsByLotAsync(Guid lotId, CancellationToken cancellationToken = default);
@@ -142,5 +152,27 @@ public interface IPaymentRepository
     /// <returns>Dictionary mapping original transaction reference to total settled cash refund amount.</returns>
     Task<IReadOnlyDictionary<string, long>> GetRefundedAmountsByTransactionReferencesAsync(
         IReadOnlyCollection<string> transactionReferences,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the subset of <paramref name="orderReferenceIds"/> that have at least one completed
+    /// <see cref="PaymentType.SessionFee"/> or <see cref="PaymentType.DebtSettlement"/> payment.
+    /// </summary>
+    /// <param name="orderReferenceIds">Candidate session or order reference identifiers.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Case-insensitive set of already-paid order reference identifiers.</returns>
+    Task<HashSet<string>> GetPaidOrderReferenceIdsAsync(
+        IReadOnlyCollection<string> orderReferenceIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets expired <see cref="PaymentType.DebtSettlement"/> transactions with an owner user and order reference
+    /// recorded since <paramref name="sinceUtc"/>.
+    /// </summary>
+    /// <param name="sinceUtc">Inclusive UTC lower boundary.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of expired debt settlement transactions.</returns>
+    Task<IReadOnlyList<PaymentTransaction>> GetExpiredDebtTransactionsAsync(
+        DateTime sinceUtc,
         CancellationToken cancellationToken = default);
 }

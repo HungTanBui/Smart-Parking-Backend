@@ -1,9 +1,11 @@
 using Grpc.Core;
 using MediatR;
+using SmartParking.Payment.Application.Features.Payments.Commands.RecordSessionCashPayment;
 using SmartParking.Payment.Application.Features.Payments.Commands.SettleReservationRefund;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
+using SmartParking.Payment.Application.Features.Wallet.Queries.ValidateLoyaltyVoucher;
 using SmartParking.Shared.Grpc.Payment;
 
 namespace SmartParking.Payment.API.Grpc;
@@ -260,6 +262,85 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
         }
 
         return response;
+    }
+
+    /// <summary>
+    /// Idempotently records a completed cash session payment when a parking check-out finishes with a fee above zero.
+    /// </summary>
+    /// <param name="request">Session payment payload containing session ID, lot ID, fee, and optional metadata.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>The persisted or existing payment identifier and deduplication status.</returns>
+    public override async Task<RecordSessionCashPaymentResponse> RecordSessionCashPayment(
+        RecordSessionCashPaymentRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.SessionId, out var sessionId) || sessionId == Guid.Empty)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "SessionId must be a valid GUID."));
+        }
+
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId) || lotId == Guid.Empty)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "ParkingLotId must be a valid GUID."));
+        }
+
+        Guid? staffUserId = Guid.TryParse(request.StaffUserId, out var parsedStaff) && parsedStaff != Guid.Empty
+            ? parsedStaff
+            : null;
+        Guid? ownerUserId = Guid.TryParse(request.OwnerUserId, out var parsedOwner) && parsedOwner != Guid.Empty
+            ? parsedOwner
+            : null;
+        DateTime? paidAtUtc = ParseOptionalUtc(request.PaidAtUtc);
+
+        var result = await _sender.Send(
+            new RecordInternalSessionCashPaymentCommand(
+                sessionId,
+                lotId,
+                request.Amount,
+                staffUserId,
+                ownerUserId,
+                string.IsNullOrWhiteSpace(request.LicensePlate) ? null : request.LicensePlate.Trim(),
+                paidAtUtc),
+            context.CancellationToken);
+
+        return new RecordSessionCashPaymentResponse
+        {
+            PaymentId = result.PaymentId.ToString(),
+            TransactionReference = result.TransactionReference,
+            AlreadyRecorded = result.AlreadyRecorded
+        };
+    }
+
+    /// <summary>
+    /// Validates a user's loyalty voucher against a booking subtotal so Booking Service can lock the discounted total securely.
+    /// </summary>
+    /// <param name="request">Validation request containing user ID, voucher code, and subtotal.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Validation result and discount amount in VND.</returns>
+    public override async Task<ValidateLoyaltyVoucherResponse> ValidateLoyaltyVoucher(
+        ValidateLoyaltyVoucherRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.UserId, out var userId) || string.IsNullOrWhiteSpace(request.VoucherCode))
+        {
+            return new ValidateLoyaltyVoucherResponse
+            {
+                Valid = false,
+                DiscountAmount = 0,
+                Message = "Thông tin voucher không hợp lệ."
+            };
+        }
+
+        var result = await _sender.Send(
+            new ValidateLoyaltyVoucherQuery(userId, request.VoucherCode, request.OrderAmountVnd),
+            context.CancellationToken);
+
+        return new ValidateLoyaltyVoucherResponse
+        {
+            Valid = result.Valid,
+            DiscountAmount = result.DiscountAmount,
+            Message = result.Message
+        };
     }
 
     /// <summary>

@@ -940,7 +940,6 @@ public class PaymentDeepBranchCoverageTests
         // WalletEmailService
         var walletEmail = new WalletEmailService(options, NullLogger<WalletEmailService>.Instance);
         await walletEmail.SendPinResetOtpEmailAsync("user@test.com", "User", "123456");
-        await walletEmail.SendLowBalanceAlertEmailAsync("user@test.com", "User", 10000m, 50000m);
 
         // VatInvoiceEmailService
         var vatEmail = new VatInvoiceEmailService(options, NullLogger<VatInvoiceEmailService>.Instance);

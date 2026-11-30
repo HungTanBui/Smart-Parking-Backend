@@ -96,7 +96,7 @@ public abstract class ApiControllerBase : ControllerBase
     {
         if (await Sender.Send(new GetPaymentByIdQuery(paymentId, GetUserId(), IsAdmin(), IsStaff(), IsManager()), cancellationToken) == null)
         {
-            throw new NotFoundException(PaymentMessages.PaymentNotFound);
+            throw new NotFoundException(PaymentMessages.PaymentNotFound, ErrorCodes.CODE_PAYMENT_NOT_FOUND);
         }
     }
 
@@ -107,7 +107,7 @@ public abstract class ApiControllerBase : ControllerBase
     {
         if (!IsAdmin())
         {
-            throw new ForbiddenException();
+            throw new ForbiddenException(PaymentMessages.ForbiddenAccess, ErrorCodes.CODE_FORBIDDEN);
         }
     }
 }

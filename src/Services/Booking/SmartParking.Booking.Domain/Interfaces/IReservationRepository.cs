@@ -260,12 +260,6 @@ public interface IReservationRepository
     /// <returns>List of live slot-bound reservations.</returns>
     Task<IReadOnlyList<Reservation>> GetLiveSlotBookingsByLotAsync(Guid parkingLotId, DateTime asOfUtc, CancellationToken cancellationToken = default);
 
-    /// <summary>Gets all reservation IDs associated with a parking lot for payment attribution.</summary>
-    /// <param name="parkingLotId">Target parking lot ID.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Distinct reservation IDs for the parking lot.</returns>
-    Task<IReadOnlyList<Guid>> GetReservationIdsByLotAsync(Guid parkingLotId, CancellationToken cancellationToken = default);
-
     /// <summary>Gets reservation IDs with vehicle plate, vehicle type, and booking type metadata for a lot.</summary>
     /// <param name="parkingLotId">Target parking lot ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

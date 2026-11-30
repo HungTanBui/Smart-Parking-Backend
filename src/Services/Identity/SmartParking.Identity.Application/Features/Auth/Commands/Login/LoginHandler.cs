@@ -47,7 +47,7 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
 
         if (_lockoutService != null && await _lockoutService.IsLockedOutAsync(normalizedEmail, cancellationToken))
         {
-            throw new TooManyRequestsException(ErrorCodes.AccountLocked, AuthMessages.AccountLocked);
+            throw new TooManyRequestsException(ErrorCodes.AccountLocked, ErrorCodes.MSG_ACCOUNT_LOCKED);
         }
 
         var user = await _userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
@@ -57,7 +57,7 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
             {
                 await _lockoutService.RecordFailedAttemptAsync(normalizedEmail, cancellationToken);
             }
-            throw new UnauthorizedException(ErrorCodes.InvalidCredentials, AuthMessages.InvalidCredentials);
+            throw new UnauthorizedException(ErrorCodes.InvalidCredentials, ErrorCodes.MSG_INVALID_CREDENTIALS);
         }
 
         // A Google/VNeID-only account answers like a wrong password, so the reply does not reveal that the email exists
@@ -69,20 +69,20 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
                 var isLocked = await _lockoutService.RecordFailedAttemptAsync(normalizedEmail, cancellationToken);
                 if (isLocked)
                 {
-                    throw new TooManyRequestsException(ErrorCodes.AccountLocked, AuthMessages.AccountLocked);
+                    throw new TooManyRequestsException(ErrorCodes.AccountLocked, ErrorCodes.MSG_ACCOUNT_LOCKED);
                 }
             }
-            throw new UnauthorizedException(ErrorCodes.InvalidCredentials, AuthMessages.InvalidCredentials);
+            throw new UnauthorizedException(ErrorCodes.InvalidCredentials, ErrorCodes.MSG_INVALID_CREDENTIALS);
         }
 
         if (!user.Status)
         {
-            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, ErrorCodes.MSG_ACCOUNT_DEACTIVATED);
         }
 
         if (!user.IsEmailVerified)
         {
-            throw new ForbiddenException(ErrorCodes.EmailNotVerified, AuthMessages.EmailNotVerified);
+            throw new ForbiddenException(ErrorCodes.EmailNotVerified, ErrorCodes.MSG_EMAIL_NOT_VERIFIED);
         }
 
         if (_lockoutService != null)

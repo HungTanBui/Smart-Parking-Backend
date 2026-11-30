@@ -55,6 +55,9 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.Property<bool>("NeedsFeeReconciliation")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("NeedsPaymentRecording")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("NeedsSlotRelease")
                         .HasColumnType("bit");
 
@@ -63,6 +66,9 @@ namespace SmartParking.Session.Persistence.Migrations
 
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("PaymentRecorded")
+                        .HasColumnType("bit");
 
                     b.Property<Guid?>("ReservationId")
                         .HasColumnType("uniqueidentifier");
@@ -106,6 +112,9 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.Property<string>("BodyType")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime?>("BookedEndTimeUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<bool>("BookingCompleted")
                         .HasColumnType("bit");
@@ -317,6 +326,9 @@ namespace SmartParking.Session.Persistence.Migrations
 
                     b.HasIndex("SlotCode", "Status")
                         .HasDatabaseName("IX_ParkingSessions_SlotCode_Status");
+
+                    b.HasIndex("Status", "BookedEndTimeUtc")
+                        .HasDatabaseName("IX_ParkingSessions_Status_BookedEndTimeUtc");
 
                     b.ToTable("ParkingSessions", (string)null);
                 });

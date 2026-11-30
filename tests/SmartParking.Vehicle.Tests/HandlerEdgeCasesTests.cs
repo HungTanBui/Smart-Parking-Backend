@@ -233,15 +233,17 @@ public class HandlerEdgeCasesTests
         _imageStorageMock.Verify(s => s.DeleteAsync("vehicles/new-upload.png", CancellationToken.None), Times.Once);
     }
 
+    /// <summary>Verifies deactivated vehicles are rejected by GetViewableAsync/GetManageableAsync and tests ImageFormatDetector/VehicleTypeParser.</summary>
     [Fact]
-    public void VehicleAccess_ImageFormatDetector_And_LicensePlate_EdgeBranches_ShouldWorkCorrectly()
+    public async Task VehicleAccess_ImageFormatDetector_And_LicensePlate_EdgeBranches_ShouldWorkCorrectly()
     {
         var userId = Guid.NewGuid();
         var vehicle = VehicleEntity.Create(userId, "51K-882.99", "51K88299", "veh-1");
         vehicle.Deactivate();
+        _vehicleRepositoryMock.Setup(r => r.GetByIdAsync(vehicle.Id, It.IsAny<CancellationToken>())).ReturnsAsync(vehicle);
 
-        VehicleAccess.CanView(vehicle, userId).Should().BeFalse();
-        VehicleAccess.CanManage(vehicle, userId).Should().BeFalse();
+        await Assert.ThrowsAsync<NotFoundException>(() => _vehicleAccess.GetViewableAsync(vehicle.Id, userId, CancellationToken.None));
+        await Assert.ThrowsAsync<NotFoundException>(() => _vehicleAccess.GetManageableAsync(vehicle.Id, userId, CancellationToken.None));
         VehicleAccess.GetAccessRole(vehicle, userId).Should().Be(VehicleAccessRoles.Owner);
 
         ImageFormatDetector.ToContentType(ImageFormat.Jpeg).Should().Be("image/jpeg");

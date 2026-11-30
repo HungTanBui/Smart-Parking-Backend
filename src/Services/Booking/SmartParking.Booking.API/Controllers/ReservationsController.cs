@@ -65,7 +65,9 @@ public class ReservationsController : ApiControllerBase
             VehicleType: request.VehicleType,
             StartTime: ReservationTime.ToUtc(request.StartTime),
             EndTime: ReservationTime.ToUtc(request.EndTime),
-            BookingType: request.BookingType);
+            BookingType: request.BookingType,
+            VoucherCode: request.VoucherCode,
+            PaymentMethod: request.PaymentMethod);
 
         var result = await _sender.Send(command, cancellationToken);
 

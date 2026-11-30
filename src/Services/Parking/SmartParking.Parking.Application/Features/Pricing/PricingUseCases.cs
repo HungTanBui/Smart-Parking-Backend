@@ -34,13 +34,19 @@ public class GetEffectivePricingHandler : IRequestHandler<GetEffectivePricingQue
         _pricing = pricing;
     }
 
+    /// <summary>
+    /// Returns the tariff effective at the requested timestamp for a visible parking lot.
+    /// </summary>
+    /// <param name="request">Query containing lot identifier, UTC timestamp, and caller role flag.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The effective pricing policy DTO.</returns>
     public async Task<EffectivePricingDto> Handle(GetEffectivePricingQuery request, CancellationToken cancellationToken)
     {
         await StructureRules.GetVisibleLotAsync(_lots, request.LotId, request.CallerIsAdmin, cancellationToken);
 
         var atUtc = request.AtUtc.Kind == DateTimeKind.Local ? request.AtUtc.ToUniversalTime() : request.AtUtc;
         var policy = await _pricing.GetEffectiveAsync(request.LotId, atUtc, cancellationToken)
-            ?? throw new NotFoundException(CommonErrorCodes.NotFound, "pricing", PricingMessages.PricingNotFound);
+            ?? throw new NotFoundException(ErrorCodes.CODE_NOT_FOUND, "pricing", PricingMessages.PricingNotFound);
 
         var now = DateTime.UtcNow;
         var current = await _pricing.GetEffectiveAsync(request.LotId, now, cancellationToken);

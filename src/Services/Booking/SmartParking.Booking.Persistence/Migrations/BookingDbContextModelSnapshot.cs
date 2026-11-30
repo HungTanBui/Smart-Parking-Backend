@@ -314,6 +314,9 @@ namespace SmartParking.Booking.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<long?>("BaseAmount")
+                        .HasColumnType("bigint");
+
                     b.Property<byte>("BookingType")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint")
@@ -334,6 +337,9 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<long?>("DiscountAmount")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime>("EndTime")
                         .HasColumnType("datetime2");
 
@@ -346,6 +352,18 @@ namespace SmartParking.Booking.Persistence.Migrations
 
                     b.Property<DateTime>("HoldExpiresAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("NormalizedPlateNumber")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasComputedColumnSql("REPLACE(REPLACE(REPLACE(UPPER([PlateNumber]), '-', ''), '.', ''), ' ', '')", true);
+
+                    b.Property<long?>("OriginalAmount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("OvernightAmount")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
@@ -406,6 +424,10 @@ namespace SmartParking.Booking.Persistence.Migrations
                         .HasColumnType("nvarchar(20)")
                         .HasDefaultValue("car4");
 
+                    b.Property<string>("VoucherCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<Guid>("ZoneId")
                         .HasColumnType("uniqueidentifier");
 
@@ -426,6 +448,9 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.HasIndex("HoldExpiresAt", "Status")
                         .HasDatabaseName("IX_Reservations_HoldExpiresAt_Status");
 
+                    b.HasIndex("NormalizedPlateNumber", "Status")
+                        .HasDatabaseName("IX_Reservations_NormalizedPlateNumber_Status");
+
                     b.HasIndex("ParkingLotId", "Status")
                         .HasDatabaseName("IX_Reservations_ParkingLotId_Status");
 
@@ -437,6 +462,9 @@ namespace SmartParking.Booking.Persistence.Migrations
 
                     b.HasIndex("UserId", "Status")
                         .HasDatabaseName("IX_Reservations_UserId_Status");
+
+                    b.HasIndex("ParkingLotId", "NormalizedPlateNumber", "Status")
+                        .HasDatabaseName("IX_Reservations_ParkingLotId_NormalizedPlateNumber_Status");
 
                     b.ToTable("Reservations", (string)null);
                 });

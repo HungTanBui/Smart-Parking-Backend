@@ -40,12 +40,12 @@ public class VerifyEmailHandler : IRequestHandler<VerifyEmailCommand, bool>
 
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         if (user.IsEmailVerified)
         {
-            throw new ConflictException(ErrorCodes.EmailAlreadyVerified, AuthMessages.EmailAlreadyVerified);
+            throw new ConflictException(ErrorCodes.EmailAlreadyVerified, ErrorCodes.MSG_EMAIL_ALREADY_VERIFIED);
         }
 
         // Validate and consume OTP from Redis
