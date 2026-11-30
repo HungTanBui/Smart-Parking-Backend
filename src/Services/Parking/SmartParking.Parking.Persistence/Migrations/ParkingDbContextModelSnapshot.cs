@@ -88,6 +88,7 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                         .HasColumnType("bit");
 
                     b.Property<string>("PeakWindows")
+                        .IsRequired()
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("PeakWindowsJson");
 
