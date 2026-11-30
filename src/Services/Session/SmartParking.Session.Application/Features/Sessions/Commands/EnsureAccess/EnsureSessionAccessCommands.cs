@@ -35,6 +35,11 @@ public class EnsureLotAccessCommandHandler : IRequestHandler<EnsureLotAccessComm
         _parkingLotGateway = parkingLotGateway;
     }
 
+    /// <summary>
+    /// Verifies that the caller is authorized to access the specified parking lot.
+    /// </summary>
+    /// <param name="request">Access check command containing caller identity and lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     public async Task Handle(EnsureLotAccessCommand request, CancellationToken cancellationToken)
     {
         if (!request.UserId.HasValue || string.IsNullOrEmpty(request.Role))
@@ -54,7 +59,7 @@ public class EnsureLotAccessCommandHandler : IRequestHandler<EnsureLotAccessComm
         var isManager = SessionRoles.Is(role, SessionRoles.Manager);
         if (!isStaff && !isManager)
         {
-            throw new ForbiddenException(SessionMessages.Forbidden, ErrorCodes.Forbidden);
+            throw new ForbiddenException(ErrorCodes.MSG_FORBIDDEN, ErrorCodes.Forbidden);
         }
 
         if (!request.LotId.HasValue || request.LotId.Value == Guid.Empty)
@@ -64,7 +69,7 @@ public class EnsureLotAccessCommandHandler : IRequestHandler<EnsureLotAccessComm
                 throw new BadRequestException(SessionMessages.LotIdRequired, ErrorCodes.LotIdRequired);
             }
 
-            throw new ForbiddenException(SessionMessages.StaffNotAssignedToLot, ErrorCodes.StaffNotAssignedToLot);
+            throw new ForbiddenException(ErrorCodes.MSG_STAFF_NOT_ASSIGNED_TO_LOT, ErrorCodes.StaffNotAssignedToLot);
         }
 
         if (isStaff)
@@ -73,7 +78,7 @@ public class EnsureLotAccessCommandHandler : IRequestHandler<EnsureLotAccessComm
             if (!check.IsAssigned)
             {
                 throw new ForbiddenException(
-                    string.IsNullOrWhiteSpace(check.Message) ? SessionMessages.StaffNotAssignedToLot : check.Message,
+                    string.IsNullOrWhiteSpace(check.Message) ? ErrorCodes.MSG_STAFF_NOT_ASSIGNED_TO_LOT : check.Message,
                     ErrorCodes.StaffNotAssignedToLot);
             }
 
@@ -102,6 +107,11 @@ public class EnsureSessionAccessCommandHandler : IRequestHandler<EnsureSessionAc
         _sender = sender;
     }
 
+    /// <summary>
+    /// Verifies that the caller is authorized to read the specified parking session.
+    /// </summary>
+    /// <param name="request">Access check command containing caller identity and session ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     public async Task Handle(EnsureSessionAccessCommand request, CancellationToken cancellationToken)
     {
         if (!request.UserId.HasValue || string.IsNullOrEmpty(request.Role))
@@ -121,7 +131,7 @@ public class EnsureSessionAccessCommandHandler : IRequestHandler<EnsureSessionAc
         var isCustomer = SessionRoles.Is(role, SessionRoles.User);
         if (!isOperator && !isCustomer)
         {
-            throw new ForbiddenException(SessionMessages.Forbidden, ErrorCodes.Forbidden);
+            throw new ForbiddenException(ErrorCodes.MSG_FORBIDDEN, ErrorCodes.Forbidden);
         }
 
         var access = await _sender.Send(new GetSessionAccessInfoQuery(request.SessionId), cancellationToken);
@@ -137,7 +147,7 @@ public class EnsureSessionAccessCommandHandler : IRequestHandler<EnsureSessionAc
         // 404 rather than 403 so a customer cannot learn which session IDs exist.
         if (access.OwnerUserId != userId)
         {
-            throw new NotFoundException(SessionMessages.SessionDetailNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_SESSION_DETAIL_NOT_FOUND);
         }
     }
 }

@@ -18,6 +18,8 @@ public class GetFacilityInfoHandlerTests
         _handler = new GetFacilityInfoHandler(_lotRepositoryMock.Object, _slotRepositoryMock.Object);
     }
 
+    /// <summary>Verifies the default lot reports totals and counts for each floor.</summary>
+    /// <returns>A task that completes after verifying the summary.</returns>
     [Fact]
     public async Task Handle_WhenNoParkingLotExists_ShouldThrowKeyNotFoundException()
     {
@@ -62,11 +64,7 @@ public class GetFacilityInfoHandlerTests
         };
 
         _lotRepositoryMock
-            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ParkingLot> { lot });
-
-        _lotRepositoryMock
-            .Setup(r => r.GetFullFacilityDetailsAsync(lot.Id, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetFacilitySummaryAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(lot);
 
         _slotRepositoryMock
@@ -106,19 +104,17 @@ public class GetFacilityInfoHandlerTests
         f2Summary.AvailableSlots.Should().Be(1);
     }
 
+    /// <summary>Verifies an empty facility uses its configured capacity.</summary>
+    /// <returns>A task that completes after verifying the fallback capacity.</returns>
     [Fact]
-    public async Task Handle_WhenFullFacilityDetailsIsNullAndSlotsEmpty_ShouldFallbackToLotAndCapacity()
+    public async Task Handle_WhenSlotsAreEmpty_ShouldUseConfiguredCapacity()
     {
         var lot = ParkingLot.Create("LOT-EMPTY", "Empty Parking", "District 1", totalFloors: 1);
         lot.UpdateCapacity(100);
 
         _lotRepositoryMock
-            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ParkingLot> { lot });
-
-        _lotRepositoryMock
-            .Setup(r => r.GetFullFacilityDetailsAsync(lot.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ParkingLot?)null);
+            .Setup(r => r.GetFacilitySummaryAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lot);
 
         _slotRepositoryMock
             .Setup(r => r.GetAllSlotsAsync(It.IsAny<CancellationToken>()))
@@ -130,5 +126,24 @@ public class GetFacilityInfoHandlerTests
         result.TotalCapacity.Should().Be(100);
         result.AvailableSlots.Should().Be(0);
         result.Floors.Should().BeEmpty();
+    }
+
+    /// <summary>Verifies a legacy lot code still resolves to the seeded lot.</summary>
+    /// <returns>A task that completes after verifying the resolved lot.</returns>
+    [Fact]
+    public async Task Handle_WhenLegacyCodeIsUsed_ShouldSummarizeTheSeededLot()
+    {
+        var lot = ParkingLot.Create("bai-xe-nguyen-hue", "Central Parking", "District 1", totalFloors: 1);
+        _lotRepositoryMock
+            .Setup(r => r.GetFacilitySummaryAsync("bai-xe-nguyen-hue", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lot);
+        _slotRepositoryMock
+            .Setup(r => r.GetSlotsOfLotAsync(lot.Id, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<ParkingSlot>());
+
+        var result = await _handler.Handle(new GetFacilityInfoQuery(" CENTRAL "), CancellationToken.None);
+
+        result.Id.Should().Be(lot.Id);
+        _slotRepositoryMock.Verify(r => r.GetSlotsOfLotAsync(lot.Id, null, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

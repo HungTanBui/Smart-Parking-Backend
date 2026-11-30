@@ -60,4 +60,16 @@ public class IsStaffOnShiftHandlerTests
     {
         (await Ask(new[] { MorningShift(Staff) }, new DateTimeOffset(2026, 11, 20, 7, 40, 0, TimeSpan.FromHours(7)))).Should().BeTrue();
     }
+
+    /// <summary>Verifies <see cref="IsStaffOnShiftHandler"/> defaults to <see cref="TimeProvider.System"/> when <c>time</c> is null.</summary>
+    [Fact]
+    public async Task Handle_WithDefaultSystemClock_AllowsWhenLotHasNoRoster()
+    {
+        var repo = new Mock<IShiftAssignmentRepository>();
+        repo.Setup(r => r.GetByLotAndDateRangeAsync(Lot, It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<ShiftAssignment>());
+
+        var handler = new IsStaffOnShiftHandler(repo.Object);
+        (await handler.Handle(new IsStaffOnShiftQuery(Staff, Lot), CancellationToken.None)).Should().BeTrue();
+    }
 }

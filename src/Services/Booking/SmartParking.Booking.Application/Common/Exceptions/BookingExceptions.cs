@@ -1,3 +1,4 @@
+using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Booking.Application.Common.Exceptions;
@@ -186,7 +187,7 @@ public class ConcurrencyException : ConflictException
     /// </summary>
     /// <param name="message">Error message.</param>
     public ConcurrencyException(string message = "Dữ liệu vừa được cập nhật bởi thao tác khác. Vui lòng thử lại.")
-        : base(message, "SLOT_ALREADY_RESERVED")
+        : base(message, ErrorCodes.CODE_SLOT_ALREADY_RESERVED)
     {
     }
 }

@@ -65,7 +65,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
         if (wallet == null)
         {
-            throw new NotFoundException(PaymentMessages.WalletNotFound);
+            throw new NotFoundException(PaymentMessages.WalletNotFound, ErrorCodes.CODE_WALLET_NOT_FOUND);
         }
 
         if (wallet.Status != WalletStatus.Active)
@@ -77,7 +77,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         var booking = await _bookingServiceGateway.GetBookingDetailsAsync(request.BookingId, cancellationToken);
         if (booking == null)
         {
-            throw new NotFoundException(PaymentMessages.BookingNotFound);
+            throw new NotFoundException(PaymentMessages.BookingNotFound, ErrorCodes.CODE_BOOKING_NOT_FOUND);
         }
 
         if (booking.UserId != Guid.Empty && booking.UserId != request.UserId)

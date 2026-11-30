@@ -19,6 +19,7 @@ public sealed class CheckoutSyncProcessor
     private readonly ILogger<CheckoutSyncProcessor> _logger;
     private readonly IPrepaidBookingLookup? _prepaidBookings;
     private readonly TimeProvider _timeProvider;
+    private readonly ISessionPaymentGateway? _paymentGateway;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CheckoutSyncProcessor"/>.
@@ -31,6 +32,7 @@ public sealed class CheckoutSyncProcessor
     /// <param name="logger">Logger.</param>
     /// <param name="prepaidBookings">Optional prepaid booking lookup client.</param>
     /// <param name="timeProvider">Optional clock override.</param>
+    /// <param name="paymentGateway">Optional Payment gRPC gateway for retrying session fee recording.</param>
     public CheckoutSyncProcessor(
         ICheckoutSyncTaskRepository syncTaskRepository,
         IParkingSessionRepository sessionRepository,
@@ -39,7 +41,8 @@ public sealed class CheckoutSyncProcessor
         INotificationSender notifications,
         ILogger<CheckoutSyncProcessor> logger,
         IPrepaidBookingLookup? prepaidBookings = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ISessionPaymentGateway? paymentGateway = null)
     {
         _syncTaskRepository = syncTaskRepository;
         _sessionRepository = sessionRepository;
@@ -49,6 +52,7 @@ public sealed class CheckoutSyncProcessor
         _logger = logger;
         _prepaidBookings = prepaidBookings;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _paymentGateway = paymentGateway;
     }
 
     /// <summary>
@@ -77,6 +81,7 @@ public sealed class CheckoutSyncProcessor
                 task.SkipBookingCompletion();
                 task.MarkFeeReconciled();
                 task.MarkSlotReleased();
+                task.SkipPaymentRecording();
                 task.MarkAllCompleted(nowUtc);
                 await _syncTaskRepository.UpdateAsync(task, cancellationToken);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -239,6 +244,44 @@ public sealed class CheckoutSyncProcessor
                         failureReason ??= string.IsNullOrWhiteSpace(releaseResult.Message)
                             ? $"Parking Service chưa giải phóng được ô {task.SlotCode}."
                             : releaseResult.Message;
+                    }
+                }
+            }
+
+            if (task.NeedsPaymentRecording && !task.PaymentRecorded && (!task.NeedsFeeReconciliation || task.FeeReconciled))
+            {
+                if (session.TotalFeeVnd <= 0 || _paymentGateway == null)
+                {
+                    task.SkipPaymentRecording();
+                }
+                else
+                {
+                    var paymentResult = await _paymentGateway.RecordSessionCashPaymentSafeAsync(
+                        session.Id,
+                        session.ParkingLotId,
+                        session.TotalFeeVnd,
+                        session.CheckOutStaffId,
+                        session.OwnerUserId,
+                        session.ExitLicensePlate ?? session.EntryLicensePlate,
+                        session.ExitTimeUtc ?? task.CreatedAtUtc,
+                        cancellationToken);
+
+                    if (paymentResult == null || paymentResult.Success)
+                    {
+                        task.MarkPaymentRecorded();
+                    }
+                    else if (paymentResult.IsTransientFailure)
+                    {
+                        failureReason ??= string.IsNullOrWhiteSpace(paymentResult.Message)
+                            ? "Payment Service tạm lỗi khi ghi nhận phí gửi xe."
+                            : paymentResult.Message;
+                    }
+                    else
+                    {
+                        _logger.LogWarning(
+                            "Payment refused non-transient session fee recording on outbox retry for Session={SessionId}: {Message}",
+                            session.Id, paymentResult.Message);
+                        task.SkipPaymentRecording();
                     }
                 }
             }

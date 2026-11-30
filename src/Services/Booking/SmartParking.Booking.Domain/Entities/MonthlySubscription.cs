@@ -323,12 +323,4 @@ public class MonthlySubscription
     /// <param name="nowUtc">Current UTC timestamp.</param>
     /// <returns>True if pending and past <see cref="HoldExpiresAt"/>.</returns>
     public bool IsHoldExpired(DateTime nowUtc) => Status == SubscriptionStatus.Pending && HoldExpiresAt <= nowUtc;
-
-    /// <summary>
-    /// Determines whether the subscription is active and covers <paramref name="utcTime"/>.
-    /// </summary>
-    /// <param name="utcTime">Timestamp to check (UTC).</param>
-    /// <returns>True if active and within [StartDate, EndDate).</returns>
-    public bool IsActiveAt(DateTime utcTime) =>
-        Status == SubscriptionStatus.Active && StartDate <= utcTime && EndDate > utcTime;
 }

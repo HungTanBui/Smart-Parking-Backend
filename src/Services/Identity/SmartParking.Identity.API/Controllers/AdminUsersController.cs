@@ -57,7 +57,7 @@ public class AdminUsersController : ApiControllerBase
     {
         var query = new GetPagedUsersQuery(page, pageSize, search, role, status);
         var result = await Sender.Send(query, cancellationToken);
-        return Ok(ApiResponse<PagedUsersResultDto>.Ok(result, AdminUserMessages.UserListRetrievedSuccess));
+        return Ok(ApiResponse<PagedUsersResultDto>.Ok(result, ErrorCodes.MSG_USER_LIST_RETRIEVED_SUCCESS));
     }
 
     /// <summary>
@@ -74,7 +74,7 @@ public class AdminUsersController : ApiControllerBase
     {
         var query = new GetManagersQuery(isActiveOnly);
         var result = await Sender.Send(query, cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<ManagerOptionDto>>.Ok(result, AdminUserMessages.ManagerListRetrievedSuccess));
+        return Ok(ApiResponse<IReadOnlyList<ManagerOptionDto>>.Ok(result, ErrorCodes.MSG_MANAGER_LIST_RETRIEVED_SUCCESS));
     }
 
     /// <summary>
@@ -88,7 +88,7 @@ public class AdminUsersController : ApiControllerBase
     {
         var query = new GetUserStatsQuery();
         var result = await Sender.Send(query, cancellationToken);
-        return Ok(ApiResponse<UserManagementStatsDto>.Ok(result, AdminUserMessages.UserStatsRetrievedSuccess));
+        return Ok(ApiResponse<UserManagementStatsDto>.Ok(result, ErrorCodes.MSG_USER_STATS_RETRIEVED_SUCCESS));
     }
 
     /// <summary>
@@ -104,7 +104,7 @@ public class AdminUsersController : ApiControllerBase
     {
         var query = new GetUserByIdQuery(userId);
         var result = await Sender.Send(query, cancellationToken);
-        return Ok(ApiResponse<ManagedUserDto>.Ok(result, AdminUserMessages.UserDetailsRetrievedSuccess));
+        return Ok(ApiResponse<ManagedUserDto>.Ok(result, ErrorCodes.MSG_USER_DETAILS_RETRIEVED_SUCCESS));
     }
 
     /// <summary>
@@ -128,7 +128,7 @@ public class AdminUsersController : ApiControllerBase
         );
 
         var result = await Sender.Send(command, cancellationToken);
-        return StatusCode(StatusCodes.Status201Created, ApiResponse<ManagedUserDto>.Ok(result, AdminUserMessages.UserCreatedSuccess));
+        return StatusCode(StatusCodes.Status201Created, ApiResponse<ManagedUserDto>.Ok(result, ErrorCodes.MSG_USER_CREATED_SUCCESS));
     }
 
     /// <summary>
@@ -146,7 +146,7 @@ public class AdminUsersController : ApiControllerBase
         var currentAdminId = User.GetUserId();
         var command = new UpdateUserRoleCommand(userId, request.Role, currentAdminId, request.Reason);
         var result = await Sender.Send(command, cancellationToken);
-        return Ok(ApiResponse<ManagedUserDto>.Ok(result, AdminUserMessages.UserRoleUpdatedSuccess));
+        return Ok(ApiResponse<ManagedUserDto>.Ok(result, ErrorCodes.MSG_USER_ROLE_UPDATED_SUCCESS));
     }
 
     /// <summary>
@@ -164,7 +164,7 @@ public class AdminUsersController : ApiControllerBase
         var currentAdminId = User.GetUserId();
         var command = new ToggleUserStatusCommand(userId, request.IsActive, currentAdminId, request.Reason);
         var result = await Sender.Send(command, cancellationToken);
-        var msg = request.IsActive ? AdminUserMessages.UserActivatedSuccess : AdminUserMessages.UserDeactivatedSuccess;
+        var msg = request.IsActive ? ErrorCodes.MSG_USER_ACTIVATED_SUCCESS : ErrorCodes.MSG_USER_DEACTIVATED_SUCCESS;
         return Ok(ApiResponse<ManagedUserDto>.Ok(result, msg));
     }
 
@@ -183,6 +183,6 @@ public class AdminUsersController : ApiControllerBase
         var currentAdminId = User.GetUserId();
         var command = new DeleteUserCommand(userId, currentAdminId, request?.Reason);
         await Sender.Send(command, cancellationToken);
-        return Ok(ApiResponse.SuccessResult(AdminUserMessages.UserDeletedSuccess));
+        return Ok(ApiResponse.SuccessResult(ErrorCodes.MSG_USER_DELETED_SUCCESS));
     }
 }

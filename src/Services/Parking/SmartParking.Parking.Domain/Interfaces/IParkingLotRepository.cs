@@ -20,6 +20,12 @@ public interface IParkingLotRepository
     /// <summary>Lấy toàn bộ chi tiết cơ sở hạ tầng (tầng, khu vực, danh sách ô đỗ) của bãi xe.</summary>
     Task<ParkingLot?> GetFullFacilityDetailsAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>Loads a read-only parking lot and its floors for a facility summary.</summary>
+    /// <param name="lotIdOrCode">Trimmed lot ID or code, or null or empty for the oldest lot.</param>
+    /// <param name="cancellationToken">Cancellation token for the query.</param>
+    /// <returns>The matching lot with its floors, or null if no lot matches.</returns>
+    Task<ParkingLot?> GetFacilitySummaryAsync(string? lotIdOrCode, CancellationToken cancellationToken = default);
+
     /// <summary>Thêm một bãi đỗ xe mới vào cơ sở dữ liệu.</summary>
     Task AddAsync(ParkingLot lot, CancellationToken cancellationToken = default);
 

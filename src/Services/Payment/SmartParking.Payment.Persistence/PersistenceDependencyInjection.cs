@@ -30,8 +30,8 @@ public static class PersistenceDependencyInjection
             {
                 sqlOptions.MigrationsAssembly(typeof(PaymentDbContext).Assembly.FullName);
                 sqlOptions.EnableRetryOnFailure(
-                    maxRetryCount: 5,
-                    maxRetryDelay: TimeSpan.FromSeconds(30),
+                    maxRetryCount: 3,
+                    maxRetryDelay: TimeSpan.FromSeconds(5),
                     errorNumbersToAdd: null);
             });
             options.ConfigureWarnings(warnings =>

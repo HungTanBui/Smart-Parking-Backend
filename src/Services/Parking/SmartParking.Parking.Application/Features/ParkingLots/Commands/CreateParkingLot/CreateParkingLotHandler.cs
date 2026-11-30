@@ -22,13 +22,19 @@ public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, 
         _unitOfWork = unitOfWork;
     }
 
+    /// <summary>
+    /// Creates a new parking lot with its initial default pricing policy.
+    /// </summary>
+    /// <param name="request">Parking lot creation command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created parking lot DTO.</returns>
     public async Task<ParkingLotDto> Handle(CreateParkingLotCommand request, CancellationToken cancellationToken)
     {
         var details = ParkingLotInputMapper.ToDetails(request);
 
         if (await _lotRepository.ActiveNameAddressExistsAsync(details.Name, details.Address, null, cancellationToken))
         {
-            throw new ConflictException(ParkingLotMessages.NameAddressExists);
+            throw new ConflictException(ErrorCodes.MSG_NAME_ADDRESS_EXISTS);
         }
 
         var code = await ResolveCodeAsync(request.Code, details.Name, cancellationToken);
@@ -46,12 +52,19 @@ public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, 
         catch (UniqueConstraintViolationException)
         {
             // Another request took the same code between the check and the insert
-            throw new ConflictException(ParkingLotMessages.CodeExists);
+            throw new ConflictException(ErrorCodes.MSG_CODE_EXISTS);
         }
 
         return ParkingLotDto.From(lot, counts: null, includeAudit: true);
     }
 
+    /// <summary>
+    /// Resolves and validates the explicit lot code or generates a unique slug from the lot name.
+    /// </summary>
+    /// <param name="requestedCode">Optional caller-supplied lot code.</param>
+    /// <param name="name">Parking lot name used for slugification.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Unique normalized parking lot code.</returns>
     private async Task<string> ResolveCodeAsync(string? requestedCode, string name, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(requestedCode))
@@ -59,7 +72,7 @@ public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, 
             var code = requestedCode.Trim().ToLowerInvariant();
             if (await _lotRepository.CodeExistsAsync(code, cancellationToken))
             {
-                throw new ConflictException(ParkingLotMessages.CodeExists);
+                throw new ConflictException(ErrorCodes.MSG_CODE_EXISTS);
             }
 
             return code;

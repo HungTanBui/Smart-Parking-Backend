@@ -33,7 +33,7 @@ public class RemoveVehicleHandler : IRequestHandler<RemoveVehicleCommand, bool>
         // OR-USER-08: open session, future booking or valid monthly pass blocks deletion
         if (await _usageChecker.IsInUseAsync(vehicle.Id, cancellationToken))
         {
-            throw new ConflictException(VehicleMessages.VehicleInUse, ErrorCodes.VehicleInUse);
+            throw new ConflictException(ErrorCodes.MSG_VEHICLE_IN_USE, ErrorCodes.VehicleInUse);
         }
 
         var imagePath = vehicle.ImageObjectPath;

@@ -52,11 +52,6 @@ public interface IWalletRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Lấy chi tiết một giao dịch ví theo mã giao dịch.
-    /// </summary>
-    Task<WalletTransaction?> GetTransactionByIdAsync(Guid transactionId, CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Tính tổng số tiền chi tiêu (thanh toán đặt chỗ, chuyển tiền) của ví từ mốc thời gian UTC (ví dụ từ đầu ngày).
     /// </summary>
     Task<decimal> GetDailySpentAmountAsync(Guid walletId, DateTime fromUtc, CancellationToken cancellationToken = default);

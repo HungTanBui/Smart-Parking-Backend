@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Session.Domain.Interfaces;
+using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Persistence.Context;
 using SmartParking.Session.Persistence.Repositories;
 
@@ -9,6 +10,9 @@ namespace SmartParking.Session.Persistence;
 
 public static class PersistenceDependencyInjection
 {
+    /// <summary>Registers the Session database context and repositories.</summary>
+    /// <param name="services">Service collection.</param><param name="configuration">Application configuration.</param>
+    /// <returns>The service collection.</returns>
     public static IServiceCollection AddSessionPersistence(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -20,6 +24,7 @@ public static class PersistenceDependencyInjection
             options.UseSqlServer(connectionString));
 
         services.AddScoped<IParkingSessionRepository, ParkingSessionRepository>();
+        services.AddScoped<ILostTicketDocumentRepository, LostTicketDocumentRepository>();
         services.AddScoped<ICheckoutSyncTaskRepository, CheckoutSyncTaskRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 

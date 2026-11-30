@@ -31,6 +31,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     private readonly BookingOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly IVehicleOwnershipClient? _vehicleClient;
+    private readonly IPaymentStatusClient? _paymentClient;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CreatePendingReservationCommandHandler"/>.
@@ -45,6 +46,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
     /// <param name="options">Booking switches (policy consent check on or off); defaults to the check on.</param>
     /// <param name="vehicleClient">Optional vehicle client used to verify EV/Hybrid engine compatibility with EV bays.</param>
     /// <param name="timeProvider">Clock used for "now"; defaults to the system clock.</param>
+    /// <param name="paymentClient">Optional payment client used to validate loyalty vouchers.</param>
     public CreatePendingReservationCommandHandler(
         IReservationRepository reservationRepository,
         IParkingSlotGateway parkingSlotGateway,
@@ -55,7 +57,8 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         ISender? sender = null,
         BookingOptions? options = null,
         IVehicleOwnershipClient? vehicleClient = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IPaymentStatusClient? paymentClient = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -68,6 +71,7 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         _options = options ?? new BookingOptions();
         _timeProvider = timeProvider ?? TimeProvider.System;
         _vehicleClient = vehicleClient;
+        _paymentClient = paymentClient;
     }
 
     /// <summary>
@@ -189,7 +193,9 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
         // 4. Fetch pricing and calculate total fee with the quote's function: an hourly booking pays the time inside peak
         // windows by segment, locked now (the booked slot is checked in at x1.0, so nothing is charged twice).
         // Monthly passes keep their flat price.
-        long totalAmount;
+        long originalAmount;
+        long baseAmount;
+        long overnightAmount = 0;
         long peakSurchargeVnd = 0;
         var peakMinutes = 0;
         if (request.IsMonthly)
@@ -200,16 +206,30 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
                 throw new ServiceUnavailableException("Bãi đỗ xe chưa cấu hình biểu phí vé tháng hợp lệ.");
             }
 
-            totalAmount = monthlyTerms.MonthlyFee;
+            originalAmount = monthlyTerms.MonthlyFee;
+            baseAmount = monthlyTerms.MonthlyFee;
         }
         else
         {
             var (_, fee) = await ReservationPricing.PriceHourlyAsync(
                 _parkingSlotGateway, request.ParkingLotId, request.StartTime, request.EndTime, cancellationToken);
-            totalAmount = fee.Total;
+            originalAmount = fee.Total;
+            baseAmount = fee.BaseTimeFee;
+            overnightAmount = fee.OvernightFee;
             peakSurchargeVnd = fee.PeakSurcharge;
             peakMinutes = fee.PeakMinutes;
         }
+
+        var (normalizedVoucherCode, discountAmount) = await ReservationVoucherEvaluator.EvaluateAsync(
+            request.UserId,
+            request.VoucherCode,
+            originalAmount,
+            slot.ParkingLotName,
+            request.PaymentMethod,
+            _paymentClient,
+            cancellationToken);
+
+        var totalAmount = Math.Max(0, originalAmount - discountAmount);
 
         // 5. Create reservation entity
         var reservation = Reservation.CreatePending(
@@ -228,7 +248,12 @@ public class CreatePendingReservationCommandHandler : IRequestHandler<CreatePend
             bookingType: request.IsMonthly ? BookingType.Monthly : BookingType.Hourly,
             parkingLotName: slot.ParkingLotName,
             peakSurchargeVnd: peakSurchargeVnd,
-            peakMinutes: peakMinutes);
+            peakMinutes: peakMinutes,
+            originalAmount: originalAmount,
+            baseAmount: baseAmount,
+            overnightAmount: overnightAmount,
+            voucherCode: normalizedVoucherCode,
+            discountAmount: discountAmount);
 
         // 6. Save Pending reservation first in Booking DB
         await _reservationRepository.AddAsync(reservation, cancellationToken);

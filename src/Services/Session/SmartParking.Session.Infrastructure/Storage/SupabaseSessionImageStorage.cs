@@ -12,8 +12,11 @@ public class SupabaseSessionStorageSettings
     public string Url { get; set; } = string.Empty;
     public string ServiceRoleKey { get; set; } = string.Empty;
     public string SessionBucket { get; set; } = "vehicle-images";
+    /// <summary>Gets or sets the private bucket for encrypted lost-ticket documents.</summary>
+    public string LostTicketDocumentsBucket { get; set; } = "lost-ticket-documents";
     public string LocalFallbackDirectory { get; set; } = "/app/storage/session-images";
 
+    /// <summary>Gets whether the Supabase URL, service role key and the session image bucket are usable.</summary>
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(Url) &&
         !string.IsNullOrWhiteSpace(ServiceRoleKey) &&
@@ -35,6 +38,10 @@ public class SupabaseSessionImageStorage : ISessionImageStorage
     private readonly ILogger<SupabaseSessionImageStorage> _logger;
     private readonly string _baseUrl;
 
+    /// <summary>Initializes the image storage with the Supabase settings and named HTTP client.</summary>
+    /// <param name="options">Supabase storage settings bound from configuration.</param>
+    /// <param name="httpClientFactory">Factory returning the named Supabase HTTP client.</param>
+    /// <param name="logger">Logger for upload and download diagnostics.</param>
     public SupabaseSessionImageStorage(
         IOptions<SupabaseSessionStorageSettings> options,
         IHttpClientFactory httpClientFactory,
@@ -161,6 +168,10 @@ public class SupabaseSessionImageStorage : ISessionImageStorage
         return Path.Combine(baseDir, sanitized);
     }
 
+    /// <summary>Builds a Supabase request authenticated with the service role key.</summary>
+    /// <param name="method">HTTP method.</param>
+    /// <param name="url">Absolute request URL.</param>
+    /// <returns>The authenticated request.</returns>
     private HttpRequestMessage CreateSupabaseRequest(HttpMethod method, string url)
     {
         var request = new HttpRequestMessage(method, url);
@@ -169,6 +180,9 @@ public class SupabaseSessionImageStorage : ISessionImageStorage
         return request;
     }
 
+    /// <summary>Extracts the scheme and authority from the configured Supabase URL.</summary>
+    /// <param name="url">Configured URL.</param>
+    /// <returns>The normalized base URL, or an empty string when the URL is missing or invalid.</returns>
     private static string NormalizeBaseUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url))

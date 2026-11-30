@@ -31,11 +31,11 @@ public class GetVehicleImageHandler : IRequestHandler<GetVehicleImageQuery, Vehi
         var vehicle = await _vehicleAccess.GetViewableAsync(request.VehicleId, request.UserId, cancellationToken);
         if (vehicle.ImageObjectPath == null)
         {
-            throw new NotFoundException(VehicleMessages.ImageNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_IMAGE_NOT_FOUND);
         }
 
         // Image missing in storage (deleted outside the app) -> 404, not 500
         var image = await _imageStorage.DownloadAsync(vehicle.ImageObjectPath, cancellationToken);
-        return image ?? throw new NotFoundException(VehicleMessages.ImageNotFound);
+        return image ?? throw new NotFoundException(ErrorCodes.MSG_IMAGE_NOT_FOUND);
     }
 }

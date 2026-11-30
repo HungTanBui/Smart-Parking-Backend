@@ -6,7 +6,7 @@ namespace SmartParking.Booking.Domain.Enums;
 public enum SubscriptionPlanType : byte
 {
     /// <summary>
-    /// Fixed slot plan: a specific parking slot is exclusively reserved for the subscriber 24/7.
+    /// Legacy fixed slot plan (discontinued for new subscriptions; retained for historical records).
     /// </summary>
     Fixed = 0,
 

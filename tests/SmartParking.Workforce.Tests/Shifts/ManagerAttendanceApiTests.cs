@@ -107,6 +107,10 @@ public class ManagerAttendanceSummaryMathTests
         var bytes = ExportAttendanceSummaryCsvHandler.BuildCsvBytes(rows);
 
         bytes.Length.Should().BeGreaterThan(3);
+
+        // Also cover null FullName fallback branch
+        var nullNameBytes = ExportAttendanceSummaryCsvHandler.BuildCsvBytes([new(staffId, null, 0, 0, 0, 0, 0, 0, 0, 0)]);
+        Encoding.UTF8.GetString(nullNameBytes, 3, nullNameBytes.Length - 3).Should().Contain("\"\",");
         bytes[0].Should().Be(0xEF);
         bytes[1].Should().Be(0xBB);
         bytes[2].Should().Be(0xBF);

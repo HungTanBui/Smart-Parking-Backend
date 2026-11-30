@@ -316,7 +316,7 @@ public class PaymentsController : ApiControllerBase
         var result = await Sender.Send(new GetPayosPaymentByOrderCodeQuery(orderCode, GetUserId(), IsAdmin()), cancellationToken);
         if (result == null)
         {
-            throw new NotFoundException(PaymentMessages.PaymentNotFound);
+            throw new NotFoundException(PaymentMessages.PaymentNotFound, ErrorCodes.CODE_PAYMENT_NOT_FOUND);
         }
 
         return Ok(ApiResponse<PaymentTransactionDto>.Ok(result, PaymentMessages.PaymentRetrievedSuccess));
@@ -336,7 +336,7 @@ public class PaymentsController : ApiControllerBase
         var result = await Sender.Send(new GetPaymentByIdQuery(paymentId, GetUserId(), IsAdmin(), IsStaff(), IsManager()), cancellationToken);
         if (result == null)
         {
-            throw new NotFoundException(PaymentMessages.PaymentNotFound);
+            throw new NotFoundException(PaymentMessages.PaymentNotFound, ErrorCodes.CODE_PAYMENT_NOT_FOUND);
         }
 
         return Ok(ApiResponse<PaymentTransactionDto>.Ok(result, PaymentMessages.PaymentRetrievedSuccess));
@@ -357,7 +357,7 @@ public class PaymentsController : ApiControllerBase
         var result = await Sender.Send(new GetPaymentByReferenceQuery(reference, GetUserId(), IsAdmin()), cancellationToken);
         if (result == null)
         {
-            throw new NotFoundException(PaymentMessages.PaymentNotFound);
+            throw new NotFoundException(PaymentMessages.PaymentNotFound, ErrorCodes.CODE_PAYMENT_NOT_FOUND);
         }
 
         return Ok(ApiResponse<PaymentTransactionDto>.Ok(result, PaymentMessages.PaymentRetrievedSuccess));
@@ -385,7 +385,7 @@ public class PaymentsController : ApiControllerBase
         var userId = GetUserId();
         if (!userId.HasValue)
         {
-            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess);
+            throw new UnauthorizedException(PaymentMessages.UnauthorizedAccess, ErrorCodes.CODE_UNAUTHORIZED);
         }
 
         var actualPage = pageNumber.HasValue && pageNumber.Value > 0 ? pageNumber.Value : page;

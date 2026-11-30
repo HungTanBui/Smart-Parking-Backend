@@ -79,6 +79,11 @@ namespace SmartParking.Identity.API.Middlewares
             };
         }
 
+        /// <summary>
+        /// Builds the validation error response by grouping FluentValidation failures by camel-cased property name.
+        /// </summary>
+        /// <param name="exception">The <see cref="ValidationException"/> thrown during request validation.</param>
+        /// <returns>An <see cref="ErrorMessage"/> containing field-level validation error details.</returns>
         private ErrorMessage HandleValidationException(Exception exception)
         {
             var validationException = (ValidationException)exception;
@@ -92,7 +97,7 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = CommonMessages.ValidationFailed,
+                Message = ErrorCodes.MSG_VALIDATION_FAILED,
                 ErrorCode = ErrorCodes.ValidationFailed,
                 Errors = errorsDict
             };
@@ -117,7 +122,7 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = CommonMessages.DatabaseOperationFailed,
+                Message = ErrorCodes.MSG_DATABASE_OPERATION_FAILED,
                 ErrorCode = ErrorCodes.Conflict
             };
         }
@@ -131,7 +136,7 @@ namespace SmartParking.Identity.API.Middlewares
             return new ErrorMessage
             {
                 Success = false,
-                Message = CommonMessages.UnexpectedError,
+                Message = ErrorCodes.MSG_UNEXPECTED_ERROR,
                 ErrorCode = ErrorCodes.UnexpectedError
             };
         }

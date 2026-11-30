@@ -18,6 +18,7 @@ public class UserSessionService : IUserSessionService
     private readonly bool _allowWhenRedisUnavailable;
     private readonly ConcurrentDictionary<Guid, UserSessionModel> _devSessions = new();
     private readonly ConcurrentDictionary<string, Guid> _devRefreshTokens = new();
+    private readonly ConcurrentDictionary<(Guid UserId, Guid SessionId), Task<bool>> _inFlightValidations = new();
 
     public UserSessionService(
         IConnectionMultiplexer redis,
@@ -72,7 +73,7 @@ public class UserSessionService : IUserSessionService
             var db = _redis.GetDatabase();
 
             // Revoke any previous refresh token mapping for this user
-            var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
+            var existingSession = await GetCurrentSessionAsync(userId);
             if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
             {
                 await db.KeyDeleteAsync(SessionCacheContract.ForRefreshToken(existingSession.RefreshToken));
@@ -96,6 +97,14 @@ public class UserSessionService : IUserSessionService
         }
     }
 
+    /// <summary>
+    /// Validates whether the specified session is active for the user, coalescing concurrent lookups
+    /// and extracting <c>SessionId</c> directly from Redis UTF-8 bytes without full deserialization.
+    /// </summary>
+    /// <param name="userId">User identifier.</param>
+    /// <param name="sessionId">Expected active session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if the session is active and matches <paramref name="sessionId"/>; otherwise <c>false</c>.</returns>
     public async Task<bool> ValidateSessionAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default)
     {
         if (!_redis.IsConnected)
@@ -106,6 +115,28 @@ public class UserSessionService : IUserSessionService
                    s.RefreshTokenExpiryTime >= DateTime.UtcNow;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var key = (userId, sessionId);
+        var sharedTask = _inFlightValidations.GetOrAdd(key, static (k, svc) => svc.ValidateSessionInternalAsync(k.UserId, k.SessionId), this);
+        try
+        {
+            return await sharedTask.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            _inFlightValidations.TryRemove(new KeyValuePair<(Guid, Guid), Task<bool>>(key, sharedTask));
+        }
+    }
+
+    /// <summary>
+    /// Reads the cached session payload from Redis and verifies <c>SessionId</c>.
+    /// </summary>
+    /// <param name="userId">User identifier.</param>
+    /// <param name="sessionId">Expected active session identifier.</param>
+    /// <returns><c>true</c> when Redis holds a matching session; otherwise <c>false</c>.</returns>
+    private async Task<bool> ValidateSessionInternalAsync(Guid userId, Guid sessionId)
+    {
         try
         {
             var db = _redis.GetDatabase();
@@ -113,8 +144,8 @@ public class UserSessionService : IUserSessionService
 
             if (!value.IsNullOrEmpty)
             {
-                var session = JsonSerializer.Deserialize<UserSessionModel>(value.ToString());
-                return session != null && session.SessionId == sessionId;
+                return RedisSessionValidator.TryReadSessionId((byte[]?)value, out var currentSessionId)
+                       && currentSessionId == sessionId;
             }
         }
         catch (Exception ex)
@@ -125,7 +156,12 @@ public class UserSessionService : IUserSessionService
         return false;
     }
 
-    public async Task<UserSessionModel?> GetCurrentSessionAsync(Guid userId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Retrieves the active session model for the specified user from the in-memory store or Redis.
+    /// </summary>
+    /// <param name="userId">The user identifier.</param>
+    /// <returns>The active session model if found; otherwise, null.</returns>
+    private async Task<UserSessionModel?> GetCurrentSessionAsync(Guid userId)
     {
         if (!_redis.IsConnected)
         {
@@ -172,7 +208,7 @@ public class UserSessionService : IUserSessionService
 
             if (!userIdStr.IsNullOrEmpty && Guid.TryParse(userIdStr.ToString(), out var userId))
             {
-                var session = await GetCurrentSessionAsync(userId, cancellationToken);
+                var session = await GetCurrentSessionAsync(userId);
                 if (session != null && session.RefreshToken == refreshToken && session.RefreshTokenExpiryTime >= DateTime.UtcNow)
                 {
                     return userId;
@@ -208,7 +244,7 @@ public class UserSessionService : IUserSessionService
         try
         {
             var db = _redis.GetDatabase();
-            var existingSession = await GetCurrentSessionAsync(userId, cancellationToken);
+            var existingSession = await GetCurrentSessionAsync(userId);
 
             if (existingSession != null && !string.IsNullOrWhiteSpace(existingSession.RefreshToken))
             {

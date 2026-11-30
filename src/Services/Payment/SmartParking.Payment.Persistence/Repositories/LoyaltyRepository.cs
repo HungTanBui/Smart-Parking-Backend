@@ -57,4 +57,39 @@ public class LoyaltyRepository : ILoyaltyRepository
 
         return (items, totalCount);
     }
+
+    /// <inheritdoc/>
+    public async Task AddVoucherAsync(LoyaltyVoucher voucher, CancellationToken cancellationToken = default)
+    {
+        await _context.LoyaltyVouchers.AddAsync(voucher, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<LoyaltyVoucher>> GetVouchersByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.LoyaltyVouchers
+            .AsNoTracking()
+            .Where(v => v.UserId == userId)
+            .OrderByDescending(v => v.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<LoyaltyVoucher?> GetVoucherByCodeAsync(
+        Guid userId,
+        string code,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = code.Trim().ToUpperInvariant();
+        return await _context.LoyaltyVouchers
+            .FirstOrDefaultAsync(v => v.UserId == userId && v.Code == normalized, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public void UpdateVoucher(LoyaltyVoucher voucher)
+    {
+        _context.LoyaltyVouchers.Update(voucher);
+    }
 }

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using SmartParking.Session.API.Controllers.Base;
 using SmartParking.Session.API.DTOs;
 using SmartParking.Session.Application.Common.Constants;
@@ -16,6 +17,9 @@ using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetai
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionTicket;
+using SmartParking.Session.Application.Features.Sessions.Commands.UploadLostTicketDocuments;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetLostTicketDocument;
+using SmartParking.Session.Application.Features.Sessions.Queries.ListLostTicketDocuments;
 using SmartParking.Session.Application.Features.Sessions.Queries.LookupBookingForCheckIn;
 using SmartParking.Shared.Contracts.Errors;
 
@@ -53,7 +57,7 @@ public class SessionsController : ApiControllerBase
     {
         if (request?.Image == null || request.Image.Length == 0)
         {
-            throw new BadRequestException(SessionMessages.InvalidImageUpload, CommonErrorCodes.ValidationError);
+            throw new BadRequestException(ErrorCodes.MSG_INVALID_IMAGE_UPLOAD, ErrorCodes.CODE_VALIDATION_FAILED);
         }
 
         // Recognition matches active sessions, so an operator without a lot would see other lots' vehicles.
@@ -73,7 +77,7 @@ public class SessionsController : ApiControllerBase
                 GetUserId()),
             cancellationToken);
 
-        return Ok(ApiResponse<RecognitionResponseDto>.Ok(result, SessionMessages.RecognitionSuccess));
+        return Ok(ApiResponse<RecognitionResponseDto>.Ok(result, ErrorCodes.MSG_RECOGNITION_SUCCESS));
     }
 
     /// <summary>
@@ -106,7 +110,7 @@ public class SessionsController : ApiControllerBase
 
         if (session == null)
         {
-            throw new NotFoundException(SessionMessages.SessionNotFound);
+            throw new NotFoundException(ErrorCodes.MSG_SESSION_NOT_FOUND);
         }
 
         return Ok(ApiResponse<ParkingSessionDto>.Ok(session));
@@ -252,7 +256,8 @@ public class SessionsController : ApiControllerBase
                 FeeOverrideReason: request.FeeOverrideReason,
                 ConfirmPlateMismatch: request.ConfirmPlateMismatch,
                 ExitTicketCode: request.ExitTicketCode,
-                LostTicketReason: request.LostTicketReason),
+                LostTicketReason: request.LostTicketReason,
+                LostTicketDocumentIds: request.LostTicketDocumentIds),
             cancellationToken);
 
         var message = session.FeePendingReconciliation == true
@@ -264,11 +269,72 @@ public class SessionsController : ApiControllerBase
         return Ok(ApiResponse<ParkingSessionDto>.Ok(session, message));
     }
 
+    /// <summary>Uploads encrypted identity document images for an active lost-ticket session.</summary>
+    /// <param name="sessionId">The active parking session.</param><param name="request">Multipart image files.</param><param name="cancellationToken">Cancellation token.</param><returns>Created document ids in the standard API response.</returns>
+    [HttpPost("{sessionId:guid}/lost-ticket-documents")]
+    [Authorize(Roles = SessionRoles.LotOperators)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(16 * 1024 * 1024)]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<Guid>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UploadLostTicketDocuments(Guid sessionId, [FromForm] LostTicketDocumentUploadRequest request, CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(new EnsureSessionAccessCommand(GetUserId(), GetUserRole(), sessionId), cancellationToken);
+        var userId = GetUserId();
+        if (!userId.HasValue) throw new UnauthorizedException(SessionMessages.Forbidden);
+        if (request.Files is not { Count: >= 1 and <= 3 } || request.Files.Any(x => x.Length == 0 || x.Length > 5 * 1024 * 1024))
+            throw new BadRequestException(SessionMessages.LostTicketDocumentUploadInvalid);
+        var files = new List<byte[]>(request.Files.Count);
+        foreach (var file in request.Files)
+        {
+            await using var stream = new MemoryStream();
+            await file.CopyToAsync(stream, cancellationToken);
+            files.Add(stream.ToArray());
+        }
+        var config = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var retentionDays = config.GetValue<int?>("LostTicketDocuments:RetentionDays") ?? 30;
+        var ids = await Sender.Send(new UploadLostTicketDocumentsCommand(sessionId, files, userId.Value, GetUserRole() ?? "", retentionDays), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<Guid>>.Ok(ids));
+    }
+
+    /// <summary>Streams a decrypted, unexpired lost-ticket identity document image.</summary>
+    /// <param name="sessionId">Owning parking session.</param><param name="documentId">Document identifier.</param><param name="cancellationToken">Cancellation token.</param><returns>Image bytes and stored image content type.</returns>
+    [HttpGet("{sessionId:guid}/lost-ticket-documents/{documentId:guid}")]
+    [Authorize(Roles = "Staff,Manager,Admin")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetLostTicketDocument(Guid sessionId, Guid documentId, CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(new EnsureSessionAccessCommand(GetUserId(), GetUserRole(), sessionId), cancellationToken);
+        var userId = GetUserId();
+        if (!userId.HasValue) throw new UnauthorizedException(SessionMessages.Forbidden);
+        var image = await Sender.Send(new GetLostTicketDocumentQuery(sessionId, documentId, userId.Value, GetUserRole() ?? ""), cancellationToken);
+        return File(image.Bytes, image.ContentType);
+    }
+
+    /// <summary>Lists the lost-ticket identity document photos of a session, without image bytes.</summary>
+    /// <param name="sessionId">Owning parking session.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Photo metadata in upload order, in the standard API response.</returns>
+    [HttpGet("{sessionId:guid}/lost-ticket-documents")]
+    [Authorize(Roles = "Staff,Manager,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<LostTicketDocumentListItemDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ListLostTicketDocuments(Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(new EnsureSessionAccessCommand(GetUserId(), GetUserRole(), sessionId), cancellationToken);
+        var userId = GetUserId();
+        if (!userId.HasValue) throw new UnauthorizedException(SessionMessages.Forbidden);
+        var items = await Sender.Send(new ListLostTicketDocumentsQuery(sessionId, userId.Value, GetUserRole() ?? ""), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<LostTicketDocumentListItemDto>>.Ok(items));
+    }
+
     /// <summary>
     /// Retrieves paginated parking session history with optional plate/slot search and status filtering.
     /// </summary>
     /// <param name="search">Optional search query for license plate or slot code.</param>
-    /// <param name="status">Optional status filter (e.g., 'active', 'completed').</param>
+    /// <param name="status">Optional status filter (e.g., 'active', 'completed', or 'LostTicket' for sessions with a lost-ticket report).</param>
     /// <param name="lotId">Parking lot ID filter; required for Staff and Manager, optional for Admin.</param>
     /// <param name="page">Page number (defaults to 1).</param>
     /// <param name="pageSize">Page size (defaults to 20).</param>

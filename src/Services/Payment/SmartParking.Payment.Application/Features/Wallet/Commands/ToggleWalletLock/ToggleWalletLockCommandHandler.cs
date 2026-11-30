@@ -55,7 +55,7 @@ public class ToggleWalletLockCommandHandler : IRequestHandler<ToggleWalletLockCo
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
         if (wallet == null)
         {
-            throw new NotFoundException(PaymentMessages.WalletNotFound);
+            throw new NotFoundException(PaymentMessages.WalletNotFound, ErrorCodes.CODE_WALLET_NOT_FOUND);
         }
 
         var wantsLock = request.Lock ?? wallet.Status == WalletStatus.Active;

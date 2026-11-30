@@ -12,7 +12,6 @@ public interface IVehicleRepository
     Task<Entities.Vehicle?> GetByNormalizedLicensePlateAsync(string normalizedPlate, CancellationToken ct = default);
     Task<IReadOnlyList<Entities.Vehicle>> GetActiveVehiclesByUserIdAsync(Guid userId, CancellationToken ct = default);
     Task<int> CountActiveVehiclesByUserIdAsync(Guid userId, CancellationToken ct = default);
-    Task<bool> ExistsActiveLicensePlateAsync(string normalizedPlate, Guid? excludeVehicleId = null, CancellationToken ct = default);
     Task AddAsync(Entities.Vehicle vehicle, CancellationToken ct = default);
     void Update(Entities.Vehicle vehicle);
 

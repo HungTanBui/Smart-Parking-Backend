@@ -28,9 +28,9 @@ public static class BookingDepositRefunds
          || bookingStatus.Equals("Expired", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Credits <paramref name="percent"/> of a completed payment back to its payer's wallet (auto-creating a wallet if needed
-    /// for gateway payers without one yet). A cash deposit is never credited to a wallet: a pending cash refund is queued for
-    /// the lot counter instead.
+    /// Credits <paramref name="percent"/> of a completed payment back to its payer's SPACEIN wallet (auto-creating a wallet if needed
+    /// for gateway payers without one yet). All completed deposits with a user account (including legacy cash deposits) refund
+    /// directly to the user's wallet; a pending counter cash refund is only queued when a cash payment has no <see cref="PaymentTransaction.UserId"/>.
     /// </summary>
     /// <param name="payments">Payment repository for queuing cash refunds.</param>
     /// <param name="wallets">Wallet repository for crediting wallet refunds.</param>
@@ -65,7 +65,7 @@ public static class BookingDepositRefunds
             return 0m;
         }
 
-        if (payment.PaymentMethod == PaymentMethod.Cash)
+        if (payment.PaymentMethod == PaymentMethod.Cash && payment.UserId is null)
         {
             return await QueueCashRefundAsync(payments, payment, amount, reason, logger, cancellationToken);
         }
