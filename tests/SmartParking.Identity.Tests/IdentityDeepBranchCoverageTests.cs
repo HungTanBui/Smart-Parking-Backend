@@ -180,6 +180,20 @@ public class IdentityDeepBranchCoverageTests
         var result = await handler.Handle(new GetStaffUsersQuery(1, 10, null, null), CancellationToken.None);
         result.Items.Should().ContainSingle();
         result.Items[0].CurrentAssignment.Should().BeNull();
+        result.Items[0].Id.Should().Be(staff1.UserId);
+        result.Items[0].Status.Should().Be(staff1.Status);
+        result.Items[0].RoleName.Should().Be(Roles.Staff);
+
+        // Exercise EmptyStaffAssignmentGateway.GetActiveAssignmentsForStaffAsync fallback
+        var gatewayField = typeof(GetStaffUsersHandler).GetField("_staffAssignmentGateway", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var emptyGateway = (SmartParking.Identity.Application.Common.Interfaces.IStaffAssignmentGrpcGateway)gatewayField.GetValue(handler)!;
+        (await emptyGateway.GetActiveAssignmentsForStaffAsync(staff1.UserId, CancellationToken.None)).Should().BeEmpty();
+
+        // Exercise UserProfileResult computed aliases
+        var profileDto = new SmartParking.Identity.Application.Features.Users.Queries.GetProfile.UserProfileResult(
+            staff1.UserId, staff1.Email, staff1.FullName, staff1.PhoneNumber, Roles.Staff, null);
+        profileDto.Id.Should().Be(staff1.UserId);
+        profileDto.Role.Should().Be(Roles.Staff);
     }
 
     [Fact]
@@ -399,6 +413,7 @@ public class IdentityDeepBranchCoverageTests
         controller.Token(formBad).Should().BeOfType<BadRequestObjectResult>();
     }
 
+    /// <summary>Verifies <see cref="UserSessionService"/> dev fallback and strict Redis-required modes through public <see cref="IUserSessionService"/> methods.</summary>
     [Fact]
     public async Task UserSessionService_CoversDevAndRedisBranches()
     {
@@ -407,7 +422,7 @@ public class IdentityDeepBranchCoverageTests
 
         // 1. Dev fallback mode (allowWhenRedisUnavailable = true)
         var options = Options.Create(new SessionValidationOptions { AllowWhenRedisUnavailable = true });
-        var service = new UserSessionService(mockRedis.Object, NullLogger<UserSessionService>.Instance, options);
+        IUserSessionService service = new UserSessionService(mockRedis.Object, NullLogger<UserSessionService>.Instance, options);
 
         var userId = Guid.NewGuid();
         var refreshToken = "rt-dev-123";
@@ -417,26 +432,32 @@ public class IdentityDeepBranchCoverageTests
 
         var isValid = await service.ValidateSessionAsync(userId, sessionId);
         isValid.Should().BeTrue();
-
-        var current = await service.GetCurrentSessionAsync(userId);
-        current.Should().NotBeNull();
-        current!.RefreshToken.Should().Be(refreshToken);
+        (await service.ValidateSessionAsync(userId, Guid.NewGuid())).Should().BeFalse();
 
         var resolvedUserId = await service.GetUserIdByRefreshTokenAsync(refreshToken);
         resolvedUserId.Should().Be(userId);
+        (await service.GetUserIdByRefreshTokenAsync("wrong-rt")).Should().BeNull();
+
+        // Creating a new session replaces the previous session and invalidates the old refresh token
+        var secondRefreshToken = "rt-dev-456";
+        var secondSessionId = await service.CreateSessionAsync(userId, "127.0.0.1", "Edge", secondRefreshToken, TimeSpan.FromHours(1), TimeSpan.FromDays(7));
+        (await service.ValidateSessionAsync(userId, sessionId)).Should().BeFalse();
+        (await service.ValidateSessionAsync(userId, secondSessionId)).Should().BeTrue();
+        (await service.GetUserIdByRefreshTokenAsync(refreshToken)).Should().BeNull();
+        (await service.GetUserIdByRefreshTokenAsync(secondRefreshToken)).Should().Be(userId);
 
         await service.RevokeSessionAsync(userId);
-        (await service.ValidateSessionAsync(userId, sessionId)).Should().BeFalse();
+        (await service.ValidateSessionAsync(userId, secondSessionId)).Should().BeFalse();
+        (await service.GetUserIdByRefreshTokenAsync(secondRefreshToken)).Should().BeNull();
 
         // 2. Redis disconnected and allowWhenRedisUnavailable = false throws ServiceUnavailableException
         var optionsStrict = Options.Create(new SessionValidationOptions { AllowWhenRedisUnavailable = false });
-        var strictService = new UserSessionService(mockRedis.Object, NullLogger<UserSessionService>.Instance, optionsStrict);
+        IUserSessionService strictService = new UserSessionService(mockRedis.Object, NullLogger<UserSessionService>.Instance, optionsStrict);
 
         await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
             strictService.CreateSessionAsync(userId, "127.0.0.1", "Chrome", "rt-1", TimeSpan.FromHours(1), TimeSpan.FromDays(7)));
 
         (await strictService.ValidateSessionAsync(userId, Guid.NewGuid())).Should().BeFalse();
-        (await strictService.GetCurrentSessionAsync(userId)).Should().BeNull();
         (await strictService.GetUserIdByRefreshTokenAsync("missing")).Should().BeNull();
     }
 
@@ -553,6 +574,13 @@ public class IdentityDeepBranchCoverageTests
         var result3 = await handlerNoSession.Handle(new SmartParking.Identity.Application.Features.AdminUsers.Commands.UpdateUserRole.UpdateUserRoleCommand(
             targetUser.UserId.ToString(), "unknown", null), CancellationToken.None);
         result3.Role.Should().Be("user");
+
+        // Promote target user to admin (covers ResolveRoleId "admin" branch)
+        var adminRole = RoleEntity.Create("Admin", "Admin role");
+        mockRoleRepo.Setup(r => r.GetByIdAsync(Roles.AdminId, It.IsAny<CancellationToken>())).ReturnsAsync(adminRole);
+        var result4 = await handlerNoSession.Handle(new SmartParking.Identity.Application.Features.AdminUsers.Commands.UpdateUserRole.UpdateUserRoleCommand(
+            targetUser.UserId.ToString(), "admin", Guid.NewGuid()), CancellationToken.None);
+        result4.Role.Should().Be("admin");
     }
 
     [Fact]
@@ -667,6 +695,7 @@ public class IdentityDeepBranchCoverageTests
 
         // 1. With null FullName, empty role, null sessionId
         var userMinimal = User.Create("min@parking.com", "hash", "", null, Roles.UserId);
+        typeof(User).GetProperty("FullName")!.SetValue(userMinimal, null);
         var token1 = provider.Generate(userMinimal, "", null);
         token1.Should().NotBeNullOrWhiteSpace();
 
@@ -888,6 +917,15 @@ public class IdentityDeepBranchCoverageTests
         fakeHandler.ResponseCode = System.Net.HttpStatusCode.InternalServerError;
         var delFail = await serviceValid.DeleteFileByUrlAsync("https://supabase.test/storage/v1/object/public/avatars/avatar.jpg");
         delFail.Should().BeFalse();
+
+        // NormalizeBaseUrl non-URI branch & ExtractFilePathFromUrl / IsSafeRelativePath edge branches
+        SmartParking.Identity.Infrastructure.Storage.SupabaseStorageService.NormalizeBaseUrl("relative-path/").Should().Be("relative-path");
+        SmartParking.Identity.Infrastructure.Storage.SupabaseStorageService.ExtractFilePathFromUrl("not-a-uri", "avatars", "https://supabase.test").Should().BeNull();
+        SmartParking.Identity.Infrastructure.Storage.SupabaseStorageService.ExtractFilePathFromUrl("https://supabase.test/storage/v1/object/public/avatars/a.jpg", "avatars", "not-a-uri").Should().BeNull();
+        SmartParking.Identity.Infrastructure.Storage.SupabaseStorageService.ExtractFilePathFromUrl("https://supabase.test/storage/v1/object/public/avatars/%20", "avatars", "https://supabase.test").Should().BeNull();
+        SmartParking.Identity.Infrastructure.Storage.SupabaseStorageService.ExtractFilePathFromUrl("https://supabase.test/storage/v1/object/public/avatars//a.jpg", "avatars", "https://supabase.test").Should().BeNull();
+        SmartParking.Identity.Infrastructure.Storage.SupabaseStorageService.ExtractFilePathFromUrl("https://supabase.test/storage/v1/object/public/avatars/a%5Cb.jpg", "avatars", "https://supabase.test").Should().BeNull();
+        SmartParking.Identity.Infrastructure.Storage.SupabaseStorageService.ExtractFilePathFromUrl("https://supabase.test/storage/v1/object/public/avatars/../a.jpg", "avatars", "https://supabase.test").Should().BeNull();
     }
 
     [Fact]
@@ -971,13 +1009,66 @@ public class IdentityDeepBranchCoverageTests
             null, null, null, null, "ticket-valid", "user@gmail.com", "123456"), CancellationToken.None);
         res.Login.Should().NotBeNull();
 
-        // 5. Correct code & new user created
+        // 5. Correct code & new user created (with null phone number to cover Phone(info) null branch)
         mockUserRepo.Setup(r => r.GetByVneidSubjectAsync("sub-verified", It.IsAny<CancellationToken>())).ReturnsAsync((User?)null);
         mockUserRepo.Setup(r => r.GetByEmailAsync("user@gmail.com", It.IsAny<CancellationToken>())).ReturnsAsync((User?)null);
 
         var resNewUser = await handler.Handle(new SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin.VneidLoginCommand(
             null, null, null, null, "ticket-valid", "user@gmail.com", "123456"), CancellationToken.None);
         resNewUser.Login.Should().NotBeNull();
+
+        var pendingNoPhone = new VneidPendingLogin(
+            new VneidUserInfo("sub-nophone", "No Phone Citizen", null, null, null),
+            "nophone@gmail.com",
+            "123456",
+            DateTimeOffset.UtcNow.AddMinutes(5),
+            DateTimeOffset.UtcNow);
+        mockPending.Setup(p => p.GetAsync("ticket-nophone", It.IsAny<CancellationToken>())).ReturnsAsync(pendingNoPhone);
+        mockPending.Setup(p => p.IncrementAsync("ticket-nophone", "attempts", It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        mockUserRepo.Setup(r => r.GetByVneidSubjectAsync("sub-nophone", It.IsAny<CancellationToken>())).ReturnsAsync((User?)null);
+        mockUserRepo.Setup(r => r.GetByEmailAsync("nophone@gmail.com", It.IsAny<CancellationToken>())).ReturnsAsync((User?)null);
+
+        var resNoPhone = await handler.Handle(new SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin.VneidLoginCommand(
+            null, null, null, null, "ticket-nophone", "nophone@gmail.com", "123456"), CancellationToken.None);
+        resNoPhone.Login.Should().NotBeNull();
+
+        // 6. Null email with ticket + code -> Normalize(null) returns null and rejects code
+        await Assert.ThrowsAsync<SmartParking.Identity.Application.Common.Exceptions.BusinessRuleException>(() =>
+            handler.Handle(new SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin.VneidLoginCommand(
+                null, null, null, null, "ticket-valid", null, "123456"), CancellationToken.None));
+
+        // 7. Email send failure in SendEmailCodeAsync -> VerificationCodeFailedToSend
+        mockPending.Setup(p => p.TryStartCooldownAsync("ticket-valid", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        mockPending.Setup(p => p.IncrementAsync("ticket-valid", "sends", It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        mockEmailService.Setup(e => e.SendVerificationEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("SMTP down"));
+        var sendFailEx = await Assert.ThrowsAsync<SmartParking.Identity.Application.Common.Exceptions.ServiceUnavailableException>(() =>
+            handler.Handle(new SmartParking.Identity.Application.Features.Auth.Commands.VneidLogin.VneidLoginCommand(
+                null, null, null, null, "ticket-valid", "user@gmail.com", null), CancellationToken.None));
+        sendFailEx.ErrorCode.Should().Be(ErrorCodes.VerificationCodeFailedToSend);
+    }
+
+    /// <summary>Covers whitespace/empty email guard inside private <c>BeGoogleOrMicrosoftEmail</c> across all Identity validators.</summary>
+    [Fact]
+    public void IdentityValidators_PrivateBeGoogleOrMicrosoftEmail_RejectsWhitespace()
+    {
+        var validatorTypes = new[]
+        {
+            typeof(CreateUserCommandValidator),
+            typeof(SmartParking.Identity.Application.Features.Auth.Commands.ForgotPassword.ForgotPasswordCommandValidator),
+            typeof(SmartParking.Identity.Application.Features.Auth.Commands.Login.LoginCommandValidator),
+            typeof(SmartParking.Identity.Application.Features.Auth.Commands.Register.RegisterUserCommandValidator),
+            typeof(SmartParking.Identity.Application.Features.Auth.Commands.ResetPassword.ResetPasswordCommandValidator),
+            typeof(SmartParking.Identity.Application.Features.Auth.Commands.VerifyResetCode.VerifyResetCodeCommandValidator)
+        };
+
+        foreach (var type in validatorTypes)
+        {
+            var method = type.GetMethod("BeGoogleOrMicrosoftEmail", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            ((bool)method.Invoke(null, [string.Empty])!).Should().BeFalse(type.Name);
+            ((bool)method.Invoke(null, ["   "])!).Should().BeFalse(type.Name);
+            ((bool)method.Invoke(null, ["user@gmail.com"])!).Should().BeTrue(type.Name);
+        }
     }
 
     [Fact]

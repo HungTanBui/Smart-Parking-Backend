@@ -144,15 +144,19 @@ public class MonthlySubscriptionRefundTests
     }
 
     [Fact]
-    public async Task SettleWithDetailsAsync_WhenSubscriptionPaidByCash_ShouldQueueCounterCashRefund()
+    public async Task SettleWithDetailsAsync_WhenSubscriptionPaidByCashForUser_ShouldRefundToWallet()
     {
         var userId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
+        var wallet = Wallet.Create(userId);
         var payment = CompletedOrderPayment(orderId, userId, PaymentMethod.Cash, PaymentType.MonthlySubscription);
 
         var paymentRepo = new Mock<IPaymentRepository>();
         paymentRepo.Setup(r => r.GetCompletedByOrderReferenceIdAsync(orderId.ToString(), PaymentType.MonthlySubscription, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { payment });
+
+        var walletRepo = new Mock<IWalletRepository>();
+        walletRepo.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(wallet);
 
         var bookings = new Mock<IBookingServiceGateway>();
         bookings.Setup(b => b.GetBookingDetailsAsync(orderId, It.IsAny<CancellationToken>()))
@@ -161,7 +165,7 @@ public class MonthlySubscriptionRefundTests
         var uow = new Mock<IUnitOfWork>();
         var sut = new ReservationRefundService(
             paymentRepo.Object,
-            new Mock<IWalletRepository>().Object,
+            walletRepo.Object,
             bookings.Object,
             uow.Object,
             NullLogger<ReservationRefundService>.Instance);
@@ -169,11 +173,14 @@ public class MonthlySubscriptionRefundTests
         var result = await sut.SettleWithDetailsAsync(orderId, 100, "vé tháng SUB-1 đã bị huỷ");
 
         result.TotalRefunded.Should().Be(1_500_000m);
-        result.CashRefundQueued.Should().Be(1_500_000m);
-        result.RefundChannel.Should().Be("CashCounter");
+        result.WalletRefunded.Should().Be(1_500_000m);
+        result.CashRefundQueued.Should().Be(0m);
+        result.RefundChannel.Should().Be("Wallet");
+        wallet.Balance.Should().Be(1_500_000m);
+        walletRepo.Verify(w => w.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()), Times.Once);
         paymentRepo.Verify(p => p.AddAsync(
-            It.Is<PaymentTransaction>(t => t.PaymentType == PaymentType.CashRefund && t.Status == PaymentStatus.Pending),
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<PaymentTransaction>(t => t.PaymentType == PaymentType.CashRefund),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

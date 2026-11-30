@@ -368,6 +368,12 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
         _workforce = workforce;
     }
 
+    /// <summary>
+    /// Checks whether a staff member is actively assigned and on scheduled shift at the specified parking lot.
+    /// </summary>
+    /// <param name="request">Staff user ID and parking lot ID or code.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Assignment check result with lot metadata and localized message.</returns>
     public async Task<CheckStaffLotAssignmentGrpcResult> Handle(
         CheckStaffLotAssignmentForGrpcQuery request,
         CancellationToken cancellationToken)
@@ -375,7 +381,7 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
         var lot = await ParkingLotGrpcHelpers.ResolveLotAsync(_lotRepository, request.ParkingLotIdOrCode, cancellationToken);
         if (lot == null)
         {
-            return new CheckStaffLotAssignmentGrpcResult(false, ParkingLotMessages.LotNotFound, string.Empty);
+            return new CheckStaffLotAssignmentGrpcResult(false, ErrorCodes.MSG_LOT_NOT_FOUND, string.Empty);
         }
 
         var assignments = await _staffAssignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken);
@@ -387,8 +393,8 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
         }
 
         return match != null
-            ? new CheckStaffLotAssignmentGrpcResult(true, ParkingLotMessages.StaffAssignedToLot, lot.Name)
-            : new CheckStaffLotAssignmentGrpcResult(false, string.Format(ParkingLotMessages.StaffNotAssignedToLot, lot.Name, lot.Code), lot.Name);
+            ? new CheckStaffLotAssignmentGrpcResult(true, ErrorCodes.MSG_STAFF_ALREADY_ASSIGNED, lot.Name)
+            : new CheckStaffLotAssignmentGrpcResult(false, string.Format(ErrorCodes.MSG_STAFF_NOT_ASSIGNED_TO_LOT, lot.Name, lot.Code), lot.Name);
     }
 
     // Shifts live in the Workforce service since Sprint 5; it applies the roster and grace rule.
@@ -526,12 +532,18 @@ public sealed class GetBookableSlotForGrpcHandler : IRequestHandler<GetBookableS
         _lotRepository = lotRepository;
     }
 
+    /// <summary>
+    /// Evaluates whether a parking slot exists, belongs to the specified lot, and is bookable.
+    /// </summary>
+    /// <param name="request">Query containing slot identifier and optional parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Bookable slot evaluation result.</returns>
     public async Task<BookableSlotGrpcResult> Handle(GetBookableSlotForGrpcQuery request, CancellationToken cancellationToken)
     {
         var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
         if (slot == null)
         {
-            return new BookableSlotGrpcResult(false, false, "Không tìm thấy ô đỗ.", Guid.Empty, string.Empty, Guid.Empty, 0, Guid.Empty, string.Empty, string.Empty, Guid.Empty, string.Empty);
+            return new BookableSlotGrpcResult(false, false, ErrorCodes.MSG_SLOT_NOT_FOUND, Guid.Empty, string.Empty, Guid.Empty, 0, Guid.Empty, string.Empty, string.Empty, Guid.Empty, string.Empty);
         }
 
         if (request.ParkingLotId.HasValue && request.ParkingLotId.Value != Guid.Empty && slot.ParkingLotId != request.ParkingLotId.Value)
@@ -689,7 +701,7 @@ public sealed class HoldSlotCommandHandler : IRequestHandler<HoldSlotCommand, Ho
         var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
         if (slot == null || !slot.IsActive)
         {
-            return new HoldSlotCommandResult(false, "Không tìm thấy ô đỗ.", string.Empty, Guid.Empty, Guid.Empty, null);
+            return new HoldSlotCommandResult(false, ErrorCodes.MSG_SLOT_NOT_FOUND, string.Empty, Guid.Empty, Guid.Empty, null);
         }
 
         // The booked car is already parked here (checked in up to 15 minutes early or during its window):
@@ -832,7 +844,7 @@ public sealed class ReleaseSlotHoldCommandHandler : IRequestHandler<ReleaseSlotH
         var slot = await _slotRepository.GetByIdAsync(request.SlotId, cancellationToken);
         if (slot == null)
         {
-            return new ReleaseSlotHoldCommandResult(false, "Không tìm thấy ô đỗ.", null);
+            return new ReleaseSlotHoldCommandResult(false, ErrorCodes.MSG_SLOT_NOT_FOUND, null);
         }
 
         if (slot.Status == SlotStatus.Available)

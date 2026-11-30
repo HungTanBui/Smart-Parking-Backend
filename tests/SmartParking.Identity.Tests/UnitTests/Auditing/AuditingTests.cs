@@ -115,12 +115,13 @@ public class AuditingTests
         AuditLog.SerializeChanges(huge, null).Should().Be("{\"truncated\":true}");
     }
 
+    /// <summary>Verifies that <see cref="PiiMask.Phone"/> masks middle characters.</summary>
     [Theory]
     [InlineData("0901234567", "09******67")]
-    [InlineData("051234567890", "*********890")]
+    [InlineData("1234", "****")]
     public void PiiMask_KeepsOnlyEdges(string input, string expected)
     {
-        (input.Length == 10 ? PiiMask.Phone(input) : PiiMask.CitizenId(input)).Should().Be(expected);
+        PiiMask.Phone(input).Should().Be(expected);
     }
 
     [Fact]
@@ -142,5 +143,27 @@ public class AuditingTests
         f.PageSize.Should().Be(AuditLogFilter.MaxPageSize);
 
         new AuditLogFilter().Normalize(now).FromUtc.Should().Be(now.AddDays(-7));
+    }
+
+    /// <summary>Verifies <see cref="SmartParking.Identity.API.Controllers.AuditLogsController"/> list and get endpoints.</summary>
+    [Fact]
+    public async Task AuditLogsController_ListAndGet_ReturnExpectedResponses()
+    {
+        var reader = new Mock<IAuditLogReader>();
+        var dto = new AuditLogDto(1, DateTime.UtcNow, null, "Admin", null, "identity", "user.delete", "User", "42", "Succeeded", null, "dup", "10.0.0.1", "ua", "trace-1", null);
+        var page = new AuditLogPage([dto], null);
+        reader.Setup(r => r.QueryAsync(It.IsAny<AuditLogFilter>(), It.IsAny<CancellationToken>())).ReturnsAsync(page);
+        reader.Setup(r => r.GetAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(dto);
+        reader.Setup(r => r.GetAsync(999, It.IsAny<CancellationToken>())).ReturnsAsync((AuditLogDto?)null);
+
+        var controller = new SmartParking.Identity.API.Controllers.AuditLogsController(reader.Object);
+        var listResult = await controller.List(new AuditLogFilter(), CancellationToken.None);
+        listResult.Should().BeOfType<Microsoft.AspNetCore.Mvc.OkObjectResult>();
+
+        var foundResult = await controller.Get(1, CancellationToken.None);
+        foundResult.Should().BeOfType<Microsoft.AspNetCore.Mvc.OkObjectResult>();
+
+        var missingResult = await controller.Get(999, CancellationToken.None);
+        missingResult.Should().BeOfType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>();
     }
 }

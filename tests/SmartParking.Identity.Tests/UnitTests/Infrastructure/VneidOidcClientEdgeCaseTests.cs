@@ -32,6 +32,8 @@ public class VneidOidcClientEdgeCaseTests
     [InlineData("wrongNonce")]
     [InlineData("malformedVehicles")]
     [InlineData("missingVehicles")]
+    [InlineData("nullVehicles")]
+    [InlineData("nullPhone")]
     [InlineData("singleVehicle")]
     public async Task ExchangeCode_SignedToken_ValidatesIdentityNonceAndOptionalVehicles(string scenario)
     {
@@ -45,7 +47,9 @@ public class VneidOidcClientEdgeCaseTests
         if (scenario == "missingSubject") claims.Remove("sub");
         if (scenario == "blankName") claims["name"] = " ";
         if (scenario == "wrongNonce") claims["nonce"] = "other";
+        if (scenario == "nullPhone") claims["phone_number"] = null;
         if (scenario == "malformedVehicles") claims["vehicles"] = "not-an-array";
+        else if (scenario == "nullVehicles") claims["vehicles"] = JsonSerializer.Deserialize<JsonElement>("null");
         else if (scenario != "missingVehicles") claims["vehicles"] = JsonSerializer.Deserialize<JsonElement>(scenario == "singleVehicle" ? """{"plateNumber":"51A12345","vehicleType":"Car"}""" : """[{"plateNumber":"51A12345","vehicleType":"Car"}]""");
         var token = new JsonWebTokenHandler().CreateToken(JsonSerializer.Serialize(claims), new SigningCredentials(key, SecurityAlgorithms.RsaSha256));
         var jwks = JsonSerializer.Serialize(new { keys = new[] { new { kty = "RSA", kid = "test-key", e = Base64UrlEncoder.Encode(publicKey.Exponent!), n = Base64UrlEncoder.Encode(publicKey.Modulus!) } } });
@@ -65,8 +69,8 @@ public class VneidOidcClientEdgeCaseTests
         else
         {
             var result = await act(); result.Subject.Should().Be("subject"); result.FullName.Should().Be("Test User");
-            result.PhoneNumber.Should().Be("0900000000"); result.Email.Should().Be("user@example.test"); result.Birthdate.Should().Be("2000-01-01");
-            result.Vehicles.Should().HaveCount(scenario is "malformedVehicles" or "missingVehicles" ? 0 : 1);
+            result.PhoneNumber.Should().Be(scenario == "nullPhone" ? null : "0900000000"); result.Email.Should().Be("user@example.test"); result.Birthdate.Should().Be("2000-01-01");
+            result.Vehicles.Should().HaveCount(scenario is "malformedVehicles" or "missingVehicles" or "nullVehicles" ? 0 : 1);
         }
         paths.Should().Equal("/.well-known/openid-configuration", "/keys", "/token");
         form.Should().Contain("code=authorization-code").And.Contain("code_verifier=pkce-verifier").And.Contain("client_id=client").And.Contain("grant_type=authorization_code");
@@ -96,5 +100,26 @@ public class VneidOidcClientEdgeCaseTests
         if (scenario == "disabled") { (await act.Should().ThrowAsync<ServiceUnavailableException>()).Which.ErrorCode.Should().Be(ErrorCodes.VneidNotConfigured); calls.Should().Be(0); }
         else if (scenario == "cancelled") await act.Should().ThrowAsync<OperationCanceledException>();
         else (await act.Should().ThrowAsync<UnauthorizedException>()).Which.ErrorCode.Should().Be(ErrorCodes.VneidTokenInvalid);
+    }
+
+    /// <summary>Covers null-element vehicles claim and null-value claim entry in <see cref="VneidOidcClient"/>.</summary>
+    [Fact]
+    public void VehiclesAndClaim_WithNullBoxedElementAndNullValue_ReturnEmptyAndNull()
+    {
+        var client = new VneidOidcClient(new HttpClient(), Options.Create(new VneidSettings()), NullLogger<VneidOidcClient>.Instance);
+        var vehiclesMethod = typeof(VneidOidcClient).GetMethod("Vehicles", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var claimMethod = typeof(VneidOidcClient).GetMethod("Claim", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+        var claims = new Dictionary<string, object>
+        {
+            ["vehicles"] = JsonSerializer.Deserialize<JsonElement>("null"),
+            ["phone_number"] = null!
+        };
+
+        var vehicles = (IReadOnlyList<SmartParking.Identity.Application.Interfaces.Auth.VneidVehicle>)vehiclesMethod.Invoke(client, [claims])!;
+        vehicles.Should().BeEmpty();
+
+        var phone = (string?)claimMethod.Invoke(null, [claims, "phone_number"]);
+        phone.Should().BeNull();
     }
 }

@@ -34,7 +34,7 @@ public class DeleteVehicleImageHandler : IRequestHandler<DeleteVehicleImageComma
         var vehicle = await _vehicleAccess.GetManageableAsync(request.VehicleId, request.UserId, cancellationToken);
 
         var imagePath = vehicle.ImageObjectPath
-            ?? throw new NotFoundException(VehicleMessages.ImageNotFound);
+            ?? throw new NotFoundException(ErrorCodes.MSG_IMAGE_NOT_FOUND);
 
         vehicle.RemoveImage();
         _vehicleRepository.Update(vehicle);

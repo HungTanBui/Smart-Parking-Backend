@@ -35,6 +35,12 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
         _userContactGateway = userContactGateway;
     }
 
+    /// <summary>
+    /// Transfers funds from the sender's wallet to the recipient's wallet after verifying PIN, daily limits, and balance.
+    /// </summary>
+    /// <param name="request">The command containing sender, recipient, transfer amount, PIN, and optional note.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The completed transfer summary and updated sender balance.</returns>
     public async Task<TransferWalletResponseDto> Handle(TransferWalletCommand request, CancellationToken cancellationToken)
     {
         // 1. Xác định UserId của người nhận (từ ReceiverUserId hoặc tra cứu qua ReceiverPhone)
@@ -71,7 +77,7 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
         var senderWallet = await _walletRepository.GetByUserIdAsync(request.SenderUserId, cancellationToken);
         if (senderWallet == null)
         {
-            throw new NotFoundException(PaymentMessages.WalletNotFound);
+            throw new NotFoundException(PaymentMessages.WalletNotFound, ErrorCodes.CODE_WALLET_NOT_FOUND);
         }
 
         if (senderWallet.Status != WalletStatus.Active)

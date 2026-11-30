@@ -77,4 +77,19 @@ public interface IPaymentStatusClient
         int refundPercent,
         string reason,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates a user-owned loyalty voucher code against the booking subtotal via Payment Service gRPC.
+    /// </summary>
+    /// <param name="userId">Owner user identifier.</param>
+    /// <param name="voucherCode">Redeemed voucher code (e.g., <c>SP20K-XXXXXX</c>).</param>
+    /// <param name="orderAmountVnd">Gross booking subtotal in VND.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Tuple of validity flag, approved discount VND, and optional failure message.</returns>
+    Task<(bool Valid, long DiscountAmount, string? Message)> ValidateLoyaltyVoucherAsync(
+        Guid userId,
+        string voucherCode,
+        long orderAmountVnd,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((false, 0L, (string?)"Dịch vụ xác thực voucher chưa khả dụng."));
 }

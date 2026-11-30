@@ -59,7 +59,7 @@ public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, Mana
 
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         var normalizedRole = request.Role.Trim().ToLowerInvariant();
@@ -67,14 +67,14 @@ public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, Mana
         // Safeguard: Do not allow current logged-in admin to demote themselves
         if (request.CurrentAdminId.HasValue && user.UserId == request.CurrentAdminId.Value && normalizedRole != "admin")
         {
-            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, AdminUserMessages.SelfDemotionForbidden);
+            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, ErrorCodes.MSG_SELF_DEMOTION_FORBIDDEN);
         }
 
         var roleId = ResolveRoleId(normalizedRole);
         var role = await _roleRepository.GetByIdAsync(roleId, cancellationToken);
         if (role == null)
         {
-            throw new NotFoundException(ErrorCodes.RoleNotFound, AuthMessages.RoleNotFound);
+            throw new NotFoundException(ErrorCodes.RoleNotFound, ErrorCodes.MSG_ROLE_NOT_FOUND);
         }
 
         var previousRole = user.Role?.RoleName?.ToLowerInvariant();

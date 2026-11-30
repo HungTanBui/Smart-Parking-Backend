@@ -69,7 +69,7 @@ public class AssignLotStaffHandler : IRequestHandler<AssignLotStaffCommand, LotS
         var assignment = StaffAssignment.Create(request.StaffUserId, request.LotId, request.ManagerId, note);
         if (!await _writer.TryAddIfStaffUnassignedAsync(assignment, cancellationToken))
         {
-            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.StaffAlreadyAssigned);
+            throw new ConflictException(ManagerStaffMessages.AlreadyAssigned, ErrorCodes.CODE_STAFF_ALREADY_ASSIGNED);
         }
 
         // shortcut: the writer commits in its own transaction, so the audit row follows it (best-effort); move into the writer if assignments must never go unaudited.

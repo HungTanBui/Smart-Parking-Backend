@@ -21,10 +21,6 @@ public sealed class PayrollRepository(WorkforceDbContext db) : IPayrollRepositor
         db.PayrollRuleSets.Where(x => x.EffectiveFrom <= date).OrderByDescending(x => x.EffectiveFrom).FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
-    public Task<PayrollRuleSet?> GetRuleSetAsync(Guid id, CancellationToken ct = default) =>
-        db.PayrollRuleSets.FirstOrDefaultAsync(x => x.Id == id, ct);
-
-    /// <inheritdoc />
     public Task<bool> RuleSetStartsOnAsync(DateOnly effectiveFrom, CancellationToken ct = default) =>
         db.PayrollRuleSets.AnyAsync(x => x.EffectiveFrom == effectiveFrom, ct);
 

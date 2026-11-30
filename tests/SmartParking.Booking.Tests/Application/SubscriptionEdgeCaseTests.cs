@@ -46,19 +46,17 @@ public class SubscriptionEdgeCaseTests
     [InlineData("UserId")]
     [InlineData("ParkingLotId")]
     [InlineData("PlanType")]
-    [InlineData("SlotId")]
     [InlineData("PlateNumber")]
     [InlineData("Months")]
     [InlineData("StartDate")]
     public async Task Validate_InvalidField_ReturnsFieldError(string field)
     {
-        var command = new CreateSubscriptionCommand(Guid.NewGuid(), Guid.NewGuid(), "Fixed", Guid.NewGuid(), "51A12345", "car4", DateTime.UtcNow.AddHours(1), 1);
+        var command = new CreateSubscriptionCommand(Guid.NewGuid(), Guid.NewGuid(), "Random", null, "51A12345", "car4", DateTime.UtcNow.AddHours(1), 1);
         command = field switch
         {
             "UserId" => command with { UserId = Guid.Empty },
             "ParkingLotId" => command with { ParkingLotId = Guid.Empty },
-            "PlanType" => command with { PlanType = "unknown" },
-            "SlotId" => command with { SlotId = null },
+            "PlanType" => command with { PlanType = "Fixed" },
             "PlateNumber" => command with { PlateNumber = new string('A', 21) },
             "Months" => command with { Months = 13 },
             _ => command with { StartDate = DateTime.UtcNow.AddHours(-1) }
@@ -75,10 +73,10 @@ public class SubscriptionEdgeCaseTests
     [Theory]
     [InlineData("random", 1)]
     [InlineData("RANDOM", 12)]
-    [InlineData("fixed", 12)]
-    public async Task Validate_ValidPlanAndMonthBoundary_AcceptsCommand(string plan, int months)
+    [InlineData(null, 3)]
+    public async Task Validate_ValidPlanAndMonthBoundary_AcceptsCommand(string? plan, int months)
     {
-        var command = new CreateSubscriptionCommand(Guid.NewGuid(), Guid.NewGuid(), plan, plan == "fixed" ? Guid.NewGuid() : null, "51A12345", null, DateTime.UtcNow.AddHours(1), months);
+        var command = new CreateSubscriptionCommand(Guid.NewGuid(), Guid.NewGuid(), plan, null, "51A12345", null, DateTime.UtcNow.AddHours(1), months);
         (await new CreateSubscriptionCommandValidator().ValidateAsync(command)).IsValid.Should().BeTrue();
     }
 
@@ -151,11 +149,12 @@ public class SubscriptionEdgeCaseTests
     /// <param name="months">The duration.</param>
     /// <param name="valid">Whether the query is valid.</param>
     [Theory]
-    [InlineData("", 1, false)]
+    [InlineData("", 1, true)]
     [InlineData("other", 1, false)]
-    [InlineData("Fixed", 0, false)]
+    [InlineData("Fixed", 1, false)]
+    [InlineData("fixed", 1, false)]
+    [InlineData("Random", 0, false)]
     [InlineData("Random", 13, false)]
-    [InlineData("fixed", 1, true)]
     [InlineData("RANDOM", 12, true)]
     public void QuoteValidator_InvalidInput_ReportsErrors(string plan, int months, bool valid)
     {

@@ -283,13 +283,15 @@ public class StaffAttendanceGapTests : AttendanceGapTestBase
     [Theory]
     [InlineData(null, 5)] // clock-out more than 4 h after the end
     [InlineData(null, -11)] // clock-out more than 2 h before the start (8 h shift)
+    [InlineData(-11, null)] // clock-in more than 2 h before the start (8 h shift)
+    [InlineData(5, null)] // clock-in more than 4 h after the end
     [InlineData(2, 1)] // clock-in after clock-out
-    public async Task SubmitCorrection_WithImpossibleTimes_IsTimeInvalid(int? clockInHoursAfterStart, int clockOutHoursAfterEnd)
+    public async Task SubmitCorrection_WithImpossibleTimes_IsTimeInvalid(int? clockInHoursAfterEnd, int? clockOutHoursAfterEnd)
     {
         var w = await ArrangeAsync();
         var a = w.Assignment;
-        var clockOut = a.EndsAt.AddHours(clockOutHoursAfterEnd);
-        DateTimeOffset? clockIn = clockInHoursAfterStart is { } h ? a.EndsAt.AddHours(h) : null;
+        DateTimeOffset? clockOut = clockOutHoursAfterEnd is { } o ? a.EndsAt.AddHours(o) : null;
+        DateTimeOffset? clockIn = clockInHoursAfterEnd is { } h ? a.EndsAt.AddHours(h) : null;
 
         await AtAsync(a.EndsAt, async () =>
         {

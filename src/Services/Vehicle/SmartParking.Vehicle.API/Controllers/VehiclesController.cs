@@ -105,7 +105,7 @@ public class VehiclesController : ApiControllerBase
         return CreatedAtAction(
             nameof(GetVehicle),
             new { id = response.Id },
-            ApiResponse<VehicleResponse>.Ok(response, "Thêm phương tiện thành công!"));
+            ApiResponse<VehicleResponse>.Ok(response, ErrorCodes.MSG_VEHICLE_CREATED_SUCCESS));
     }
 
     /// <summary>
@@ -137,7 +137,7 @@ public class VehiclesController : ApiControllerBase
 
         var updated = await _sender.Send(command, cancellationToken);
 
-        return Ok(ApiResponse<VehicleResponse>.Ok(VehicleResponse.From(updated), "Cập nhật xe thành công."));
+        return Ok(ApiResponse<VehicleResponse>.Ok(VehicleResponse.From(updated), ErrorCodes.MSG_VEHICLE_UPDATED_SUCCESS));
     }
 
     /// <summary>
@@ -153,7 +153,7 @@ public class VehiclesController : ApiControllerBase
 
         await _sender.Send(new RemoveVehicleCommand(userId, id), cancellationToken);
 
-        return Ok(ApiResponse.SuccessResult("Đã xóa xe."));
+        return Ok(ApiResponse.SuccessResult(ErrorCodes.MSG_VEHICLE_DELETED_SUCCESS));
     }
 
     /// <summary>
@@ -180,7 +180,7 @@ public class VehiclesController : ApiControllerBase
         var file = request.File;
         if (file == null || file.Length == 0)
         {
-            throw new BusinessRuleException(VehicleMessages.CertificateRequired, CommonErrorCodes.ValidationError);
+            throw new BusinessRuleException(ErrorCodes.MSG_CERTIFICATE_REQUIRED, ErrorCodes.CODE_VALIDATION_FAILED);
         }
 
         using var memoryStream = new MemoryStream();
@@ -228,7 +228,7 @@ public class VehiclesController : ApiControllerBase
 
         var result = await _sender.Send(new UploadVehicleImageCommand(userId, id, content), cancellationToken);
 
-        return Ok(ApiResponse<VehicleResponse>.Ok(VehicleResponse.From(result), "Cập nhật ảnh xe thành công."));
+        return Ok(ApiResponse<VehicleResponse>.Ok(VehicleResponse.From(result), ErrorCodes.MSG_IMAGE_UPLOADED_SUCCESS));
     }
 
     /// <summary>

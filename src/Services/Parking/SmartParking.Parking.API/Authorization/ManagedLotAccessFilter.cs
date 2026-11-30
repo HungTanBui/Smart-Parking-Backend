@@ -33,6 +33,12 @@ public class ManagedLotAccessFilter : IAsyncActionFilter
         _sender = sender;
     }
 
+    /// <summary>
+    /// Verifies that the authenticated manager owns the target lot in the route, returning 404 otherwise.
+    /// </summary>
+    /// <param name="context">The action executing context.</param>
+    /// <param name="next">The action execution delegate.</param>
+    /// <returns>A task representing the asynchronous filter execution.</returns>
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var http = context.HttpContext;
@@ -64,8 +70,8 @@ public class ManagedLotAccessFilter : IAsyncActionFilter
             context.Result = new NotFoundObjectResult(new ErrorMessage
             {
                 Success = false,
-                Message = ParkingLotMessages.LotNotFound,
-                ErrorCode = CommonErrorCodes.NotFound
+                Message = ErrorCodes.MSG_LOT_NOT_FOUND,
+                ErrorCode = ErrorCodes.CODE_NOT_FOUND
             });
             return;
         }

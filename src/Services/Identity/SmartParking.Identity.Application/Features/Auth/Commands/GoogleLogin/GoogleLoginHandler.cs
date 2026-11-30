@@ -51,7 +51,7 @@ public class GoogleLoginHandler : IRequestHandler<GoogleLoginCommand, LoginResul
         var user = await FindOrCreateGoogleUserAsync(googleUser, cancellationToken);
         if (!user.Status)
         {
-            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, ErrorCodes.MSG_ACCOUNT_DEACTIVATED);
         }
 
         return await _authTokenIssuer.IssueAsync(user, request.IpAddress, request.DeviceInfo, cancellationToken);
@@ -110,7 +110,7 @@ public class GoogleLoginHandler : IRequestHandler<GoogleLoginCommand, LoginResul
     {
         if (!user.Status)
         {
-            throw new ForbiddenException(ErrorCodes.AccountDeactivated, AuthMessages.AccountDeactivated);
+            throw new ForbiddenException(ErrorCodes.AccountDeactivated, ErrorCodes.MSG_ACCOUNT_DEACTIVATED);
         }
 
         user.LinkGoogle(googleUser.Subject);

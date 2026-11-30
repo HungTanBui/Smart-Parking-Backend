@@ -53,6 +53,16 @@ public interface IPaymentRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets pending gateway or payment transactions (excluding counter cash refunds) for an order reference, oldest first.
+    /// </summary>
+    /// <param name="orderReferenceId">The business reference ID (e.g., Reservation ID).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Pending transactions ordered by creation timestamp ascending.</returns>
+    Task<IReadOnlyList<PaymentTransaction>> GetPendingByOrderReferenceIdAsync(
+        string orderReferenceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets the pending cash refunds of one lot, oldest first.
     /// </summary>
     Task<IReadOnlyList<PaymentTransaction>> GetPendingCashRefundsByLotAsync(Guid lotId, CancellationToken cancellationToken = default);

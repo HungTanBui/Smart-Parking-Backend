@@ -54,13 +54,13 @@ public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, 
 
         if (user == null)
         {
-            throw new NotFoundException(ErrorCodes.UserNotFound, AuthMessages.UserNotFound);
+            throw new NotFoundException(ErrorCodes.UserNotFound, ErrorCodes.MSG_USER_NOT_FOUND);
         }
 
         // Safeguard: Do not allow current logged-in admin to deactivate themselves
         if (request.CurrentAdminId.HasValue && user.UserId == request.CurrentAdminId.Value && !request.IsActive)
         {
-            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, AdminUserMessages.SelfDeactivationForbidden);
+            throw new ForbiddenException(ErrorCodes.SelfActionForbidden, ErrorCodes.MSG_SELF_DEACTIVATION_FORBIDDEN);
         }
 
         var wasActive = user.Status;

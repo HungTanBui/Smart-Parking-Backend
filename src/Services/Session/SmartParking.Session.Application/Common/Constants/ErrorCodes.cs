@@ -31,8 +31,6 @@ public static class ErrorCodes
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
     // ==========================================
-    public const string MSG_CHECK_IN_SUCCESS = SessionMessages.CheckInSuccess;
-    public const string MSG_CHECK_OUT_SUCCESS = SessionMessages.CheckOutSuccess;
     public const string MSG_RECOGNITION_SUCCESS = SessionMessages.RecognitionSuccess;
 
     // ==========================================
@@ -44,10 +42,7 @@ public static class ErrorCodes
 
     public const string MSG_SESSION_NOT_FOUND = SessionMessages.SessionNotFound;
     public const string MSG_SESSION_DETAIL_NOT_FOUND = SessionMessages.SessionDetailNotFound;
-    public const string MSG_SESSION_IMAGE_NOT_FOUND = SessionMessages.SessionImageNotFound;
     public const string MSG_INVALID_IMAGE_UPLOAD = SessionMessages.InvalidImageUpload;
-    public const string MSG_PLATE_ALREADY_ACTIVE = SessionMessages.PlateAlreadyActive;
-    public const string MSG_SLOT_ALREADY_OCCUPIED = SessionMessages.SlotAlreadyOccupied;
     public const string MSG_STAFF_NOT_ASSIGNED_TO_LOT = SessionMessages.StaffNotAssignedToLot;
     public const string MSG_FORBIDDEN = SessionMessages.Forbidden;
 

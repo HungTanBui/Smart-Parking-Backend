@@ -8,9 +8,11 @@ using SmartParking.Session.Infrastructure.ExternalServices.Barrier;
 using SmartParking.Session.Infrastructure.ExternalServices.Vision;
 using SmartParking.Session.Infrastructure.GrpcClients;
 using SmartParking.Session.Infrastructure.Storage;
+using SmartParking.Session.Infrastructure.Security;
 using SmartParking.Shared.Grpc.Booking;
 using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Grpc.Payment;
 using SmartParking.Shared.Grpc.Security;
 using SmartParking.Shared.Grpc.Vehicle;
 
@@ -18,6 +20,9 @@ namespace SmartParking.Session.Infrastructure;
 
 public static class DependencyInjection
 {
+    /// <summary>Registers Session infrastructure gateways, storage, and cryptographic services.</summary>
+    /// <param name="services">Service collection.</param><param name="configuration">Application configuration.</param>
+    /// <returns>The service collection.</returns>
     public static IServiceCollection AddSessionInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -49,10 +54,11 @@ public static class DependencyInjection
             }
         });
 
-        // Supabase / Local Fallback Image Storage
+        // Supabase session image storage (lost-ticket documents use the same settings and named client)
         services.Configure<SupabaseSessionStorageSettings>(options =>
         {
             configuration.GetSection(SupabaseSessionStorageSettings.SectionName).Bind(options);
+            options.LostTicketDocumentsBucket = configuration["LostTicketDocuments:Bucket"] ?? options.LostTicketDocumentsBucket;
             if (string.IsNullOrWhiteSpace(options.Url))
             {
                 options.Url = Environment.GetEnvironmentVariable("SUPABASE_URL") ?? string.Empty;
@@ -72,7 +78,10 @@ public static class DependencyInjection
         {
             client.Timeout = TimeSpan.FromSeconds(15);
         });
-        services.AddScoped<ISessionImageStorage, SupabaseSessionImageStorage>();
+        services.AddScoped<SupabaseSessionImageStorage>();
+        services.AddScoped<ISessionImageStorage>(sp => sp.GetRequiredService<SupabaseSessionImageStorage>());
+        services.AddScoped<ILostTicketDocumentStorage, SupabaseLostTicketDocumentStorage>();
+        services.AddSingleton<ILostTicketDocumentProtector, AesGcmLostTicketDocumentProtector>();
 
         // gRPC Clients to Parking Service (:5102) and Vehicle Service (:5103)
         var parkingGrpcUrl = configuration["GrpcServices:ParkingUrl"] ?? "http://localhost:5102";
@@ -105,6 +114,12 @@ public static class DependencyInjection
         services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(
             InternalGrpcChannelFactory.CreateCallInvoker(notificationGrpcUrl, configuration, "Session")));
         services.AddScoped<INotificationSender, NotificationGrpcSender>();
+
+        // Session check-out fee recording goes to Payment Service (:5107) automatically on exit.
+        var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
+        services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(paymentGrpcUrl, configuration, "Session")));
+        services.AddScoped<ISessionPaymentGateway, SessionPaymentGrpcGateway>();
 
         // Select entry barrier gateway by configuration: default to Simulated for IoT gate simulation unless Manual is configured.
         services.Configure<BarrierOptions>(

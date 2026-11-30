@@ -14,6 +14,8 @@ namespace SmartParking.Booking.Application.Features.Reservations.Commands.Create
 /// <param name="StartTime">Start time (UTC).</param>
 /// <param name="EndTime">End time (UTC).</param>
 /// <param name="BookingType">Hourly or Monthly.</param>
+/// <param name="VoucherCode">Optional discount voucher code applied at checkout.</param>
+/// <param name="PaymentMethod">Optional checkout payment method (<c>wallet</c>, <c>payos</c>, <c>vnpay</c>).</param>
 public record CreatePendingReservationCommand(
     Guid UserId,
     Guid ParkingLotId,
@@ -22,7 +24,9 @@ public record CreatePendingReservationCommand(
     string? VehicleType,
     DateTime StartTime,
     DateTime EndTime,
-    string? BookingType = null) : IRequest<ReservationDto>
+    string? BookingType = null,
+    string? VoucherCode = null,
+    string? PaymentMethod = null) : IRequest<ReservationDto>
 {
     /// <summary>
     /// Gets whether this booking request is for a monthly pass.

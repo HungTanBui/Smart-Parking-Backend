@@ -91,69 +91,6 @@ public class WalletEmailService : IWalletEmailService
         }
     }
 
-    public async Task SendLowBalanceAlertEmailAsync(string toEmail, string fullName, decimal currentBalance, decimal threshold, CancellationToken cancellationToken = default)
-    {
-        var subject = $"[Cảnh báo] Số dư ví Smart Parking của bạn đang ở mức thấp ({currentBalance:N0} đ)";
-
-        if (IsPlaceholderCredentials(_mailSettings.SenderEmail, _mailSettings.Password))
-        {
-            _logger.LogWarning(
-                "\n========================================================================================\n" +
-                "[SMTP NOTICE - DEV MODE] Cảnh báo số dư ví thấp:\n" +
-                "  Người nhận: {Email} ({FullName})\n" +
-                "  Số dư hiện tại: {CurrentBalance:N0} VND (Ngưỡng cảnh báo: {Threshold:N0} VND)\n" +
-                "========================================================================================",
-                toEmail, fullName, currentBalance, threshold);
-            return;
-        }
-
-        try
-        {
-            var message = new MimeMessage();
-            message.From.Add(new MailboxAddress(_mailSettings.SenderName, _mailSettings.SenderEmail));
-            message.To.Add(new MailboxAddress(fullName, toEmail));
-            message.Subject = subject;
-
-            var bodyBuilder = new BodyBuilder
-            {
-                TextBody = $"Xin chào {fullName},\n\nSố dư ví Smart Parking của bạn hiện tại là {currentBalance:N0} VND, thấp hơn ngưỡng cài đặt ({threshold:N0} VND).\nVui lòng nạp thêm tiền để không bị gián đoạn các giao dịch thanh toán gửi xe.",
-                HtmlBody = $@"
-                    <div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;'>
-                        <h2 style='color: #c53030; text-align: center;'>Cảnh báo số dư ví thấp</h2>
-                        <p>Xin chào <strong>{fullName}</strong>,</p>
-                        <p>Số dư ví Smart Parking của bạn hiện tại là <strong>{currentBalance:N0} VND</strong>, đã xuống dưới mức ngưỡng bạn đã cài đặt ({threshold:N0} VND).</p>
-                        <div style='background-color: #fffaf0; border-left: 4px solid #dd6b20; padding: 12px; margin: 20px 0;'>
-                            <p style='margin: 0; color: #7b341e;'>Vui lòng nạp thêm tiền vào ví để đảm bảo các dịch vụ đặt trước chỗ đỗ xe và thanh toán tự động không bị gián đoạn.</p>
-                        </div>
-                        <hr style='border: none; border-top: 1px solid #edf2f7; margin: 20px 0;' />
-                        <p style='color: #a0aec0; font-size: 12px; text-align: center;'>Smart Parking System &copy; {DateTime.UtcNow.Year}</p>
-                    </div>"
-            };
-
-            message.Body = bodyBuilder.ToMessageBody();
-
-            using var client = new SmtpClient();
-            client.Timeout = 15000;
-            client.ConfigureTls();
-
-            var secureOption = _mailSettings.Port == 465
-                ? SecureSocketOptions.SslOnConnect
-                : (_mailSettings.EnableSsl ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto);
-            await client.ConnectReliablyAsync(_mailSettings.SmtpServer, _mailSettings.Port, secureOption, cancellationToken);
-            var cleanEmail = _mailSettings.SenderEmail?.Trim() ?? string.Empty;
-            var cleanPassword = _mailSettings.Password?.Replace(" ", "").Trim() ?? string.Empty;
-            await client.AuthenticateAsync(cleanEmail, cleanPassword, cancellationToken);
-            await client.SendAsync(message, cancellationToken);
-            await client.DisconnectAsync(true, cancellationToken);
-
-            _logger.LogInformation("Đã gửi email cảnh báo số dư thấp tới {Email}", toEmail);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Lỗi khi gửi email cảnh báo số dư thấp tới {Email}", toEmail);
-        }
-    }
-
     private static bool IsPlaceholderCredentials(string? sender, string? password)
     {
         return string.IsNullOrWhiteSpace(sender) ||

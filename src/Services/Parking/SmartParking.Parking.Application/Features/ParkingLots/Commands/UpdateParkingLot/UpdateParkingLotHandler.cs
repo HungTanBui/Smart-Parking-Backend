@@ -23,6 +23,12 @@ public class UpdateParkingLotHandler : IRequestHandler<UpdateParkingLotCommand, 
         _unitOfWork = unitOfWork;
     }
 
+    /// <summary>
+    /// Updates details of an existing parking lot after checking for active name/address conflicts.
+    /// </summary>
+    /// <param name="request">Update command payload.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated parking lot DTO.</returns>
     public async Task<ParkingLotDto> Handle(UpdateParkingLotCommand request, CancellationToken cancellationToken)
     {
         var lot = await _lotRepository.GetForUpdateAsync(request.LotId, cancellationToken)
@@ -34,7 +40,7 @@ public class UpdateParkingLotHandler : IRequestHandler<UpdateParkingLotCommand, 
         if (lot.IsActive &&
             await _lotRepository.ActiveNameAddressExistsAsync(details.Name, details.Address, lot.Id, cancellationToken))
         {
-            throw new ConflictException(ParkingLotMessages.NameAddressExists);
+            throw new ConflictException(ErrorCodes.MSG_NAME_ADDRESS_EXISTS);
         }
 
         lot.UpdateDetails(details, request.AdminId);

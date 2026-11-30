@@ -1,11 +1,19 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
+using SmartParking.Workforce.API.Controllers.Base;
 using SmartParking.Workforce.Application.Common.Exceptions;
 using SmartParking.Workforce.Application.Features.FaceEnrollment;
+using SmartParking.Workforce.Application.Features.Payroll;
+using SmartParking.Workforce.Application.Features.Requests;
 using SmartParking.Workforce.Application.Features.Shifts;
 using SmartParking.Workforce.Application.Features.StaffAttendance;
 using SmartParking.Workforce.Application.Interfaces;
 using SmartParking.Workforce.Domain.Entities;
 using SmartParking.Workforce.Domain.Enums;
+using SmartParking.Workforce.Domain.Interfaces;
 using SmartParking.Workforce.Domain.Services;
 
 namespace SmartParking.Workforce.Tests;
@@ -417,9 +425,24 @@ public class WorkforceDeepBranchCoverageTests
         Assert.Throws<ArgumentException>(() => corr.Approve(Guid.Empty, now, "Note"));
         Assert.Throws<ArgumentException>(() => corr.Approve(Guid.NewGuid(), now, new string('n', 501)));
 
-        // AttendanceChangeLog validation
+        // AttendanceChangeLog validation & optional timestamp combinations
         Assert.Throws<ArgumentException>(() =>
             AttendanceChangeLog.Create(Guid.NewGuid(), Guid.NewGuid(), now, null, null, now.AddHours(5), now, "Valid Reason", AttendanceChangeSource.ManagerEdit));
+        Assert.Throws<ArgumentException>(() =>
+            AttendanceChangeLog.Create(Guid.NewGuid(), Guid.NewGuid(), now, null, null, now, now.AddHours(1), null!, AttendanceChangeSource.ManagerEdit));
+        Assert.Throws<ArgumentException>(() =>
+            AttendanceChangeLog.Create(Guid.NewGuid(), Guid.NewGuid(), now, null, null, now, now.AddHours(1), new string('r', 501), AttendanceChangeSource.ManagerEdit));
+
+        var clearedLog = AttendanceChangeLog.Create(
+            Guid.NewGuid(), Guid.NewGuid(), now, now, now.AddHours(8), null, null, "Cleared clocks", AttendanceChangeSource.ManagerEdit);
+        clearedLog.OldClockIn.Should().NotBeNull();
+        clearedLog.NewClockIn.Should().BeNull();
+        clearedLog.NewClockOut.Should().BeNull();
+
+        var partialLog = AttendanceChangeLog.Create(
+            Guid.NewGuid(), Guid.NewGuid(), now, null, null, now, null, "Clock in only", AttendanceChangeSource.CorrectionApproved);
+        partialLog.NewClockIn.Should().NotBeNull();
+        partialLog.NewClockOut.Should().BeNull();
     }
 
     [Fact]
@@ -432,5 +455,185 @@ public class WorkforceDeepBranchCoverageTests
         overnightShift.Name.Should().Be("Night Updated");
         overnightShift.Deactivate();
         overnightShift.IsActive.Should().BeFalse();
+    }
+
+    private sealed class TestWorkforceApiController : ApiControllerBase
+    {
+        /// <summary>Exposes <see cref="ApiControllerBase.GetUserId"/> for unit testing.</summary>
+        public Guid CallGetUserId() => GetUserId();
+    }
+
+    /// <summary>Covers <see cref="ApiControllerBase.GetUserId"/> claim fallback and invalid-guid error branches.</summary>
+    [Fact]
+    public void ApiControllerBase_GetUserId_CoversClaimsAndInvalidBranches()
+    {
+        var userId = Guid.NewGuid();
+        var ctrl = new TestWorkforceApiController
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, userId.ToString())]))
+                }
+            }
+        };
+        ctrl.CallGetUserId().Should().Be(userId);
+
+        ctrl.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
+        Assert.Throws<UnauthorizedAccessException>(() => ctrl.CallGetUserId());
+
+        ctrl.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bad-guid")]));
+        Assert.Throws<UnauthorizedAccessException>(() => ctrl.CallGetUserId());
+    }
+
+    /// <summary>Covers both random outcomes of <see cref="GetFaceChallengeHandler"/>.</summary>
+    [Fact]
+    public async Task GetFaceChallengeHandler_ProducesBothTurnLeftAndTurnRight()
+    {
+        var handler = new GetFaceChallengeHandler();
+        var seen = new HashSet<string>();
+        for (var i = 0; i < 80 && seen.Count < 2; i++)
+        {
+            var dto = await handler.Handle(new GetFaceChallengeQuery(Guid.NewGuid()), CancellationToken.None);
+            seen.Add(dto.Challenge);
+        }
+
+        seen.Should().BeEquivalentTo(["turnLeft", "turnRight"]);
+    }
+
+    /// <summary>Covers null JSON deserialization in <see cref="GetLotFaceEnrollmentsHandler"/>.</summary>
+    [Fact]
+    public async Task GetLotFaceEnrollmentsHandler_WhenPhotosJsonIsNullLiteral_ReturnsEmptyPhotos()
+    {
+        var lotId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var enrollment = FaceEnrollment.Create(staffId, "enc-tpl", "enc-photos", now, now);
+
+        var enrollmentsRepo = new Mock<IFaceEnrollmentRepository>();
+        enrollmentsRepo.Setup(r => r.GetByStaffIdsAndStatusAsync(It.IsAny<IReadOnlyCollection<Guid>>(), FaceEnrollmentStatus.PendingApproval, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([enrollment]);
+
+        var lots = new Mock<IParkingLotGateway>();
+        lots.Setup(l => l.GetActiveAssignmentsByLotIdAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new LotStaffAssignment(Guid.NewGuid(), staffId, lotId, now)]);
+
+        var directory = new Mock<IStaffDirectory>();
+        directory.Setup(d => d.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StaffDirectoryResult(new Dictionary<Guid, StaffBasicInfo>(), true));
+
+        var protector = new Mock<IFaceTemplateProtector>();
+        protector.Setup(p => p.Unprotect("enc-photos")).Returns("null");
+
+        var handler = new GetLotFaceEnrollmentsHandler(enrollmentsRepo.Object, lots.Object, directory.Object, protector.Object);
+        var result = await handler.Handle(new GetLotFaceEnrollmentsQuery(lotId, FaceEnrollmentStatus.PendingApproval), CancellationToken.None);
+
+        result.Should().ContainSingle();
+        result[0].Photos.Should().BeEmpty();
+    }
+
+    /// <summary>Covers empty-cell CSV escaping in <see cref="ExportPayrollPeriodHandler"/> and date clamping in <see cref="PayrollRunner"/>.</summary>
+    [Fact]
+    public async Task PayrollExport_And_PayrollRunner_CoverEmptyCellAndLeaveClampingBranches()
+    {
+        var lotId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 11, 15, 0, 0, 0, TimeSpan.Zero);
+        var period = PayrollPeriod.Create(lotId, 2026, 11, Guid.NewGuid(), now);
+        var rules = PayrollDefaults.RuleSets(now)[1];
+        var grade = PayGrade.Create("STAFF-1", "Nhân viên", PayGradeCategory.Staff, 1, 6_000_000, 0);
+        var profile = SalaryProfile.Create(staffId, new SalaryTerms(ContractType.FullTime, grade.Id, 0, 0, 0, 0, true, new DateOnly(2026, 1, 1)), Guid.NewGuid(), now);
+        typeof(SalaryProfile).GetProperty(nameof(SalaryProfile.PayGrade))!.SetValue(profile, grade);
+
+        // Paid leaves: one spanning outside [FirstDay..LastDay], one strictly inside [FirstDay..LastDay]
+        var spanningLeave = LeaveRequest.Create(staffId, lotId, LeaveType.Annual, new DateOnly(2026, 10, 28), new DateOnly(2026, 11, 5), 7m, "Nghỉ phép dài", now);
+        spanningLeave.Approve(Guid.NewGuid(), now, null);
+        var trailingLeave = LeaveRequest.Create(staffId, lotId, LeaveType.Annual, new DateOnly(2026, 11, 25), new DateOnly(2026, 12, 3), 7m, "Nghỉ cuối tháng", now);
+        trailingLeave.Approve(Guid.NewGuid(), now, null);
+
+        var payrollRepo = new Mock<IPayrollRepository>();
+        payrollRepo.Setup(r => r.GetRuleSetInForceAsync(period.LastDay, It.IsAny<CancellationToken>())).ReturnsAsync(rules);
+        payrollRepo.Setup(r => r.GetLotSettingAsync(lotId, It.IsAny<CancellationToken>())).ReturnsAsync(LotPayrollSetting.Default(lotId));
+        payrollRepo.Setup(r => r.GetHolidaysAsync(period.FirstDay, period.LastDay, lotId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        payrollRepo.Setup(r => r.GetProfilesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([profile]);
+        payrollRepo.Setup(r => r.GetPeriodAsync(period.Id, It.IsAny<CancellationToken>())).ReturnsAsync(period);
+
+        var requestRepo = new Mock<IStaffRequestRepository>();
+        requestRepo.Setup(r => r.GetApprovedOvertimeByLotAsync(lotId, period.FirstDay, period.LastDay, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        requestRepo.Setup(r => r.GetApprovedLeaveAsync(It.IsAny<IReadOnlyCollection<Guid>>(), period.FirstDay, period.LastDay, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([spanningLeave, trailingLeave]);
+
+        var assignmentRepo = new Mock<IShiftAssignmentRepository>();
+        assignmentRepo.Setup(r => r.GetByLotAndDateRangeAsync(lotId, period.FirstDay, period.LastDay, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        var attendanceRepo = new Mock<IAttendanceRepository>();
+        attendanceRepo.Setup(r => r.GetByAssignmentIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        var lots = new Mock<IParkingLotGateway>();
+        lots.Setup(l => l.GetActiveAssignmentsByLotIdAsync(lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new LotStaffAssignment(Guid.NewGuid(), staffId, lotId, now)]);
+
+        var directory = new Mock<IStaffDirectory>();
+        directory.Setup(d => d.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StaffDirectoryResult(new Dictionary<Guid, StaffBasicInfo> { [staffId] = new(staffId, "=FormulaName", null, true, "Staff") }, true));
+
+        var runner = new PayrollRunner(payrollRepo.Object, requestRepo.Object, assignmentRepo.Object, attendanceRepo.Object, lots.Object, directory.Object);
+        await runner.RunAsync(period, new Dictionary<Guid, PayrollAdjustment>(), now, CancellationToken.None);
+        period.Payslips.Should().ContainSingle();
+
+        // Also export a payslip with an empty string cell to cover Text("") branch
+        var emptyCellPeriod = PayrollPeriod.Create(lotId, 2026, 12, Guid.NewGuid(), now);
+        var calc = PayrollCalculator.Calculate(rules, 1, new PayrollEmployee(ContractType.FullTime, 6_000_000, 0, 0, 0, 0, 0, true), new PayrollWork(27, 27, 0, 0, 0, 0, []), PayrollAdjustment.None);
+        emptyCellPeriod.SetCalculation(rules.Id, 27, [Payslip.Create(emptyCellPeriod.Id, staffId, "=Sum", "", ContractType.FullTime, PayrollAdjustment.None, calc)], [], now);
+        payrollRepo.Setup(r => r.GetPeriodAsync(emptyCellPeriod.Id, It.IsAny<CancellationToken>())).ReturnsAsync(emptyCellPeriod);
+
+        var exportHandler = new ExportPayrollPeriodHandler(payrollRepo.Object);
+        var exported = await exportHandler.Handle(new ExportPayrollPeriodQuery(emptyCellPeriod.Id, lotId), CancellationToken.None);
+        System.Text.Encoding.UTF8.GetString(exported.Content).Should().Contain("\"'=Sum\",\"\"");
+    }
+
+    /// <summary>Covers single-sided valid times in <see cref="SubmitCorrectionHandler"/>.</summary>
+    [Fact]
+    public void SubmitCorrection_ValidateRequestedTimes_WithSingleSideProvided_AllowsValidBounds()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var shift = Shift.Create(Guid.NewGuid(), "Morning", new TimeOnly(8, 0), new TimeOnly(16, 0), 0, null, now);
+        var pos = LotPosition.Create(shift.ParkingLotId, "Gate", 1, now);
+        var assignment = ShiftAssignment.Create(shift, Guid.NewGuid(), new DateOnly(2026, 11, 10), pos, null, Guid.NewGuid(), now);
+
+        var method = typeof(SubmitCorrectionHandler).GetMethod("ValidateRequestedTimes", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        method.Invoke(null, [assignment, assignment.StartsAt, null]);
+        method.Invoke(null, [assignment, null, assignment.EndsAt]);
+    }
+
+    /// <summary>Covers missing-shift null branch in <see cref="GetMySwapsHandler"/>.</summary>
+    [Fact]
+    public async Task GetMySwapsHandler_WhenShiftWasDeleted_ReturnsNullShiftView()
+    {
+        var lotId = Guid.NewGuid();
+        var requesterId = Guid.NewGuid();
+        var colleagueId = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+        var shift = Shift.Create(lotId, "Ca sáng", new TimeOnly(8, 0), new TimeOnly(16, 0), 0, null, now);
+        var pos = LotPosition.Create(lotId, "Gate", 1, now);
+        var offered = ShiftAssignment.Create(shift, requesterId, new DateOnly(2026, 11, 10), pos, null, Guid.NewGuid(), now);
+        var swap = ShiftSwapRequest.Create(offered, colleagueId, null, "Đổi ca giúp", now);
+
+        var requests = new Mock<IStaffRequestRepository>();
+        requests.Setup(r => r.GetSwapsOfStaffAsync(requesterId, It.IsAny<CancellationToken>())).ReturnsAsync([swap]);
+
+        var assignments = new Mock<IShiftAssignmentRepository>();
+        assignments.Setup(a => a.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        var directory = new Mock<IStaffDirectory>();
+        directory.Setup(d => d.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StaffDirectoryResult(new Dictionary<Guid, StaffBasicInfo>(), true));
+
+        var handler = new GetMySwapsHandler(requests.Object, assignments.Object, directory.Object);
+        var result = await handler.Handle(new GetMySwapsQuery(requesterId), CancellationToken.None);
+
+        result.Should().ContainSingle();
+        result[0].RequesterShift.Should().BeNull();
     }
 }
