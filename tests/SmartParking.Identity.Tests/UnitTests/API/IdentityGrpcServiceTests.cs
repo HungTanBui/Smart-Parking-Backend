@@ -117,7 +117,7 @@ public class IdentityGrpcServiceTests
         var found = await handler.Handle(new GetUserBasicInfoQuery(user.UserId), CancellationToken.None);
         var missing = await handler.Handle(new GetUserBasicInfoQuery(Guid.NewGuid()), CancellationToken.None);
 
-        found.Should().Be(new UserBasicInfo(user.UserId, "Staff 1", "0900000002", user.Status, Roles.Staff, "staff@gmail.com"));
+        found.Should().Be(new UserBasicInfo(user.UserId, "Staff 1", "0900000002", user.Status, Roles.Staff, "staff@gmail.com", user.CreatedAt, user.AvatarUrl));
         missing.Should().BeNull();
     }
 

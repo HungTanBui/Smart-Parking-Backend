@@ -32,6 +32,27 @@ public class SlotsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Retrieves facility summary information for multiple parking lots in a single batch query.
+    /// </summary>
+    /// <param name="lotIds">Optional comma-separated list of lot IDs or codes; omitted returns all active lots.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of <see cref="ParkingFacilityInfoDto"/> summaries wrapped in <see cref="ApiResponse{T}"/>.</returns>
+    [HttpGet("facility-info/batch")]
+    public async Task<IActionResult> GetBatchFacilityInfo(
+        [FromQuery] string? lotIds = null,
+        CancellationToken cancellationToken = default)
+    {
+        var parsedIds = string.IsNullOrWhiteSpace(lotIds)
+            ? Array.Empty<string>()
+            : lotIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        var result = await _sender.Send(
+            new SmartParking.Parking.Application.Features.Slots.Queries.GetFacilityInfo.GetBatchFacilityInfoQuery(parsedIds),
+            cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<ParkingFacilityInfoDto>>.Ok(result));
+    }
+
+    /// <summary>
     /// Lấy danh sách toàn bộ các ô đỗ hoặc lọc theo số tầng (0: Tầng G, 1: Tầng 1, 2: Tầng 2, 3: Rooftop).
     /// Không truyền lotId: bãi mặc định (bãi seed 3D) như trước. A lotId (id or code) that matches no lot gives 404.
     /// Plate numbers are only included for staff on duty at the lot, its manager, or an admin (send the token).

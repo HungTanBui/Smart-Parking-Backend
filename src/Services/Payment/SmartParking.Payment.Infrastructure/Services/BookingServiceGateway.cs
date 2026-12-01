@@ -151,6 +151,7 @@ public class BookingServiceGateway : IBookingServiceGateway
         {
             var response = await _bookingClient.GetLotOrderReferencesAsync(
                 new GetLotOrderReferencesRequest { ParkingLotId = parkingLotId.ToString() },
+                deadline: DateTime.UtcNow.Add(TimeSpan.FromSeconds(8)),
                 cancellationToken: cancellationToken);
 
             return response.ReferenceIds.ToList();
@@ -171,6 +172,7 @@ public class BookingServiceGateway : IBookingServiceGateway
         {
             var response = await _bookingClient.GetLotOrderReferencesAsync(
                 new GetLotOrderReferencesRequest { ParkingLotId = parkingLotId.ToString() },
+                deadline: DateTime.UtcNow.Add(TimeSpan.FromSeconds(8)),
                 cancellationToken: cancellationToken);
 
             if (response.Items.Count > 0)

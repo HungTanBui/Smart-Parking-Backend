@@ -19,6 +19,7 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
     private readonly IBookingServiceGateway _bookingGateway;
     private readonly ISessionGateway _sessionGateway;
     private readonly ILogger<GetLotRevenueHandler> _logger;
+    private readonly ILotRevenueSnapshotCache? _snapshotCache;
 
     /// <summary>
     /// Initializes a new instance of <see cref="GetLotRevenueHandler"/>.
@@ -28,18 +29,21 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
     /// <param name="bookingGateway">Booking gRPC gateway for reservation and subscription references.</param>
     /// <param name="sessionGateway">Session gRPC gateway for parking session IDs.</param>
     /// <param name="logger">Logger instance.</param>
+    /// <param name="snapshotCache">Optional short-lived per-lot revenue snapshot cache.</param>
     public GetLotRevenueHandler(
         IPaymentRepository paymentRepository,
         IWalletRepository walletRepository,
         IBookingServiceGateway bookingGateway,
         ISessionGateway sessionGateway,
-        ILogger<GetLotRevenueHandler> logger)
+        ILogger<GetLotRevenueHandler> logger,
+        ILotRevenueSnapshotCache? snapshotCache = null)
     {
         _paymentRepository = paymentRepository;
         _walletRepository = walletRepository;
         _bookingGateway = bookingGateway;
         _sessionGateway = sessionGateway;
         _logger = logger;
+        _snapshotCache = snapshotCache;
     }
 
     /// <summary>
@@ -50,20 +54,38 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
     /// <returns>Aggregated <see cref="LotRevenueResult"/>.</returns>
     public async Task<LotRevenueResult> Handle(GetLotRevenueQuery request, CancellationToken cancellationToken)
     {
-        var collected = await LotRevenueCollector.CollectAsync(
-            request.ParkingLotId,
-            request.ExtraReferenceIds,
-            _paymentRepository,
-            _walletRepository,
-            _bookingGateway,
-            _sessionGateway,
-            _logger,
-            cancellationToken);
+        var canUseCache = _snapshotCache != null && (request.ExtraReferenceIds == null || request.ExtraReferenceIds.Count == 0);
+        LotRevenueSnapshot collectedSnapshot;
+        if (canUseCache && _snapshotCache!.TryGet(request.ParkingLotId, out var cachedSnapshot))
+        {
+            collectedSnapshot = cachedSnapshot;
+        }
+        else
+        {
+            var (payments, years, months) = await LotRevenueCollector.CollectAsync(
+                request.ParkingLotId,
+                request.ExtraReferenceIds,
+                _paymentRepository,
+                _walletRepository,
+                _bookingGateway,
+                _sessionGateway,
+                _logger,
+                cancellationToken);
+            collectedSnapshot = new LotRevenueSnapshot(payments, years, months);
+            if (canUseCache)
+            {
+                _snapshotCache!.Set(request.ParkingLotId, collectedSnapshot);
+            }
+        }
 
         var vnNow = DateTime.UtcNow.Add(LotRevenueCollector.VietnamOffset);
         var vnDayStartUtc = new DateTime(vnNow.Year, vnNow.Month, vnNow.Day, 0, 0, 0, DateTimeKind.Utc)
             .Subtract(LotRevenueCollector.VietnamOffset);
+        var vnDayEndUtc = vnDayStartUtc.AddDays(1);
         var vnMonthStartUtc = new DateTime(vnNow.Year, vnNow.Month, 1, 0, 0, 0, DateTimeKind.Utc)
+            .Subtract(LotRevenueCollector.VietnamOffset);
+        var vnMonthEndUtc = new DateTime(vnNow.Year, vnNow.Month, 1, 0, 0, 0, DateTimeKind.Utc)
+            .AddMonths(1)
             .Subtract(LotRevenueCollector.VietnamOffset);
 
         long totalRevenue = 0;
@@ -81,15 +103,15 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
         var dailyStats = new Dictionary<DateOnly, (long NetRevenue, long RefundedAmount, int TransactionCount)>();
         var typeStats = new Dictionary<string, (long Amount, int Count)>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var item in collected.Payments)
+        foreach (var item in collectedSnapshot.Payments)
         {
             var net = Math.Max(0L, item.Amount - item.RefundedAmount);
             totalRevenue += net;
             totalRefunded += item.RefundedAmount;
 
-            if (item.PaidAtUtc >= vnMonthStartUtc)
+            if (item.PaidAtUtc >= vnMonthStartUtc && item.PaidAtUtc < vnMonthEndUtc)
                 monthlyRevenue += net;
-            if (item.PaidAtUtc >= vnDayStartUtc)
+            if (item.PaidAtUtc >= vnDayStartUtc && item.PaidAtUtc < vnDayEndUtc)
                 dailyRevenue += net;
 
             var inRange = (!request.FromUtc.HasValue || item.PaidAtUtc >= request.FromUtc.Value)
@@ -132,7 +154,7 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
             .ToList();
 
         var limit = request.RecentLimit <= 0 ? 25 : Math.Min(request.RecentLimit, 200);
-        var recent = collected.Payments
+        var recent = collectedSnapshot.Payments
             .OrderByDescending(p => p.PaidAtUtc)
             .Take(limit)
             .ToList();
@@ -143,11 +165,11 @@ public sealed class GetLotRevenueHandler : IRequestHandler<GetLotRevenueQuery, L
             DailyRevenue: dailyRevenue,
             RangeRevenue: rangeRevenue,
             TotalRefunded: totalRefunded,
-            TotalTransactions: collected.Payments.Count,
+            TotalTransactions: collectedSnapshot.Payments.Count,
             ByMethod: breakdown,
             Payments: recent,
-            AvailableYears: collected.AvailableYears,
-            AvailableMonths: collected.AvailableMonths,
+            AvailableYears: collectedSnapshot.AvailableYears,
+            AvailableMonths: collectedSnapshot.AvailableMonths,
             DailyBreakdown: dailyBreakdown,
             ByPaymentType: byPaymentType);
     }

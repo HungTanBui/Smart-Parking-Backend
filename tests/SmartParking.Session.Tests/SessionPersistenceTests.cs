@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Enums;
 using SmartParking.Session.Domain.ValueObjects;
@@ -484,6 +485,66 @@ public class SessionPersistenceTests : IDisposable
         {
             await using var cleanup = new SessionDbContext(opts);
             await cleanup.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>
+    /// Verifies that LostTicket filtering excludes ordinary sessions and server-side sorting supports entryTime, exitTime, duration, and fee.
+    /// </summary>
+    [Fact]
+    public async Task GetHistoryPagedAsync_FiltersLostTicketAndSortsBySupportedColumns()
+    {
+        var lotId = Guid.NewGuid();
+        var baseEntry = new DateTime(2026, 12, 1, 1, 0, 0, DateTimeKind.Utc);
+        var defaultPricing = SessionPricingSnapshot.Default;
+
+        var sShort = ParkingSession.CreateCheckIn(Guid.NewGuid(), lotId, Guid.NewGuid(), "A-01", "51A-111.11", "/in/1.jpg", null, 98, true, defaultPricing, entryTimeUtc: baseEntry);
+        sShort.CompleteCheckOut("51A-111.11", "/out/1.jpg", null, 99, exitTimeUtc: baseEntry.AddMinutes(30), overriddenFeeVnd: 30_000, feeSetManually: true);
+
+        var sLost = ParkingSession.CreateCheckIn(Guid.NewGuid(), lotId, Guid.NewGuid(), "A-02", "51A-222.22", "/in/2.jpg", null, 98, true, defaultPricing, entryTimeUtc: baseEntry.AddHours(1));
+        sLost.CompleteCheckOut("51A-222.22", "/out/2.jpg", null, 99, exitTimeUtc: baseEntry.AddHours(5), overriddenFeeVnd: 150_000, notes: "Khách mất vé: Đã kiểm tra CCCD", feeSetManually: true);
+
+        var sActive = ParkingSession.CreateCheckIn(Guid.NewGuid(), lotId, Guid.NewGuid(), "A-03", "51A-333.33", "/in/3.jpg", null, 98, true, defaultPricing, entryTimeUtc: baseEntry.AddHours(2));
+
+        await using (var context = new SessionDbContext(_options))
+        {
+            await context.ParkingSessions.AddRangeAsync(sShort, sLost, sActive);
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = new SessionDbContext(_options))
+        {
+            var repo = new ParkingSessionRepository(context);
+
+            var (lostItems, lostCount) = await repo.GetHistoryPagedAsync(null, "LostTicket", lotId, 1, 10);
+            Assert.Equal(1, lostCount);
+            Assert.Single(lostItems);
+            Assert.Equal(sLost.Id, lostItems[0].Id);
+            Assert.True(SessionHistoryItemDto.From(lostItems[0]).HasLostTicket);
+
+            var (entryAsc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "entryTime", "asc");
+            Assert.Equal(new[] { sShort.Id, sLost.Id, sActive.Id }, entryAsc.Select(x => x.Id).ToArray());
+
+            var (entryDesc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "entryTime", "desc");
+            Assert.Equal(new[] { sActive.Id, sLost.Id, sShort.Id }, entryDesc.Select(x => x.Id).ToArray());
+
+            var (exitAsc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "exitTime", "asc");
+            Assert.Equal(new[] { sShort.Id, sLost.Id, sActive.Id }, exitAsc.Select(x => x.Id).ToArray());
+
+            var (exitDesc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "exitTime", "desc");
+            Assert.Equal(new[] { sLost.Id, sShort.Id, sActive.Id }, exitDesc.Select(x => x.Id).ToArray());
+
+            var (feeAsc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "fee", "asc");
+            Assert.Equal(new[] { sActive.Id, sShort.Id, sLost.Id }, feeAsc.Select(x => x.Id).ToArray());
+
+            var (feeDesc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "fee", "desc");
+            Assert.Equal(new[] { sLost.Id, sShort.Id, sActive.Id }, feeDesc.Select(x => x.Id).ToArray());
+
+            var (durAsc, _) = await repo.GetHistoryPagedAsync(null, "completed", lotId, 1, 10, "duration", "asc");
+            Assert.Equal(new[] { sShort.Id, sLost.Id }, durAsc.Select(x => x.Id).ToArray());
+
+            var (durDesc, _) = await repo.GetHistoryPagedAsync(null, "completed", lotId, 1, 10, "duration", "desc");
+            Assert.Equal(new[] { sLost.Id, sShort.Id }, durDesc.Select(x => x.Id).ToArray());
         }
     }
 }

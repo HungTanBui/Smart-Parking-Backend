@@ -72,6 +72,23 @@ public class ShiftAssignmentRepository : IShiftAssignmentRepository
             .OrderBy(x => x.StartsAt)
             .ToListAsync(ct);
 
+    /// <summary>
+    /// Gets all shift assignments for a staff member at a specific parking lot, ordered by start time descending.
+    /// </summary>
+    /// <param name="parkingLotId">The parking lot identifier.</param>
+    /// <param name="staffUserId">The staff user identifier.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The matching shift assignments.</returns>
+    public async Task<IReadOnlyList<ShiftAssignment>> GetByLotAndStaffAsync(
+        Guid parkingLotId,
+        Guid staffUserId,
+        CancellationToken ct = default) =>
+        await _context.ShiftAssignments
+            .Include(x => x.Shift)
+            .Where(x => x.ParkingLotId == parkingLotId && x.StaffUserId == staffUserId)
+            .OrderByDescending(x => x.StartsAt)
+            .ToListAsync(ct);
+
     /// <inheritdoc />
     public async Task AddAsync(ShiftAssignment assignment, CancellationToken ct = default)
     {

@@ -46,6 +46,17 @@ public interface IParkingSessionRepository
     Task<ParkingSession?> GetActiveByNormalizedPlateAsync(string normalizedPlate, Guid? parkingLotId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves active session reservation IDs keyed by normalized entry plate for a batch of license plates in a single query.
+    /// </summary>
+    /// <param name="normalizedPlates">Distinct normalized license plates to look up.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Dictionary mapping each active normalized plate to its linked reservation ID (or null for walk-ins).</returns>
+    Task<IReadOnlyDictionary<string, Guid?>> GetActiveReservationIdsByNormalizedPlatesAsync(
+        IReadOnlyCollection<string> normalizedPlates,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, Guid?>>(new Dictionary<string, Guid?>());
+
+    /// <summary>
     /// Retrieves an active parking session by assigned slot code.
     /// </summary>
     /// <param name="slotCode">The slot code string.</param>
@@ -114,7 +125,31 @@ public interface IParkingSessionRepository
     /// <returns>The subset of the given identifiers that have a lost-ticket document.</returns>
     Task<IReadOnlySet<Guid>> GetSessionIdsWithLostTicketAsync(
         IReadOnlyCollection<Guid> sessionIds,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
+    /// <summary>
+    /// Retrieves paginated parking session history with optional search, status filtering (including lost tickets), and sorting.
+    /// </summary>
+    /// <param name="searchPlateOrCode">Search term matching license plate or slot code.</param>
+    /// <param name="status">Optional status string (active, completed, lostticket).</param>
+    /// <param name="parkingLotId">Optional parking lot ID.</param>
+    /// <param name="pageNumber">1-indexed page number.</param>
+    /// <param name="pageSize">Number of items per page.</param>
+    /// <param name="sortBy">Optional sort column (entryTime, exitTime, duration, fee).</param>
+    /// <param name="sortDir">Optional sort direction (asc, desc).</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Tuple containing paginated items and total match count.</returns>
+    Task<(IReadOnlyList<ParkingSession> Items, int TotalCount)> GetHistoryPagedAsync(
+        string? searchPlateOrCode,
+        string? status,
+        Guid? parkingLotId,
+        int pageNumber,
+        int pageSize,
+        string? sortBy,
+        string? sortDir,
+        CancellationToken cancellationToken = default) =>
+        GetHistoryPagedAsync(searchPlateOrCode, status, parkingLotId, pageNumber, pageSize, cancellationToken);
 
     /// <summary>
     /// Tells whether a session is already linked to a booking.
