@@ -47,10 +47,7 @@ public sealed record LoyaltyTransactionDto(
     string TransactionType,
     int PointsDelta,
     int BalanceAfter,
-    int LifetimeBalanceAfter,
-    decimal AmountVnd,
     string Description,
-    string? ReferenceId,
     DateTime CreatedAt)
 {
     /// <summary>
@@ -64,10 +61,7 @@ public sealed record LoyaltyTransactionDto(
             entity.TransactionType.ToString(),
             entity.PointsDelta,
             entity.BalanceAfter,
-            entity.LifetimeBalanceAfter,
-            entity.AmountVnd,
             entity.Description,
-            entity.ReferenceId,
             entity.CreatedAt);
 }
 
@@ -104,9 +98,7 @@ public sealed record LoyaltyVoucherDto(
     decimal MinOrderAmount,
     int PointsCost,
     string Status,
-    DateTime ExpiresAt,
-    DateTime? UsedAt,
-    DateTime CreatedAt)
+    DateTime ExpiresAt)
 {
     /// <summary>
     /// Maps a <see cref="LoyaltyVoucher"/> domain entity to <see cref="LoyaltyVoucherDto"/>.
@@ -123,17 +115,11 @@ public sealed record LoyaltyVoucherDto(
             entity.MinOrderAmount,
             entity.PointsCost,
             entity.GetEffectiveStatus().ToString().ToLowerInvariant(),
-            entity.ExpiresAt,
-            entity.UsedAt,
-            entity.CreatedAt);
+            entity.ExpiresAt);
 }
 
 /// <summary>
 /// Result returned after redeeming loyalty points for a parking discount voucher.
 /// </summary>
 public sealed record RedeemLoyaltyVoucherResponseDto(
-    LoyaltyVoucherDto Voucher,
-    int RedeemedPoints,
-    int RemainingPoints,
-    int LifetimePoints,
-    string Tier);
+    LoyaltyVoucherDto Voucher);

@@ -136,11 +136,7 @@ public class TopupWalletCommandHandler : IRequestHandler<TopupWalletCommand, Top
 
             return new TopupWalletResponseDto(
                 TransactionId: walletTx.Id,
-                PaymentMethod: "Direct",
-                Amount: request.Amount,
-                CurrentBalance: wallet.Balance,
-                PaymentUrl: null,
-                Status: "Completed");
+                PaymentUrl: null);
         }
 
         // 2. Nạp tiền qua cổng VNPAY
@@ -171,11 +167,7 @@ public class TopupWalletCommandHandler : IRequestHandler<TopupWalletCommand, Top
 
             return new TopupWalletResponseDto(
                 TransactionId: paymentTx.Id,
-                PaymentMethod: "Vnpay",
-                Amount: request.Amount,
-                CurrentBalance: null,
-                PaymentUrl: paymentUrl,
-                Status: "Pending");
+                PaymentUrl: paymentUrl);
         }
 
         // 3. Nạp tiền qua cổng PayOS VietQR
@@ -207,11 +199,7 @@ public class TopupWalletCommandHandler : IRequestHandler<TopupWalletCommand, Top
 
             return new TopupWalletResponseDto(
                 TransactionId: paymentTx.Id,
-                PaymentMethod: "Payos",
-                Amount: request.Amount,
-                CurrentBalance: null,
-                PaymentUrl: payosResult.CheckoutUrl,
-                Status: "Pending");
+                PaymentUrl: payosResult.CheckoutUrl);
         }
 
         throw new BadRequestException(PaymentMessages.PaymentMethodNotSupported, ErrorCodes.CODE_PAYMENT_METHOD_NOT_SUPPORTED);
