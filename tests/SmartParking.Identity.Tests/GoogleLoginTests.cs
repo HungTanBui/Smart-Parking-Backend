@@ -287,4 +287,32 @@ public class GoogleLoginTests : ApiTestBase
         Assert.Equal(HttpStatusCode.OK, (await PasswordLoginAsync(email, "FirstPass123!")).Status);
         Assert.Equal(HttpStatusCode.OK, (await GoogleLoginAsync(new GoogleUserInfo(sub, email, true, "Reset Flow", null))).Status);
     }
+
+    /// <summary>
+    /// Verifies that after a Google-linked user is soft-deleted, the same Google subject can sign in
+    /// again and provision a fresh account without colliding with the soft-deleted user's unique index.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Fact]
+    public async Task S12_SoftDeletedGoogleUser_CanRegisterAgainWithSameGoogleSubject()
+    {
+        var email = NewEmail("softdel");
+        var sub = NewSub();
+
+        var first = await GoogleLoginAsync(new GoogleUserInfo(sub, email, true, "Original User", null));
+        Assert.Equal(HttpStatusCode.OK, first.Status);
+        var originalId = first.Data!.User.UserId;
+
+        await Factory.WithDbAsync(async db =>
+        {
+            var user = await db.Users.SingleAsync(u => u.UserId == originalId);
+            user.SoftDelete();
+            return await db.SaveChangesAsync();
+        });
+
+        var second = await GoogleLoginAsync(new GoogleUserInfo(sub, email, true, "New User", null));
+        Assert.Equal(HttpStatusCode.OK, second.Status);
+        Assert.NotEqual(originalId, second.Data!.User.UserId);
+        Assert.Equal(1, await Factory.WithDbAsync(db => db.Users.IgnoreQueryFilters().CountAsync(u => u.GoogleSubject == sub)));
+    }
 }

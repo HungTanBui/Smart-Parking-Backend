@@ -93,7 +93,7 @@ internal static class SensorUseCaseHelpers
         }
 
         var lots = await lotRepository.GetAllAsync(cancellationToken);
-        return lots.FirstOrDefault(l => l.IsActive) ?? lots.FirstOrDefault();
+        return lots.FirstOrDefault(l => l.IsActive);
     }
 
     /// <summary>

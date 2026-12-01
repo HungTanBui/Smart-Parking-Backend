@@ -1,6 +1,7 @@
 using MediatR;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
 
 namespace SmartParking.Payment.Application.Features.Wallet.Commands.MarkLoyaltyVoucherUsed;
@@ -23,16 +24,22 @@ public class MarkLoyaltyVoucherUsedCommandHandler : IRequestHandler<MarkLoyaltyV
 {
     private readonly ILoyaltyRepository _loyaltyRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Initializes a new instance of <see cref="MarkLoyaltyVoucherUsedCommandHandler"/>.
     /// </summary>
     /// <param name="loyaltyRepository">Loyalty repository.</param>
     /// <param name="unitOfWork">Unit of work.</param>
-    public MarkLoyaltyVoucherUsedCommandHandler(ILoyaltyRepository loyaltyRepository, IUnitOfWork unitOfWork)
+    /// <param name="timeProvider">Optional clock provider; defaults to <see cref="TimeProvider.System"/>.</param>
+    public MarkLoyaltyVoucherUsedCommandHandler(
+        ILoyaltyRepository loyaltyRepository,
+        IUnitOfWork unitOfWork,
+        TimeProvider? timeProvider = null)
     {
         _loyaltyRepository = loyaltyRepository;
         _unitOfWork = unitOfWork;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -41,6 +48,8 @@ public class MarkLoyaltyVoucherUsedCommandHandler : IRequestHandler<MarkLoyaltyV
     /// <param name="request">Command request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Updated voucher DTO.</returns>
+    /// <exception cref="BadRequestException">Thrown when the code is invalid or the voucher is already used or expired.</exception>
+    /// <exception cref="NotFoundException">Thrown when no matching voucher is owned by the user.</exception>
     public async Task<LoyaltyVoucherDto> Handle(MarkLoyaltyVoucherUsedCommand request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Code))
@@ -49,18 +58,25 @@ public class MarkLoyaltyVoucherUsedCommandHandler : IRequestHandler<MarkLoyaltyV
         }
 
         var voucher = await _loyaltyRepository.GetVoucherByCodeAsync(request.UserId, request.Code, cancellationToken);
-        if (voucher == null)
+        if (voucher == null || voucher.UserId != request.UserId)
         {
             throw new NotFoundException("Không tìm thấy voucher trong tài khoản.", "VOUCHER_NOT_FOUND");
         }
 
+        if (voucher.Status == LoyaltyVoucherStatus.Used)
+        {
+            throw new BadRequestException("Voucher này đã được sử dụng.", "VOUCHER_ALREADY_USED");
+        }
+
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         try
         {
-            voucher.MarkAsUsed(request.ReferenceId);
+            voucher.MarkAsUsed(request.ReferenceId, nowUtc);
         }
         catch (InvalidOperationException ex)
         {
-            throw new BadRequestException(ex.Message, "VOUCHER_EXPIRED");
+            var errorCode = voucher.Status == LoyaltyVoucherStatus.Used ? "VOUCHER_ALREADY_USED" : "VOUCHER_EXPIRED";
+            throw new BadRequestException(ex.Message, errorCode);
         }
 
         _loyaltyRepository.UpdateVoucher(voucher);

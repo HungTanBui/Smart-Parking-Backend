@@ -515,6 +515,8 @@ public class AdminUsersHandlerTests
     public void User_SoftDelete_ShouldSetPropertiesCorrectly()
     {
         var user = User.CreateByAdmin("softdelete@example.com", "hash", "Soft Delete User", null, Roles.UserId, true);
+        user.LinkGoogle("google-sub-soft");
+        user.LinkVneid("vneid-sub-soft");
         user.IsDeleted.Should().BeFalse();
         user.DeletedAt.Should().BeNull();
         user.Status.Should().BeTrue();
@@ -524,5 +526,8 @@ public class AdminUsersHandlerTests
         user.IsDeleted.Should().BeTrue();
         user.DeletedAt.Should().NotBeNull();
         user.Status.Should().BeFalse();
+        user.GoogleSubject.Should().BeNull();
+        user.VneidSubject.Should().BeNull();
+        user.VneidVerifiedAt.Should().BeNull();
     }
 }

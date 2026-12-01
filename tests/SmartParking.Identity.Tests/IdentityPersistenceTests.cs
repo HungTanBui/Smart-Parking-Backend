@@ -227,4 +227,48 @@ public class IdentityPersistenceTests : IDisposable
         await context.SaveChangesAsync();
         Assert.Equal(initialCount + 1, await genericRepo.Query().CountAsync());
     }
+
+    /// <summary>
+    /// Verifies that soft-deleting a user clears Google and VNeID subjects, excludes the deleted user
+    /// from external login lookups, and permits a new user to register or link with the same subjects.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Fact]
+    public async Task SoftDelete_ClearsExternalSubjects_AndAllowsReRegistrationWithSameGoogleAndVneid()
+    {
+        const string googleSub = "google-reusable-sub";
+        const string vneidSub = "vneid-reusable-sub";
+
+        using (var db = new IdentityDbContext(_options))
+        {
+            var userRepo = new UserRepository(db);
+            var original = User.CreateFromGoogle("first@example.com", "First User", null, googleSub, Roles.UserId);
+            original.LinkVneid(vneidSub);
+            await userRepo.AddAsync(original);
+            await userRepo.SaveChangesAsync();
+
+            original.SoftDelete();
+            userRepo.Update(original);
+            await userRepo.SaveChangesAsync();
+        }
+
+        using (var db = new IdentityDbContext(_options))
+        {
+            var userRepo = new UserRepository(db);
+            Assert.Null(await userRepo.GetByGoogleSubjectAsync(googleSub));
+            Assert.Null(await userRepo.GetByVneidSubjectAsync(vneidSub));
+
+            var replacement = User.CreateFromGoogle("second@example.com", "Second User", null, googleSub, Roles.UserId);
+            replacement.LinkVneid(vneidSub);
+            await userRepo.AddAsync(replacement);
+            await userRepo.SaveChangesAsync();
+
+            var loadedGoogle = await userRepo.GetByGoogleSubjectAsync(googleSub);
+            var loadedVneid = await userRepo.GetByVneidSubjectAsync(vneidSub);
+            Assert.NotNull(loadedGoogle);
+            Assert.NotNull(loadedVneid);
+            Assert.Equal(replacement.UserId, loadedGoogle!.UserId);
+            Assert.Equal(replacement.UserId, loadedVneid!.UserId);
+        }
+    }
 }

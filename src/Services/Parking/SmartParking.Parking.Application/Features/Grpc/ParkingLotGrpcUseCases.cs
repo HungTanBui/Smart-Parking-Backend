@@ -13,6 +13,13 @@ namespace SmartParking.Parking.Application.Features.Grpc;
 
 internal static class ParkingLotGrpcHelpers
 {
+    /// <summary>
+    /// Resolves a parking lot by ID, code, or the oldest active lot when no identifier is supplied.
+    /// </summary>
+    /// <param name="lotRepository">Parking lot repository.</param>
+    /// <param name="lotIdOrCode">Optional lot GUID or code.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The resolved parking lot, or <c>null</c> if none matches.</returns>
     public static async Task<ParkingLot?> ResolveLotAsync(
         IParkingLotRepository lotRepository,
         string? lotIdOrCode,
@@ -30,7 +37,7 @@ internal static class ParkingLotGrpcHelpers
         }
 
         var allLots = await lotRepository.GetAllAsync(cancellationToken);
-        return allLots.FirstOrDefault();
+        return allLots.FirstOrDefault(l => l.IsActive);
     }
 
     public static async Task<PricingTerms> GetEffectivePricingAsync(

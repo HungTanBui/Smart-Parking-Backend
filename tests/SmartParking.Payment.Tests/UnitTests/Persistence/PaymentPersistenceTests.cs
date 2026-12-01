@@ -1,5 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Payment.Application.Common.Exceptions;
+using SmartParking.Payment.Application.Features.Wallet.Commands.MarkLoyaltyVoucherUsed;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Persistence.Context;
@@ -74,7 +76,7 @@ public class PaymentPersistenceTests : IAsyncLifetime
             await db.SaveChangesAsync();
 
             var updated = await repo.GetByIdAsync(tx.Id);
-            updated!.Status.Should().Be(PaymentStatus.Success);
+            updated!.Status.Should().Be(PaymentStatus.Completed);
         }
     }
 
@@ -461,5 +463,51 @@ public class PaymentPersistenceTests : IAsyncLifetime
             var expiredDebts = await repo.GetExpiredDebtTransactionsAsync(now.AddDays(-7));
             expiredDebts.Should().ContainSingle(x => x.TransactionReference == "DEBT_EXP_RECENT");
         }
+    }
+
+    /// <summary>
+    /// Verifies that concurrent consumption of the same loyalty voucher succeeds once and rejects the second save with 400.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Fact]
+    public async Task LoyaltyVoucher_ConcurrentMarkAsUsed_RejectsSecondConsumerWithBadRequest()
+    {
+        var userId = Guid.NewGuid();
+        var wallet = Wallet.Create(userId, 0m);
+        var voucher = LoyaltyVoucher.Create(wallet.Id, userId, "SP10K-RACE", "Voucher 10k", "Desc", 10000m, 20000m, 100);
+
+        await using (var setupDb = NewContext())
+        {
+            await new WalletRepository(setupDb).AddAsync(wallet);
+            await new LoyaltyRepository(setupDb).AddVoucherAsync(voucher);
+            await setupDb.SaveChangesAsync();
+        }
+
+        await using var db1 = NewContext();
+        await using var db2 = NewContext();
+        var handler1 = new MarkLoyaltyVoucherUsedCommandHandler(new LoyaltyRepository(db1), new UnitOfWork(db1));
+        var handler2 = new MarkLoyaltyVoucherUsedCommandHandler(new LoyaltyRepository(db2), new UnitOfWork(db2));
+
+        var repo1 = new LoyaltyRepository(db1);
+        var repo2 = new LoyaltyRepository(db2);
+        var v1 = await repo1.GetVoucherByCodeAsync(userId, "SP10K-RACE");
+        var v2 = await repo2.GetVoucherByCodeAsync(userId, "SP10K-RACE");
+        v1.Should().NotBeNull();
+        v2.Should().NotBeNull();
+
+        v1!.MarkAsUsed("ORD-1");
+        repo1.UpdateVoucher(v1);
+        await new UnitOfWork(db1).SaveChangesAsync();
+
+        v2!.MarkAsUsed("ORD-2");
+        repo2.UpdateVoucher(v2);
+        var act = () => new UnitOfWork(db2).SaveChangesAsync();
+
+        var ex = (await act.Should().ThrowAsync<BadRequestException>()).Which;
+        ex.ErrorCode.Should().Be("VOUCHER_ALREADY_USED");
+
+        // Handler check on sequential reuse also fails with 400
+        var secondHandlerCall = () => handler2.Handle(new MarkLoyaltyVoucherUsedCommand(userId, "SP10K-RACE", "ORD-3"), CancellationToken.None);
+        (await secondHandlerCall.Should().ThrowAsync<BadRequestException>()).Which.ErrorCode.Should().Be("VOUCHER_ALREADY_USED");
     }
 }

@@ -146,4 +146,22 @@ public class GetFacilityInfoHandlerTests
         result.Id.Should().Be(lot.Id);
         _slotRepositoryMock.Verify(r => r.GetSlotsOfLotAsync(lot.Id, null, It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    /// <summary>
+    /// Verifies that when the default facility lookup returns an inactive lot, the handler throws <see cref="KeyNotFoundException"/>.
+    /// </summary>
+    /// <returns>A task that completes after verifying the rejection.</returns>
+    [Fact]
+    public async Task Handle_WhenDefaultLotIsInactive_ShouldThrowKeyNotFoundException()
+    {
+        var inactiveLot = ParkingLot.Create("LOT-INACTIVE", "Inactive Lot", "Addr");
+        inactiveLot.Deactivate(Guid.NewGuid());
+        _lotRepositoryMock
+            .Setup(r => r.GetFacilitySummaryAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(inactiveLot);
+
+        var act = () => _handler.Handle(new GetFacilityInfoQuery(), CancellationToken.None);
+
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+    }
 }

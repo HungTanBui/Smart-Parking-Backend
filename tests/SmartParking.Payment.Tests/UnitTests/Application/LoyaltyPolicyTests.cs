@@ -226,4 +226,111 @@ public class LoyaltyPolicyTests
         dto.Status.Should().Be("used");
         dto.UsedAt.Should().NotBeNull();
     }
+
+    /// <summary>
+    /// Verifies that reusing an already-used voucher fails with HTTP 400 (<see cref="BadRequestException"/>)
+    /// and does not persist any changes.
+    /// </summary>
+    [Fact]
+    public async Task MarkLoyaltyVoucherUsed_WhenUsedTwice_ThrowsBadRequest400()
+    {
+        var userId = Guid.NewGuid();
+        var voucher = LoyaltyVoucher.Create(
+            Guid.NewGuid(),
+            userId,
+            "SP20K-TEST02",
+            "Voucher giảm 20.000 ₫",
+            "Test",
+            20_000m,
+            50_000m,
+            200);
+
+        var loyaltyRepo = new Mock<ILoyaltyRepository>();
+        loyaltyRepo.Setup(r => r.GetVoucherByCodeAsync(userId, "SP20K-TEST02", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(voucher);
+        var uow = new Mock<IUnitOfWork>();
+        uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var handler = new MarkLoyaltyVoucherUsedCommandHandler(loyaltyRepo.Object, uow.Object);
+
+        await handler.Handle(new MarkLoyaltyVoucherUsedCommand(userId, "SP20K-TEST02", "BK-001"), CancellationToken.None);
+        var secondAttempt = () => handler.Handle(new MarkLoyaltyVoucherUsedCommand(userId, "SP20K-TEST02", "BK-002"), CancellationToken.None);
+
+        var ex = (await secondAttempt.Should().ThrowAsync<BadRequestException>()).Which;
+        ex.ErrorCode.Should().Be("VOUCHER_ALREADY_USED");
+        voucher.UsedReferenceId.Should().Be("BK-001");
+        uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// Verifies that an expired or boundary-expired voucher cannot be consumed and returns 400.
+    /// </summary>
+    /// <param name="secondsPastExpiry">Seconds elapsed at or past expiration.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(60)]
+    public async Task MarkLoyaltyVoucherUsed_WhenExpiredOrAtExactExpiry_ThrowsBadRequest400(int secondsPastExpiry)
+    {
+        var userId = Guid.NewGuid();
+        var createdAt = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var voucher = LoyaltyVoucher.Create(
+            Guid.NewGuid(),
+            userId,
+            "SP10K-EXP01",
+            "Voucher giảm 10.000 ₫",
+            "Test",
+            10_000m,
+            30_000m,
+            100,
+            validityDays: 1,
+            utcNow: createdAt);
+
+        var clock = new FixedClock(new DateTimeOffset(voucher.ExpiresAt.AddSeconds(secondsPastExpiry), TimeSpan.Zero));
+        var loyaltyRepo = new Mock<ILoyaltyRepository>();
+        loyaltyRepo.Setup(r => r.GetVoucherByCodeAsync(userId, "SP10K-EXP01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(voucher);
+        var uow = new Mock<IUnitOfWork>();
+
+        var handler = new MarkLoyaltyVoucherUsedCommandHandler(loyaltyRepo.Object, uow.Object, clock);
+        var act = () => handler.Handle(new MarkLoyaltyVoucherUsedCommand(userId, "SP10K-EXP01", "BK-EXP"), CancellationToken.None);
+
+        var ex = (await act.Should().ThrowAsync<BadRequestException>()).Which;
+        ex.ErrorCode.Should().Be("VOUCHER_EXPIRED");
+        uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Verifies that a voucher owned by another user is rejected with 404.
+    /// </summary>
+    [Fact]
+    public async Task MarkLoyaltyVoucherUsed_WhenOwnedByAnotherUser_ThrowsNotFound()
+    {
+        var ownerId = Guid.NewGuid();
+        var otherUserId = Guid.NewGuid();
+        var voucher = LoyaltyVoucher.Create(
+            Guid.NewGuid(),
+            ownerId,
+            "SP5K-OWN01",
+            "Voucher giảm 5.000 ₫",
+            "Test",
+            5_000m,
+            15_000m,
+            50);
+
+        var loyaltyRepo = new Mock<ILoyaltyRepository>();
+        loyaltyRepo.Setup(r => r.GetVoucherByCodeAsync(otherUserId, "SP5K-OWN01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(voucher);
+        var uow = new Mock<IUnitOfWork>();
+
+        var handler = new MarkLoyaltyVoucherUsedCommandHandler(loyaltyRepo.Object, uow.Object);
+        var act = () => handler.Handle(new MarkLoyaltyVoucherUsedCommand(otherUserId, "SP5K-OWN01", "BK-OTHER"), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<NotFoundException>()).Which.ErrorCode.Should().Be("VOUCHER_NOT_FOUND");
+        uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
 }

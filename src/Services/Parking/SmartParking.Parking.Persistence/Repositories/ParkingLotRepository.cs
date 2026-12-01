@@ -68,7 +68,7 @@ public class ParkingLotRepository : IParkingLotRepository
     }
 
     /// <summary>Loads a read-only parking lot and its floors for a facility summary.</summary>
-    /// <param name="lotIdOrCode">Trimmed lot ID or code, or null or empty for the oldest lot.</param>
+    /// <param name="lotIdOrCode">Trimmed lot ID or code, or null or empty for the oldest active lot.</param>
     /// <param name="cancellationToken">Cancellation token for the query.</param>
     /// <returns>The matching lot with its floors, or null if no lot matches.</returns>
     public async Task<ParkingLot?> GetFacilitySummaryAsync(string? lotIdOrCode, CancellationToken cancellationToken = default)
@@ -80,6 +80,7 @@ public class ParkingLotRepository : IParkingLotRepository
         if (string.IsNullOrWhiteSpace(lotIdOrCode))
         {
             return await query
+                .Where(x => x.IsActive)
                 .OrderBy(x => x.CreatedAt)
                 .ThenBy(x => x.Id)
                 .FirstOrDefaultAsync(cancellationToken);

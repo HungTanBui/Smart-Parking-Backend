@@ -133,7 +133,7 @@ public class ExitTicketCheckTests
     public async Task WalkInLostTicket_WithDocuments_LeavesAndRecordsDocumentCount()
     {
         var walkIn = Session();
-        _documents.Setup(x => x.GetValidIdsAsync(walkIn.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+        _documents.Setup(x => x.GetValidIdsAsync(walkIn.Id, It.IsAny<IReadOnlyCollection<Guid>>(), FixedTimeProvider.DaytimeUtc, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { _documentId });
 
         await Handler().Handle(CheckOut(walkIn, lostReason: "Reason"), default);
@@ -154,13 +154,13 @@ public class ExitTicketCheckTests
         NothingWasSaved();
     }
 
-    /// <summary>Rejects document ids that belong to another session or are deleted.</summary>
+    /// <summary>Rejects document ids that belong to another session, are deleted, or have expired.</summary>
     /// <returns>An asynchronous test operation.</returns>
     [Fact]
-    public async Task WalkInLostTicket_WithUnknownOrDeletedDocumentId_IsRejected()
+    public async Task WalkInLostTicket_WithUnknownDeletedOrExpiredDocumentId_IsRejected()
     {
         var session = Session();
-        _documents.Setup(x => x.GetValidIdsAsync(session.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+        _documents.Setup(x => x.GetValidIdsAsync(session.Id, It.IsAny<IReadOnlyCollection<Guid>>(), FixedTimeProvider.DaytimeUtc, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<Guid>());
         var act = () => Handler().Handle(CheckOut(session, lostReason: "Reason"), default);
         (await act.Should().ThrowAsync<BadRequestException>()).Which.Message.Should().Be(SessionMessages.LostTicketDocumentIdsInvalid);
