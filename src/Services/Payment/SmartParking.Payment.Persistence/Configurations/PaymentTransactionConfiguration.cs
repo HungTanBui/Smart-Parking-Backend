@@ -18,6 +18,8 @@ public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentT
         builder.ToTable("PaymentTransactions");
 
         builder.HasKey(x => x.Id);
+        builder.HasIndex(x => new { x.CreatedAt, x.Id })
+            .HasFilter("[Status] = 'Pending'");
 
         builder.Property(x => x.TransactionReference)
             .IsRequired()

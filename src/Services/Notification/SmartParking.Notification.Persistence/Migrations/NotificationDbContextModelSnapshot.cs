@@ -104,10 +104,20 @@ namespace SmartParking.Notification.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedAt");
+
                     b.HasIndex("UserId", "DedupKey")
                         .IsUnique();
 
+                    b.HasIndex("UserId", "CreatedAt", "Id");
+
                     b.HasIndex("UserId", "IsRead", "CreatedAt");
+
+                    b.HasIndex(new[] { "CreatedAt" }, "IX_Notifications_PendingEmail_CreatedAt")
+                        .HasFilter("[EmailStatus] = 'Pending'");
+
+                    b.HasIndex(new[] { "CreatedAt" }, "IX_Notifications_PendingPush_CreatedAt")
+                        .HasFilter("[PushStatus] = 'Pending'");
 
                     b.ToTable("Notifications", (string)null);
                 });

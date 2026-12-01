@@ -4,6 +4,7 @@ using SmartParking.Session.Domain.Entities;
 
 namespace SmartParking.Session.Persistence.Configurations;
 
+/// <summary>Maps ParkingSession storage and indexes.</summary>
 public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSession>
 {
     /// <summary>Configures session persistence and active occupancy constraints.</summary>
@@ -13,6 +14,8 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
         builder.ToTable("ParkingSessions");
 
         builder.HasKey(x => x.Id);
+        builder.HasIndex(x => new { x.OwnerUserId, x.Status, x.EntryTimeUtc });
+        builder.HasIndex(x => new { x.Status, x.ExitTimeUtc, x.Id });
 
         builder.Property(x => x.SessionCode)
             .HasMaxLength(32)

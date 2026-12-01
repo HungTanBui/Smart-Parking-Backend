@@ -13,8 +13,6 @@ namespace SmartParking.Workforce.Persistence.Migrations
     [DbContext(typeof(WorkforceDbContext))]
     partial class WorkforceDbContextModelSnapshot : ModelSnapshot
     {
-        /// <summary>Builds the Workforce model for migration comparisons.</summary>
-        /// <param name="modelBuilder">The builder for the model snapshot.</param>
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
@@ -260,6 +258,8 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasIndex("ShiftAssignmentId", "ChangedAt");
 
+                    b.HasIndex("ShiftAssignmentId", "ChangedAt", "Id");
+
                     b.ToTable("AttendanceChangeLogs", (string)null);
                 });
 
@@ -443,6 +443,10 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasIndex("StaffUserId", "FromDate");
 
+                    b.HasIndex("ParkingLotId", "CreatedAt", "Id");
+
+                    b.HasIndex("StaffUserId", "CreatedAt", "Id");
+
                     b.ToTable("LeaveRequests", (string)null);
                 });
 
@@ -554,6 +558,10 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.HasIndex("ParkingLotId", "Status");
 
                     b.HasIndex("StaffUserId", "WorkDate");
+
+                    b.HasIndex("ParkingLotId", "CreatedAt", "Id");
+
+                    b.HasIndex("StaffUserId", "CreatedAt", "Id");
 
                     b.ToTable("OvertimeRequests", (string)null);
                 });
@@ -1185,6 +1193,12 @@ namespace SmartParking.Workforce.Persistence.Migrations
                     b.HasIndex("RequesterId");
 
                     b.HasIndex("ParkingLotId", "Status");
+
+                    b.HasIndex("ColleagueId", "CreatedAt", "Id");
+
+                    b.HasIndex("ParkingLotId", "CreatedAt", "Id");
+
+                    b.HasIndex("RequesterId", "CreatedAt", "Id");
 
                     b.ToTable("ShiftSwapRequests", (string)null);
                 });

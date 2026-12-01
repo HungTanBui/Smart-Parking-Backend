@@ -179,6 +179,8 @@ public class OvertimeRequestConfiguration : IEntityTypeConfiguration<OvertimeReq
     public void Configure(EntityTypeBuilder<OvertimeRequest> builder)
     {
         builder.ToTable("OvertimeRequests");
+        builder.HasIndex(x => new { x.StaffUserId, x.CreatedAt, x.Id });
+        builder.HasIndex(x => new { x.ParkingLotId, x.CreatedAt, x.Id });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Reason).HasMaxLength(OvertimeRequest.TextMaxLength).IsRequired();
         builder.Property(x => x.ReviewNote).HasMaxLength(OvertimeRequest.TextMaxLength);
@@ -196,6 +198,8 @@ public class LeaveRequestConfiguration : IEntityTypeConfiguration<LeaveRequest>
     public void Configure(EntityTypeBuilder<LeaveRequest> builder)
     {
         builder.ToTable("LeaveRequests");
+        builder.HasIndex(x => new { x.StaffUserId, x.CreatedAt, x.Id });
+        builder.HasIndex(x => new { x.ParkingLotId, x.CreatedAt, x.Id });
         builder.HasKey(x => x.Id);
         builder.Ignore(x => x.IsPaid);
         builder.Property(x => x.Days).HasColumnType(PayrollColumns.Quantity);
@@ -214,6 +218,9 @@ public class ShiftSwapRequestConfiguration : IEntityTypeConfiguration<ShiftSwapR
     public void Configure(EntityTypeBuilder<ShiftSwapRequest> builder)
     {
         builder.ToTable("ShiftSwapRequests");
+        builder.HasIndex(x => new { x.RequesterId, x.CreatedAt, x.Id });
+        builder.HasIndex(x => new { x.ColleagueId, x.CreatedAt, x.Id });
+        builder.HasIndex(x => new { x.ParkingLotId, x.CreatedAt, x.Id });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Message).HasMaxLength(ShiftSwapRequest.TextMaxLength).IsRequired();
         builder.Property(x => x.ReviewNote).HasMaxLength(ShiftSwapRequest.TextMaxLength);
