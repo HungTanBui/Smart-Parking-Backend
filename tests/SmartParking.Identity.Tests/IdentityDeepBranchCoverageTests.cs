@@ -174,15 +174,12 @@ public class IdentityDeepBranchCoverageTests
         var handler = new GetStaffUsersHandler(mockRepo.Object, staffAssignmentGateway: null);
 
         var staff1 = User.Create("staff1@gmail.com", "pass", "Staff One", "0901111111", Roles.StaffId);
-        mockRepo.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+        mockRepo.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<User> { staff1 });
 
         var result = await handler.Handle(new GetStaffUsersQuery(1, 10, null, null), CancellationToken.None);
         result.Items.Should().ContainSingle();
-        result.Items[0].CurrentAssignment.Should().BeNull();
-        result.Items[0].Id.Should().Be(staff1.UserId);
-        result.Items[0].Status.Should().Be(staff1.Status);
-        result.Items[0].RoleName.Should().Be(Roles.Staff);
+        result.Items[0].UserId.Should().Be(staff1.UserId);
 
         // Exercise EmptyStaffAssignmentGateway.GetActiveAssignmentsForStaffAsync fallback
         var gatewayField = typeof(GetStaffUsersHandler).GetField("_staffAssignmentGateway", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
@@ -1000,8 +997,8 @@ public class IdentityDeepBranchCoverageTests
         // 4. Correct code & existing user by VneidSubject
         var existingUser = User.Create("user@gmail.com", "hash", "Verified Citizen", null, Roles.UserId);
         mockUserRepo.Setup(r => r.GetByVneidSubjectAsync("sub-verified", It.IsAny<CancellationToken>())).ReturnsAsync(existingUser);
-        var dummyUserDto = new SmartParking.Identity.Application.Features.Auth.Commands.Login.UserDto(Guid.NewGuid(), "user@gmail.com", "Verified Citizen", "User", null);
-        var dummyLogin = new SmartParking.Identity.Application.Features.Auth.Commands.Login.LoginResult("tok", "ref", "Bearer", 3600, dummyUserDto);
+        var dummyUserDto = new SmartParking.Identity.Application.Features.Auth.Commands.Login.UserDto(Guid.NewGuid(), "user@gmail.com", "Verified Citizen", "User");
+        var dummyLogin = new SmartParking.Identity.Application.Features.Auth.Commands.Login.LoginResult("tok", "ref", dummyUserDto);
         mockTokenIssuer.Setup(t => t.IssueAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(dummyLogin);
 

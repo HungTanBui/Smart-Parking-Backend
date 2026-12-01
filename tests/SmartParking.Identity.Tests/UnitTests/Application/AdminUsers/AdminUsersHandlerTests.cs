@@ -498,10 +498,8 @@ public class AdminUsersHandlerTests
 
         var staffWithoutRoleObj = User.CreateByAdmin("s2@gmail.com", "hash", "Staff 2", null, Roles.StaffId);
 
-        var nonStaffWithoutRoleObj = User.CreateByAdmin("u1@gmail.com", "hash", "User 1", null, Roles.UserId);
-
-        _userRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<User> { staffWithRoleObj, staffWithoutRoleObj, nonStaffWithoutRoleObj });
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<User> { staffWithRoleObj, staffWithoutRoleObj });
 
         var handler = new GetStaffUsersHandler(_userRepoMock.Object);
         var result = await handler.Handle(new GetStaffUsersQuery(), CancellationToken.None);

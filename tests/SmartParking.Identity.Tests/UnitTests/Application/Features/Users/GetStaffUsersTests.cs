@@ -1,3 +1,4 @@
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
 using SmartParking.Identity.Domain.Constants;
@@ -28,8 +29,6 @@ public class GetStaffUsersTests
     {
         // Arrange
         var staffRole = Role.Create(Roles.Staff, "Parking Lot Staff", Roles.StaffId);
-        var adminRole = Role.Create("Admin", "Administrator", 1);
-        var userRole = Role.Create("User", "Customer", 2);
 
         var staff1 = User.Create("staff1@gmail.com", "hash", "Nguyễn Văn B", "0900000001", Roles.StaffId);
         typeof(User).GetProperty("Role")?.SetValue(staff1, staffRole);
@@ -37,15 +36,8 @@ public class GetStaffUsersTests
         var staff2 = User.Create("staff2@gmail.com", "hash", "An Văn A", "0900000002", Roles.StaffId);
         typeof(User).GetProperty("Role")?.SetValue(staff2, staffRole);
 
-        var admin = User.Create("admin@gmail.com", "hash", "Admin User", "0900000003", 1);
-        typeof(User).GetProperty("Role")?.SetValue(admin, adminRole);
-
-        var customer = User.Create("cust@gmail.com", "hash", "Khách Hàng", "0900000004", 2);
-        typeof(User).GetProperty("Role")?.SetValue(customer, userRole);
-
-        var allUsers = new List<User> { staff1, admin, staff2, customer };
-        _userRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(allUsers);
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<User> { staff1, staff2 });
 
         // Act
         var result = await _handler.Handle(new GetStaffUsersQuery(1, 6), CancellationToken.None);
@@ -74,7 +66,7 @@ public class GetStaffUsersTests
         var staff2 = User.Create("binh@gmail.com", "hash", "Trần Bình", "0902222222", Roles.StaffId);
         typeof(User).GetProperty("Role")?.SetValue(staff2, staffRole);
 
-        _userRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<User> { staff1, staff2 });
 
         // Act: Search for "Bình"
@@ -96,7 +88,7 @@ public class GetStaffUsersTests
         var staff2 = User.Create("staff2@gmail.com", "hash", "Trần Bình", "0902222222", Roles.StaffId);
         typeof(User).GetProperty("Role")?.SetValue(staff2, staffRole);
 
-        _userRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<User> { staff1, staff2 });
 
         var lotId = Guid.NewGuid();
@@ -111,8 +103,6 @@ public class GetStaffUsersTests
         // Assert
         Assert.Single(result.Items);
         Assert.Equal("Nguyễn Văn An", result.Items[0].FullName);
-        Assert.NotNull(result.Items[0].CurrentAssignment);
-        Assert.Equal("Bãi Quận 1", result.Items[0].CurrentAssignment!.LotName);
     }
 
     [Fact]
@@ -126,7 +116,7 @@ public class GetStaffUsersTests
         var staff2 = User.Create("staff2@gmail.com", "hash", "Trần Bình", "0902222222", Roles.StaffId);
         typeof(User).GetProperty("Role")?.SetValue(staff2, staffRole);
 
-        _userRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<User> { staff1, staff2 });
 
         var lot1Id = Guid.NewGuid();
@@ -148,6 +138,134 @@ public class GetStaffUsersTests
         // Assert
         Assert.Single(result.Items);
         Assert.Equal("Trần Bình", result.Items[0].FullName);
-        Assert.Equal("Bãi Quận 2", result.Items[0].CurrentAssignment!.LotName);
+    }
+
+    [Fact]
+    public async Task Handle_AsManager_ReturnsOwnLotAndUnassignedStaff_ExcludesOtherAndUnmanagedLots()
+    {
+        var managerId = Guid.NewGuid();
+        var otherManagerId = Guid.NewGuid();
+
+        var ownLotStaff = User.Create("own@gmail.com", "hash", "Own Staff", "0901111111", Roles.StaffId);
+        var unassignedStaff = User.Create("free@gmail.com", "hash", "Free Staff", "0902222222", Roles.StaffId);
+        var otherLotStaff = User.Create("other@gmail.com", "hash", "Other Staff", "0903333333", Roles.StaffId);
+        var unmanagedLotStaff = User.Create("unmanaged@gmail.com", "hash", "Unmanaged Staff", "0904444444", Roles.StaffId);
+
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([ownLotStaff, unassignedStaff, otherLotStaff, unmanagedLotStaff]);
+
+        _assignmentGatewayMock
+            .Setup(g => g.GetActiveAssignmentsAsync(It.IsAny<IEnumerable<Guid>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, StaffAssignmentSummary>
+            {
+                [ownLotStaff.UserId] = new(Guid.NewGuid(), ownLotStaff.UserId, Guid.NewGuid(), "Own Lot", "OWN-1", DateTimeOffset.UtcNow, managerId),
+                [otherLotStaff.UserId] = new(Guid.NewGuid(), otherLotStaff.UserId, Guid.NewGuid(), "Other Lot", "OTH-1", DateTimeOffset.UtcNow, otherManagerId),
+                [unmanagedLotStaff.UserId] = new(Guid.NewGuid(), unmanagedLotStaff.UserId, Guid.NewGuid(), "Unmanaged Lot", "UNM-1", DateTimeOffset.UtcNow, null)
+            });
+
+        var result = await _handler.Handle(
+            new GetStaffUsersQuery(1, 10, CallerUserId: managerId, CallerRole: Roles.Manager),
+            CancellationToken.None);
+
+        result.TotalCount.Should().Be(2);
+        result.Items.Select(x => x.UserId).Should().BeEquivalentTo([ownLotStaff.UserId, unassignedStaff.UserId]);
+    }
+
+    [Fact]
+    public async Task Handle_AsManagerWithForeignParkingLotFilter_ReturnsEmptyPage()
+    {
+        var managerId = Guid.NewGuid();
+        var otherManagerId = Guid.NewGuid();
+        var ownLotId = Guid.NewGuid();
+        var foreignLotId = Guid.NewGuid();
+
+        var ownLotStaff = User.Create("own@gmail.com", "hash", "Own Staff", "0901111111", Roles.StaffId);
+        var unassignedStaff = User.Create("free@gmail.com", "hash", "Free Staff", "0902222222", Roles.StaffId);
+        var foreignLotStaff = User.Create("foreign@gmail.com", "hash", "Foreign Staff", "0903333333", Roles.StaffId);
+
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([ownLotStaff, unassignedStaff, foreignLotStaff]);
+
+        _assignmentGatewayMock
+            .Setup(g => g.GetActiveAssignmentsAsync(It.IsAny<IEnumerable<Guid>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, StaffAssignmentSummary>
+            {
+                [ownLotStaff.UserId] = new(Guid.NewGuid(), ownLotStaff.UserId, ownLotId, "Own Lot", "OWN-1", DateTimeOffset.UtcNow, managerId),
+                [foreignLotStaff.UserId] = new(Guid.NewGuid(), foreignLotStaff.UserId, foreignLotId, "Foreign Lot", "FOR-1", DateTimeOffset.UtcNow, otherManagerId)
+            });
+
+        var result = await _handler.Handle(
+            new GetStaffUsersQuery(1, 6, ParkingLotId: foreignLotId.ToString(), CallerUserId: managerId, CallerRole: Roles.Manager),
+            CancellationToken.None);
+
+        result.Items.Should().BeEmpty();
+        result.TotalCount.Should().Be(0);
+        result.TotalPages.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_AsManagerWithOwnParkingLotFilter_ReturnsOwnLotStaff()
+    {
+        var managerId = Guid.NewGuid();
+        var ownLotId = Guid.NewGuid();
+
+        var ownLotStaff = User.Create("own@gmail.com", "hash", "Own Staff", "0901111111", Roles.StaffId);
+        var unassignedStaff = User.Create("free@gmail.com", "hash", "Free Staff", "0902222222", Roles.StaffId);
+
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([ownLotStaff, unassignedStaff]);
+
+        _assignmentGatewayMock
+            .Setup(g => g.GetActiveAssignmentsAsync(It.IsAny<IEnumerable<Guid>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, StaffAssignmentSummary>
+            {
+                [ownLotStaff.UserId] = new(Guid.NewGuid(), ownLotStaff.UserId, ownLotId, "Own Lot", "OWN-1", DateTimeOffset.UtcNow, managerId)
+            });
+
+        var result = await _handler.Handle(
+            new GetStaffUsersQuery(1, 6, ParkingLotId: ownLotId.ToString(), CallerUserId: managerId, CallerRole: Roles.Manager),
+            CancellationToken.None);
+
+        result.Items.Should().ContainSingle().Which.UserId.Should().Be(ownLotStaff.UserId);
+    }
+
+    [Fact]
+    public async Task Handle_AsAdmin_ReturnsStaffFromAllLotsAndUnassigned()
+    {
+        var adminId = Guid.NewGuid();
+        var manager1 = Guid.NewGuid();
+        var manager2 = Guid.NewGuid();
+
+        var staff1 = User.Create("s1@gmail.com", "hash", "Staff 1", null, Roles.StaffId);
+        var staff2 = User.Create("s2@gmail.com", "hash", "Staff 2", null, Roles.StaffId);
+        var staff3 = User.Create("s3@gmail.com", "hash", "Staff 3", null, Roles.StaffId);
+
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([staff1, staff2, staff3]);
+
+        _assignmentGatewayMock
+            .Setup(g => g.GetActiveAssignmentsAsync(It.IsAny<IEnumerable<Guid>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, StaffAssignmentSummary>
+            {
+                [staff1.UserId] = new(Guid.NewGuid(), staff1.UserId, Guid.NewGuid(), "Lot 1", "L1", DateTimeOffset.UtcNow, manager1),
+                [staff2.UserId] = new(Guid.NewGuid(), staff2.UserId, Guid.NewGuid(), "Lot 2", "L2", DateTimeOffset.UtcNow, manager2)
+            });
+
+        var result = await _handler.Handle(
+            new GetStaffUsersQuery(1, 10, CallerUserId: adminId, CallerRole: Roles.Admin),
+            CancellationToken.None);
+
+        result.TotalCount.Should().Be(3);
+        result.Items.Select(x => x.UserId).Should().BeEquivalentTo([staff1.UserId, staff2.UserId, staff3.UserId]);
+    }
+
+    [Fact]
+    public async Task Handle_AsManagerWithoutCallerUserId_ThrowsUnauthorizedException()
+    {
+        var act = () => _handler.Handle(
+            new GetStaffUsersQuery(1, 6, CallerUserId: null, CallerRole: Roles.Manager),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
     }
 }
