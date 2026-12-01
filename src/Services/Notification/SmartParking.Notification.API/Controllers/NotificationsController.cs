@@ -112,13 +112,13 @@ public class NotificationsController : ControllerBase
     /// Marks all of the user's notifications read.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>How many changed.</returns>
+    /// <returns>Confirmation envelope.</returns>
     [HttpPatch("read-all")]
-    [ProducesResponseType(typeof(ApiResponse<MarkAllReadResultDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> MarkAllRead(CancellationToken cancellationToken)
     {
-        var result = await _sender.Send(new MarkAllNotificationsReadCommand(CurrentUserId()), cancellationToken);
-        return Ok(ApiResponse<MarkAllReadResultDto>.Ok(result, NotificationMessages.AllMarkedRead));
+        await _sender.Send(new MarkAllNotificationsReadCommand(CurrentUserId()), cancellationToken);
+        return Ok(ApiResponse.SuccessResult(NotificationMessages.AllMarkedRead));
     }
 
     /// <summary>
