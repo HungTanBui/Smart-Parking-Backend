@@ -42,12 +42,14 @@ public sealed record FaceEnrollmentInfoDto(
 
 /// <summary>An enrollment as the lot manager reviews it, with the decrypted enrollment photo(s).</summary>
 /// <param name="Id">The face enrollment identifier.</param>
+/// <param name="StaffUserId">The staff member who submitted the photos.</param>
 /// <param name="StaffName">The staff member's display name.</param>
 /// <param name="CreatedAt">The UTC creation timestamp.</param>
 /// <param name="ConsentAt">The UTC consent timestamp.</param>
 /// <param name="Photos">The decrypted enrollment photo data URLs.</param>
 public sealed record ManagerFaceEnrollmentDto(
     Guid Id,
+    Guid StaffUserId,
     string? StaffName,
     DateTime CreatedAt,
     DateTime ConsentAt,

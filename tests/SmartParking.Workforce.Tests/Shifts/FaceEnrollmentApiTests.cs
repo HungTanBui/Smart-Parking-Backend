@@ -9,7 +9,7 @@ namespace SmartParking.Workforce.Tests.Shifts;
 
 public record FaceInfoData(Guid Id, string Status, DateTime CreatedAt, DateTime? ReviewedAt, string? RejectReason, bool HasApprovedTemplate);
 
-public record ManagerFaceData(Guid Id, string? StaffName, List<string> Photos);
+public record ManagerFaceData(Guid Id, Guid StaffUserId, string? StaffName, List<string> Photos);
 
 public record FacePoseData(bool FaceFound, string? Issue, double? Yaw, bool Frontal, int ImageWidth, int ImageHeight);
 
@@ -129,7 +129,7 @@ public class FaceEnrollmentApiTests : WorkforceApiTestBase, IDisposable
 
         var pending = await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager);
         pending.Status.Should().Be(HttpStatusCode.OK, pending.Body);
-        var row = pending.Data!.Items.Should().ContainSingle().Which;
+        var row = pending.Data!.Items.Should().ContainSingle(x => x.StaffUserId == staff.UserId).Which;
         row.Photos.Should().Equal(Frames[0]);
         row.StaffName.Should().StartWith("Nhân viên");
 
@@ -140,7 +140,7 @@ public class FaceEnrollmentApiTests : WorkforceApiTestBase, IDisposable
 
         // Re-enroll: the old template stays in use until the new one is approved, then it is revoked.
         (await EnrollAsync(staff)).Data!.HasApprovedTemplate.Should().BeTrue();
-        var second = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Items.Single();
+        var second = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Items.Single(x => x.StaffUserId == staff.UserId);
         (await PostAsync<object>($"{ReviewUrl(lotId)}/{second.Id}/approve", new { }, manager)).Status.Should().Be(HttpStatusCode.OK);
 
         var rows = await Factory.WithDbAsync(db => db.FaceEnrollments.Where(x => x.StaffUserId == staff.UserId).ToListAsync());
@@ -154,7 +154,7 @@ public class FaceEnrollmentApiTests : WorkforceApiTestBase, IDisposable
     {
         var (manager, lotId, staff) = await StaffOnLotAsync();
         await EnrollAsync(staff);
-        var id = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Items.Single().Id;
+        var id = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Items.Single(x => x.StaffUserId == staff.UserId).Id;
 
         (await PostAsync<object>($"{ReviewUrl(lotId)}/{id}/reject", new { reason = "" }, manager)).Status
             .Should().Be(HttpStatusCode.BadRequest);
@@ -188,7 +188,7 @@ public class FaceEnrollmentApiTests : WorkforceApiTestBase, IDisposable
     {
         var (manager, lotId, staff) = await StaffOnLotAsync();
         await EnrollAsync(staff);
-        var id = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Items.Single().Id;
+        var id = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lotId), manager)).Data!.Items.Single(x => x.StaffUserId == staff.UserId).Id;
         await PostAsync<object>($"{ReviewUrl(lotId)}/{id}/approve", new { }, manager);
         await EnrollAsync(staff);
 
