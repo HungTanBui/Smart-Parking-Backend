@@ -16,7 +16,7 @@ namespace SmartParking.Session.Application.Features.Sessions.Queries.LookupBooki
 /// <param name="TicketType">The derived ticket type ("Đặt trước" or "Vé tháng"), or null for walk-in.</param>
 /// <param name="IsParkedInOtherLot">True when the plate currently has an active parking session in another lot.</param>
 /// <param name="ActiveLotName">Display name of the other lot where the vehicle is currently parked, if known.</param>
-/// <param name="ActiveSlotCode">Slot code occupied in that other lot, if applicable.</param>
+/// <param name="ActiveSlotCode">Slot code occupied in the same lot when already parked there; null when parked in another lot.</param>
 /// <param name="BookingWarningCode">Structured warning code when no active booking matches (e.g. TOO_EARLY).</param>
 /// <param name="BookingMessage">Reason no booking matched, when available.</param>
 public sealed record BookingCheckInLookupDto(
@@ -67,6 +67,7 @@ public sealed class LookupBookingForCheckInQueryHandler(
 
         var lotId = request.ParkingLotId.Value;
 
+        string? sameLotActiveSlotCode = null;
         if (sessionRepository != null)
         {
             var normalizedPlate = LicensePlateNormalizer.Normalize(request.Plate);
@@ -77,27 +78,32 @@ public sealed class LookupBookingForCheckInQueryHandler(
                     parkingLotId: null,
                     cancellationToken);
 
-                if (activeSession != null && activeSession.ParkingLotId != lotId)
+                if (activeSession != null)
                 {
-                    var activeLotName = parkingLotGateway != null
-                        ? await parkingLotGateway.GetParkingLotNameAsync(activeSession.ParkingLotId, cancellationToken)
-                        : null;
+                    if (activeSession.ParkingLotId != lotId)
+                    {
+                        var activeLotName = parkingLotGateway != null
+                            ? await parkingLotGateway.GetParkingLotNameAsync(activeSession.ParkingLotId, cancellationToken)
+                            : null;
 
-                    return new BookingCheckInLookupDto(
-                        HasActiveBooking: false,
-                        ReservationId: null,
-                        SlotCode: null,
-                        TicketType: null,
-                        IsParkedInOtherLot: true,
-                        ActiveLotName: activeLotName,
-                        ActiveSlotCode: activeSession.SlotCode);
+                        return new BookingCheckInLookupDto(
+                            HasActiveBooking: false,
+                            ReservationId: null,
+                            SlotCode: null,
+                            TicketType: null,
+                            IsParkedInOtherLot: true,
+                            ActiveLotName: activeLotName,
+                            ActiveSlotCode: null);
+                    }
+
+                    sameLotActiveSlotCode = activeSession.SlotCode;
                 }
             }
         }
 
         if (prepaidBookings == null)
         {
-            return new BookingCheckInLookupDto(false, null, null, null);
+            return new BookingCheckInLookupDto(false, null, null, null, ActiveSlotCode: sameLotActiveSlotCode);
         }
 
         var formattedPlate = LicensePlateNormalizer.FormatDisplay(request.Plate);
@@ -124,6 +130,7 @@ public sealed class LookupBookingForCheckInQueryHandler(
                 ReservationId: isTooEarly ? explanation?.ReservationId : null,
                 SlotCode: isTooEarly && !string.IsNullOrWhiteSpace(explanation?.SlotCode) ? explanation.SlotCode : null,
                 TicketType: isTooEarly ? explanation.ResolveEarlyTicketType() : null,
+                ActiveSlotCode: sameLotActiveSlotCode,
                 BookingWarningCode: string.IsNullOrWhiteSpace(warningCode) ? null : warningCode,
                 BookingMessage: string.IsNullOrWhiteSpace(explanation?.Message) ? null : explanation.Message);
         }
@@ -132,6 +139,7 @@ public sealed class LookupBookingForCheckInQueryHandler(
             HasActiveBooking: true,
             ReservationId: booking.ReservationId,
             SlotCode: booking.SlotCode,
-            TicketType: SessionTicketTypes.From(booking.ReservationId, booking.BookingType));
+            TicketType: SessionTicketTypes.From(booking.ReservationId, booking.BookingType),
+            ActiveSlotCode: sameLotActiveSlotCode);
     }
 }

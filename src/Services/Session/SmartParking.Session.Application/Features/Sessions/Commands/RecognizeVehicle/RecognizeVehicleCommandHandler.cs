@@ -335,7 +335,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                             : "needs_review";
 
             var errorMsg = isInOtherLot
-                ? FormatOtherLotMessage(detectedPlate, activeLotName, existingSession!.SlotCode)
+                ? FormatOtherLotMessage(detectedPlate, activeLotName)
                 : existingSession != null
                     ? $"Xe {detectedPlate} hiện đang ở trong bãi (Ô {existingSession.SlotCode})."
                     : string.IsNullOrWhiteSpace(detectedPlate)
@@ -470,7 +470,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 otherLotName = await _parkingLotGateway.GetParkingLotNameAsync(
                     otherLotSession.ParkingLotId,
                     cancellationToken);
-                otherLotErrorMessage = FormatOtherLotMessage(detectedPlate, otherLotName, otherLotSession.SlotCode);
+                otherLotErrorMessage = FormatOtherLotMessage(detectedPlate, otherLotName);
             }
         }
 
@@ -504,16 +504,16 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     }
 
     /// <summary>
-    /// Formats a Vietnamese conflict message indicating which other parking lot and slot currently holds the vehicle.
+    /// Formats a Vietnamese conflict message naming the other parking lot that holds the vehicle.
+    /// The slot code in that lot is not shown, since the caller does not operate that lot.
     /// </summary>
     /// <param name="plate">Formatted vehicle license plate.</param>
     /// <param name="lotName">Display name of the other parking lot, if resolved.</param>
-    /// <param name="slotCode">Occupied slot code in that other lot.</param>
     /// <returns>A user-facing Vietnamese message naming the lot when available.</returns>
-    private static string FormatOtherLotMessage(string plate, string? lotName, string slotCode) =>
+    private static string FormatOtherLotMessage(string plate, string? lotName) =>
         !string.IsNullOrWhiteSpace(lotName)
-            ? $"Xe {plate} hiện đang đỗ ở bãi khác: {lotName} (Ô {slotCode})."
-            : $"Xe {plate} hiện đang đỗ ở bãi khác (Ô {slotCode}).";
+            ? $"Xe {plate} hiện đang đỗ ở bãi khác: {lotName}."
+            : $"Xe {plate} hiện đang đỗ ở bãi khác.";
 
     /// <summary>
     /// Invokes the configured entry barrier gateway and fails safe to manual operation when no gateway
