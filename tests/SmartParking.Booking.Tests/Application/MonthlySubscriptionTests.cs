@@ -175,9 +175,9 @@ public class MonthlySubscriptionTests
             UserId, LotId, "Central Lot", SubscriptionPlanType.Fixed,
             Guid.NewGuid(), Guid.NewGuid(), SlotId, "A-01", "51A-22222", "car4",
             now.AddMinutes(-20), 1, PricingTerms.Default.MonthlyFee);
-        _subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), ExpirePendingSubscriptionsCommandHandler.BatchSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<SubscriptionOrder> { order2 });
-        _subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), ExpirePendingSubscriptionsCommandHandler.BatchSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<MonthlySubscription>());
 
         var expireHandler = new ExpirePendingSubscriptionsCommandHandler(_subRepo.Object, _parking.Object, _uow.Object);
@@ -526,9 +526,9 @@ public class MonthlySubscriptionTests
             UserId, LotId, "Central Lot", SubscriptionPlanType.Random,
             null, null, null, null, "51A-44444", "car4",
             DateTime.UtcNow.AddMinutes(-20), 1, PricingTerms.Default.MonthlyFee);
-        _subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), ExpirePendingSubscriptionsCommandHandler.BatchSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<SubscriptionOrder> { order });
-        _subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), ExpirePendingSubscriptionsCommandHandler.BatchSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<MonthlySubscription>());
 
         var events = new Mock<IBookingEventPublisher>();
@@ -592,5 +592,59 @@ public class MonthlySubscriptionTests
 
         dto.PlanType.Should().Be("Random");
         dto.SlotId.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="ExpirePendingSubscriptionsCommandHandler"/> processes expired pending holds
+    /// in bounded batches of 0, 1, and 101 rows, saving each batch and looping until exhausted.
+    /// </summary>
+    /// <param name="totalExpiredHolds">Total number of expired pending order holds across batches.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(101)]
+    public async Task ExpirePendingSubscriptions_ProcessesHoldsInBatches(int totalExpiredHolds)
+    {
+        var allOrders = Enumerable.Range(0, totalExpiredHolds)
+            .Select(i => MonthlySubscription.CreatePending(
+                UserId, LotId, "Central Lot", SubscriptionPlanType.Random,
+                null, null, null, null, $"51A{10000 + i}", "car4",
+                DateTime.UtcNow.AddMinutes(-20), 1, PricingTerms.Default.MonthlyFee).InitialOrder)
+            .ToList();
+
+        var batchSize = ExpirePendingSubscriptionsCommandHandler.BatchSize;
+        var pendingQueue = new Queue<SubscriptionOrder>(allOrders);
+
+        var subRepo = new Mock<IMonthlySubscriptionRepository>();
+        subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), batchSize, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                var batch = new List<SubscriptionOrder>(Math.Min(batchSize, pendingQueue.Count));
+                while (batch.Count < batchSize && pendingQueue.Count > 0)
+                {
+                    batch.Add(pendingQueue.Dequeue());
+                }
+                return batch;
+            });
+        subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), batchSize, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<MonthlySubscription>());
+
+        var uow = new Mock<IUnitOfWork>();
+        var handler = new ExpirePendingSubscriptionsCommandHandler(subRepo.Object, _parking.Object, uow.Object);
+
+        var processed = await handler.Handle(new ExpirePendingSubscriptionsCommand(), CancellationToken.None);
+
+        processed.Should().Be(totalExpiredHolds);
+        allOrders.Where(o => o.Status != SubscriptionOrderStatus.Expired).Should().BeEmpty();
+
+        var expectedOrderQueries = totalExpiredHolds switch
+        {
+            0 => 1,
+            1 => 1,
+            _ => 2
+        };
+        var expectedSaves = totalExpiredHolds == 0 ? 0 : expectedOrderQueries;
+        subRepo.Verify(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), batchSize, It.IsAny<CancellationToken>()), Times.Exactly(expectedOrderQueries));
+        uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(expectedSaves));
     }
 }

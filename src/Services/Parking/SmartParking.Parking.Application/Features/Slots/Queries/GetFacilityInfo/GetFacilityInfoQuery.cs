@@ -49,7 +49,7 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             lot = await _lotRepository.GetFacilitySummaryAsync("bai-xe-nguyen-hue", cancellationToken);
         }
 
-        if (lot == null || (!useDefaultLot && !lot.IsActive))
+        if (lot == null || !lot.IsActive)
         {
             throw new KeyNotFoundException(useDefaultLot
                 ? "Không tìm thấy thông tin bãi đỗ xe trong cơ sở dữ liệu."

@@ -383,10 +383,12 @@ public sealed class ShiftReplacementAndVacancyTests
 
         var assignments = new Mock<IShiftAssignmentRepository>();
         assignments.Setup(x => x.GetByIdAsync(assignment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(assignment);
+        var corrections = new Mock<IAttendanceCorrectionRepository>();
+        corrections.Setup(x => x.ExistsForAssignmentAsync(assignment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
         var vacancies = new Mock<IShiftVacancyRepository>();
         var uow = new Mock<IUnitOfWork>();
         var handler = new RemoveShiftAssignmentHandler(
-            assignments.Object, Mock.Of<IAttendanceRepository>(), vacancies.Object, uow.Object, ClockAt(BaseNow));
+            assignments.Object, Mock.Of<IAttendanceRepository>(), vacancies.Object, uow.Object, ClockAt(BaseNow), corrections.Object);
 
         await handler.Handle(new RemoveShiftAssignmentCommand(lotId, assignment.Id, KeepVacancy: false, managerId), CancellationToken.None);
         vacancies.Verify(x => x.AddAsync(It.IsAny<ShiftVacancy>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -403,6 +405,42 @@ public sealed class ShiftReplacementAndVacancyTests
         created.ShiftName.Should().Be("Ca tối");
         created.LeaveRequestId.Should().BeNull();
         uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    /// <summary>
+    /// Verifies that removing an unstarted assignment that already has an attendance correction
+    /// is rejected with HTTP 400 (<see cref="BusinessRuleException"/>) without modifying state.
+    /// </summary>
+    [Fact]
+    public async Task RemoveShiftAssignment_WhenAttendanceCorrectionExists_ThrowsBusinessRuleException400()
+    {
+        var lotId = Guid.NewGuid();
+        var managerId = Guid.NewGuid();
+        var assignment = MakeAssignment(lotId, Guid.NewGuid(), TargetDate, shiftName: "Ca sáng");
+
+        var assignments = new Mock<IShiftAssignmentRepository>();
+        assignments.Setup(x => x.GetByIdAsync(assignment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(assignment);
+        var attendance = new Mock<IAttendanceRepository>();
+        attendance.Setup(x => x.GetByAssignmentIdAsync(assignment.Id, It.IsAny<CancellationToken>())).ReturnsAsync((Attendance?)null);
+        var corrections = new Mock<IAttendanceCorrectionRepository>();
+        corrections.Setup(x => x.ExistsForAssignmentAsync(assignment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var vacancies = new Mock<IShiftVacancyRepository>();
+        var uow = new Mock<IUnitOfWork>();
+
+        var handler = new RemoveShiftAssignmentHandler(
+            assignments.Object, attendance.Object, vacancies.Object, uow.Object, ClockAt(BaseNow), corrections.Object);
+
+        var act = () => handler.Handle(
+            new RemoveShiftAssignmentCommand(lotId, assignment.Id, KeepVacancy: true, managerId),
+            CancellationToken.None);
+
+        var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
+        ex.Kind.Should().Be(SmartParking.Shared.Contracts.Errors.ErrorKind.BadRequest);
+        ex.ErrorCode.Should().Be(ShiftMessages.ShiftAssignmentHasCorrectionCode);
+        ex.Message.Should().Be(ShiftMessages.ShiftAssignmentHasCorrection);
+        vacancies.Verify(x => x.AddAsync(It.IsAny<ShiftVacancy>(), It.IsAny<CancellationToken>()), Times.Never);
+        assignments.Verify(x => x.Remove(It.IsAny<ShiftAssignment>()), Times.Never);
+        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
