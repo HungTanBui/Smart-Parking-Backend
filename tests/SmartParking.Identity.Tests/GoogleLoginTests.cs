@@ -26,7 +26,6 @@ public class GoogleLoginTests : ApiTestBase
         Assert.Equal(AuthMessages.LoginSuccess, result.Message);
         Assert.False(string.IsNullOrEmpty(result.Data!.AccessToken));
         Assert.False(string.IsNullOrEmpty(result.Data.RefreshToken));
-        Assert.Equal("Bearer", result.Data.TokenType);
         Assert.Equal(Roles.User, result.Data.User.Role);
         Assert.Equal(email.ToLowerInvariant(), result.Data.User.Email);
 

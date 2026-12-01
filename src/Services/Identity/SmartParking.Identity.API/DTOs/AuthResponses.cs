@@ -2,19 +2,24 @@ using System.Text.Json.Serialization;
 
 namespace SmartParking.Identity.API.DTOs;
 
+/// <summary>
+/// Authenticated user summary returned in login responses.
+/// </summary>
+/// <param name="UserId">Unique identifier of the user.</param>
+/// <param name="Email">Email address of the user.</param>
+/// <param name="FullName">Display name of the user.</param>
+/// <param name="Role">Assigned role name.</param>
 public record UserResponse(
     Guid UserId,
     string Email,
     string FullName,
-    string Role,
-    string? AvatarUrl = null
+    string Role
 );
 
 /// <summary>A new account is always an unverified "User", so role and verification state are not sent.</summary>
+/// <param name="UserId">Unique identifier of the newly registered user.</param>
 public record RegisterResponse(
-    Guid UserId,
-    string Email,
-    string FullName
+    Guid UserId
 );
 
 /// <summary>
@@ -29,10 +34,14 @@ public record VneidLoginResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? TicketExpiresAt = null
 );
 
+/// <summary>
+/// Authentication token pair and authenticated user payload.
+/// </summary>
+/// <param name="AccessToken">Signed JWT access token.</param>
+/// <param name="RefreshToken">Opaque refresh token.</param>
+/// <param name="User">Authenticated user details.</param>
 public record LoginResponse(
     string AccessToken,
     string RefreshToken,
-    string TokenType,
-    int ExpiresIn,
     UserResponse User
 );
