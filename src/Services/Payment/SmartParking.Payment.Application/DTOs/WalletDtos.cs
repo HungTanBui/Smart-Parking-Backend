@@ -389,7 +389,8 @@ public record WalletQrDto(
 /// <remarks>Only masked contact data is returned, so the lookup cannot be used to harvest phone numbers or names.</remarks>
 public record WalletRecipientDto(
     Guid UserId,
-    string FullName);
+    string FullName,
+    bool IsWalletActive);
 
 /// <summary>
 /// Request giải mã mã QR nhận tiền để xác định người thụ hưởng.

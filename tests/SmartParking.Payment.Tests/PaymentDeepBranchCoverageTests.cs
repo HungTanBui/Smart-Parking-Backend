@@ -243,7 +243,7 @@ public class PaymentDeepBranchCoverageTests
 
         // LookupRecipientByPhone
         mockSender.Setup(s => s.Send(It.IsAny<LookupWalletRecipientQuery>(), ct))
-            .ReturnsAsync(new WalletRecipientDto(Guid.NewGuid(), "Nguyen ***"));
+            .ReturnsAsync(new WalletRecipientDto(Guid.NewGuid(), "Nguyen ***", true));
         var recipientResult = await controller.LookupRecipientByPhone("0912345678", ct);
         Assert.IsType<OkObjectResult>(recipientResult);
 

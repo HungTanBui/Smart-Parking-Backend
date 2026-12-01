@@ -125,7 +125,8 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
 
         return new WalletRecipientDto(
             UserId: targetUserId,
-            FullName: finalFullName);
+            FullName: finalFullName,
+            IsWalletActive: isWalletActive);
     }
 
     /// <summary>

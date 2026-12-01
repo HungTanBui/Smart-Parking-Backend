@@ -412,7 +412,7 @@ public class WalletControllerTests
     public async Task LookupRecipientByPhone_ShouldReturn200OkWithRecipientDto()
     {
         // Arrange
-        var recipientDto = new WalletRecipientDto(Guid.NewGuid(), "Tran Thi B");
+        var recipientDto = new WalletRecipientDto(Guid.NewGuid(), "Tran Thi B", true);
 
         _senderMock.Setup(s => s.Send(It.IsAny<LookupWalletRecipientQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(recipientDto);
@@ -436,7 +436,7 @@ public class WalletControllerTests
     {
         // Arrange
         var request = new ResolveQrRequest { QrData = "SPACEIN:WALLET:sample" };
-        var recipientDto = new WalletRecipientDto(Guid.NewGuid(), "Le Van C");
+        var recipientDto = new WalletRecipientDto(Guid.NewGuid(), "Le Van C", true);
 
         _senderMock.Setup(s => s.Send(It.IsAny<LookupWalletRecipientQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(recipientDto);

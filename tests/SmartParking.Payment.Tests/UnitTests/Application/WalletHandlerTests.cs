@@ -1655,6 +1655,7 @@ public class WalletHandlerTests
         result.Should().NotBeNull();
         result.UserId.Should().Be(recipientUserId);
         result.FullName.Should().Be(expectedName);
+        result.IsWalletActive.Should().Be(isWalletActive);
     }
 
     [Fact]
@@ -1686,6 +1687,7 @@ public class WalletHandlerTests
         result.Should().NotBeNull();
         result.UserId.Should().Be(recipientUserId);
         result.FullName.Should().Be("Le V*** C");
+        result.IsWalletActive.Should().BeTrue("a recipient without a wallet yet can still receive transfers");
     }
 
     [Fact]
