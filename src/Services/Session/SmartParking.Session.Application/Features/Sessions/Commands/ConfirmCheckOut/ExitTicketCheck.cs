@@ -8,7 +8,7 @@ namespace SmartParking.Session.Application.Features.Sessions.Commands.ConfirmChe
 
 /// <summary>
 /// Checks the code the driver shows at the exit, so a matching plate alone cannot take a car out:
-/// a walk-in shows the ticket number printed at the entry, a monthly pass holder shows the pass code.
+/// a walk-in shows the ticket number printed at entry, while a monthly pass holder shows the pass code.
 /// </summary>
 public static class ExitTicketCheck
 {
@@ -19,7 +19,7 @@ public static class ExitTicketCheck
     public const int MaxLostTicketReasonLength = 200;
 
     /// <summary>
-    /// Verifies the exit code of a walk-in or monthly pass stay.
+    /// Verifies the exit code of a walk-in or monthly pass stay and restricts lost-ticket handling to walk-ins.
     /// </summary>
     /// <param name="session">The session being closed.</param>
     /// <param name="booking">The booking Booking matched to the session's plate, or null when there is none or Booking cannot be reached.</param>
@@ -29,7 +29,7 @@ public static class ExitTicketCheck
     /// <exception cref="BadRequestException">The code is missing (400, EXIT_CODE_REQUIRED) or does not belong to this stay (400, EXIT_CODE_MISMATCH).</exception>
     /// <remarks>
     /// A booked stay is not checked here: the reservation code belongs to the booking flow.
-    /// When Booking cannot be reached a monthly car is treated as a walk-in, so the operator uses the lost-ticket path.
+    /// When Booking cannot be reached the vehicle is treated as a walk-in, so the operator may use the lost-ticket path.
     /// </remarks>
     public static string? Verify(ParkingSession session, PrepaidBookingInfo? booking, string? typedCode, string? lostTicketReason)
     {
@@ -41,6 +41,10 @@ public static class ExitTicketCheck
 
         if (!string.IsNullOrWhiteSpace(lostTicketReason))
         {
+            if (booking is { IsMonthly: true })
+            {
+                throw new BadRequestException(SessionMessages.MonthlyPassLostTicketNotAllowed, ErrorCodes.ExitCodeRequired);
+            }
             return lostTicketReason.Trim();
         }
 

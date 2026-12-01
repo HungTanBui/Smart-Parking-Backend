@@ -172,6 +172,11 @@ public class ParkingSessionRepository : IParkingSessionRepository
             {
                 query = query.Where(x => x.Status == ParkingSessionStatus.Completed);
             }
+            else if (cleanStatus is "lostticket" or "lost-ticket")
+            {
+                // A lost-ticket report is kept as document rows; they stay after retention deletes the image.
+                query = query.Where(x => _context.LostTicketDocuments.Any(d => d.SessionId == x.Id));
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(searchPlateOrCode))
@@ -201,6 +206,31 @@ public class ParkingSessionRepository : IParkingSessionRepository
             .ToListAsync(cancellationToken);
 
         return (items, totalCount);
+    }
+
+    /// <summary>
+    /// Gets the identifiers of the given sessions that have at least one lost-ticket document row, deleted or not.
+    /// </summary>
+    /// <param name="sessionIds">The sessions of one history page.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The subset of the given identifiers that have a lost-ticket document.</returns>
+    public async Task<IReadOnlySet<Guid>> GetSessionIdsWithLostTicketAsync(
+        IReadOnlyCollection<Guid> sessionIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (sessionIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ids = await _context.LostTicketDocuments
+            .AsNoTracking()
+            .Where(d => sessionIds.Contains(d.SessionId))
+            .Select(d => d.SessionId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return ids.ToHashSet();
     }
 
     /// <summary>
