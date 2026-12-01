@@ -56,12 +56,6 @@ public record PagedNotificationsDto(IReadOnlyList<NotificationDto> Items, int To
 public record UnreadCountDto(int Count);
 
 /// <summary>
-/// How many notifications read-all changed.
-/// </summary>
-/// <param name="Updated">Number of rows marked as read.</param>
-public record MarkAllReadResultDto(int Updated);
-
-/// <summary>
 /// The user's channel choices.
 /// </summary>
 /// <param name="EmailEnabled">Whether email notifications are enabled.</param>
@@ -82,7 +76,6 @@ public record PushConfigDto(bool WebPushEnabled, string? VapidPublicKey);
 /// <param name="Platform">Push platform (WebPush or Fcm).</param>
 /// <param name="EndpointOrToken">Web Push subscription endpoint or FCM registration token.</param>
 /// <param name="DeviceName">Optional human-friendly device name.</param>
-/// <param name="IsActive">Whether the subscription is currently active.</param>
 /// <param name="CreatedAtUtc">Registration timestamp (UTC).</param>
 /// <param name="LastSeenAtUtc">Last refresh/seen timestamp (UTC).</param>
 public record PushDeviceDto(
@@ -90,7 +83,6 @@ public record PushDeviceDto(
     string Platform,
     string EndpointOrToken,
     string? DeviceName,
-    bool IsActive,
     DateTime CreatedAtUtc,
     DateTime LastSeenAtUtc)
 {
@@ -105,7 +97,6 @@ public record PushDeviceDto(
             entity.Platform.ToString(),
             entity.EndpointOrToken,
             entity.DeviceName,
-            entity.IsActive,
             entity.CreatedAtUtc,
             entity.LastSeenAtUtc);
 }
