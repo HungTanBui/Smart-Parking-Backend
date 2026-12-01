@@ -23,7 +23,4 @@ public record MarkCashRefundPaidOutCommand(
 /// Result of paying a cash refund out.
 /// </summary>
 /// <param name="Id">Cash refund id.</param>
-/// <param name="Amount">Cash handed back in VND.</param>
-/// <param name="Status">Always Completed.</param>
-/// <param name="PaidOutAt">UTC time of the payout.</param>
-public record MarkCashRefundPaidOutResult(Guid Id, decimal Amount, string Status, DateTime PaidOutAt);
+public record MarkCashRefundPaidOutResult(Guid Id);

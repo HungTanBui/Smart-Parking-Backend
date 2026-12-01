@@ -1,3 +1,4 @@
+using SmartParking.Payment.Domain.Common;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 
@@ -11,9 +12,6 @@ public record VatInvoiceDto(
     string InvoiceNumber,
     string InvoiceSerial,
     InvoiceType InvoiceType,
-    Guid PaymentId,
-    Guid? ReceiptId,
-    Guid? UserId,
     string SellerName,
     string SellerTaxCode,
     string SellerAddress,
@@ -31,28 +29,20 @@ public record VatInvoiceDto(
     decimal TotalAmount,
     string AmountInWords,
     VatInvoiceStatus Status,
-    DateTime IssuedAtUtc,
-    string InvoiceUrl)
+    DateTime IssuedAtUtc)
 {
     /// <summary>
-    /// Projects a <see cref="VatInvoice"/> domain entity to a <see cref="VatInvoiceDto"/>.
+    /// Projects a <see cref="VatInvoice"/> domain entity to a <see cref="VatInvoiceDto"/> with masked citizen ID.
     /// </summary>
     /// <param name="invoice">Domain VAT invoice entity.</param>
-    /// <param name="baseUrl">Optional API prefix for building the printable HTML URL.</param>
     /// <returns>Mapped VAT invoice DTO.</returns>
-    public static VatInvoiceDto FromEntity(VatInvoice invoice, string? baseUrl = null)
+    public static VatInvoiceDto FromEntity(VatInvoice invoice)
     {
-        var prefix = string.IsNullOrWhiteSpace(baseUrl) ? "/api/v1/payments" : baseUrl.TrimEnd('/');
-        var url = $"{prefix}/{invoice.PaymentId}/vat-invoice/html";
-
         return new VatInvoiceDto(
             Id: invoice.Id,
             InvoiceNumber: invoice.InvoiceNumber,
             InvoiceSerial: invoice.InvoiceSerial,
             InvoiceType: invoice.InvoiceType,
-            PaymentId: invoice.PaymentId,
-            ReceiptId: invoice.ReceiptId,
-            UserId: invoice.UserId,
             SellerName: invoice.SellerName,
             SellerTaxCode: invoice.SellerTaxCode,
             SellerAddress: invoice.SellerAddress,
@@ -63,14 +53,13 @@ public record VatInvoiceDto(
             BuyerEmail: invoice.BuyerEmail,
             BuyerName: invoice.BuyerName,
             BuyerPhone: invoice.BuyerPhone,
-            BuyerCitizenId: invoice.BuyerCitizenId,
+            BuyerCitizenId: PiiMasker.MaskCitizenId(invoice.BuyerCitizenId),
             PreTaxAmount: invoice.PreTaxAmount,
             VatRate: invoice.VatRate,
             VatAmount: invoice.VatAmount,
             TotalAmount: invoice.TotalAmount,
             AmountInWords: invoice.AmountInWords,
             Status: invoice.Status,
-            IssuedAtUtc: invoice.IssuedAtUtc,
-            InvoiceUrl: url);
+            IssuedAtUtc: invoice.IssuedAtUtc);
     }
 }

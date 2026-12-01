@@ -59,9 +59,7 @@ public class CreateVnpayPaymentUrlHandlerTests
         // Assert
         result.Should().NotBeNull();
         result.PaymentId.Should().NotBeEmpty();
-        result.TransactionReference.Should().NotBeNullOrWhiteSpace();
         result.PaymentUrl.Should().Be("https://sandbox.vnpayment.vn/test-payment-url");
-        result.Amount.Should().Be(45000m);
 
         _paymentRepoMock.Verify(x => x.AddAsync(It.Is<PaymentTransaction>(t =>
             t.Amount == 45000m &&

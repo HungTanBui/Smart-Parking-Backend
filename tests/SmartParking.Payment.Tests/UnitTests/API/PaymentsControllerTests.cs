@@ -54,10 +54,7 @@ public class PaymentsControllerTests
 
         var responseDto = new CreatePaymentUrlResponseDto(
             PaymentId: Guid.NewGuid(),
-            TransactionReference: "TXN_123",
-            PaymentUrl: "https://sandbox.vnpayment.vn/test",
-            Amount: 50000m,
-            OrderInfo: "Parking check out");
+            PaymentUrl: "https://sandbox.vnpayment.vn/test");
 
         _senderMock.Setup(x => x.Send(It.IsAny<CreateVnpayPaymentUrlCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(responseDto);
@@ -117,21 +114,14 @@ public class PaymentsControllerTests
             Id: Guid.NewGuid(),
             TransactionReference: "TXN_RET_123",
             OrderReferenceId: "BOOKING_1",
-            UserId: Guid.NewGuid(),
             Amount: 30000m,
-            PaymentMethod: PaymentMethod.Vnpay,
             PaymentType: PaymentType.SessionFee,
             Status: PaymentStatus.Completed,
             OrderInfo: "Return check",
-            VnpayTransactionNo: "123456",
             BankCode: "NCB",
-            BankTranNo: "B123",
             CardType: "ATM",
-            VnpayResponseCode: "00",
-            PayDate: DateTime.UtcNow,
             FailureReason: null,
-            CreatedAt: DateTime.UtcNow,
-            UpdatedAt: DateTime.UtcNow);
+            CreatedAt: DateTime.UtcNow);
 
         _senderMock.Setup(x => x.Send(It.IsAny<ProcessVnpayReturnCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(transactionDto);
@@ -162,12 +152,7 @@ public class PaymentsControllerTests
         var responseDto = new CreatePayosPaymentUrlResponseDto(
             PaymentId: Guid.NewGuid(),
             OrderCode: 1730000000005,
-            TransactionReference: "1730000000005",
-            PaymentUrl: "https://pay.payos.vn/web/test-order",
-            QrCode: "00020101021238...",
-            Amount: 45000m,
-            OrderInfo: "PayOS booking deposit",
-            PaymentLinkId: "link_payos_1");
+            PaymentUrl: "https://pay.payos.vn/web/test-order");
 
         _senderMock.Setup(x => x.Send(It.IsAny<CreatePayosPaymentUrlCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(responseDto);
@@ -230,21 +215,14 @@ public class PaymentsControllerTests
             Id: Guid.NewGuid(),
             TransactionReference: orderCode.ToString(),
             OrderReferenceId: "BOOKING_2",
-            UserId: Guid.NewGuid(),
             Amount: 25000m,
-            PaymentMethod: PaymentMethod.PayOs,
             PaymentType: PaymentType.SessionFee,
             Status: PaymentStatus.Completed,
             OrderInfo: "PayOS status query",
-            VnpayTransactionNo: "pl_1",
             BankCode: "VietQR",
-            BankTranNo: orderCode.ToString(),
             CardType: "VietQR",
-            VnpayResponseCode: "00",
-            PayDate: DateTime.UtcNow,
             FailureReason: null,
-            CreatedAt: DateTime.UtcNow,
-            UpdatedAt: DateTime.UtcNow);
+            CreatedAt: DateTime.UtcNow);
 
         _senderMock.Setup(x => x.Send(It.IsAny<GetPayosPaymentByOrderCodeQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(transactionDto);
@@ -285,21 +263,14 @@ public class PaymentsControllerTests
             Id: paymentId,
             TransactionReference: "TXN_FOUND",
             OrderReferenceId: null,
-            UserId: null,
             Amount: 10000m,
-            PaymentMethod: PaymentMethod.Vnpay,
             PaymentType: PaymentType.SessionFee,
             Status: PaymentStatus.Pending,
             OrderInfo: "Pending test",
-            VnpayTransactionNo: null,
             BankCode: null,
-            BankTranNo: null,
             CardType: null,
-            VnpayResponseCode: null,
-            PayDate: null,
             FailureReason: null,
-            CreatedAt: DateTime.UtcNow,
-            UpdatedAt: null);
+            CreatedAt: DateTime.UtcNow);
 
         _senderMock.Setup(x => x.Send(It.IsAny<GetPaymentByIdQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(transactionDto);
@@ -338,21 +309,14 @@ public class PaymentsControllerTests
             Id: Guid.NewGuid(),
             TransactionReference: "TXN_REF_OK",
             OrderReferenceId: null,
-            UserId: null,
             Amount: 15000m,
-            PaymentMethod: PaymentMethod.Vnpay,
             PaymentType: PaymentType.SessionFee,
             Status: PaymentStatus.Completed,
             OrderInfo: "Test",
-            VnpayTransactionNo: null,
             BankCode: null,
-            BankTranNo: null,
             CardType: null,
-            VnpayResponseCode: null,
-            PayDate: null,
             FailureReason: null,
-            CreatedAt: DateTime.UtcNow,
-            UpdatedAt: null);
+            CreatedAt: DateTime.UtcNow);
 
         _senderMock.Setup(x => x.Send(It.IsAny<GetPaymentByReferenceQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(transactionDto);
@@ -452,7 +416,7 @@ public class PaymentsControllerTests
         var envelope = okResult!.Value as ApiResponse<PagedPaymentHistoryDto>;
         envelope.Should().NotBeNull();
         envelope!.Data!.TotalPages.Should().Be(3);
-        envelope.Data.PageNumber.Should().Be(2);
+        envelope.Data.Page.Should().Be(2);
     }
 
     [Fact]
@@ -502,21 +466,14 @@ public class PaymentsControllerTests
             Id: Guid.NewGuid(),
             TransactionReference: "DEBT_REF_1",
             OrderReferenceId: "SES-20261105-01",
-            UserId: null,
             Amount: 50000m,
-            PaymentMethod: PaymentMethod.PayOs,
             PaymentType: PaymentType.DebtSettlement,
             Status: PaymentStatus.Success,
             OrderInfo: "Thanh toan no",
-            VnpayTransactionNo: null,
             BankCode: null,
-            BankTranNo: null,
             CardType: null,
-            VnpayResponseCode: null,
-            PayDate: DateTime.UtcNow,
             FailureReason: null,
-            CreatedAt: DateTime.UtcNow,
-            UpdatedAt: null);
+            CreatedAt: DateTime.UtcNow);
 
         _senderMock.Setup(x => x.Send(It.Is<GetDebtPaymentBySessionQuery>(q => q.SessionId == "SES-20261105-01"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(transactionDto);

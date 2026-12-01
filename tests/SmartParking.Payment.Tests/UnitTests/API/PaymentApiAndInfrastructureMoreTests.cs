@@ -140,7 +140,7 @@ public class PaymentApiAndInfrastructureMoreTests
         controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
 
         senderMock.Setup(s => s.Send(It.IsAny<SmartParking.Payment.Application.Features.Payments.Commands.CreateVnpayPaymentUrl.CreateVnpayPaymentUrlCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CreatePaymentUrlResponseDto(Guid.NewGuid(), "TXN_1", "https://pay.vn", 10000m, "Info"));
+            .ReturnsAsync(new CreatePaymentUrlResponseDto(Guid.NewGuid(), "https://pay.vn"));
 
         var result = await controller.CreateVnpayPaymentUrl(new CreateVnpayPaymentRequest { Amount = 10000m, OrderInfo = "Info" }, CancellationToken.None);
         result.Should().BeOfType<OkObjectResult>();
