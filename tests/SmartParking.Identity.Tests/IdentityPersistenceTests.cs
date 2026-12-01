@@ -89,6 +89,16 @@ public class IdentityPersistenceTests : IDisposable
         var byRoleInactive = await userRepo.GetByRoleNameAsync("User", isActiveOnly: false);
         Assert.Empty(byRoleInactive);
 
+        // 5b. GetStaffUsersAsync filters by Staff role in SQL
+        var staffUser = User.Create("staff@example.com", "HashedPass123", "Staff One", "0909998887", Roles.StaffId);
+        await userRepo.AddAsync(staffUser);
+        await uow.SaveChangesAsync();
+        var staffOnly = await userRepo.GetStaffUsersAsync();
+        Assert.Single(staffOnly);
+        Assert.Equal(staffUser.UserId, staffOnly[0].UserId);
+        userRepo.Delete(staffUser);
+        await uow.SaveChangesAsync();
+
         // 6. GetPagedAsync with search, role and status filters
         var paged1 = await userRepo.GetPagedAsync(1, 10, search: "User", role: "User", status: "active");
         Assert.Equal(1, paged1.TotalCount);

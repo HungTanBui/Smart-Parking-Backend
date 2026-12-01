@@ -58,7 +58,6 @@ public class AdminUsersControllerTests
             PhoneNumber: "0901234567",
             Role: role,
             IsActive: true,
-            AvatarUrl: null,
             CreatedAt: DateTime.UtcNow);
     }
 
@@ -113,6 +112,8 @@ public class AdminUsersControllerTests
         item.TryGetProperty("role", out _).Should().BeFalse();
         item.TryGetProperty("createdAt", out _).Should().BeFalse();
         item.TryGetProperty("roleName", out _).Should().BeFalse();
+        item.TryGetProperty("id", out _).Should().BeFalse();
+        item.TryGetProperty("status", out _).Should().BeFalse();
         item.GetProperty("userId").GetString().Should().Be(managerId);
         item.GetProperty("isActive").GetBoolean().Should().BeTrue();
     }
@@ -161,7 +162,13 @@ public class AdminUsersControllerTests
         var okResult = Assert.IsType<OkObjectResult>(result);
         okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
         var response = Assert.IsType<ApiResponse<ManagedUserDto>>(okResult.Value);
-        response.Data!.UserId.Should().Be(userId.ToString());
+        response.Data!.Id.Should().Be(userId.ToString());
+        var item = JsonDocument.Parse(JsonSerializer.Serialize(response, new JsonSerializerOptions(JsonSerializerDefaults.Web)))
+            .RootElement.GetProperty("data");
+        item.TryGetProperty("avatarUrl", out _).Should().BeFalse();
+        item.TryGetProperty("userId", out _).Should().BeFalse();
+        item.TryGetProperty("roleName", out _).Should().BeFalse();
+        item.TryGetProperty("status", out _).Should().BeFalse();
     }
 
     /// <summary>

@@ -101,7 +101,6 @@ public class UpdateUserRoleHandler : IRequestHandler<UpdateUserRoleCommand, Mana
             user.PhoneNumber,
             role.RoleName.ToLowerInvariant(),
             user.Status,
-            user.AvatarUrl,
             user.CreatedAt
         );
     }

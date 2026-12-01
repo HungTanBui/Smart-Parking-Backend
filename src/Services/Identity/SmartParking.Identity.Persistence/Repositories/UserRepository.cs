@@ -71,6 +71,22 @@ public class UserRepository : IUserRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Loads all non-deleted users assigned the Staff role, filtered in SQL.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Users with the Staff role.</returns>
+    public async Task<IReadOnlyList<User>> GetStaffUsersAsync(CancellationToken cancellationToken = default)
+    {
+        return await _context.Users
+            .Include(u => u.Role)
+            .AsNoTracking()
+            .Where(u => u.RoleId == Roles.StaffId || u.Role.RoleName == Roles.Staff)
+            .OrderBy(u => u.FullName)
+            .ThenBy(u => u.Email)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<User>> GetByRoleNameAsync(string roleName, bool? isActiveOnly = null, CancellationToken cancellationToken = default)
     {
         var normalizedRole = roleName.Trim().ToLower();

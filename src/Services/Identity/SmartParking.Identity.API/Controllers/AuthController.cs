@@ -30,6 +30,9 @@ public class AuthController : ApiControllerBase
     /// <summary>
     /// Register a new user account.
     /// </summary>
+    /// <param name="request">Registration payload with email, full name, and password.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing the created user's identifier.</returns>
     [HttpPost("register")]
     [ProducesResponseType(typeof(ApiResponse<RegisterResponse>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
@@ -44,11 +47,7 @@ public class AuthController : ApiControllerBase
 
         var result = await _sender.Send(command, cancellationToken);
 
-        var response = new RegisterResponse(
-            result.UserId,
-            result.Email,
-            result.FullName
-        );
+        var response = new RegisterResponse(result.UserId);
 
         return StatusCode(StatusCodes.Status201Created, ApiResponse<RegisterResponse>.Ok(
             response,
@@ -133,6 +132,9 @@ public class AuthController : ApiControllerBase
     /// <summary>
     /// Authenticate a user and receive JWT access token.
     /// </summary>
+    /// <param name="request">Login credentials.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing tokens and user summary.</returns>
     [HttpPost("login")]
     [ProducesResponseType(typeof(ApiResponse<LoginResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
@@ -144,26 +146,15 @@ public class AuthController : ApiControllerBase
         var command = new LoginCommand(request.Email, request.Password, clientIp, deviceInfo);
         var result = await _sender.Send(command, cancellationToken);
 
-        var response = new LoginResponse(
-            result.AccessToken,
-            result.RefreshToken,
-            result.TokenType,
-            result.ExpiresIn,
-            new UserResponse(
-                result.User.UserId,
-                result.User.Email,
-                result.User.FullName,
-                result.User.Role,
-                result.User.AvatarUrl
-            )
-        );
-
-        return Ok(ApiResponse<LoginResponse>.Ok(response, ErrorCodes.MSG_LOGIN_SUCCESS));
+        return Ok(ApiResponse<LoginResponse>.Ok(MapLoginResponse(result), ErrorCodes.MSG_LOGIN_SUCCESS));
     }
 
     /// <summary>
     /// Sign in with a Google ID token (Google Identity Services) and receive the system's JWT access token.
     /// </summary>
+    /// <param name="request">Google ID token request.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing tokens and user summary.</returns>
     [HttpPost("google")]
     [ProducesResponseType(typeof(ApiResponse<LoginResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
@@ -175,21 +166,7 @@ public class AuthController : ApiControllerBase
         var command = new GoogleLoginCommand(request.IdToken, clientIp, deviceInfo);
         var result = await _sender.Send(command, cancellationToken);
 
-        var response = new LoginResponse(
-            result.AccessToken,
-            result.RefreshToken,
-            result.TokenType,
-            result.ExpiresIn,
-            new UserResponse(
-                result.User.UserId,
-                result.User.Email,
-                result.User.FullName,
-                result.User.Role,
-                result.User.AvatarUrl
-            )
-        );
-
-        return Ok(ApiResponse<LoginResponse>.Ok(response, ErrorCodes.MSG_LOGIN_SUCCESS));
+        return Ok(ApiResponse<LoginResponse>.Ok(MapLoginResponse(result), ErrorCodes.MSG_LOGIN_SUCCESS));
     }
 
     /// <summary>
@@ -218,27 +195,17 @@ public class AuthController : ApiControllerBase
                 result.EmailCodeSent ? AuthMessages.VneidEmailCodeSent : AuthMessages.VneidEmailRequired));
         }
 
-        var login = result.Login;
-        var response = new LoginResponse(
-            login.AccessToken,
-            login.RefreshToken,
-            login.TokenType,
-            login.ExpiresIn,
-            new UserResponse(
-                login.User.UserId,
-                login.User.Email,
-                login.User.FullName,
-                login.User.Role,
-                login.User.AvatarUrl
-            )
-        );
-
-        return Ok(ApiResponse<VneidLoginResponse>.Ok(new VneidLoginResponse(false, null, response), ErrorCodes.MSG_LOGIN_SUCCESS));
+        return Ok(ApiResponse<VneidLoginResponse>.Ok(
+            new VneidLoginResponse(false, null, MapLoginResponse(result.Login)),
+            ErrorCodes.MSG_LOGIN_SUCCESS));
     }
 
     /// <summary>
     /// Refresh an expired access token using a valid refresh token.
     /// </summary>
+    /// <param name="request">Refresh token request payload.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing rotated tokens and user summary.</returns>
     [HttpPost("refresh-token")]
     [ProducesResponseType(typeof(ApiResponse<LoginResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
@@ -254,22 +221,25 @@ public class AuthController : ApiControllerBase
         );
         var result = await _sender.Send(command, cancellationToken);
 
-        var response = new LoginResponse(
+        return Ok(ApiResponse<LoginResponse>.Ok(MapLoginResponse(result), ErrorCodes.MSG_TOKEN_REFRESH_SUCCESS));
+    }
+
+    /// <summary>
+    /// Maps an application <see cref="LoginResult"/> to an API <see cref="LoginResponse"/>.
+    /// </summary>
+    /// <param name="result">The login result from the application layer.</param>
+    /// <returns>The mapped API login response.</returns>
+    private static LoginResponse MapLoginResponse(LoginResult result) =>
+        new(
             result.AccessToken,
             result.RefreshToken,
-            result.TokenType,
-            result.ExpiresIn,
             new UserResponse(
                 result.User.UserId,
                 result.User.Email,
                 result.User.FullName,
-                result.User.Role,
-                result.User.AvatarUrl
+                result.User.Role
             )
         );
-
-        return Ok(ApiResponse<LoginResponse>.Ok(response, ErrorCodes.MSG_TOKEN_REFRESH_SUCCESS));
-    }
 
     /// <summary>
     /// Logout current session and revoke tokens.
