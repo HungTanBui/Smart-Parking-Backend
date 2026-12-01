@@ -23,9 +23,12 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
     }
 
     /// <summary>
-    /// Returns the email, name, phone number and active flag of one user (internal port only; Notification needs
-    /// the email to send notification mail). Unknown or malformed ids fail with NotFound / InvalidArgument.
+    /// Returns the email, name, phone number, active flag, creation timestamp, and avatar URL of one user.
+    /// Unknown or malformed ids fail with NotFound / InvalidArgument.
     /// </summary>
+    /// <param name="request">The gRPC request containing the user ID.</param>
+    /// <param name="context">The server call context.</param>
+    /// <returns>The populated user profile gRPC response.</returns>
     public override async Task<GetUserByIdResponse> GetUserById(GetUserByIdRequest request, ServerCallContext context)
     {
         if (!Guid.TryParse(request.UserId, out var userId) || userId == Guid.Empty)
@@ -40,20 +43,15 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
             throw new RpcException(new Status(StatusCode.NotFound, $"User '{userId}' not found."));
         }
 
-        return new GetUserByIdResponse
-        {
-            UserId = user.UserId.ToString(),
-            Email = user.Email,
-            FullName = user.FullName,
-            PhoneNumber = user.PhoneNumber ?? string.Empty,
-            IsActive = user.IsActive,
-            Role = user.Role
-        };
+        return ToGrpcResponse(user, includeEmail: true);
     }
 
     /// <summary>
     /// Tra cứu người dùng qua số điện thoại phục vụ tính năng chuyển tiền ví nội bộ.
     /// </summary>
+    /// <param name="request">The gRPC request containing the phone number.</param>
+    /// <param name="context">The server call context.</param>
+    /// <returns>The populated user profile gRPC response.</returns>
     public override async Task<GetUserByIdResponse> GetUserByPhone(GetUserByPhoneRequest request, ServerCallContext context)
     {
         if (string.IsNullOrWhiteSpace(request.PhoneNumber))
@@ -68,15 +66,7 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
             throw new RpcException(new Status(StatusCode.NotFound, $"User with phone '{request.PhoneNumber}' not found."));
         }
 
-        return new GetUserByIdResponse
-        {
-            UserId = user.UserId.ToString(),
-            Email = string.Empty,
-            FullName = user.FullName,
-            PhoneNumber = user.PhoneNumber ?? string.Empty,
-            IsActive = user.IsActive,
-            Role = user.Role
-        };
+        return ToGrpcResponse(user, includeEmail: false);
     }
 
     /// <summary>
@@ -100,16 +90,28 @@ public class IdentityGrpcService : IdentityGrpc.IdentityGrpcBase
             throw new RpcException(new Status(StatusCode.NotFound, $"User with email '{request.Email}' not found."));
         }
 
-        return new GetUserByIdResponse
-        {
-            UserId = user.UserId.ToString(),
-            Email = user.Email,
-            FullName = user.FullName,
-            PhoneNumber = user.PhoneNumber ?? string.Empty,
-            IsActive = user.IsActive,
-            Role = user.Role
-        };
+        return ToGrpcResponse(user, includeEmail: true);
     }
+
+    /// <summary>
+    /// Maps an application <see cref="UserBasicInfo"/> record to the protobuf <see cref="GetUserByIdResponse"/> message.
+    /// </summary>
+    /// <param name="user">The user basic info returned by the query handler.</param>
+    /// <param name="includeEmail">Whether the email field should be included in the response.</param>
+    /// <returns>The populated gRPC response message.</returns>
+    private static GetUserByIdResponse ToGrpcResponse(UserBasicInfo user, bool includeEmail) => new()
+    {
+        UserId = user.UserId.ToString(),
+        Email = includeEmail ? user.Email : string.Empty,
+        FullName = user.FullName,
+        PhoneNumber = user.PhoneNumber ?? string.Empty,
+        IsActive = user.IsActive,
+        Role = user.Role,
+        CreatedAtUtc = user.CreatedAt.HasValue
+            ? DateTime.SpecifyKind(user.CreatedAt.Value, DateTimeKind.Utc).ToString("O")
+            : string.Empty,
+        AvatarUrl = user.AvatarUrl ?? string.Empty
+    };
 
     /// <summary>
     /// Lists every Staff account that is not locked (name and phone only, no email), sorted by name.

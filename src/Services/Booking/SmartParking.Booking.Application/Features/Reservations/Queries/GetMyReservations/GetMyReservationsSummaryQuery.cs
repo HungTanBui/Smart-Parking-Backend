@@ -68,14 +68,12 @@ public sealed class GetMyReservationsSummaryQueryHandler : IRequestHandler<GetMy
                 now,
                 cancellationToken);
 
-            var checkedInCount = 0;
-            foreach (var candidate in candidates)
-            {
-                if (await IsReservationCheckedInAsync(candidate, now, cancellationToken))
-                {
-                    checkedInCount++;
-                }
-            }
+            var checkedInIds = await ReservationCheckInResolver.ResolveCheckedInIdsAsync(
+                candidates,
+                now,
+                _sessionActivity,
+                cancellationToken);
+            var checkedInCount = checkedInIds.Count;
 
             confirmedCount = Math.Max(0, confirmedCount - checkedInCount);
             activeCount += checkedInCount;
@@ -88,42 +86,5 @@ public sealed class GetMyReservationsSummaryQueryHandler : IRequestHandler<GetMy
             activeCount,
             summary.Expired,
             summary.Cancelled);
-    }
-
-    private async Task<bool> IsReservationCheckedInAsync(
-        Reservation reservation,
-        DateTime nowUtc,
-        CancellationToken cancellationToken)
-    {
-        if (_sessionActivity == null ||
-            reservation.Status != ReservationStatus.Confirmed ||
-            reservation.EndTime < nowUtc)
-        {
-            return false;
-        }
-
-        try
-        {
-            if (await _sessionActivity.IsParkedUnderReservationAsync(
-                    reservation.PlateNumber,
-                    reservation.Id,
-                    cancellationToken))
-            {
-                return true;
-            }
-
-            if (reservation.BookingType == BookingType.Monthly &&
-                reservation.StartTime <= nowUtc &&
-                await _sessionActivity.HasActiveSessionAsync(reservation.PlateNumber, cancellationToken))
-            {
-                return true;
-            }
-        }
-        catch (ServiceUnavailableException)
-        {
-            return false;
-        }
-
-        return false;
     }
 }

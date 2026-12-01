@@ -351,4 +351,84 @@ public class GetLotRevenueHandlerTests
         longSpanResult.DailyBreakdown![1].Date.Should().Be("2026-11-12");
         longSpanResult.DailyBreakdown![2].Date.Should().Be("2026-11-13");
     }
+
+    /// <summary>Verifies monthlyRevenue and dailyRevenue exclude timestamps at or past the Vietnam month/day end bounds.</summary>
+    [Fact]
+    public async Task Handle_ExcludesPaymentsAtOrAfterVnMonthAndDayEndBounds()
+    {
+        var lotId = Guid.NewGuid();
+        _bookingGatewayMock.Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _sessionGatewayMock.Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _walletRepoMock.Setup(w => w.GetRefundedAmountsByReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+        _paymentRepoMock.Setup(p => p.GetRefundedAmountsByTransactionReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+
+        var vnNow = DateTime.UtcNow.AddHours(7);
+        var vnDayStartUtc = new DateTime(vnNow.Year, vnNow.Month, vnNow.Day, 0, 0, 0, DateTimeKind.Utc).AddHours(-7);
+        var vnDayEndUtc = vnDayStartUtc.AddDays(1);
+        var vnMonthEndUtc = new DateTime(vnNow.Year, vnNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1).AddHours(-7);
+
+        var txToday = PaymentTransaction.Create("IN-DAY", 40_000m, "Today", PaymentMethod.Wallet, PaymentType.SessionFee, "S1", lotId: lotId);
+        txToday.MarkAsCompleted(null, null, null, null, null, vnDayStartUtc.AddMinutes(10));
+
+        var txTomorrow = PaymentTransaction.Create("NEXT-DAY", 70_000m, "Next day", PaymentMethod.Wallet, PaymentType.SessionFee, "S2", lotId: lotId);
+        txTomorrow.MarkAsCompleted(null, null, null, null, null, vnDayEndUtc.AddMinutes(5));
+
+        var txNextMonth = PaymentTransaction.Create("NEXT-MONTH", 90_000m, "Next month", PaymentMethod.Wallet, PaymentType.SessionFee, "S3", lotId: lotId);
+        txNextMonth.MarkAsCompleted(null, null, null, null, null, vnMonthEndUtc);
+
+        _paymentRepoMock.Setup(r => r.GetCompletedRevenuePaymentsForLotAsync(lotId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([txToday, txTomorrow, txNextMonth]);
+
+        var result = await _handler.Handle(new GetLotRevenueQuery(lotId), CancellationToken.None);
+
+        result.TotalRevenue.Should().Be(200_000L);
+        result.DailyRevenue.Should().Be(40_000L);
+        var expectedMonthRevenue = vnDayEndUtc < vnMonthEndUtc ? 110_000L : 40_000L;
+        result.MonthlyRevenue.Should().Be(expectedMonthRevenue);
+    }
+
+    /// <summary>Verifies InMemoryLotRevenueSnapshotCache serves repeat range queries without re-invoking gateways or repositories.</summary>
+    [Fact]
+    public async Task Handle_UsesSnapshotCacheAcrossDistinctDateRangeQueriesWithinTtl()
+    {
+        var lotId = Guid.NewGuid();
+        var cache = new InMemoryLotRevenueSnapshotCache(TimeSpan.FromSeconds(15));
+        var cachedHandler = new GetLotRevenueHandler(
+            _paymentRepoMock.Object,
+            _walletRepoMock.Object,
+            _bookingGatewayMock.Object,
+            _sessionGatewayMock.Object,
+            NullLogger<GetLotRevenueHandler>.Instance,
+            cache);
+
+        _bookingGatewayMock.Setup(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _sessionGatewayMock.Setup(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _walletRepoMock.Setup(w => w.GetRefundedAmountsByReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+        _paymentRepoMock.Setup(p => p.GetRefundedAmountsByTransactionReferencesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, long>());
+
+        var txNov10 = PaymentTransaction.Create("C1", 100_000m, "Nov 10", PaymentMethod.Wallet, PaymentType.SessionFee, "S1", lotId: lotId);
+        txNov10.MarkAsCompleted(null, null, null, null, null, new DateTime(2026, 11, 10, 5, 0, 0, DateTimeKind.Utc));
+        var txNov15 = PaymentTransaction.Create("C2", 50_000m, "Nov 15", PaymentMethod.Cash, PaymentType.SessionFee, "S2", lotId: lotId);
+        txNov15.MarkAsCompleted(null, null, null, null, null, new DateTime(2026, 11, 15, 5, 0, 0, DateTimeKind.Utc));
+
+        _paymentRepoMock.Setup(r => r.GetCompletedRevenuePaymentsForLotAsync(lotId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([txNov10, txNov15]);
+
+        var first = await cachedHandler.Handle(
+            new GetLotRevenueQuery(lotId, new DateTime(2026, 11, 9, 17, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 11, 17, 0, 0, DateTimeKind.Utc)),
+            CancellationToken.None);
+        var second = await cachedHandler.Handle(
+            new GetLotRevenueQuery(lotId, new DateTime(2026, 11, 14, 17, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 16, 17, 0, 0, DateTimeKind.Utc)),
+            CancellationToken.None);
+
+        first.RangeRevenue.Should().Be(100_000L);
+        second.RangeRevenue.Should().Be(50_000L);
+        _paymentRepoMock.Verify(r => r.GetCompletedRevenuePaymentsForLotAsync(lotId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _bookingGatewayMock.Verify(g => g.GetLotOrderReferenceDetailsAsync(lotId, It.IsAny<CancellationToken>()), Times.Once);
+        _sessionGatewayMock.Verify(g => g.GetLotSessionDetailsAsync(lotId, It.IsAny<CancellationToken>()), Times.Once);
+    }
 }

@@ -24,7 +24,15 @@ public record GetUserByEmailQuery(string Email) : IRequest<UserBasicInfo?>;
 /// Minimal user profile. <see cref="IsActive"/> is false for a locked account; <see cref="Role"/> lets callers
 /// check the account kind (for example that only Staff are assigned to a lot).
 /// </summary>
-public sealed record UserBasicInfo(Guid UserId, string FullName, string? PhoneNumber, bool IsActive, string Role, string Email);
+public sealed record UserBasicInfo(
+    Guid UserId,
+    string FullName,
+    string? PhoneNumber,
+    bool IsActive,
+    string Role,
+    string Email,
+    DateTime? CreatedAt = null,
+    string? AvatarUrl = null);
 
 public class GetUserBasicInfoHandler : IRequestHandler<GetUserBasicInfoQuery, UserBasicInfo?>
 {
@@ -35,11 +43,18 @@ public class GetUserBasicInfoHandler : IRequestHandler<GetUserBasicInfoQuery, Us
         _userRepository = userRepository;
     }
 
-    /// <summary>Returns the user's minimal profile, or null when no user has this id.</summary>
+    /// <summary>
+    /// Returns the user's minimal profile including account creation timestamp and avatar URL, or null when no user has this id.
+    /// </summary>
+    /// <param name="request">The query containing the target user identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The matching user basic info, or null if not found.</returns>
     public async Task<UserBasicInfo?> Handle(GetUserBasicInfoQuery request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
-        return user == null ? null : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, RoleName(user.RoleId), user.Email);
+        return user == null
+            ? null
+            : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, RoleName(user.RoleId), user.Email, user.CreatedAt, user.AvatarUrl);
     }
 
     internal static string RoleName(int roleId) => roleId switch
@@ -60,10 +75,18 @@ public class GetUserByPhoneHandler : IRequestHandler<GetUserByPhoneQuery, UserBa
         _userRepository = userRepository;
     }
 
+    /// <summary>
+    /// Retrieves basic user info by phone number including creation timestamp and avatar URL.
+    /// </summary>
+    /// <param name="request">The query containing the phone number.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The matching user basic info, or null if not found.</returns>
     public async Task<UserBasicInfo?> Handle(GetUserByPhoneQuery request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByPhoneNumberAsync(request.PhoneNumber, cancellationToken);
-        return user == null ? null : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, GetUserBasicInfoHandler.RoleName(user.RoleId), user.Email);
+        return user == null
+            ? null
+            : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, GetUserBasicInfoHandler.RoleName(user.RoleId), user.Email, user.CreatedAt, user.AvatarUrl);
     }
 }
 
@@ -92,6 +115,8 @@ public class GetUserByEmailHandler : IRequestHandler<GetUserByEmailQuery, UserBa
     public async Task<UserBasicInfo?> Handle(GetUserByEmailQuery request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByEmailAsync(request.Email, cancellationToken);
-        return user == null ? null : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, GetUserBasicInfoHandler.RoleName(user.RoleId), user.Email);
+        return user == null
+            ? null
+            : new UserBasicInfo(user.UserId, user.FullName, user.PhoneNumber, user.Status, GetUserBasicInfoHandler.RoleName(user.RoleId), user.Email, user.CreatedAt, user.AvatarUrl);
     }
 }
