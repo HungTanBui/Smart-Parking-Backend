@@ -49,6 +49,11 @@ public class CheckoutSyncTaskConfiguration : IEntityTypeConfiguration<CheckoutSy
 
         builder.Ignore(x => x.IsFullySynced);
 
+        builder.HasOne<ParkingSession>()
+            .WithMany()
+            .HasForeignKey(x => x.SessionId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasIndex(x => x.SessionId)
             .HasDatabaseName("IX_CheckoutSyncTasks_SessionId")
             .IsUnique();
