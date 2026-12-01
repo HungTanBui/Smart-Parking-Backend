@@ -295,6 +295,8 @@ public class MonthlySubscriptionRefundTests
         await act.Should().ThrowAsync<ConflictException>();
     }
 
+    /// <summary>Checks that a paid monthly order cannot be charged again.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenOrderAlreadyPaidViaMonthlySubscription_ShouldRejectWithoutCharging()
     {
@@ -319,7 +321,7 @@ public class MonthlySubscriptionRefundTests
             paymentRepo.Object,
             bookings.Object,
             new Mock<IUnitOfWork>().Object,
-            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance, Mock.Of<IPinHasher>());
 
         var act = () => handler.Handle(new PayBookingWithWalletCommand(userId, orderId), CancellationToken.None);
 

@@ -6,6 +6,8 @@ using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
 using SmartParking.Payment.Application.Features.Wallet.Queries.ValidateLoyaltyVoucher;
+using SmartParking.Payment.Application.Features.Wallet.Queries.CanAutoPaySessionFee;
+using SmartParking.Payment.Application.Features.Wallet.Commands.AuthorizeVehicleAutoPayment;
 using SmartParking.Shared.Grpc.Payment;
 
 namespace SmartParking.Payment.API.Grpc;
@@ -292,7 +294,7 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
     }
 
     /// <summary>
-    /// Idempotently records a completed cash session payment when a parking check-out finishes with a fee above zero.
+    /// Idempotently settles a session fee by wallet or records cash when a parking check-out finishes with a fee above zero.
     /// </summary>
     /// <param name="request">Session payment payload containing session ID, lot ID, fee, and optional metadata.</param>
     /// <param name="context">gRPC server call context.</param>
@@ -327,15 +329,46 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
                 staffUserId,
                 ownerUserId,
                 string.IsNullOrWhiteSpace(request.LicensePlate) ? null : request.LicensePlate.Trim(),
-                paidAtUtc),
+                paidAtUtc,
+                request.TryWallet),
             context.CancellationToken);
 
         return new RecordSessionCashPaymentResponse
         {
             PaymentId = result.PaymentId.ToString(),
             TransactionReference = result.TransactionReference,
-            AlreadyRecorded = result.AlreadyRecorded
+            AlreadyRecorded = result.AlreadyRecorded,
+            PaidWithWallet = result.PaidWithWallet
         };
+    }
+
+    /// <summary>Checks the estimated Auto-pay fee without creating a payment.</summary>
+    /// <param name="request">Owner identifier and estimated exit fee.</param>
+    /// <param name="context">The gRPC call context.</param>
+    /// <returns>Whether the wallet is currently eligible.</returns>
+    public override async Task<CanAutoPaySessionFeeResponse> CanAutoPaySessionFee(
+        CanAutoPaySessionFeeRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.OwnerUserId, out var ownerId) || ownerId == Guid.Empty)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid wallet owner."));
+
+        var eligible = await _sender.Send(new CanAutoPaySessionFeeQuery(ownerId, request.AmountVnd), context.CancellationToken);
+        return new CanAutoPaySessionFeeResponse { Eligible = eligible };
+    }
+
+    /// <summary>Verifies an owner's PIN and eligibility when enabling automatic vehicle payments.</summary>
+    /// <param name="request">The owner and wallet PIN verified for Vehicle Service.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>An empty error on successful authorization.</returns>
+    public override async Task<AuthorizeVehicleAutoPaymentResponse> AuthorizeVehicleAutoPayment(
+        AuthorizeVehicleAutoPaymentRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.UserId, out var userId) || userId == Guid.Empty)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid wallet owner."));
+
+        var error = await _sender.Send(
+            new AuthorizeVehicleAutoPaymentCommand(userId, request.Pin), context.CancellationToken);
+        return new AuthorizeVehicleAutoPaymentResponse { Error = error };
     }
 
     /// <summary>

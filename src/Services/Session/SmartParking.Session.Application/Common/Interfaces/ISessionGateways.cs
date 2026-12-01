@@ -204,7 +204,8 @@ public sealed record RegisteredVehicleInfo(
     string VehicleId,
     Guid? OwnerUserId,
     string LicensePlate,
-    string VehicleType);
+    string VehicleType,
+    bool AutoPayment = false);
 
 public interface IVehicleGrpcGateway
 {

@@ -142,32 +142,20 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             croppedContentType = SessionImageFormat.RequireSupported(croppedBytes);
         }
 
-        // 1. Upload Exit Full Image & Exit Cropped Plate Image
-        string? exitFullPath = null;
-        if (exitFullContentType != null)
-        {
-            exitFullPath = await _imageStorage.UploadAsync(
-                session.Id,
-                "exit-full",
-                request.FullImageBytes!,
-                exitFullContentType,
-                cancellationToken);
-        }
+        // Both exit images have been validated and can be uploaded concurrently.
+        var fullImageTask = exitFullContentType != null
+            ? _imageStorage.UploadAsync(session.Id, "exit-full", request.FullImageBytes!, exitFullContentType, cancellationToken)
+            : Task.FromResult(string.Empty);
+        var plateImageTask = croppedContentType != null
+            ? _imageStorage.UploadAsync(session.Id, "exit-plate", croppedBytes!, croppedContentType, cancellationToken)
+            : Task.FromResult(string.Empty);
 
-        string? exitPlatePath = null;
-        if (croppedContentType != null)
-        {
-            exitPlatePath = await _imageStorage.UploadAsync(
-                session.Id,
-                "exit-plate",
-                croppedBytes!,
-                croppedContentType,
-                cancellationToken);
-        }
-        else if (!string.IsNullOrWhiteSpace(exitFullPath))
-        {
-            exitPlatePath = exitFullPath;
-        }
+        await Task.WhenAll(fullImageTask, plateImageTask);
+
+        var exitFullPath = exitFullContentType != null ? await fullImageTask : null;
+        var exitPlatePath = croppedContentType != null
+            ? await plateImageTask
+            : string.IsNullOrWhiteSpace(exitFullPath) ? null : exitFullPath;
 
         // 2. Complete session in Domain
         var exitTimeUtc = _time.GetUtcNow().UtcDateTime;
@@ -284,6 +272,10 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             feePendingReconciliation: feePendingReconciliation,
             feeSetManually: overrideReason != null);
 
+        // A later retry must not charge a session that had no consent when staff checked it out.
+        var hadAutoPayConsent = _paymentGateway != null && session.IsVehicleAutoPaymentCandidate
+            && (feePendingReconciliation || session.TotalFeeVnd > 0)
+            && await _paymentGateway.HasVehicleAutoPayConsentAsync(session, cancellationToken);
         CheckoutSyncTask? syncTask = null;
         if (_syncTaskRepository != null)
         {
@@ -298,7 +290,10 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 needsSlotRelease: true,
                 needsBookingCompletion: needsBookingCompletion,
                 createdAtUtc: exitTimeUtc,
-                needsPaymentRecording: _paymentGateway != null && (feePendingReconciliation || session.TotalFeeVnd > 0));
+                needsPaymentRecording: _paymentGateway != null && (feePendingReconciliation || session.TotalFeeVnd > 0),
+                nextRetryAtUtc: hadAutoPayConsent && !feePendingReconciliation
+                    ? exitTimeUtc.AddSeconds(15)
+                    : null);
             await _syncTaskRepository.AddAsync(syncTask, cancellationToken);
         }
 
@@ -311,6 +306,10 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 Before = new { computedFeeVnd },
                 After = new { chargedFeeVnd = session.TotalFeeVnd, plate = session.EntryLicensePlate }
             });
+        }
+        if (hadAutoPayConsent)
+        {
+            session.MarkCheckoutPaymentPending();
         }
         await _sessionRepository.UpdateAsync(session, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -405,18 +404,21 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         {
             if (session.TotalFeeVnd > 0)
             {
-                var paymentResult = await _paymentGateway.RecordSessionCashPaymentSafeAsync(
-                    session.Id,
-                    session.ParkingLotId,
-                    session.TotalFeeVnd,
-                    session.CheckOutStaffId,
-                    session.OwnerUserId,
-                    session.ExitLicensePlate ?? session.EntryLicensePlate,
-                    session.ExitTimeUtc ?? exitTimeUtc,
-                    cancellationToken);
+                var paymentResult = hadAutoPayConsent
+                    ? await _paymentGateway.RecordRegisteredSessionPaymentAsync(session, cancellationToken)
+                    : await _paymentGateway.RecordSessionCashPaymentSafeAsync(
+                        session.Id,
+                        session.ParkingLotId,
+                        session.TotalFeeVnd,
+                        session.CheckOutStaffId,
+                        session.OwnerUserId,
+                        session.ExitLicensePlate ?? session.EntryLicensePlate,
+                        session.ExitTimeUtc ?? exitTimeUtc,
+                        cancellationToken);
 
                 if (paymentResult == null || paymentResult.Success)
                 {
+                    session.ResolveCheckoutPayment(paymentResult?.PaidWithWallet == true);
                     syncTask?.MarkPaymentRecorded();
                 }
                 else if (paymentResult.IsTransientFailure)
@@ -430,6 +432,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                     _logger.LogWarning(
                         "Payment Service refused auto fee recording on check-out for Session={SessionId}: {Message}",
                         session.Id, paymentResult.Message);
+                    session.ResolveCheckoutPayment(false);
                     syncTask?.SkipPaymentRecording();
                 }
             }

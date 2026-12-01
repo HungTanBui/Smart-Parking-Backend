@@ -117,16 +117,22 @@ public class EntryBookingCheckTests
         result.Booking!.BookingType.Should().Be("Hourly");
     }
 
+    /// <summary>Checks that check-in suppresses expired booking notices while preserving relevant warnings.</summary>
+    /// <param name="code">Reason code from Booking Service.</param>
+    /// <param name="message">Booking Service message.</param>
+    /// <param name="expected">Message shown to staff.</param>
     [Theory]
-    [InlineData("Vé tháng RES-OLD đã hết hạn lúc 10:00 18/11/2026.", "Vé tháng RES-OLD đã hết hạn lúc 10:00 18/11/2026.")]
-    [InlineData("", null)]
-    [InlineData(null, null)]
-    public async Task Entry_WithoutABooking_TellsTheStaffWhy(string? reason, string? expected)
+    [InlineData("ENDED", "Đặt chỗ RES-OLD đã hết giờ.", null)]
+    [InlineData("", "Vé tháng RES-OLD đã hết hạn lúc 10:00 18/11/2026.", null)]
+    [InlineData("NOT_PAID", "Đặt chỗ chưa được thanh toán.", "Đặt chỗ chưa được thanh toán.")]
+    [InlineData("", "", null)]
+    [InlineData("", null, null)]
+    public async Task Entry_WithoutABooking_OnlyShowsRelevantWarnings(string code, string? message, string? expected)
     {
         ArrangeEntry();
         _bookings.Setup(b => b.FindAsync("51K-882.99", _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync((PrepaidBookingInfo?)null);
         _bookings.Setup(b => b.ExplainNoBookingDetailAsync("51K-882.99", _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(string.IsNullOrEmpty(reason) ? null : new NoBookingExplanation("", reason));
+            .ReturnsAsync(string.IsNullOrEmpty(message) ? null : new NoBookingExplanation(code, message));
 
         var result = await Recognizer().Handle(new RecognizeVehicleCommand(Image, "image/jpeg", "checkin", _lotId, null), default);
 
@@ -135,6 +141,21 @@ public class EntryBookingCheckTests
         result.BookingWarningCode.Should().BeNull();
         result.AssignedSlot.Should().Be("G-A01");
         result.Status.Should().Be("valid", "a confident walk-in may still enter");
+    }
+
+    /// <summary>Checks that typing a plate also skips the expired booking and falls back to walk-in.</summary>
+    [Fact]
+    public async Task LookupBookingForCheckIn_WhenBookingEnded_DoesNotReturnWarning()
+    {
+        _bookings.Setup(b => b.ExplainNoBookingDetailAsync(It.IsAny<string>(), _lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NoBookingExplanation("ENDED", "Đặt chỗ đã hết giờ."));
+        var handler = new LookupBookingForCheckInQueryHandler(_bookings.Object, _sessions.Object, _parkingLot.Object);
+
+        var result = await handler.Handle(new LookupBookingForCheckInQuery("51K88299", _lotId), default);
+
+        result.HasActiveBooking.Should().BeFalse();
+        result.BookingWarningCode.Should().BeNull();
+        result.BookingMessage.Should().BeNull();
     }
 
     [Fact]

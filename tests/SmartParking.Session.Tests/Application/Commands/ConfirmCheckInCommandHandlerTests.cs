@@ -90,6 +90,63 @@ public class ConfirmCheckInCommandHandlerTests
     }
 
     /// <summary>
+    /// Verifies that lookups and both image uploads can start before any of them finishes.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WaitsForConcurrentLookupsAndUploadsBeforeSaving()
+    {
+        var lotId = Guid.NewGuid();
+        const string slotCode = "G-A01";
+        var bookings = new Mock<IPrepaidBookingLookup>();
+        var allStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var startedCount = 0;
+
+        _parkingLotGatewayMock.Setup(g => g.OccupySlotAsync(
+            lotId, slotCode, It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OccupySlotResult(true, "Occupied", Guid.NewGuid(), slotCode, lotId, SessionPricingSnapshot.Default));
+        _vehicleGatewayMock.Setup(g => g.GetVehicleByPlateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(() => FinishAsync<RegisteredVehicleInfo?>(null));
+        _imageStorageMock.Setup(s => s.UploadAsync(
+            It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, string key, byte[] _, string _, CancellationToken _) => FinishAsync($"sessions/test/{key}.jpg"));
+        bookings.Setup(g => g.FindAsync(It.IsAny<string>(), lotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(() => FinishAsync<PrepaidBookingInfo?>(new PrepaidBookingInfo(Guid.NewGuid(), "RES-1", 30_000)));
+
+        var handler = new ConfirmCheckInCommandHandler(
+            _sessionRepositoryMock.Object, _unitOfWorkMock.Object, _imageStorageMock.Object, _parkingLotGatewayMock.Object,
+            _vehicleGatewayMock.Object, _notificationsMock.Object, NullLogger<ConfirmCheckInCommandHandler>.Instance, bookings.Object);
+        var command = new ConfirmCheckInCommand("51K-882.99", slotCode, 96, true,
+            [0xFF, 0xD8, 0xFF, 0xE0], "image/jpeg", "data:image/jpeg;base64,/9j/4A==", ParkingLotId: lotId);
+
+        var pending = handler.Handle(command, CancellationToken.None);
+        try
+        {
+            await allStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+        finally
+        {
+            finish.SetResult();
+            await pending;
+        }
+
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+
+        // Hold each operation until the test has observed all of them starting.
+        async Task<T> FinishAsync<T>(T result)
+        {
+            if (Interlocked.Increment(ref startedCount) == 4)
+            {
+                allStarted.SetResult();
+            }
+
+            await finish.Task;
+            return result;
+        }
+    }
+
+    /// <summary>
     /// Tests that cropped plate data URL is decoded and uploaded if provided.
     /// </summary>
     [Fact]

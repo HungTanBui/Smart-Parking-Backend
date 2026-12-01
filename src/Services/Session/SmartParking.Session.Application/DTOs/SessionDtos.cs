@@ -79,7 +79,8 @@ public sealed record RecognitionResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingWarningCode = null,
     // Exit mode only: surcharge and lines of the whole stay's time fee, before any prepaid booking or pass is deducted
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AutoPayEligible = null);
 
 /// <summary>
 /// The booking or monthly pass a vehicle enters with (US-5.1), shown to the gate staff.
@@ -135,7 +136,8 @@ public sealed record ParkingSessionDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null,
     // Peak surcharge recorded at exit and its lines (completed sessions only)
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckoutPaymentStatus = null)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
@@ -203,7 +205,8 @@ public sealed record ParkingSessionDto(
             SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
             BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd,
-            PeakLines: CompletedPeakLines(session));
+            PeakLines: CompletedPeakLines(session),
+            CheckoutPaymentStatus: session.CheckoutPaymentStatus);
     }
 
     /// <summary>
@@ -394,7 +397,8 @@ public sealed record ParkingSessionDetailDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SlotReleased = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckoutPaymentStatus = null)
 {
     /// <summary>
     /// Creates a <see cref="ParkingSessionDetailDto"/> from a <see cref="ParkingSession"/> entity.
@@ -456,7 +460,8 @@ public sealed record ParkingSessionDetailDto(
             SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
             BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd,
-            PeakLines: ParkingSessionDto.CompletedPeakLines(session));
+            PeakLines: ParkingSessionDto.CompletedPeakLines(session),
+            CheckoutPaymentStatus: session.CheckoutPaymentStatus);
     }
 
     public long TotalFee => TotalFeeVnd;

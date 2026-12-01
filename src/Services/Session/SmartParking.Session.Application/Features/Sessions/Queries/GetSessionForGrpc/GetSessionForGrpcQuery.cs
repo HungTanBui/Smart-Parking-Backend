@@ -14,8 +14,12 @@ public sealed record SessionGrpcDto(
     string Status,
     DateTime EntryTimeUtc,
     DateTime? ExitTimeUtc,
-    long TotalFeeVnd)
+    long TotalFeeVnd,
+    bool CheckoutPaymentPending = false)
 {
+    /// <summary>Maps a session and its pending payment state for internal callers.</summary>
+    /// <param name="session">The persisted session.</param>
+    /// <returns>Session details for the gRPC response.</returns>
     public static SessionGrpcDto FromEntity(ParkingSession session) => new(
         session.Id,
         session.OwnerUserId,
@@ -25,7 +29,8 @@ public sealed record SessionGrpcDto(
         session.Status.ToString(),
         session.EntryTimeUtc,
         session.ExitTimeUtc,
-        session.TotalFeeVnd);
+        session.TotalFeeVnd,
+        session.CheckoutPaymentStatus == "Pending" || session.FeePendingReconciliation);
 }
 
 public sealed record GetSessionForGrpcQuery(Guid SessionId) : IRequest<SessionGrpcDto?>;

@@ -22,6 +22,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     private readonly INotificationSender? _notifications;
     private readonly IUnitOfWork? _unitOfWork;
     private readonly IVehicleGrpcGateway? _vehicleGateway;
+    private readonly ISessionPaymentGateway? _paymentGateway;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RecognizeVehicleCommandHandler"/> class.
@@ -35,6 +36,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     /// <param name="notifications">Best-effort notification sender for staff alerts.</param>
     /// <param name="unitOfWork">Unit of work for auto-creating guest parking sessions (US-5.5).</param>
     /// <param name="vehicleGateway">Vehicle gateway to check registered owners.</param>
+    /// <param name="paymentGateway">Read-only Auto-pay eligibility lookup for the exit fee preview.</param>
     public RecognizeVehicleCommandHandler(
         IVisionPlateRecognizer visionRecognizer,
         IParkingSessionRepository sessionRepository,
@@ -44,10 +46,12 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         IBarrierGateway? barrierGateway = null,
         INotificationSender? notifications = null,
         IUnitOfWork? unitOfWork = null,
-        IVehicleGrpcGateway? vehicleGateway = null)
+        IVehicleGrpcGateway? vehicleGateway = null,
+        ISessionPaymentGateway? paymentGateway = null)
     {
         _unitOfWork = unitOfWork;
         _vehicleGateway = vehicleGateway;
+        _paymentGateway = paymentGateway;
         _prepaidBookings = prepaidBookings;
         _barrierGateway = barrierGateway;
         _notifications = notifications;
@@ -402,6 +406,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                     ? MonthlyPassFee.Owed(activeSession.EntryTimeUtc, nowUtc, prepaid, pricing)
                     : PrepaidBookingFee.Remaining(stayFee.FeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc));
             var reservationId = activeSession.ReservationId ?? prepaid?.ReservationId;
+            var autoPayEligible = estimatedFeeVnd is > 0 && _paymentGateway != null
+                && await _paymentGateway.CanAutoPayEstimateAsync(activeSession, estimatedFeeVnd.Value, cancellationToken);
 
             // Đọc ảnh xe vào & biển số vào đã lưu trong kho lưu trữ để trả về trực tiếp dưới dạng Data URL
             var storedEntryFull = !string.IsNullOrWhiteSpace(activeSession.EntryFullImagePath)
@@ -448,7 +454,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 TicketType: SessionTicketTypes.From(reservationId, prepaid?.BookingType),
                 FeePendingReconciliation: feePendingReconciliation ? true : null,
                 PeakSurchargeVnd: feePendingReconciliation ? null : stayFee.PeakSurchargeVnd,
-                PeakLines: feePendingReconciliation ? null : PeakLineDto.FromAll(stayFee.PeakLines));
+                PeakLines: feePendingReconciliation ? null : PeakLineDto.FromAll(stayFee.PeakLines),
+                AutoPayEligible: autoPayEligible ? true : null);
         }
 
         // Không có phiên gửi xe ở bãi hiện tại -> kiểm tra xem xe có đang đỗ ở bãi khác không

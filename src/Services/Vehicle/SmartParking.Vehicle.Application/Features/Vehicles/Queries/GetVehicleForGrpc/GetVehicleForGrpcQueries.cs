@@ -13,13 +13,14 @@ public sealed record VehicleGrpcDto(
     string Model,
     string VehicleType,
     bool IsActive,
-    string EngineType = EngineTypes.GasOil)
+    string EngineType = EngineTypes.GasOil,
+    bool AutoPayment = false)
 {
     /// <summary>
     /// Creates a <see cref="VehicleGrpcDto"/> from a domain <see cref="Domain.Entities.Vehicle"/> entity.
     /// </summary>
     /// <param name="v">The vehicle entity.</param>
-    /// <returns>The mapped gRPC vehicle DTO with normalized engine type.</returns>
+    /// <returns>The mapped gRPC vehicle DTO with normalized engine type and Auto-pay consent.</returns>
     public static VehicleGrpcDto FromEntity(Domain.Entities.Vehicle v) => new(
         v.VehicleCode,
         v.UserId,
@@ -28,7 +29,8 @@ public sealed record VehicleGrpcDto(
         v.VehicleModel ?? string.Empty,
         v.VehicleType.ToString(),
         v.IsActive,
-        EngineTypes.Normalize(v.EngineType));
+        EngineTypes.Normalize(v.EngineType),
+        v.AutoPayment);
 }
 
 public sealed record GetVehicleForGrpcByIdQuery(string VehicleId) : IRequest<VehicleGrpcDto?>;

@@ -14,6 +14,8 @@ using SmartParking.Session.Application.Features.Sessions.Commands.RecognizeVehic
 using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByPlate;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetMyActiveSessions;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetMyVehicleParkingHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionImage;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionTicket;
 using SmartParking.Session.Application.Features.Sessions.Queries.LookupBookingForCheckIn;
@@ -295,6 +297,33 @@ public class SessionsController : ApiControllerBase
             cancellationToken);
 
         return Ok(ApiResponse<PagedSessionHistoryDto>.Ok(result));
+    }
+
+    /// <summary>Lists the active parking sessions of the current vehicle owner.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Open sessions visible only to their authenticated owner.</returns>
+    [HttpGet("mine/active")]
+    public async Task<IActionResult> GetMyActiveSessions(CancellationToken cancellationToken)
+    {
+        if (GetUserId() is not { } userId) return Unauthorized();
+        var sessions = await Sender.Send(new GetMyActiveSessionsQuery(userId), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<MyActiveSessionDto>>.Ok(sessions));
+    }
+
+    /// <summary>Lists the signed-in owner's completed sessions for a vehicle.</summary>
+    /// <param name="plate">Vehicle license plate.</param>
+    /// <param name="page">One-based page number.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A page of the owner's previous stays for the requested plate.</returns>
+    [HttpGet("mine/history")]
+    public async Task<IActionResult> GetMyVehicleParkingHistory(
+        [FromQuery] string plate,
+        [FromQuery] int page = 1,
+        CancellationToken cancellationToken = default)
+    {
+        if (GetUserId() is not { } userId) return Unauthorized();
+        var history = await Sender.Send(new GetMyVehicleParkingHistoryQuery(userId, plate, page), cancellationToken);
+        return Ok(ApiResponse<MyVehicleParkingHistoryDto>.Ok(history));
     }
 
     /// <summary>
