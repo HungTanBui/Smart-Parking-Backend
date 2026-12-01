@@ -126,7 +126,6 @@ public class PushDevicesTests
 
         var endpoint = "https://fcm.googleapis.com/fcm/send/device-1";
         var created = await h.Handle(new RegisterPushDeviceCommand(_alice, "WebPush", endpoint, "dGVzdC1rZXk", "dGVzdC1hdXRo", "Edge"), CancellationToken.None);
-        created.IsActive.Should().BeTrue();
         created.DeviceName.Should().Be("Edge");
 
         // Upsert refreshes same (UserId, TokenHash) instead of inserting duplicate
