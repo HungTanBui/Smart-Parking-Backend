@@ -20,6 +20,7 @@ public class RecognizeVehicleCommandHandlerTests
     private readonly Mock<IParkingLotGrpcGateway> _parkingLotGatewayMock = new();
     private readonly Mock<ISessionImageStorage> _imageStorageMock = new();
     private readonly Mock<IPrepaidBookingLookup> _prepaidBookingsMock = new();
+    private readonly Mock<ISessionPaymentGateway> _paymentGatewayMock = new();
     private readonly RecognizeVehicleCommandHandler _handler;
 
     /// <summary>
@@ -32,7 +33,8 @@ public class RecognizeVehicleCommandHandlerTests
             _sessionRepositoryMock.Object,
             _parkingLotGatewayMock.Object,
             _imageStorageMock.Object,
-            _prepaidBookingsMock.Object);
+            _prepaidBookingsMock.Object,
+            paymentGateway: _paymentGatewayMock.Object);
     }
 
     /// <summary>
@@ -215,6 +217,8 @@ public class RecognizeVehicleCommandHandlerTests
             .Setup(s => s.DownloadAsync("sessions/entry-plate.jpg", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StoredSessionImage(new byte[] { 0x5, 0x6 }, "image/jpeg"));
 
+        _paymentGatewayMock.Setup(g => g.CanAutoPayEstimateAsync(activeSession, 40_000, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         var command = new RecognizeVehicleCommand(imageBytes, "image/jpeg", "checkout", lotId);
 
         // Act
@@ -227,6 +231,9 @@ public class RecognizeVehicleCommandHandlerTests
         result.EntryLicensePlate.Should().Be("51K-882.99");
         result.AssignedSlot.Should().Be("G-B02");
         result.EstimatedFee.Should().Be(40_000);
+        result.AutoPayEligible.Should().BeTrue();
+        _paymentGatewayMock.Verify(g => g.RecordRegisteredSessionPaymentAsync(
+            It.IsAny<ParkingSession>(), It.IsAny<CancellationToken>()), Times.Never);
         result.EntryFullImageUrl.Should().StartWith("data:image/jpeg;base64,");
 
         using var json = ToJson(result);

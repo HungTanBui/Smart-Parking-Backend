@@ -40,6 +40,7 @@ message GetSessionByIdResponse {
   string check_in_time = 7;
   string check_out_time = 8;
   double fee = 9;
+  bool checkout_payment_pending = 10;
 }
 
 message GetLotSessionIdsRequest {

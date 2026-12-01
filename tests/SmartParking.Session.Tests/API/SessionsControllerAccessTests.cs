@@ -15,6 +15,8 @@ using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn
 using SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckOut;
 using SmartParking.Session.Application.Features.Sessions.Commands.EnsureAccess;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByPlate;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetMyActiveSessions;
+using SmartParking.Session.Application.Features.Sessions.Queries.GetMyVehicleParkingHistory;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionAccessInfo;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionDetailById;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionHistory;
@@ -90,6 +92,35 @@ public class SessionsControllerAccessTests
         {
             appError.ErrorCode.Should().Be(errorCode);
         }
+    }
+
+    /// <summary>Verifies the active sessions endpoint derives its owner filter from the authenticated account.</summary>
+    [Fact]
+    public async Task GetMyActiveSessions_UsesTheSignedInOwner()
+    {
+        SignIn("Customer");
+        _senderMock.Setup(s => s.Send(new GetMyActiveSessionsQuery(_userId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<MyActiveSessionDto>());
+
+        var result = await _controller.GetMyActiveSessions(CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>();
+        _senderMock.Verify(s => s.Send(new GetMyActiveSessionsQuery(_userId), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>Verifies the customer's history uses the authenticated owner and selected plate.</summary>
+    [Fact]
+    public async Task GetMyVehicleParkingHistory_UsesTheSignedInOwner()
+    {
+        SignIn("Customer");
+        var expected = new GetMyVehicleParkingHistoryQuery(_userId, "51K-882.99", 2);
+        _senderMock.Setup(s => s.Send(expected, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MyVehicleParkingHistoryDto([], false));
+
+        var result = await _controller.GetMyVehicleParkingHistory(expected.Plate, expected.Page);
+
+        result.Should().BeOfType<OkObjectResult>();
+        _senderMock.Verify(s => s.Send(expected, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]

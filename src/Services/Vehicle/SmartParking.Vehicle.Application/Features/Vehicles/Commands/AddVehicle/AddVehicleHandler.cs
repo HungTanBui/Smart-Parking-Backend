@@ -21,6 +21,10 @@ public class AddVehicleHandler : IRequestHandler<AddVehicleCommand, VehicleDto>
         _settings = settings;
     }
 
+    /// <summary>Registers a vehicle with Auto-pay disabled until the owner authorizes it.</summary>
+    /// <param name="request">Vehicle registration request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The registered vehicle.</returns>
     public async Task<VehicleDto> Handle(AddVehicleCommand request, CancellationToken cancellationToken)
     {
         // The validator already checked the format; re-check so the handler is safe on its own
@@ -54,7 +58,7 @@ public class AddVehicleHandler : IRequestHandler<AddVehicleCommand, VehicleDto>
             customName: request.CustomName,
             vehicleColor: request.VehicleColor,
             vehicleType: vehicleType,
-            autoPayment: request.AutoPayment
+            autoPayment: false
         );
 
         await _vehicleRepository.AddAsync(vehicle, cancellationToken);

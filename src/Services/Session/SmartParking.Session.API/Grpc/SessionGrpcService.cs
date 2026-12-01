@@ -108,7 +108,8 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
             Status = session.Status,
             CheckInTime = session.EntryTimeUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
             CheckOutTime = session.ExitTimeUtc.HasValue ? session.ExitTimeUtc.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") : string.Empty,
-            Fee = session.TotalFeeVnd
+            Fee = session.TotalFeeVnd,
+            CheckoutPaymentPending = session.CheckoutPaymentPending
         };
 
     /// <summary>

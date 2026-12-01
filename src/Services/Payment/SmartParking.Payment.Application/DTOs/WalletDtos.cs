@@ -209,7 +209,7 @@ public class PayBookingWithWalletRequest
     public Guid BookingId { get; set; }
 
     /// <summary>
-    /// Mã PIN bảo mật ví 6 chữ số (chỉ bắt buộc khi số tiền thanh toán vượt quá hạn mức thanh toán không cần PIN).
+    /// Mã PIN bảo mật ví 6 chữ số bắt buộc để xác nhận thanh toán.
     /// </summary>
     public string? Pin { get; set; }
 

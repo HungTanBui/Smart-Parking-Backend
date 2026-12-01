@@ -111,6 +111,10 @@ public class VehiclesController : ApiControllerBase
     /// <summary>
     /// Full update (the plate may change: format and uniqueness are checked again, the vehicle code follows).
     /// </summary>
+    /// <param name="id">Vehicle identifier.</param>
+    /// <param name="request">Vehicle details and optional Auto-pay authorization.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated vehicle.</returns>
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(ApiResponse<VehicleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
@@ -133,7 +137,8 @@ public class VehiclesController : ApiControllerBase
             request.VehicleModel,
             request.CustomName,
             request.VehicleColor,
-            request.AutoPayment);
+            request.AutoPayment,
+            request.AutoPaymentPin);
 
         var updated = await _sender.Send(command, cancellationToken);
 

@@ -11,15 +11,17 @@ public sealed record SessionPaymentRecordResult(
     bool Success,
     bool IsTransientFailure,
     bool AlreadyRecorded = false,
-    string? Message = null)
+    string? Message = null,
+    bool PaidWithWallet = false)
 {
     /// <summary>
     /// Creates a successful session payment recording result.
     /// </summary>
     /// <param name="alreadyRecorded">Whether the transaction had already been recorded idempotently.</param>
+    /// <param name="paidWithWallet">Whether the session fee was paid with SPACEIN wallet.</param>
     /// <returns>Successful <see cref="SessionPaymentRecordResult"/>.</returns>
-    public static SessionPaymentRecordResult Recorded(bool alreadyRecorded = false) =>
-        new(true, false, alreadyRecorded, null);
+    public static SessionPaymentRecordResult Recorded(bool alreadyRecorded = false, bool paidWithWallet = false) =>
+        new(true, false, alreadyRecorded, null, paidWithWallet);
 
     /// <summary>
     /// Creates a transient failure result eligible for background outbox retry.
@@ -64,4 +66,24 @@ public interface ISessionPaymentGateway
         string? licensePlate,
         DateTime paidAtUtc,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Previews Auto-pay for a matched active session without charging the wallet.</summary>
+    /// <param name="session">The active session matched by the exit image.</param>
+    /// <param name="estimatedFeeVnd">Estimated remaining fee.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the vehicle and its owner's wallet are currently eligible.</returns>
+    Task<bool> CanAutoPayEstimateAsync(Domain.Entities.ParkingSession session, long estimatedFeeVnd, CancellationToken cancellationToken);
+
+    /// <summary>Checks whether the currently registered vehicle and owner authorize Auto-pay.</summary>
+    /// <param name="session">The completed session which identifies the vehicle.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when current consent can be verified for this session.</returns>
+    Task<bool> HasVehicleAutoPayConsentAsync(Domain.Entities.ParkingSession session, CancellationToken cancellationToken);
+
+    /// <summary>Settles a registered session, checking the owner's current consent before requesting a debit.</summary>
+    /// <param name="session">The completed session with its final fee.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The persisted payment outcome or a retryable failure.</returns>
+    Task<SessionPaymentRecordResult> RecordRegisteredSessionPaymentAsync(
+        Domain.Entities.ParkingSession session, CancellationToken cancellationToken);
 }

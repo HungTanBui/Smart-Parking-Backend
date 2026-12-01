@@ -136,6 +136,29 @@ public class ParkingSessionRepository : IParkingSessionRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ParkingSession>> GetActiveByOwnerUserIdAsync(
+        Guid ownerUserId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions.AsNoTracking()
+            .Where(x => x.OwnerUserId == ownerUserId && x.Status == ParkingSessionStatus.Active)
+            .OrderByDescending(x => x.EntryTimeUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<ParkingSession>> GetCompletedByOwnerAndPlateAsync(
+        Guid ownerId, string plate, int offset, int limit, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions.AsNoTracking()
+            .Where(x => x.OwnerUserId == ownerId && x.NormalizedEntryPlate == plate && x.Status == ParkingSessionStatus.Completed)
+            .OrderByDescending(x => x.EntryTimeUtc)
+            .ThenByDescending(x => x.Id)
+            .Skip(offset)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Retrieves a paginated list of parking session history filtered by search term, status, and lot ID.
     /// </summary>

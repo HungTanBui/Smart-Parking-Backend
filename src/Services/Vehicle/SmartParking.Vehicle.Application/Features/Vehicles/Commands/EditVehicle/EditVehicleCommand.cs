@@ -17,5 +17,6 @@ public record EditVehicleCommand(
     string? VehicleModel,
     string? CustomName,
     string? VehicleColor,
-    bool? AutoPayment = null
+    bool? AutoPayment = null,
+    string? AutoPaymentPin = null
 ) : IRequest<VehicleDto>;

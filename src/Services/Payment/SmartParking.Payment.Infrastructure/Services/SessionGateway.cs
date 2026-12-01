@@ -37,7 +37,7 @@ public class SessionGateway : ISessionGateway
                 cancellationToken: cancellationToken);
 
             return Guid.TryParse(response.ParkingLotId, out var lotId)
-                ? new SessionFeeInfo(lotId, (decimal)response.Fee)
+                ? new SessionFeeInfo(lotId, (decimal)response.Fee, response.CheckoutPaymentPending)
                 : null;
         }
         catch (RpcException ex)

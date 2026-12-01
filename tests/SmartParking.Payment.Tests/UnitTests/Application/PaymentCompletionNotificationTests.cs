@@ -153,6 +153,10 @@ public class PaymentCompletionNotificationTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>
+    /// Verifies that wallet booking payment sends a completion notification only when booking confirmation succeeds.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_ShouldNotifyOnlyWhenConfirmed()
     {
@@ -160,12 +164,15 @@ public class PaymentCompletionNotificationTests
         var bookingId = Guid.NewGuid();
         var lotId = Guid.NewGuid();
         var wallet = Wallet.Create(userId, 500000m);
+        wallet.SetPin("test-hash");
 
         var walletRepo = new Mock<IWalletRepository>();
         var paymentRepo = new Mock<IPaymentRepository>();
         var bookingGateway = new Mock<IBookingServiceGateway>();
         var uow = new Mock<IUnitOfWork>();
         var notifier = new Mock<INotificationSender>();
+        var pinHasher = new Mock<IPinHasher>();
+        pinHasher.Setup(h => h.VerifyPin("012345", "test-hash")).Returns(true);
 
         walletRepo.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(wallet);
         bookingGateway.Setup(b => b.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
@@ -181,9 +188,10 @@ public class PaymentCompletionNotificationTests
             bookingGateway.Object,
             uow.Object,
             NullLogger<PayBookingWithWalletCommandHandler>.Instance,
+            pinHasher.Object,
             notificationSender: notifier.Object);
 
-        var uncertainRes = await handler.Handle(new PayBookingWithWalletCommand(userId, bookingId), CancellationToken.None);
+        var uncertainRes = await handler.Handle(new PayBookingWithWalletCommand(userId, bookingId, Pin: "012345"), CancellationToken.None);
         uncertainRes.Status.Should().Be("Confirming");
         notifier.Verify(n => n.SendAsync(It.IsAny<PaymentNotificationMessage>(), It.IsAny<CancellationToken>()), Times.Never);
 
@@ -191,7 +199,7 @@ public class PaymentCompletionNotificationTests
         bookingGateway.Setup(b => b.ConfirmBookingWithOutcomeAsync(bookingId, It.IsAny<Guid>(), 50000, It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BookingConfirmationResult(BookingConfirmationStatus.Confirmed, "ok"));
 
-        var confirmedRes = await handler.Handle(new PayBookingWithWalletCommand(userId, bookingId), CancellationToken.None);
+        var confirmedRes = await handler.Handle(new PayBookingWithWalletCommand(userId, bookingId, Pin: "012345"), CancellationToken.None);
         confirmedRes.Status.Should().Be("Completed");
         notifier.Verify(n => n.SendAsync(
             It.Is<PaymentNotificationMessage>(m => m.UserId == userId && m.DedupKey == $"payment:{confirmedRes.PaymentId}:completed"),
@@ -206,7 +214,7 @@ public class PaymentCompletionNotificationTests
         bookingGateway.Setup(b => b.GetBookingDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BookingDetails(bookingId, "BK-10", userId, lotId, Guid.NewGuid(), "A1", "51A-1", "Confirmed", 50000m, false, DateTime.UtcNow.AddMinutes(10)));
 
-        var reconciledRes = await handler.Handle(new PayBookingWithWalletCommand(userId, bookingId), CancellationToken.None);
+        var reconciledRes = await handler.Handle(new PayBookingWithWalletCommand(userId, bookingId, Pin: "012345"), CancellationToken.None);
         reconciledRes.Status.Should().Be("Completed");
         notifier.Verify(n => n.SendAsync(
             It.Is<PaymentNotificationMessage>(m => m.DedupKey == $"payment:{pendingReconcile.Id}:completed"),

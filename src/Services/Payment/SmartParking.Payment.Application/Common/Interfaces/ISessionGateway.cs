@@ -5,7 +5,7 @@ namespace SmartParking.Payment.Application.Common.Interfaces;
 /// </summary>
 /// <param name="ParkingLotId">Lot the session belongs to.</param>
 /// <param name="Fee">Fee in VND the session owes.</param>
-public record SessionFeeInfo(Guid ParkingLotId, decimal Fee);
+public record SessionFeeInfo(Guid ParkingLotId, decimal Fee, bool CheckoutPaymentPending = false);
 
 /// <summary>
 /// Session reference metadata owned by a parking lot for payment attribution and dashboard display.

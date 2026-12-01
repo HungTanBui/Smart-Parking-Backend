@@ -133,6 +133,10 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("CheckoutPaymentStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<decimal>("DynamicMultiplier")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(3, 2)

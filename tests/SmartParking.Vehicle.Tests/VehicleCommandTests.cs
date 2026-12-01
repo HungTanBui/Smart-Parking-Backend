@@ -45,7 +45,7 @@ public class VehicleCommandTests
         result.VehicleModel.Should().Be("VF 7");
         result.VehicleColor.Should().Be("Xanh Deep Ocean");
         result.EngineType.Should().Be("ev");
-        result.AutoPayment.Should().BeTrue();
+        result.AutoPayment.Should().BeFalse();
 
         _repoMock.Verify(r => r.AddAsync(It.IsAny<Domain.Entities.Vehicle>(), It.IsAny<CancellationToken>()), Times.Once);
         _repoMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
