@@ -17,39 +17,28 @@ namespace SmartParking.Workforce.Application.Features.Payroll;
 
 /// <summary>A payroll period without its payslips.</summary>
 /// <param name="Id">Identifier.</param>
-/// <param name="ParkingLotId">The lot.</param>
 /// <param name="Year">Year.</param>
 /// <param name="Month">Month.</param>
 /// <param name="Status">Workflow state.</param>
 /// <param name="StandardDays">Working days of the month.</param>
-/// <param name="CalculatedAt">Last calculation.</param>
-/// <param name="ApprovedAt">Approval time.</param>
-/// <param name="FinalizedAt">Finalization time.</param>
-/// <param name="PaidOn">Payment date.</param>
 public sealed record PayrollPeriodSummaryDto(
     Guid Id,
-    Guid ParkingLotId,
     int Year,
     int Month,
     string Status,
-    int StandardDays,
-    DateTimeOffset CalculatedAt,
-    DateTimeOffset? ApprovedAt,
-    DateTimeOffset? FinalizedAt,
-    string? PaidOn)
+    int StandardDays)
 {
     /// <summary>
     /// Maps a period.
     /// </summary>
     /// <param name="p">The period.</param>
     /// <returns>The DTO.</returns>
-    public static PayrollPeriodSummaryDto From(PayrollPeriod p) => new(p.Id, p.ParkingLotId, p.Year, p.Month, p.Status.ToString(),
-        p.StandardDays, p.CalculatedAt, p.ApprovedAt, p.FinalizedAt, p.PaidOn is { } d ? ShiftFormat.Date(d) : null);
+    public static PayrollPeriodSummaryDto From(PayrollPeriod p) => new(
+        p.Id, p.Year, p.Month, p.Status.ToString(), p.StandardDays);
 }
 
 /// <summary>One row of the payroll table.</summary>
 /// <param name="Id">Payslip identifier.</param>
-/// <param name="StaffUserId">The person.</param>
 /// <param name="StaffName">The person's name.</param>
 /// <param name="GradeTitle">Grade.</param>
 /// <param name="ContractType">Contract type.</param>
@@ -62,10 +51,8 @@ public sealed record PayrollPeriodSummaryDto(
 /// <param name="Advance">Advance taken back.</param>
 /// <param name="Deduction">Damage deduction.</param>
 /// <param name="Net">Take-home pay.</param>
-/// <param name="EmployerCost">Employer cost.</param>
 public sealed record PayslipRowDto(
     Guid Id,
-    Guid StaffUserId,
     string StaffName,
     string GradeTitle,
     string ContractType,
@@ -77,16 +64,15 @@ public sealed record PayslipRowDto(
     decimal Bonus,
     decimal Advance,
     decimal Deduction,
-    decimal Net,
-    decimal EmployerCost)
+    decimal Net)
 {
     /// <summary>
     /// Maps a payslip.
     /// </summary>
     /// <param name="s">The payslip.</param>
     /// <returns>The row.</returns>
-    public static PayslipRowDto From(Payslip s) => new(s.Id, s.StaffUserId, s.StaffName, s.GradeTitle, s.ContractType.ToString(),
-        s.PaidDays, Math.Round(s.PremiumMinutes / 60m, 2), s.Gross, s.EmployeeInsurance, s.Tax, s.Bonus, s.Advance, s.Deduction, s.Net, s.EmployerCost);
+    public static PayslipRowDto From(Payslip s) => new(s.Id, s.StaffName, s.GradeTitle, s.ContractType.ToString(),
+        s.PaidDays, Math.Round(s.PremiumMinutes / 60m, 2), s.Gross, s.EmployeeInsurance, s.Tax, s.Bonus, s.Advance, s.Deduction, s.Net);
 }
 
 /// <summary>A person left out of the period for lack of a salary profile.</summary>
@@ -98,14 +84,12 @@ public sealed record MissingProfileDto(Guid StaffUserId, string? FullName);
 /// <param name="Period">The period.</param>
 /// <param name="Payslips">One row per person.</param>
 /// <param name="MissingProfiles">People left out.</param>
-/// <param name="TotalGross">Sum of income.</param>
 /// <param name="TotalNet">Sum of take-home pay.</param>
 /// <param name="TotalEmployerCost">Sum of employer cost.</param>
 public sealed record PayrollPeriodDto(
     PayrollPeriodSummaryDto Period,
     IReadOnlyList<PayslipRowDto> Payslips,
     IReadOnlyList<MissingProfileDto> MissingProfiles,
-    decimal TotalGross,
     decimal TotalNet,
     decimal TotalEmployerCost);
 
@@ -120,24 +104,18 @@ public sealed record PayslipLineDto(string Code, string Label, string Group, dec
 
 /// <summary>A full payslip (labour code art. 95: pay, overtime, night work, deductions).</summary>
 /// <param name="Row">The totals.</param>
-/// <param name="PeriodId">The period.</param>
 /// <param name="Year">Year.</param>
 /// <param name="Month">Month.</param>
 /// <param name="Status">The period's state.</param>
 /// <param name="StandardDays">Working days of the month.</param>
-/// <param name="TaxableIncome">Taxable income.</param>
-/// <param name="AssessableIncome">Income the tax rates apply to.</param>
 /// <param name="AdjustmentNote">Note of the adjustments.</param>
 /// <param name="Lines">The lines.</param>
 public sealed record PayslipDto(
     PayslipRowDto Row,
-    Guid PeriodId,
     int Year,
     int Month,
     string Status,
     int StandardDays,
-    decimal TaxableIncome,
-    decimal AssessableIncome,
     string? AdjustmentNote,
     IReadOnlyList<PayslipLineDto> Lines)
 {
@@ -147,8 +125,8 @@ public sealed record PayslipDto(
     /// <param name="s">The payslip (lines loaded).</param>
     /// <param name="p">Its period.</param>
     /// <returns>The DTO.</returns>
-    public static PayslipDto From(Payslip s, PayrollPeriod p) => new(PayslipRowDto.From(s), p.Id, p.Year, p.Month, p.Status.ToString(),
-        p.StandardDays, s.TaxableIncome, s.AssessableIncome, s.AdjustmentNote,
+    public static PayslipDto From(Payslip s, PayrollPeriod p) => new(PayslipRowDto.From(s), p.Year, p.Month, p.Status.ToString(),
+        p.StandardDays, s.AdjustmentNote,
         s.Lines.OrderBy(l => l.SortOrder).Select(l => new PayslipLineDto(l.Code, l.Label, l.Group.ToString(), l.Quantity, l.Rate, l.Amount)).ToList());
 }
 
@@ -218,7 +196,7 @@ internal static class PayrollAccess
         var rows = period.Payslips.Select(PayslipRowDto.From).OrderBy(r => r.StaffName, StringComparer.CurrentCultureIgnoreCase).ToList();
         return new PayrollPeriodDto(PayrollPeriodSummaryDto.From(period), rows,
             missing.Select(id => new MissingProfileDto(id, names.TryGetValue(id, out var n) ? n.FullName : null)).ToList(),
-            rows.Sum(r => r.Gross), rows.Sum(r => r.Net), rows.Sum(r => r.EmployerCost));
+            rows.Sum(r => r.Net), period.Payslips.Sum(p => p.EmployerCost));
     }
 }
 
@@ -491,6 +469,7 @@ public sealed record GetPayrollPeriodsQuery(Guid LotId, PayrollPeriodStatus? Sta
 /// <param name="payroll">Payroll storage.</param>
 public sealed class GetPayrollPeriodsHandler(IPayrollRepository payroll) : IRequestHandler<GetPayrollPeriodsQuery, IReadOnlyList<PayrollPeriodSummaryDto>>
 {
+    // TODO: Add paging or a year/date-range filter so this list does not grow unboundedly over time.
     /// <summary>
     /// Lists the periods, newest month first.
     /// </summary>
@@ -617,6 +596,7 @@ public sealed record GetMyPayslipsQuery(Guid StaffUserId) : IRequest<IReadOnlyLi
 /// <param name="payroll">Payroll storage.</param>
 public sealed class GetMyPayslipsHandler(IPayrollRepository payroll) : IRequestHandler<GetMyPayslipsQuery, IReadOnlyList<PayslipDto>>
 {
+    // TODO: Add paging or a year/date-range filter so this list does not grow unboundedly over time.
     /// <summary>
     /// Lists the payslips, newest month first.
     /// </summary>
