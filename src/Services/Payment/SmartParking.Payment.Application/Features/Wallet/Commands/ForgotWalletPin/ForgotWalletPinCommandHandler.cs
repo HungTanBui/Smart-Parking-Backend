@@ -119,9 +119,7 @@ public class ForgotWalletPinCommandHandler : IRequestHandler<ForgotWalletPinComm
             request.UserId, channelName, maskedContact);
 
         return new ForgotWalletPinResponseDto(
-            Channel: channelName,
-            SentTo: maskedContact,
-            ExpiresInSeconds: (int)expiry.TotalSeconds);
+            SentTo: maskedContact);
     }
 
     private static string MaskContact(string contact, bool isEmail)

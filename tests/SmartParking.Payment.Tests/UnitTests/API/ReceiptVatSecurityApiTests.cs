@@ -209,8 +209,8 @@ public class ReceiptVatSecurityApiTests
         var sender = new Mock<ISender>();
         sender.Setup(s => s.Send(It.IsAny<GetPaymentByIdQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(visible
-                ? new PaymentTransactionDto(Guid.NewGuid(), "REF", null, Guid.NewGuid(), 50000m, PaymentMethod.Vnpay, PaymentType.SessionFee,
-                    PaymentStatus.Completed, "info", null, null, null, null, null, null, null, DateTime.UtcNow, null)
+                ? new PaymentTransactionDto(Guid.NewGuid(), "REF", null, 50000m, PaymentType.SessionFee,
+                    PaymentStatus.Completed, "info", null, null, null, DateTime.UtcNow)
                 : null);
         return sender;
     }

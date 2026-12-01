@@ -169,10 +169,9 @@ public class LoyaltyPolicyTests
         var handler = new RedeemLoyaltyVoucherCommandHandler(walletRepo.Object, loyaltyRepo.Object, uow.Object);
         var res = await handler.Handle(new RedeemLoyaltyVoucherCommand(userId, voucherAmount, tierKey), CancellationToken.None);
 
-        res.RedeemedPoints.Should().Be(expectedCost);
-        res.RemainingPoints.Should().Be(1250 - expectedCost);
-        res.LifetimePoints.Should().Be(1250);
-        res.Tier.Should().Be("Gold");
+        wallet.LoyaltyPoints.Should().Be(1250 - expectedCost);
+        wallet.LifetimeLoyaltyPoints.Should().Be(1250);
+        wallet.LoyaltyTier.Should().Be(LoyaltyTier.Gold);
         wallet.Balance.Should().Be(50_000m); // Does not credit cash into wallet
         res.Voucher.Code.Should().StartWith(expectedPrefix);
         res.Voucher.DiscountAmount.Should().Be(voucherAmount);
@@ -224,6 +223,6 @@ public class LoyaltyPolicyTests
         var dto = await handler.Handle(new MarkLoyaltyVoucherUsedCommand(userId, "SP20K-TEST01", "BK-001"), CancellationToken.None);
 
         dto.Status.Should().Be("used");
-        dto.UsedAt.Should().NotBeNull();
+        voucher.UsedAt.Should().NotBeNull();
     }
 }

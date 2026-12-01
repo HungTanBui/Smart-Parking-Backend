@@ -4,6 +4,7 @@ using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Domain.Common;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -84,8 +85,9 @@ public class WithdrawWalletCommandHandler : IRequestHandler<WithdrawWalletComman
         }
 
         var balanceBefore = wallet.Balance;
+        var maskedAccountNumber = PiiMasker.MaskBankAccountNumber(request.BankAccountNumber) ?? string.Empty;
         var description = string.IsNullOrWhiteSpace(request.Note)
-            ? $"Rút tiền về tài khoản ngân hàng {request.BankName} ({request.BankAccountNumber} - {request.BankAccountHolder})"
+            ? $"Rút tiền về tài khoản ngân hàng {request.BankName} ({maskedAccountNumber} - {request.BankAccountHolder})"
             : request.Note.Trim();
 
         wallet.Withdraw(request.Amount);
@@ -127,14 +129,14 @@ public class WithdrawWalletCommandHandler : IRequestHandler<WithdrawWalletComman
 
         _logger.LogInformation(
             "Người dùng {UserId} rút thành công {Amount} VND về ngân hàng {BankName} ({AccountNumber}). Số dư còn lại: {RemainingBalance}",
-            request.UserId, request.Amount, request.BankName, request.BankAccountNumber, wallet.Balance);
+            request.UserId, request.Amount, request.BankName, maskedAccountNumber, wallet.Balance);
 
         return new WithdrawWalletResponseDto(
             TransactionId: walletTx.Id,
             Amount: request.Amount,
             RemainingBalance: wallet.Balance,
             BankName: request.BankName,
-            BankAccountNumber: request.BankAccountNumber,
+            BankAccountNumber: maskedAccountNumber,
             BankAccountHolder: request.BankAccountHolder,
             Status: "Completed",
             CreatedAt: walletTx.CreatedAt);
