@@ -440,10 +440,8 @@ public sealed class ShiftReplacementAndVacancyTests
         var schedule = await handler.Handle(new GetLotScheduleQuery(lotId, TargetDate, TargetDate.AddDays(6)), CancellationToken.None);
 
         schedule.Vacancies.Should().HaveCount(2);
-        schedule.Vacancies[0].Reason.Should().Be("Leave");
         schedule.Vacancies[0].ReasonText.Should().Be("nghỉ phép");
         schedule.Vacancies[0].FormerStaffName.Should().Be("Nguyễn Văn Nghỉ");
-        schedule.Vacancies[1].Reason.Should().Be("Removed");
         schedule.Vacancies[1].ReasonText.Should().Be("bị gỡ khỏi ca");
         schedule.Vacancies[1].FormerStaffName.Should().BeNull();
     }

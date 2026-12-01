@@ -16,8 +16,6 @@ namespace SmartParking.Workforce.Application.Features.Requests;
 
 /// <summary>An overtime request.</summary>
 /// <param name="Id">Identifier.</param>
-/// <param name="AssignmentId">The shift it extends.</param>
-/// <param name="StaffUserId">The staff member.</param>
 /// <param name="StaffName">Their name.</param>
 /// <param name="WorkDate">Work date of the shift.</param>
 /// <param name="StartsAt">Start of the window.</param>
@@ -26,9 +24,8 @@ namespace SmartParking.Workforce.Application.Features.Requests;
 /// <param name="Reason">Why.</param>
 /// <param name="Status">Review state.</param>
 /// <param name="ReviewNote">Manager's note.</param>
-/// <param name="CreatedAt">When sent.</param>
-public sealed record OvertimeDto(Guid Id, Guid AssignmentId, Guid StaffUserId, string? StaffName, string WorkDate, DateTimeOffset StartsAt,
-    DateTimeOffset EndsAt, int Minutes, string Reason, string Status, string? ReviewNote, DateTimeOffset CreatedAt)
+public sealed record OvertimeDto(Guid Id, string? StaffName, string WorkDate, DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt, int Minutes, string Reason, string Status, string? ReviewNote)
 {
     /// <summary>
     /// Maps a request.
@@ -36,13 +33,12 @@ public sealed record OvertimeDto(Guid Id, Guid AssignmentId, Guid StaffUserId, s
     /// <param name="r">The request.</param>
     /// <param name="name">The staff member's name.</param>
     /// <returns>The DTO.</returns>
-    public static OvertimeDto From(OvertimeRequest r, string? name = null) => new(r.Id, r.ShiftAssignmentId, r.StaffUserId, name,
-        ShiftFormat.Date(r.WorkDate), r.StartsAt, r.EndsAt, r.Minutes, r.Reason, r.Status.ToString(), r.ReviewNote, r.CreatedAt);
+    public static OvertimeDto From(OvertimeRequest r, string? name = null) => new(r.Id, name,
+        ShiftFormat.Date(r.WorkDate), r.StartsAt, r.EndsAt, r.Minutes, r.Reason, r.Status.ToString(), r.ReviewNote);
 }
 
 /// <summary>A leave request.</summary>
 /// <param name="Id">Identifier.</param>
-/// <param name="StaffUserId">The staff member.</param>
 /// <param name="StaffName">Their name.</param>
 /// <param name="Type">Kind of leave.</param>
 /// <param name="IsPaid">Whether the employer pays it.</param>
@@ -52,9 +48,8 @@ public sealed record OvertimeDto(Guid Id, Guid AssignmentId, Guid StaffUserId, s
 /// <param name="Reason">Why.</param>
 /// <param name="Status">Review state.</param>
 /// <param name="ReviewNote">Manager's note.</param>
-/// <param name="CreatedAt">When sent.</param>
-public sealed record LeaveDto(Guid Id, Guid StaffUserId, string? StaffName, string Type, bool IsPaid, string FromDate, string ToDate, decimal Days,
-    string Reason, string Status, string? ReviewNote, DateTimeOffset CreatedAt)
+public sealed record LeaveDto(Guid Id, string? StaffName, string Type, bool IsPaid, string FromDate, string ToDate, decimal Days,
+    string Reason, string Status, string? ReviewNote)
 {
     /// <summary>
     /// Maps a request.
@@ -62,8 +57,8 @@ public sealed record LeaveDto(Guid Id, Guid StaffUserId, string? StaffName, stri
     /// <param name="r">The request.</param>
     /// <param name="name">The staff member's name.</param>
     /// <returns>The DTO.</returns>
-    public static LeaveDto From(LeaveRequest r, string? name = null) => new(r.Id, r.StaffUserId, name, r.Type.ToString(), r.IsPaid,
-        ShiftFormat.Date(r.FromDate), ShiftFormat.Date(r.ToDate), r.Days, r.Reason, r.Status.ToString(), r.ReviewNote, r.CreatedAt);
+    public static LeaveDto From(LeaveRequest r, string? name = null) => new(r.Id, name, r.Type.ToString(), r.IsPaid,
+        ShiftFormat.Date(r.FromDate), ShiftFormat.Date(r.ToDate), r.Days, r.Reason, r.Status.ToString(), r.ReviewNote);
 }
 
 /// <summary>A person's annual leave of a year and their requests.</summary>
@@ -93,14 +88,12 @@ public sealed record SwapShiftDto(Guid AssignmentId, string ShiftName, string Wo
 /// <param name="ColleagueShift">The colleague's shift taken in return, if any.</param>
 /// <param name="Message">Message.</param>
 /// <param name="Status">State.</param>
-/// <param name="ReviewNote">Manager's note.</param>
 /// <param name="CreatedAt">When sent.</param>
 public sealed record SwapDto(Guid Id, Guid RequesterId, string? RequesterName, SwapShiftDto? RequesterShift, Guid ColleagueId, string? ColleagueName,
-    SwapShiftDto? ColleagueShift, string Message, string Status, string? ReviewNote, DateTimeOffset CreatedAt);
+    SwapShiftDto? ColleagueShift, string Message, string Status, DateTimeOffset CreatedAt);
 
 /// <summary>A shift that an open leave request would remove if approved.</summary>
 /// <param name="AssignmentId">The shift assignment identifier.</param>
-/// <param name="ShiftId">The shift template identifier.</param>
 /// <param name="ShiftName">The shift name.</param>
 /// <param name="WorkDate">The Vietnam work date formatted as yyyy-MM-dd.</param>
 /// <param name="StartsAt">The shift start timestamp.</param>
@@ -108,7 +101,6 @@ public sealed record SwapDto(Guid Id, Guid RequesterId, string? RequesterName, S
 /// <param name="PositionName">The assigned duty position name.</param>
 public sealed record LeaveImpactDto(
     Guid AssignmentId,
-    Guid ShiftId,
     string ShiftName,
     string WorkDate,
     DateTimeOffset StartsAt,
@@ -312,6 +304,7 @@ public sealed record GetMyOvertimeQuery(Guid StaffUserId) : IRequest<IReadOnlyLi
 /// <param name="requests">Requests.</param>
 public sealed class GetMyOvertimeHandler(IStaffRequestRepository requests) : IRequestHandler<GetMyOvertimeQuery, IReadOnlyList<OvertimeDto>>
 {
+    // TODO: Add paging or a date-range cutoff so this list does not grow unboundedly over time.
     /// <summary>
     /// Lists the requests, newest first.
     /// </summary>
@@ -332,6 +325,7 @@ public sealed record GetLotOvertimeQuery(Guid LotId, OvertimeStatus? Status) : I
 /// <param name="directory">Names.</param>
 public sealed class GetLotOvertimeHandler(IStaffRequestRepository requests, IStaffDirectory directory) : IRequestHandler<GetLotOvertimeQuery, IReadOnlyList<OvertimeDto>>
 {
+    // TODO: Add paging or a date-range cutoff so this list does not grow unboundedly over time.
     /// <summary>
     /// Lists the requests with names, newest first.
     /// </summary>
@@ -580,6 +574,7 @@ public sealed record GetMyLeaveQuery(Guid StaffUserId, int Year) : IRequest<Leav
 /// <param name="payroll">Payroll storage.</param>
 public sealed class GetMyLeaveHandler(IStaffRequestRepository requests, IPayrollRepository payroll) : IRequestHandler<GetMyLeaveQuery, LeaveOverviewDto>
 {
+    // TODO: Add paging or filter leave requests by request.Year/date range so this list does not grow unboundedly over time.
     /// <summary>
     /// Gets the balance and the requests.
     /// </summary>
@@ -614,6 +609,7 @@ public sealed record GetLotLeaveQuery(Guid LotId, RequestStatus? Status) : IRequ
 /// <param name="directory">Names.</param>
 public sealed class GetLotLeaveHandler(IStaffRequestRepository requests, IStaffDirectory directory) : IRequestHandler<GetLotLeaveQuery, IReadOnlyList<LeaveDto>>
 {
+    // TODO: Add paging or a date-range cutoff so this list does not grow unboundedly over time.
     /// <summary>
     /// Lists the requests with names, newest first.
     /// </summary>
@@ -664,7 +660,6 @@ public sealed class GetLeaveImpactHandler(
         return affected
             .Select(s => new LeaveImpactDto(
                 s.Id,
-                s.ShiftId,
                 s.Shift?.Name ?? string.Empty,
                 ShiftFormat.Date(s.WorkDate),
                 s.StartsAt,
@@ -930,7 +925,7 @@ internal static class SwapViews
         var names = await RequestSupport.NamesAsync(directory, swaps.SelectMany(s => new[] { s.RequesterId, s.ColleagueId }), ct);
         return swaps.Select(s => new SwapDto(s.Id, s.RequesterId, names.GetValueOrDefault(s.RequesterId), Shift(shifts, s.RequesterAssignmentId),
             s.ColleagueId, names.GetValueOrDefault(s.ColleagueId), s.ColleagueAssignmentId is { } c ? Shift(shifts, c) : null,
-            s.Message, s.Status.ToString(), s.ReviewNote, s.CreatedAt)).ToList();
+            s.Message, s.Status.ToString(), s.CreatedAt)).ToList();
     }
 
     /// <summary>
@@ -1127,6 +1122,7 @@ public sealed record GetMySwapsQuery(Guid StaffUserId) : IRequest<IReadOnlyList<
 public sealed class GetMySwapsHandler(IStaffRequestRepository requests, IShiftAssignmentRepository assignments, IStaffDirectory directory)
     : IRequestHandler<GetMySwapsQuery, IReadOnlyList<SwapDto>>
 {
+    // TODO: Add paging or a date-range cutoff so this list does not grow unboundedly over time.
     /// <summary>
     /// Lists the swaps, newest first.
     /// </summary>
@@ -1149,6 +1145,7 @@ public sealed record GetLotSwapsQuery(Guid LotId, RequestStatus? Status) : IRequ
 public sealed class GetLotSwapsHandler(IStaffRequestRepository requests, IShiftAssignmentRepository assignments, IStaffDirectory directory)
     : IRequestHandler<GetLotSwapsQuery, IReadOnlyList<SwapDto>>
 {
+    // TODO: Add paging or a date-range cutoff so this list does not grow unboundedly over time.
     /// <summary>
     /// Lists the lot's swaps, newest first.
     /// </summary>

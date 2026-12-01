@@ -7,9 +7,29 @@ namespace SmartParking.Workforce.Application.Features.Shifts;
 /// <summary>
 /// One shift assignment row on the manager attendance board.
 /// </summary>
+/// <param name="AssignmentId">The shift assignment identifier.</param>
+/// <param name="FullName">The staff member's display name.</param>
+/// <param name="WorkDate">The Vietnam work date formatted as yyyy-MM-dd.</param>
+/// <param name="ShiftName">The shift name.</param>
+/// <param name="StartsAt">The scheduled UTC start timestamp.</param>
+/// <param name="EndsAt">The scheduled UTC end timestamp.</param>
+/// <param name="ClockInAt">The UTC clock-in timestamp, if recorded.</param>
+/// <param name="ClockOutAt">The UTC clock-out timestamp, if recorded.</param>
+/// <param name="Phase">The evaluated attendance phase.</param>
+/// <param name="IsLate">Whether the staff member clocked in late.</param>
+/// <param name="LateMinutes">The number of late minutes.</param>
+/// <param name="IsEarlyLeave">Whether the staff member clocked out early.</param>
+/// <param name="EarlyLeaveMinutes">The number of early-leave minutes.</param>
+/// <param name="WorkedMinutes">The paid worked duration in minutes.</param>
+/// <param name="ClockInOutsideGeofence">Whether clock-in occurred outside the geofence.</param>
+/// <param name="ClockOutOutsideGeofence">Whether clock-out occurred outside the geofence.</param>
+/// <param name="ClockInFace">The clock-in face verification status.</param>
+/// <param name="ClockOutFace">The clock-out face verification status.</param>
+/// <param name="ReviewStatus">The attendance review status.</param>
+/// <param name="HasPendingCorrection">Whether a pending correction exists for this assignment.</param>
+/// <param name="IsLocked">Whether the assignment work date is covered by a period lock.</param>
 public sealed record AttendanceRowDto(
     Guid AssignmentId,
-    Guid StaffUserId,
     string? FullName,
     string WorkDate,
     string ShiftName,
@@ -23,7 +43,6 @@ public sealed record AttendanceRowDto(
     bool IsEarlyLeave,
     int EarlyLeaveMinutes,
     int WorkedMinutes,
-    int NightMinutes,
     bool ClockInOutsideGeofence,
     bool ClockOutOutsideGeofence,
     string? ClockInFace,
@@ -56,13 +75,9 @@ public sealed record AttendanceRowDto(
         var workedMinutes = attendance is { ClockInAt: { } clockIn, ClockOutAt: { } clockOut }
             ? ShiftClock.PaidWorkedMinutes(assignment, clockIn, clockOut)
             : 0;
-        var nightMinutes = attendance is { ClockInAt: { } inAt, ClockOutAt: { } outAt }
-            ? ShiftClock.PaidNightMinutes(assignment, inAt, outAt)
-            : 0;
 
         return new AttendanceRowDto(
             assignment.Id,
-            assignment.StaffUserId,
             fullName,
             ShiftFormat.Date(assignment.WorkDate),
             shiftName,
@@ -76,7 +91,6 @@ public sealed record AttendanceRowDto(
             state.IsEarlyLeave,
             state.EarlyLeaveMinutes,
             workedMinutes,
-            nightMinutes,
             attendance?.ClockInOutsideGeofence ?? false,
             attendance?.ClockOutOutsideGeofence ?? false,
             attendance?.ClockInFace.ToString(),
@@ -90,10 +104,16 @@ public sealed record AttendanceRowDto(
 /// <summary>
 /// One entry in the attendance time change log for an assignment.
 /// </summary>
+/// <param name="Id">The change log identifier.</param>
+/// <param name="ChangedAt">The UTC timestamp when the change occurred.</param>
+/// <param name="OldClockIn">The previous UTC clock-in timestamp.</param>
+/// <param name="OldClockOut">The previous UTC clock-out timestamp.</param>
+/// <param name="NewClockIn">The new UTC clock-in timestamp.</param>
+/// <param name="NewClockOut">The new UTC clock-out timestamp.</param>
+/// <param name="Reason">The change reason.</param>
+/// <param name="Source">The change source.</param>
 public sealed record AttendanceChangeLogDto(
     Guid Id,
-    Guid AssignmentId,
-    Guid ChangedBy,
     DateTime ChangedAt,
     DateTime? OldClockIn,
     DateTime? OldClockOut,
@@ -109,8 +129,6 @@ public sealed record AttendanceChangeLogDto(
     /// <returns>The mapped DTO.</returns>
     public static AttendanceChangeLogDto From(AttendanceChangeLog log) => new(
         log.Id,
-        log.ShiftAssignmentId,
-        log.ChangedBy,
         log.ChangedAt.UtcDateTime,
         log.OldClockIn?.UtcDateTime,
         log.OldClockOut?.UtcDateTime,
@@ -148,14 +166,14 @@ public sealed record AttendanceCsvFileDto(byte[] Content, string FileName);
 /// <summary>
 /// Response DTO for a locked attendance period.
 /// </summary>
+/// <param name="Id">The period lock identifier.</param>
+/// <param name="From">The inclusive start date formatted as yyyy-MM-dd.</param>
+/// <param name="To">The inclusive end date formatted as yyyy-MM-dd.</param>
+/// <param name="LockedAt">The UTC timestamp when the period was locked.</param>
 public sealed record AttendancePeriodLockDto(
     Guid Id,
-    Guid LotId,
     string From,
     string To,
-    string FromDate,
-    string ToDate,
-    Guid LockedBy,
     DateTime LockedAt)
 {
     /// <summary>
@@ -169,12 +187,8 @@ public sealed record AttendancePeriodLockDto(
         var to = ShiftFormat.Date(periodLock.ToDate);
         return new AttendancePeriodLockDto(
             periodLock.Id,
-            periodLock.ParkingLotId,
             from,
             to,
-            from,
-            to,
-            periodLock.LockedBy,
             periodLock.LockedAt.UtcDateTime);
     }
 }
