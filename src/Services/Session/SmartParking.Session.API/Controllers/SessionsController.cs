@@ -434,7 +434,7 @@ public class SessionsController : ApiControllerBase
             cancellationToken);
 
         var result = await Sender.Send(
-            new GetSessionDetailByIdQuery(sessionId),
+            new GetSessionDetailByIdQuery(sessionId, GetUserRole()),
             cancellationToken);
 
         return Ok(ApiResponse<ParkingSessionDetailDto>.Ok(result));
