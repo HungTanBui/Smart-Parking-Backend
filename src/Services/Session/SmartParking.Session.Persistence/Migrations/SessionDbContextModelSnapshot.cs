@@ -13,8 +13,6 @@ namespace SmartParking.Session.Persistence.Migrations
     [DbContext(typeof(SessionDbContext))]
     partial class SessionDbContextModelSnapshot : ModelSnapshot
     {
-        /// <summary>Builds the Session model for migration comparisons.</summary>
-        /// <param name="modelBuilder">The builder for the model snapshot.</param>
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
@@ -384,6 +382,10 @@ namespace SmartParking.Session.Persistence.Migrations
 
                     b.HasIndex("Status", "BookedEndTimeUtc")
                         .HasDatabaseName("IX_ParkingSessions_Status_BookedEndTimeUtc");
+
+                    b.HasIndex("OwnerUserId", "Status", "EntryTimeUtc");
+
+                    b.HasIndex("Status", "ExitTimeUtc", "Id");
 
                     b.ToTable("ParkingSessions", (string)null);
                 });

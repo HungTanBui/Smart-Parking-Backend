@@ -19,6 +19,7 @@ public class ReservationConfiguration : IEntityTypeConfiguration<Reservation>
         builder.ToTable("Reservations");
 
         builder.HasKey(x => x.Id);
+        builder.HasIndex(x => new { x.Status, x.StartTime, x.Id });
 
         builder.Property(x => x.ReservationCode)
             .IsRequired()
