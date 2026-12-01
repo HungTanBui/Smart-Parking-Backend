@@ -13,6 +13,8 @@ namespace SmartParking.Workforce.Persistence.Migrations
     [DbContext(typeof(WorkforceDbContext))]
     partial class WorkforceDbContextModelSnapshot : ModelSnapshot
     {
+        /// <summary>Builds the Workforce model for migration comparisons.</summary>
+        /// <param name="modelBuilder">The builder for the model snapshot.</param>
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
@@ -654,6 +656,8 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("RuleSetId");
+
                     b.HasIndex("ParkingLotId", "Year", "Month")
                         .IsUnique();
 
@@ -1252,6 +1256,12 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LeaveRequestId");
+
+                    b.HasIndex("PositionId");
+
+                    b.HasIndex("ShiftId");
+
                     b.HasIndex("ParkingLotId", "Status", "WorkDate");
 
                     b.ToTable("ShiftVacancies", (string)null);
@@ -1288,6 +1298,15 @@ namespace SmartParking.Workforce.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("ShiftAssignment");
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayrollPeriod", b =>
+                {
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.PayrollRuleSet", null)
+                        .WithMany()
+                        .HasForeignKey("RuleSetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Payslip", b =>
@@ -1334,6 +1353,26 @@ namespace SmartParking.Workforce.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.ShiftVacancy", b =>
+                {
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.LeaveRequest", null)
+                        .WithMany()
+                        .HasForeignKey("LeaveRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.LotPosition", null)
+                        .WithMany()
+                        .HasForeignKey("PositionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.Shift", null)
+                        .WithMany()
+                        .HasForeignKey("ShiftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayrollPeriod", b =>

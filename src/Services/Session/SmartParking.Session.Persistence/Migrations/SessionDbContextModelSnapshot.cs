@@ -13,6 +13,8 @@ namespace SmartParking.Session.Persistence.Migrations
     [DbContext(typeof(SessionDbContext))]
     partial class SessionDbContextModelSnapshot : ModelSnapshot
     {
+        /// <summary>Builds the Session model for migration comparisons.</summary>
+        /// <param name="modelBuilder">The builder for the model snapshot.</param>
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
@@ -483,6 +485,24 @@ namespace SmartParking.Session.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_AuditLogs_Changes", "[Changes] IS NULL OR ISJSON([Changes]) = 1");
                         });
+                });
+
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.CheckoutSyncTask", b =>
+                {
+                    b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.LostTicketDocument", b =>
+                {
+                    b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

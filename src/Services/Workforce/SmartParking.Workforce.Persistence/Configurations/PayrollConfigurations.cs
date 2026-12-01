@@ -114,6 +114,7 @@ public class PayrollPeriodConfiguration : IEntityTypeConfiguration<PayrollPeriod
         builder.Property(x => x.MissingProfiles).HasMaxLength(4000);
         // One period per lot and month
         builder.HasIndex(x => new { x.ParkingLotId, x.Year, x.Month }).IsUnique();
+        builder.HasOne<PayrollRuleSet>().WithMany().HasForeignKey(x => x.RuleSetId).OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(x => x.Payslips).WithOne().HasForeignKey(x => x.PayrollPeriodId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(x => x.Payslips).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
