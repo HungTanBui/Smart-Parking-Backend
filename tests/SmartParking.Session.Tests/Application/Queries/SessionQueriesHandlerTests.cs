@@ -210,6 +210,9 @@ public class SessionQueriesHandlerTests
         _sessionRepositoryMock
             .Setup(r => r.GetHistoryPagedAsync("51K", "active", null, 1, 10, It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<ParkingSession> { session }, 25));
+        _sessionRepositoryMock
+            .Setup(r => r.GetSessionIdsWithLostTicketAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
 
         var query = new GetSessionHistoryQuery("51K", "active", null, Page: 1, PageSize: 10);
 
@@ -224,6 +227,31 @@ public class SessionQueriesHandlerTests
         result.PageNumber.Should().Be(1);
         result.PageSize.Should().Be(10);
         result.TotalPages.Should().Be(3);
+    }
+
+    /// <summary>The history handler flags exactly the page's sessions that reported a lost ticket.</summary>
+    /// <returns>An asynchronous test operation.</returns>
+    [Fact]
+    public async Task GetSessionHistory_MarksOnlySessionsWithLostTicketDocuments()
+    {
+        var withLostTicket = CreateTestSession();
+        var plain = CreateTestSession();
+        _sessionRepositoryMock
+            .Setup(r => r.GetHistoryPagedAsync(null, "LostTicket", null, 1, 20, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<ParkingSession> { withLostTicket, plain }, 2));
+        _sessionRepositoryMock
+            .Setup(r => r.GetSessionIdsWithLostTicketAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { withLostTicket.Id });
+
+        var result = await new GetSessionHistoryQueryHandler(_sessionRepositoryMock.Object)
+            .Handle(new GetSessionHistoryQuery(null, "LostTicket", null, 1, 20), CancellationToken.None);
+
+        result.Items.Should().HaveCount(2);
+        result.Items.Single(x => x.Id == withLostTicket.Id).HasLostTicket.Should().BeTrue();
+        result.Items.Single(x => x.Id == plain.Id).HasLostTicket.Should().BeFalse();
+        _sessionRepositoryMock.Verify(r => r.GetSessionIdsWithLostTicketAsync(
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2 && ids.Contains(withLostTicket.Id) && ids.Contains(plain.Id)),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>

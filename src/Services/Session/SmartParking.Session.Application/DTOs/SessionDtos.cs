@@ -279,14 +279,16 @@ public sealed record SessionHistoryItemDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? FeePendingReconciliation = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SlotReleased = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
+    bool HasLostTicket = false)
 {
     /// <summary>
     /// Creates a <see cref="SessionHistoryItemDto"/> from a <see cref="ParkingSession"/> entity.
     /// </summary>
     /// <param name="session">The parking session entity.</param>
+    /// <param name="hasLostTicket">True when the session has at least one lost-ticket document row.</param>
     /// <returns>A populated <see cref="SessionHistoryItemDto"/> instance.</returns>
-    public static SessionHistoryItemDto From(ParkingSession session)
+    public static SessionHistoryItemDto From(ParkingSession session, bool hasLostTicket = false)
     {
         var (entryDate, entryTime) = ParkingSessionDto.FormatVietnamDateTime(session.EntryTimeUtc);
         string? exitDate = null;
@@ -334,7 +336,8 @@ public sealed record SessionHistoryItemDto(
             FeePendingReconciliation: session.FeePendingReconciliation ? true : null,
             SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
             BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
-            PeakSurchargeVnd: session.PeakSurchargeVnd);
+            PeakSurchargeVnd: session.PeakSurchargeVnd,
+            HasLostTicket: hasLostTicket);
     }
 
     public long TotalFeeVnd => TotalFee;

@@ -189,6 +189,8 @@ public class SessionDeepBranchCoverageTests
         // Handler with 0 results
         mockRepo.Setup(r => r.GetHistoryPagedAsync(It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<ParkingSession>(), 0));
+        mockRepo.Setup(r => r.GetSessionIdsWithLostTicketAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
 
         var paged0 = await handler.Handle(new GetSessionHistoryQuery(null, null, null, 0, 100), ct);
         paged0.TotalCount.Should().Be(0);

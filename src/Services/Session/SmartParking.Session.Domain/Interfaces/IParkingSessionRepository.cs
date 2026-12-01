@@ -92,7 +92,7 @@ public interface IParkingSessionRepository
     /// Retrieves paginated parking session history with optional search and filters.
     /// </summary>
     /// <param name="searchPlateOrCode">Search term matching license plate or slot code.</param>
-    /// <param name="status">Optional status string (active, completed).</param>
+    /// <param name="status">Optional status string (active, completed, lostticket).</param>
     /// <param name="parkingLotId">Optional parking lot ID.</param>
     /// <param name="pageNumber">1-indexed page number.</param>
     /// <param name="pageSize">Number of items per page.</param>
@@ -104,6 +104,16 @@ public interface IParkingSessionRepository
         Guid? parkingLotId,
         int pageNumber,
         int pageSize,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the identifiers of the given sessions that have at least one lost-ticket document row, deleted or not.
+    /// </summary>
+    /// <param name="sessionIds">The sessions of one history page.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The subset of the given identifiers that have a lost-ticket document.</returns>
+    Task<IReadOnlySet<Guid>> GetSessionIdsWithLostTicketAsync(
+        IReadOnlyCollection<Guid> sessionIds,
         CancellationToken cancellationToken = default);
 
     /// <summary>

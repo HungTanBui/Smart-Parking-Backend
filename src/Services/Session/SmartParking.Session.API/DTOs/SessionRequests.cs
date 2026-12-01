@@ -45,10 +45,19 @@ public class CheckOutFormRequest
     public bool ConfirmPlateMismatch { get; set; }
     /// <summary>Walk-in ticket number or monthly pass code shown at the exit (whole code or last 6 characters).</summary>
     public string? ExitTicketCode { get; set; }
-    /// <summary>Why a walk-in or pass holder leaves without the code (max 200 characters); used instead of the code.</summary>
+    /// <summary>Why a walk-in leaves without its ticket (max 200 characters); used instead of the code.</summary>
     public string? LostTicketReason { get; set; }
+    /// <summary>Gets or sets uploaded identity document ids required for a lost-ticket check-out.</summary>
+    public List<Guid>? LostTicketDocumentIds { get; set; }
     public IFormFile? FullImage { get; set; }
     public string? FullImageDataUrl { get; set; }
     public string? CroppedPlateDataUrl { get; set; }
     public string? StaffName { get; set; }
+}
+
+/// <summary>Multipart request for identity images attached to a lost-ticket report.</summary>
+public class LostTicketDocumentUploadRequest
+{
+    /// <summary>Gets or sets one to three JPEG, PNG or WebP image files.</summary>
+    public List<IFormFile> Files { get; set; } = [];
 }
