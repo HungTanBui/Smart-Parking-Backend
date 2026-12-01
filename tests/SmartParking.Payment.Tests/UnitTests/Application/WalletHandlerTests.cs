@@ -1632,13 +1632,26 @@ public class WalletHandlerTests
     // -------------------------------------------------------------
     // 13. LookupWalletRecipientHandler
     // -------------------------------------------------------------
-    [Fact]
-    public async Task LookupRecipient_ByPhone_ShouldReturnRecipientDto()
+    /// <summary>Checks which name is returned for active and locked phone lookup recipients.</summary>
+    /// <param name="isWalletActive">Whether the recipient can receive transfers.</param>
+    /// <param name="expectedName">The expected display name.</param>
+    /// <returns>A task that represents the test execution.</returns>
+    [Theory]
+    [InlineData(true, "Tran Thi B")]
+    [InlineData(false, "Tran T*** B")]
+    public async Task LookupRecipient_ByPhone_ShouldReturnRecipientDto(bool isWalletActive, string expectedName)
     {
         // Arrange
         var currentUserId = Guid.NewGuid();
         var recipientUserId = Guid.NewGuid();
         var contact = new UserContactInfo(recipientUserId, "b@example.com", "0987654321", "Tran Thi B");
+        var recipientWallet = Wallet.Create(recipientUserId);
+        if (!isWalletActive)
+        {
+            recipientWallet.Lock();
+        }
+        _walletRepoMock.Setup(r => r.GetByUserIdAsync(recipientUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(recipientWallet);
 
         _userContactGatewayMock.Setup(g => g.GetUserByPhoneAsync("0987654321", It.IsAny<CancellationToken>()))
             .ReturnsAsync(contact);
@@ -1657,8 +1670,9 @@ public class WalletHandlerTests
         // Assert
         result.Should().NotBeNull();
         result.UserId.Should().Be(recipientUserId);
-        result.FullName.Should().Be("Tran T*** B");
+        result.FullName.Should().Be(expectedName);
         result.MaskedPhone.Should().Be("098****321");
+        result.IsWalletActive.Should().Be(isWalletActive);
     }
 
     [Fact]

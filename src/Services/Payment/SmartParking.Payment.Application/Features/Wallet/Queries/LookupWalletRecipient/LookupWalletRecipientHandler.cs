@@ -31,11 +31,19 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
         _logger = logger;
     }
 
+    /// <summary>
+    /// Resolves and validates a wallet transfer recipient. A phone lookup shows the full name
+    /// of a recipient who can receive transfers so the sender can verify the destination.
+    /// </summary>
+    /// <param name="request">The caller and recipient lookup criteria.</param>
+    /// <param name="cancellationToken">Cancellation token for the lookup.</param>
+    /// <returns>The recipient's display name, masked phone number, and wallet status.</returns>
     public async Task<WalletRecipientDto> Handle(LookupWalletRecipientQuery request, CancellationToken cancellationToken)
     {
         Guid targetUserId;
         string? resolvedPhone = null;
         string? resolvedFullName = null;
+        var isPhoneLookup = string.IsNullOrWhiteSpace(request.QrData) && !string.IsNullOrWhiteSpace(request.Phone);
 
         // 1. Phân giải từ dữ liệu mã QR nếu có
         if (!string.IsNullOrWhiteSpace(request.QrData))
@@ -65,9 +73,9 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
             }
         }
         // 2. Tra cứu từ Số điện thoại
-        else if (!string.IsNullOrWhiteSpace(request.Phone))
+        else if (isPhoneLookup)
         {
-            var contact = await _userContactGateway.GetUserByPhoneAsync(request.Phone.Trim(), cancellationToken);
+            var contact = await _userContactGateway.GetUserByPhoneAsync(request.Phone!.Trim(), cancellationToken);
             if (contact == null)
             {
                 throw new NotFoundException(PaymentMessages.RecipientNotFound, ErrorCodes.CODE_RECIPIENT_NOT_FOUND);
@@ -108,7 +116,13 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
         var wallet = await _walletRepository.GetByUserIdAsync(targetUserId, cancellationToken);
         var isWalletActive = wallet == null || wallet.Status == WalletStatus.Active;
 
-        var finalFullName = !string.IsNullOrWhiteSpace(resolvedFullName) ? MaskFullName(resolvedFullName) : "Hội viên SPACEIN";
+        var finalFullName = "Hội viên SPACEIN";
+        if (!string.IsNullOrWhiteSpace(resolvedFullName))
+        {
+            finalFullName = isPhoneLookup && isWalletActive
+                ? resolvedFullName.Trim()
+                : MaskFullName(resolvedFullName);
+        }
         var maskedPhone = MaskPhoneNumber(resolvedPhone ?? string.Empty);
 
         _logger.LogInformation("Đã xác định người nhận tiền: UserId={UserId}", targetUserId);
