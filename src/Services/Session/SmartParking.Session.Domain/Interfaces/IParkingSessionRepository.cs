@@ -72,6 +72,22 @@ public interface IParkingSessionRepository
     /// <returns>A read-only list of the user's parking sessions.</returns>
     Task<IReadOnlyList<ParkingSession>> GetByOwnerUserIdAsync(Guid ownerUserId, CancellationToken cancellationToken = default);
 
+    /// <summary>Gets only active sessions owned by one user.</summary>
+    /// <param name="ownerUserId">Authenticated vehicle owner.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Open parking sessions sorted by entry time.</returns>
+    Task<IReadOnlyList<ParkingSession>> GetActiveByOwnerUserIdAsync(Guid ownerUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the signed-in owner's completed stays for a single plate.</summary>
+    /// <param name="ownerId">Authenticated vehicle owner.</param>
+    /// <param name="plate">Normalized entry license plate.</param>
+    /// <param name="offset">Number of completed sessions to skip.</param>
+    /// <param name="limit">Maximum number of sessions to return.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completed sessions in reverse entry order.</returns>
+    Task<IReadOnlyList<ParkingSession>> GetCompletedByOwnerAndPlateAsync(
+        Guid ownerId, string plate, int offset, int limit, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Retrieves paginated parking session history with optional search and filters.
     /// </summary>
