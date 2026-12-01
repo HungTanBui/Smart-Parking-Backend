@@ -22,6 +22,8 @@ public class CheckoutSecurityAlertTests
     private readonly Mock<IVehicleGrpcGateway> _vehicles = new();
     private readonly Mock<INotificationSender> _notifications = new();
     private readonly Mock<IPrepaidBookingLookup> _prepaid = new();
+    private readonly Mock<ILostTicketDocumentRepository> _documents = new();
+    private readonly Guid _documentId = Guid.NewGuid();
     private readonly Guid _lotId = Guid.NewGuid();
 
     private static ParkingSession CreateSession(Guid lotId, Guid? ownerId, Guid? reservationId = null) =>
@@ -150,9 +152,14 @@ public class CheckoutSecurityAlertTests
         _prepaid.Setup(p => p.LookupForStayAsync(It.IsAny<string>(), _lotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PrepaidBookingLookupResult(lookupStatus));
 
+        // A walk-in lost ticket needs at least one stored ID document photo of this session.
+        _documents.Setup(d => d.GetValidIdsAsync(session.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { _documentId });
+
         var handler = new ConfirmCheckOutCommandHandler(
             _sessions.Object, _unitOfWork.Object, _images.Object, _parkingLot.Object, _notifications.Object,
-            NullLogger<ConfirmCheckOutCommandHandler>.Instance, FixedTimeProvider.Daytime, _prepaid.Object);
+            NullLogger<ConfirmCheckOutCommandHandler>.Instance, FixedTimeProvider.Daytime, _prepaid.Object,
+            lostTicketDocuments: _documents.Object);
 
         await handler.Handle(new ConfirmCheckOutCommand(
             SessionId: session.Id,
@@ -171,7 +178,8 @@ public class CheckoutSecurityAlertTests
             FeeOverrideReason: null,
             ConfirmPlateMismatch: plateMismatch,
             ExitTicketCode: lostTicket ? null : session.SessionCode,
-            LostTicketReason: lostTicket ? "Khách làm rơi vé giấy" : null), CancellationToken.None);
+            LostTicketReason: lostTicket ? "Khách làm rơi vé giấy" : null,
+            LostTicketDocumentIds: lostTicket ? [_documentId] : null), CancellationToken.None);
 
         if (!serviceUnavailable)
         {
