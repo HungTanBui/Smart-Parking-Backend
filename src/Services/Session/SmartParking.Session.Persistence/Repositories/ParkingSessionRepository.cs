@@ -65,6 +65,42 @@ public class ParkingSessionRepository : IParkingSessionRepository
     }
 
     /// <summary>
+    /// Queries active sessions across a batch of normalized plates in a single projection query using the active plate index.
+    /// </summary>
+    /// <param name="normalizedPlates">Collection of normalized license plates.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Dictionary mapping each active normalized plate to its reservation ID (null for walk-ins).</returns>
+    public async Task<IReadOnlyDictionary<string, Guid?>> GetActiveReservationIdsByNormalizedPlatesAsync(
+        IReadOnlyCollection<string> normalizedPlates,
+        CancellationToken cancellationToken = default)
+    {
+        var distinctPlates = normalizedPlates
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (distinctPlates.Length == 0)
+        {
+            return new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var rows = await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(x => x.Status == ParkingSessionStatus.Active && distinctPlates.Contains(x.NormalizedEntryPlate))
+            .OrderByDescending(x => x.EntryTimeUtc)
+            .Select(x => new { x.NormalizedEntryPlate, x.ReservationId })
+            .ToListAsync(cancellationToken);
+
+        var result = new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            result.TryAdd(row.NormalizedEntryPlate, row.ReservationId);
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Looks up an active parking session by occupied slot code.
     /// </summary>
     /// <param name="slotCode">The slot code string.</param>
@@ -169,12 +205,35 @@ public class ParkingSessionRepository : IParkingSessionRepository
     /// <param name="pageSize">Number of items per page.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>Tuple containing the paged items and total match count.</returns>
+    public Task<(IReadOnlyList<ParkingSession> Items, int TotalCount)> GetHistoryPagedAsync(
+        string? searchPlateOrCode,
+        string? status,
+        Guid? parkingLotId,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default) =>
+        GetHistoryPagedAsync(searchPlateOrCode, status, parkingLotId, pageNumber, pageSize, null, null, cancellationToken);
+
+    /// <summary>
+    /// Retrieves a paginated list of parking session history filtered by search term, status, and lot ID with optional sorting.
+    /// </summary>
+    /// <param name="searchPlateOrCode">Optional search query matching session code, slot, or license plate.</param>
+    /// <param name="status">Optional status filter (e.g. 'active', 'completed', 'lostticket').</param>
+    /// <param name="parkingLotId">Optional parking lot ID filter.</param>
+    /// <param name="pageNumber">1-indexed page number.</param>
+    /// <param name="pageSize">Number of items per page.</param>
+    /// <param name="sortBy">Optional sort column (entryTime, exitTime, duration, fee).</param>
+    /// <param name="sortDir">Optional sort direction (asc, desc).</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Tuple containing the paged items and total match count.</returns>
     public async Task<(IReadOnlyList<ParkingSession> Items, int TotalCount)> GetHistoryPagedAsync(
         string? searchPlateOrCode,
         string? status,
         Guid? parkingLotId,
         int pageNumber,
         int pageSize,
+        string? sortBy,
+        string? sortDir,
         CancellationToken cancellationToken = default)
     {
         var query = _context.ParkingSessions.AsNoTracking().AsQueryable();
@@ -195,10 +254,12 @@ public class ParkingSessionRepository : IParkingSessionRepository
             {
                 query = query.Where(x => x.Status == ParkingSessionStatus.Completed);
             }
-            else if (cleanStatus is "lostticket" or "lost-ticket")
+            else if (cleanStatus is "lostticket" or "lost_ticket" or "lost-ticket" or "mất vé" or "mat ve")
             {
-                // A lost-ticket report is kept as document rows; they stay after retention deletes the image.
-                query = query.Where(x => _context.LostTicketDocuments.Any(d => d.SessionId == x.Id));
+                // Match both lost-ticket document rows and legacy lost-ticket notes.
+                query = query.Where(x =>
+                    _context.LostTicketDocuments.Any(d => d.SessionId == x.Id) ||
+                    (x.Notes != null && x.Notes.Contains("Khách mất vé:")));
             }
         }
 
@@ -220,10 +281,9 @@ public class ParkingSessionRepository : IParkingSessionRepository
 
         var safePageNumber = Math.Max(1, pageNumber);
         var safePageSize = Math.Clamp(pageSize, 1, 100);
+        var orderedQuery = ApplyHistoryOrdering(query, sortBy, sortDir);
 
-        var items = await query
-            .OrderByDescending(x => x.ExitTimeUtc ?? x.EntryTimeUtc)
-            .ThenByDescending(x => x.Id)
+        var items = await orderedQuery
             .Skip((safePageNumber - 1) * safePageSize)
             .Take(safePageSize)
             .ToListAsync(cancellationToken);
@@ -254,6 +314,54 @@ public class ParkingSessionRepository : IParkingSessionRepository
             .ToListAsync(cancellationToken);
 
         return ids.ToHashSet();
+    }
+
+    /// <summary>
+    /// Applies server-side ordering to the parking session history query.
+    /// </summary>
+    /// <param name="query">Filtered parking session query.</param>
+    /// <param name="sortBy">Requested sort column (entryTime, exitTime, duration, fee).</param>
+    /// <param name="sortDir">Requested sort direction (asc or desc).</param>
+    /// <returns>An ordered <see cref="IOrderedQueryable{T}"/> of parking sessions.</returns>
+    private IOrderedQueryable<ParkingSession> ApplyHistoryOrdering(
+        IQueryable<ParkingSession> query,
+        string? sortBy,
+        string? sortDir)
+    {
+        var ascending = string.Equals(sortDir?.Trim(), "asc", StringComparison.OrdinalIgnoreCase);
+        var cleanSort = sortBy?.Trim().ToLowerInvariant();
+        var nowUtc = DateTime.UtcNow;
+
+        return cleanSort switch
+        {
+            "entrytime" => ascending
+                ? query.OrderBy(x => x.EntryTimeUtc).ThenBy(x => x.Id)
+                : query.OrderByDescending(x => x.EntryTimeUtc).ThenByDescending(x => x.Id),
+
+            "exittime" => ascending
+                ? query.OrderByDescending(x => x.ExitTimeUtc.HasValue)
+                    .ThenBy(x => x.ExitTimeUtc)
+                    .ThenBy(x => x.EntryTimeUtc)
+                    .ThenBy(x => x.Id)
+                : query.OrderByDescending(x => x.ExitTimeUtc.HasValue)
+                    .ThenByDescending(x => x.ExitTimeUtc)
+                    .ThenByDescending(x => x.EntryTimeUtc)
+                    .ThenByDescending(x => x.Id),
+
+            "duration" => _context.Database.IsSqlServer()
+                ? (ascending
+                    ? query.OrderBy(x => x.TotalDurationMinutes ?? EF.Functions.DateDiffMinute(x.EntryTimeUtc, nowUtc)).ThenBy(x => x.Id)
+                    : query.OrderByDescending(x => x.TotalDurationMinutes ?? EF.Functions.DateDiffMinute(x.EntryTimeUtc, nowUtc)).ThenByDescending(x => x.Id))
+                : (ascending
+                    ? query.OrderBy(x => x.TotalDurationMinutes ?? (int)Math.Ceiling((nowUtc - x.EntryTimeUtc).TotalMinutes)).ThenBy(x => x.Id)
+                    : query.OrderByDescending(x => x.TotalDurationMinutes ?? (int)Math.Ceiling((nowUtc - x.EntryTimeUtc).TotalMinutes)).ThenByDescending(x => x.Id)),
+
+            "fee" => ascending
+                ? query.OrderBy(x => x.TotalFeeVnd).ThenBy(x => x.Id)
+                : query.OrderByDescending(x => x.TotalFeeVnd).ThenByDescending(x => x.Id),
+
+            _ => query.OrderByDescending(x => x.ExitTimeUtc ?? x.EntryTimeUtc).ThenByDescending(x => x.Id),
+        };
     }
 
     /// <summary>

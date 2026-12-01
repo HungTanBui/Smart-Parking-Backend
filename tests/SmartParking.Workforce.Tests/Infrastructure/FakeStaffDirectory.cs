@@ -17,8 +17,15 @@ public class FakeStaffDirectory : IStaffDirectory
     /// <summary>When true, <see cref="ListActiveStaffAsync"/> behaves as if Identity were down.</summary>
     public bool ListUnavailable { get; set; }
 
-    public void Add(Guid userId, string fullName, string? phoneNumber = null, bool isActive = true, string role = "Staff") =>
-        _people[userId] = new StaffBasicInfo(userId, fullName, phoneNumber, isActive, role);
+    public void Add(
+        Guid userId,
+        string fullName,
+        string? phoneNumber = null,
+        bool isActive = true,
+        string role = "Staff",
+        DateTime? createdAt = null,
+        string? avatarUrl = null) =>
+        _people[userId] = new StaffBasicInfo(userId, fullName, phoneNumber, isActive, role, createdAt, avatarUrl);
 
     /// <summary>Lookups that include this id behave as if Identity were down.</summary>
     public void MakeUnreachableFor(Guid userId) => _unreachableFor[userId] = true;

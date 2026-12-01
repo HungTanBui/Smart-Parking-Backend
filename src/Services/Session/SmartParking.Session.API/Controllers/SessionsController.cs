@@ -333,13 +333,15 @@ public class SessionsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Retrieves paginated parking session history with optional plate/slot search and status filtering.
+    /// Retrieves paginated parking session history with optional plate/slot search, status filtering, and sorting.
     /// </summary>
     /// <param name="search">Optional search query for license plate or slot code.</param>
     /// <param name="status">Optional status filter (e.g., 'active', 'completed', or 'LostTicket' for sessions with a lost-ticket report).</param>
     /// <param name="lotId">Parking lot ID filter; required for Staff and Manager, optional for Admin.</param>
     /// <param name="page">Page number (defaults to 1).</param>
     /// <param name="pageSize">Page size (defaults to 20).</param>
+    /// <param name="sortBy">Optional sort column (entryTime, exitTime, duration, fee).</param>
+    /// <param name="sortDir">Optional sort direction (asc, desc).</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>An action result containing a paged collection of parking sessions.</returns>
     [HttpGet("history")]
@@ -352,14 +354,16 @@ public class SessionsController : ApiControllerBase
         [FromQuery] Guid? lotId = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? sortDir = null)
     {
         await Sender.Send(
             new EnsureLotAccessCommand(GetUserId(), GetUserRole(), lotId, LotIdRequired: true),
             cancellationToken);
 
         var result = await Sender.Send(
-            new GetSessionHistoryQuery(search, status, lotId, page, pageSize),
+            new GetSessionHistoryQuery(search, status, lotId, page, pageSize, sortBy, sortDir),
             cancellationToken);
 
         return Ok(ApiResponse<PagedSessionHistoryDto>.Ok(result));

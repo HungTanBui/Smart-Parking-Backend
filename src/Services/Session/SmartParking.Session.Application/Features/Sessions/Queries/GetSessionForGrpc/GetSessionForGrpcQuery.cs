@@ -94,6 +94,45 @@ public sealed class GetActiveSessionReservationByPlateHandler(IParkingSessionRep
     }
 }
 
+/// <summary>Query to check active session statuses for a batch of license plates in one database roundtrip.</summary>
+/// <param name="PlateNumbers">License plates to evaluate.</param>
+public sealed record GetActiveSessionsByPlatesQuery(IReadOnlyCollection<string> PlateNumbers)
+    : IRequest<IReadOnlyDictionary<string, Guid?>>;
+
+/// <summary>Handles <see cref="GetActiveSessionsByPlatesQuery"/> using a single batch repository lookup.</summary>
+public sealed class GetActiveSessionsByPlatesHandler(IParkingSessionRepository sessionRepository)
+    : IRequestHandler<GetActiveSessionsByPlatesQuery, IReadOnlyDictionary<string, Guid?>>
+{
+    /// <summary>
+    /// Normalizes the requested plates and fetches active session reservation IDs keyed by normalized plate.
+    /// </summary>
+    /// <param name="request">Batch query containing license plates.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Dictionary mapping active normalized plates to their optional linked reservation ID.</returns>
+    public async Task<IReadOnlyDictionary<string, Guid?>> Handle(
+        GetActiveSessionsByPlatesQuery request,
+        CancellationToken cancellationToken)
+    {
+        if (request.PlateNumbers == null || request.PlateNumbers.Count == 0)
+        {
+            return new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var normalized = request.PlateNumbers
+            .Select(LicensePlateNormalizer.Normalize)
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (normalized.Length == 0)
+        {
+            return new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return await sessionRepository.GetActiveReservationIdsByNormalizedPlatesAsync(normalized, cancellationToken);
+    }
+}
+
 /// <summary>Session item owned by a parking lot with vehicle and entry classification metadata.</summary>
 /// <param name="SessionId">Session ID string.</param>
 /// <param name="LicensePlate">Vehicle license plate recorded on the session.</param>

@@ -337,7 +337,7 @@ public sealed record SessionHistoryItemDto(
             SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
             BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd,
-            HasLostTicket: hasLostTicket);
+            HasLostTicket: hasLostTicket || (!string.IsNullOrWhiteSpace(session.Notes) && session.Notes.Contains("Khách mất vé:", StringComparison.OrdinalIgnoreCase)));
     }
 
     public long TotalFeeVnd => TotalFee;
