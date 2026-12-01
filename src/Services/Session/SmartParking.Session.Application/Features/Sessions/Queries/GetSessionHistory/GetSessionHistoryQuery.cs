@@ -14,15 +14,23 @@ public sealed record GetSessionHistoryQuery(
     public int PageNumber => Page;
 }
 
+/// <summary>Reads one page of session history and flags the sessions that reported a lost ticket.</summary>
+/// <param name="sessionRepository">Sessions and their lost-ticket document rows.</param>
 public class GetSessionHistoryQueryHandler : IRequestHandler<GetSessionHistoryQuery, PagedSessionHistoryDto>
 {
     private readonly IParkingSessionRepository _sessionRepository;
 
+    /// <summary>Creates the handler.</summary>
+    /// <param name="sessionRepository">Sessions and their lost-ticket document rows.</param>
     public GetSessionHistoryQueryHandler(IParkingSessionRepository sessionRepository)
     {
         _sessionRepository = sessionRepository;
     }
 
+    /// <summary>Loads the requested page and marks which sessions have lost-ticket documents.</summary>
+    /// <param name="request">Search, status and lot filters plus paging.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The page with its total count.</returns>
     public async Task<PagedSessionHistoryDto> Handle(GetSessionHistoryQuery request, CancellationToken cancellationToken)
     {
         var safePage = request.Page < 1 ? 1 : request.Page;
@@ -36,7 +44,12 @@ public class GetSessionHistoryQueryHandler : IRequestHandler<GetSessionHistoryQu
             safePageSize,
             cancellationToken);
 
-        var dtos = items.Select(SessionHistoryItemDto.From).ToList();
+        // One extra query for the whole page instead of a lookup per row.
+        var withLostTicket = await _sessionRepository.GetSessionIdsWithLostTicketAsync(
+            items.Select(x => x.Id).ToList(),
+            cancellationToken);
+
+        var dtos = items.Select(x => SessionHistoryItemDto.From(x, withLostTicket.Contains(x.Id))).ToList();
         var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / safePageSize);
 
         return new PagedSessionHistoryDto(
