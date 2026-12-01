@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SmartParking.Parking.Application.Interfaces;
 
 /// <summary>
@@ -33,10 +35,10 @@ public sealed record SensorTelemetryPayload(
 /// <param name="TopicFilter">Subscribed MQTT wildcard topic filter.</param>
 /// <param name="AutoSimulationEnabled">Whether periodic background simulation is currently enabled.</param>
 /// <param name="AutoSimulationIntervalSeconds">Simulation tick interval in seconds.</param>
-/// <param name="AutoSimulationLotCode">Optional lot code scoping periodic simulation.</param>
+/// <param name="AutoSimulationLotCode">Optional lot code scoping periodic simulation; Admin callers only, omitted otherwise.</param>
 /// <param name="MessagesProcessed">Total telemetry messages processed by the subscriber since startup.</param>
 /// <param name="LastMessageAtUtc">UTC timestamp of the last processed telemetry message.</param>
-/// <param name="LastError">Last broker connection error message, if any.</param>
+/// <param name="LastError">Last broker connection error message, if any; Admin callers only, omitted otherwise.</param>
 /// <param name="IsSubscribed">Whether the subscriber has an active topic subscription with the broker.</param>
 /// <param name="SubscribedTopicFilters">Active MQTT wildcard topic filters subscribed by the parking service.</param>
 public sealed record MqttSensorStatusDto(
@@ -47,12 +49,27 @@ public sealed record MqttSensorStatusDto(
     string TopicFilter,
     bool AutoSimulationEnabled,
     int AutoSimulationIntervalSeconds,
-    string? AutoSimulationLotCode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AutoSimulationLotCode,
     long MessagesProcessed,
     DateTimeOffset? LastMessageAtUtc,
-    string? LastError,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LastError,
     bool IsSubscribed = false,
-    IReadOnlyList<string>? SubscribedTopicFilters = null);
+    IReadOnlyList<string>? SubscribedTopicFilters = null)
+{
+    /// <summary>
+    /// Returns the status as the caller may see it: the last broker error and the
+    /// auto-simulation lot are kept for Admin callers and cleared for everyone else.
+    /// </summary>
+    /// <param name="isAdmin">Whether the caller is an Admin.</param>
+    /// <returns>The full status for Admin callers, otherwise a copy without the internal fields.</returns>
+    public MqttSensorStatusDto ForCaller(bool isAdmin) => isAdmin
+        ? this
+        : this with
+        {
+            LastError = null,
+            AutoSimulationLotCode = null
+        };
+}
 
 /// <summary>
 /// Represents a single normalized telemetry event captured by the MQTT subscriber or telemetry ingestion API.
