@@ -30,6 +30,7 @@ message GetVehicleByIdResponse {
   string vehicle_type = 6;
   bool is_active = 7;
   string engine_type = 8;
+  bool auto_payment = 9;
 }
 
 message ValidateVehicleOwnershipRequest {

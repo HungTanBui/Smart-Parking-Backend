@@ -11,6 +11,8 @@ service PaymentGrpc {
   rpc GetLotRevenue (GetLotRevenueRequest) returns (GetLotRevenueResponse);
   rpc GetLotRevenueReport (GetLotRevenueReportRequest) returns (GetLotRevenueReportResponse);
   rpc RecordSessionCashPayment (RecordSessionCashPaymentRequest) returns (RecordSessionCashPaymentResponse);
+  rpc CanAutoPaySessionFee (CanAutoPaySessionFeeRequest) returns (CanAutoPaySessionFeeResponse);
+  rpc AuthorizeVehicleAutoPayment (AuthorizeVehicleAutoPaymentRequest) returns (AuthorizeVehicleAutoPaymentResponse);
   rpc ValidateLoyaltyVoucher (ValidateLoyaltyVoucherRequest) returns (ValidateLoyaltyVoucherResponse);
 }
 
@@ -153,12 +155,32 @@ message RecordSessionCashPaymentRequest {
   string owner_user_id = 5;
   string license_plate = 6;
   string paid_at_utc = 7;
+  bool try_wallet = 8;
 }
 
 message RecordSessionCashPaymentResponse {
   string payment_id = 1;
   string transaction_reference = 2;
   bool already_recorded = 3;
+  bool paid_with_wallet = 4;
+}
+
+message CanAutoPaySessionFeeRequest {
+  string owner_user_id = 1;
+  int64 amount_vnd = 2;
+}
+
+message CanAutoPaySessionFeeResponse {
+  bool eligible = 1;
+}
+
+message AuthorizeVehicleAutoPaymentRequest {
+  string user_id = 1;
+  string pin = 2;
+}
+
+message AuthorizeVehicleAutoPaymentResponse {
+  string error = 1;
 }
 
 message ValidateLoyaltyVoucherRequest {

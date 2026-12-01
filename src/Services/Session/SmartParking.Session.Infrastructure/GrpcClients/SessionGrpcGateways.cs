@@ -296,7 +296,7 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
         {
             var response = await _client.GetParkingLotByIdAsync(
                 new GetParkingLotByIdRequest { ParkingLotId = parkingLotId.ToString() },
-                cancellationToken: cancellationToken);
+                deadline: DateTime.UtcNow.AddSeconds(2), cancellationToken: cancellationToken);
 
             return string.IsNullOrWhiteSpace(response.Name) ? null : response.Name.Trim();
         }
@@ -304,7 +304,7 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
         {
             return null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "ParkingLotGrpc.GetParkingLotById failed while resolving lot name for Lot={LotId}.", parkingLotId);
             return null;
@@ -339,20 +339,21 @@ public class VehicleGrpcGateway : IVehicleGrpcGateway
         {
             var response = await _client.GetVehicleByPlateAsync(
                 new GetVehicleByPlateRequest { LicensePlate = licensePlate },
-                cancellationToken: cancellationToken);
+                deadline: DateTime.UtcNow.AddSeconds(2), cancellationToken: cancellationToken);
 
             Guid? ownerGuid = Guid.TryParse(response.OwnerUserId, out var parsed) ? parsed : null;
             return new RegisteredVehicleInfo(
                 VehicleId: response.VehicleId,
                 OwnerUserId: ownerGuid,
                 LicensePlate: response.LicensePlate,
-                VehicleType: response.VehicleType);
+                VehicleType: response.VehicleType,
+                AutoPayment: response.IsActive && response.AutoPayment);
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
         {
             return null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogDebug(ex, "VehicleGrpc.GetVehicleByPlate skipped or unavailable for plate {Plate}.", licensePlate);
             return null;

@@ -5,6 +5,8 @@ namespace SmartParking.Vehicle.Persistence.Configurations;
 
 public class VehicleConfiguration : IEntityTypeConfiguration<Domain.Entities.Vehicle>
 {
+    /// <summary>Configures vehicle persistence and guards concurrent plate and payment consent updates.</summary>
+    /// <param name="entity">Vehicle entity mapping builder.</param>
     public void Configure(EntityTypeBuilder<Domain.Entities.Vehicle> entity)
     {
         entity.ToTable("Vehicles");
@@ -23,6 +25,7 @@ public class VehicleConfiguration : IEntityTypeConfiguration<Domain.Entities.Veh
             .IsRequired();
 
         entity.Property(v => v.NormalizedLicensePlate)
+            .IsConcurrencyToken()
             .HasMaxLength(30)
             .IsRequired();
 
@@ -47,6 +50,7 @@ public class VehicleConfiguration : IEntityTypeConfiguration<Domain.Entities.Veh
             .IsRequired();
 
         entity.Property(v => v.AutoPayment)
+            .IsConcurrencyToken()
             .HasDefaultValue(false);
 
         entity.Property(v => v.IsActive)

@@ -4,6 +4,7 @@ using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Services;
 using SmartParking.Payment.Application.Features.Receipts.Commands.CreateReceipt;
 using SmartParking.Payment.Domain.Entities;
+using SmartParking.Payment.Application.Features.Wallet.Commands.AuthorizeVehicleAutoPayment;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
 using SmartParking.Shared.Contracts.Auditing;
@@ -12,7 +13,7 @@ namespace SmartParking.Payment.Application.Features.Payments.Commands.RecordSess
 
 /// <summary>
 /// Handles <see cref="RecordInternalSessionCashPaymentCommand"/> idempotently by persisting a completed
-/// cash transaction for the parking session, issuing a receipt, and broadcasting lot revenue updates.
+/// wallet or cash transaction for the parking session, issuing a receipt, and broadcasting lot revenue updates.
 /// </summary>
 public class RecordInternalSessionCashPaymentHandler
     : IRequestHandler<RecordInternalSessionCashPaymentCommand, RecordInternalSessionCashPaymentResult>
@@ -23,6 +24,7 @@ public class RecordInternalSessionCashPaymentHandler
     private readonly ISender? _sender;
     private readonly ILoyaltyAwardService? _loyaltyAwardService;
     private readonly IAuditTrail? _auditTrail;
+    private readonly IWalletRepository? _walletRepository;
     private readonly ILogger<RecordInternalSessionCashPaymentHandler> _logger;
 
     /// <summary>
@@ -35,6 +37,7 @@ public class RecordInternalSessionCashPaymentHandler
     /// <param name="sender">Optional MediatR sender for best-effort receipt issuance.</param>
     /// <param name="loyaltyAwardService">Optional loyalty service.</param>
     /// <param name="auditTrail">Optional audit trail.</param>
+    /// <param name="walletRepository">Stores wallet balances and transactions.</param>
     public RecordInternalSessionCashPaymentHandler(
         IPaymentRepository paymentRepository,
         IParkingLotGateway parkingLotGateway,
@@ -42,7 +45,8 @@ public class RecordInternalSessionCashPaymentHandler
         ILogger<RecordInternalSessionCashPaymentHandler> logger,
         ISender? sender = null,
         ILoyaltyAwardService? loyaltyAwardService = null,
-        IAuditTrail? auditTrail = null)
+        IAuditTrail? auditTrail = null,
+        IWalletRepository? walletRepository = null)
     {
         _paymentRepository = paymentRepository;
         _parkingLotGateway = parkingLotGateway;
@@ -51,6 +55,7 @@ public class RecordInternalSessionCashPaymentHandler
         _sender = sender;
         _loyaltyAwardService = loyaltyAwardService;
         _auditTrail = auditTrail;
+        _walletRepository = walletRepository;
     }
 
     /// <summary>
@@ -74,14 +79,15 @@ public class RecordInternalSessionCashPaymentHandler
         if (existing is { Count: > 0 })
         {
             var first = existing[0];
-            return new RecordInternalSessionCashPaymentResult(first.Id, first.TransactionReference, true);
+            return new RecordInternalSessionCashPaymentResult(first.Id, first.TransactionReference, true, first.PaymentMethod == PaymentMethod.Wallet);
         }
 
         var paidAtUtc = request.PaidAtUtc.HasValue
             ? DateTime.SpecifyKind(request.PaidAtUtc.Value, DateTimeKind.Utc)
             : DateTime.UtcNow;
 
-        var txnRef = "CASH_" + Guid.NewGuid().ToString("N");
+        // Wallet and cash compete for the same unique session reference.
+        var txnRef = "SESS_" + request.SessionId.ToString("N");
         var plate = string.IsNullOrWhiteSpace(request.LicensePlate) ? orderRef : request.LicensePlate.Trim();
         var info = $"Thu phí gửi xe tự động ({plate}) tại bãi {request.ParkingLotId}";
         if (request.StaffUserId is { } staffId && staffId != Guid.Empty)
@@ -89,11 +95,12 @@ public class RecordInternalSessionCashPaymentHandler
             info += $" · NV {staffId}";
         }
 
+        var paidWithWallet = await TryDebitWalletAsync(request, plate, cancellationToken);
         var payment = PaymentTransaction.Create(
             transactionReference: txnRef,
             amount: request.Amount,
             orderInfo: info.Length > 255 ? info[..255] : info,
-            paymentMethod: PaymentMethod.Cash,
+            paymentMethod: paidWithWallet ? PaymentMethod.Wallet : PaymentMethod.Cash,
             paymentType: PaymentType.SessionFee,
             orderReferenceId: orderRef,
             userId: request.OwnerUserId is { } ownerId && ownerId != Guid.Empty ? ownerId : null,
@@ -101,17 +108,18 @@ public class RecordInternalSessionCashPaymentHandler
 
         payment.MarkAsCompleted(
             vnpayTransactionNo: txnRef,
-            bankCode: "CASH",
+            bankCode: paidWithWallet ? "WALLET" : "CASH",
             bankTranNo: null,
-            cardType: "CASH_AUTO_CHECKOUT",
+            cardType: paidWithWallet ? "WALLET_AUTO_CHECKOUT" : "CASH_AUTO_CHECKOUT",
             responseCode: "00",
             payDate: paidAtUtc);
 
         await _paymentRepository.AddAsync(payment, cancellationToken);
-        _auditTrail?.Record(new AuditEntry(AuditModules.Payment, AuditActions.PaymentCashRecord, "PaymentTransaction", payment.Id.ToString())
+        var auditAction = paidWithWallet ? AuditActions.PaymentWalletAutoPay : AuditActions.PaymentCashRecord;
+        _auditTrail?.Record(new AuditEntry(AuditModules.Payment, auditAction, "PaymentTransaction", payment.Id.ToString())
         {
             LotId = payment.LotId,
-            After = new { amountVnd = payment.Amount, paymentId = payment.Id, autoRecordedOnCheckOut = true }
+            After = new { amountVnd = payment.Amount, paymentId = payment.Id, autoRecordedOnCheckOut = true, method = payment.PaymentMethod.ToString() }
         });
 
         try
@@ -125,7 +133,8 @@ public class RecordInternalSessionCashPaymentHandler
                 orderRef, PaymentType.SessionFee, cancellationToken);
             if (concurrent is { Count: > 0 })
             {
-                return new RecordInternalSessionCashPaymentResult(concurrent[0].Id, concurrent[0].TransactionReference, true);
+                var first = concurrent[0];
+                return new RecordInternalSessionCashPaymentResult(first.Id, first.TransactionReference, true, first.PaymentMethod == PaymentMethod.Wallet);
             }
 
             throw;
@@ -138,7 +147,7 @@ public class RecordInternalSessionCashPaymentHandler
         }
 
         _logger.LogInformation(
-            "Auto-recorded session cash payment {PaymentId} of {Amount} VND for Session {SessionId} at Lot {LotId}.",
+            "Recorded session payment {PaymentId} of {Amount} VND for Session {SessionId} at Lot {LotId}.",
             payment.Id, request.Amount, request.SessionId, request.ParkingLotId);
 
         await ReceiptIssuanceHelper.TryIssueReceiptAsync(
@@ -146,20 +155,44 @@ public class RecordInternalSessionCashPaymentHandler
             _logger,
             new CreateReceiptCommand(
                 PaymentId: payment.Id,
-                PayerName: "Khách thanh toán tại cổng",
+                PayerName: paidWithWallet ? null : "Khách thanh toán tại cổng",
                 Notes: null,
                 ActorId: request.StaffUserId is { } actor && actor != Guid.Empty ? actor : null),
             cancellationToken);
 
         try
         {
-            await _parkingLotGateway.NotifyLotRevenueChangedAsync(request.ParkingLotId, "cash_payment", cancellationToken);
+            await _parkingLotGateway.NotifyLotRevenueChangedAsync(request.ParkingLotId, paidWithWallet ? "wallet_payment" : "cash_payment", cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Best-effort lot revenue notification failed for auto session payment {PaymentId}.", payment.Id);
         }
 
-        return new RecordInternalSessionCashPaymentResult(payment.Id, payment.TransactionReference, false);
+        return new RecordInternalSessionCashPaymentResult(payment.Id, payment.TransactionReference, false, paidWithWallet);
+    }
+
+    /// <summary>Stages an eligible wallet debit for the same commit as the session payment.</summary>
+    /// <param name="request">Final fee and verified consent.</param>
+    /// <param name="plate">Plate shown in wallet history.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when a wallet debit was staged.</returns>
+    private async Task<bool> TryDebitWalletAsync(
+        RecordInternalSessionCashPaymentCommand request, string plate, CancellationToken cancellationToken)
+    {
+        if (!request.TryWallet || request.OwnerUserId is not { } ownerId || ownerId == Guid.Empty || _walletRepository == null)
+            return false;
+
+        var wallet = await _walletRepository.GetByUserIdAsync(ownerId, cancellationToken);
+        if (wallet == null || !await VehicleAutoPaymentPolicy.CanCoverFeeAsync(wallet, request.Amount, _walletRepository, cancellationToken))
+            return false;
+
+        var balanceBefore = wallet.Balance;
+        wallet.Deduct(request.Amount);
+        await _walletRepository.UpdateAsync(wallet, cancellationToken);
+        await _walletRepository.AddTransactionAsync(WalletTransaction.CreatePayment(
+            wallet.Id, ownerId, request.Amount, balanceBefore,
+            $"Tự động thanh toán phí gửi xe ({plate})", request.SessionId.ToString()), cancellationToken);
+        return true;
     }
 }

@@ -77,11 +77,18 @@ public class VehicleRepository : IVehicleRepository
         _context.Vehicles.Update(vehicle);
     }
 
+    /// <summary>Persists vehicle changes and reports concurrent updates or duplicate plates.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The number of changed entities.</returns>
     public async Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
         try
         {
             return await _context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("Thông tin xe vừa thay đổi. Vui lòng tải lại trước khi cập nhật.");
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException sql && UniqueViolationNumbers.Contains(sql.Number))
         {

@@ -38,6 +38,7 @@ public static class AuditActions
 
     // Payment
     public const string PaymentCashRecord = "payment.cash.record";
+    public const string PaymentWalletAutoPay = "payment.wallet.auto_pay";
     public const string RefundCashPaidOut = "refund.cash.paid_out";
 
     // Booking

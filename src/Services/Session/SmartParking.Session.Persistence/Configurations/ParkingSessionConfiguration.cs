@@ -126,6 +126,8 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
 
         builder.Property(x => x.FeePendingReconciliation).IsRequired();
         builder.Property(x => x.FeeReconciledAtUtc);
+        builder.Property(x => x.CheckoutPaymentStatus).HasMaxLength(16);
+        builder.Ignore(x => x.IsVehicleAutoPaymentCandidate);
         builder.Property(x => x.SlotReleased).IsRequired();
         builder.Property(x => x.BookingCompleted).IsRequired();
         builder.Property(x => x.BookedEndTimeUtc).IsRequired(false);

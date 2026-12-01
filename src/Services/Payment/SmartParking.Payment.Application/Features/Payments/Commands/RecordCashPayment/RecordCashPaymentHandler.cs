@@ -242,6 +242,10 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         }
     }
 
+    /// <summary>Checks the session, final fee, and payment status before accepting cash.</summary>
+    /// <param name="request">The operator's cash payment request.</param>
+    /// <param name="orderRef">The session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     private async Task EnsureSessionMatchesAsync(RecordCashPaymentCommand request, string orderRef, CancellationToken cancellationToken)
     {
         var session = Guid.TryParse(orderRef, out var sessionId)
@@ -255,6 +259,11 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         if (session.ParkingLotId != request.LotId)
         {
             throw new BadRequestException(PaymentMessages.SessionLotMismatch, ErrorCodes.CODE_CASH_LOT_MISMATCH);
+        }
+
+        if (session.CheckoutPaymentPending)
+        {
+            throw new ConflictException("Đang kiểm tra thanh toán. Vui lòng chờ trước khi thu tiền.", ErrorCodes.CODE_CONFLICT);
         }
 
         if (request.Amount != session.Fee)

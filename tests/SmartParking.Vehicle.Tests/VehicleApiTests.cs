@@ -211,14 +211,17 @@ public class VehicleApiTests : VehicleApiTestBase
             vehicleModel = "CX-5",
             customName = "Xe du lịch",
             vehicleColor = "Đen",
-            autoPayment = true
+            autoPayment = false
         }, user);
         Assert.Equal(HttpStatusCode.OK, keep.Status);
         Assert.Equal(first.LicensePlate, keep.Data!.LicensePlate);
         Assert.Equal("hybrid", keep.Data.EngineType);
         Assert.Equal("Mazda", keep.Data.VehicleBrand);
         Assert.Equal("Xe du lịch", keep.Data.CustomName);
-        Assert.True(keep.Data.AutoPayment);
+        Assert.False(keep.Data.AutoPayment);
+
+        var withoutPin = await UpdateAsync(first.Id, new { licensePlate = first.LicensePlate, autoPayment = true }, user);
+        Assert.Equal(HttpStatusCode.BadRequest, withoutPin.Status);
         Assert.NotNull(keep.Data.UpdatedAt);
 
         // New plate: normalized, displayed, and the vehicle code follows it; same id
@@ -228,10 +231,10 @@ public class VehicleApiTests : VehicleApiTestBase
         Assert.Equal(first.Id, change.Data!.Id);
         Assert.Equal(Normalized(newPlate), Normalized(change.Data.LicensePlate));
         Assert.Equal($"veh-{Normalized(newPlate)[..3].ToLowerInvariant()}-{Normalized(newPlate)[3..]}", change.Data.VehicleCode);
-        // Full update: omitted fields are cleared / defaulted, autoPayment omitted is kept
+        // Full update: omitted fields are cleared / defaulted, and a new plate requires fresh consent
         Assert.Null(change.Data.VehicleBrand);
         Assert.Equal("gas/oil", change.Data.EngineType);
-        Assert.True(change.Data.AutoPayment);
+        Assert.False(change.Data.AutoPayment);
 
         // The old plate is free again
         Assert.Equal(HttpStatusCode.Created, (await AddVehicleAsync(NewUser(), first.LicensePlate)).Status);

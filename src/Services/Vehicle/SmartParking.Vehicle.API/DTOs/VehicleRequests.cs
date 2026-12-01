@@ -27,7 +27,8 @@ public record UpdateVehicleRequest(
     string? VehicleModel,
     string? CustomName,
     string? VehicleColor,
-    bool? AutoPayment = null
+    bool? AutoPayment = null,
+    string? AutoPaymentPin = null
 );
 
 /// <summary>Multipart field "file": JPG or PNG.</summary>

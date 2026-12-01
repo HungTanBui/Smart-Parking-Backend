@@ -37,6 +37,15 @@ public class ParkingSession
     public string? ExitCroppedPlatePath { get; private set; }
     public double? ExitConfidence { get; private set; }
     public bool? IsPlateMatched { get; private set; }
+    public string? CheckoutPaymentStatus { get; private set; }
+    public bool IsVehicleAutoPaymentCandidate => IsPlateMatched == true && OwnerUserId.HasValue && !string.IsNullOrEmpty(RegisteredVehicleId);
+
+    /// <summary>Persists the unresolved payment state before calling Payment Service.</summary>
+    public void MarkCheckoutPaymentPending() => CheckoutPaymentStatus = "Pending";
+
+    /// <summary>Persists the confirmed method for the staff check-out screen.</summary>
+    /// <param name="paidWithWallet">Whether payment settled through the wallet.</param>
+    public void ResolveCheckoutPayment(bool paidWithWallet) => CheckoutPaymentStatus = paidWithWallet ? "Wallet" : null;
     public Guid? CheckOutStaffId { get; private set; }
     public string? CheckOutStaffName { get; private set; }
 
