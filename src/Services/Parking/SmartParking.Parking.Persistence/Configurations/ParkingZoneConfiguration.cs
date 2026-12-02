@@ -23,6 +23,10 @@ public class ParkingZoneConfiguration : IEntityTypeConfiguration<ParkingZone>
         builder.Property(x => x.Description)
             .HasMaxLength(255);
 
+        builder.Property(x => x.IsPenaltyZone)
+            .IsRequired()
+            .HasDefaultValue(false);
+
         // Soft delete: deleted zones are hidden from every query (IgnoreQueryFilters to see them)
         builder.HasQueryFilter(x => x.IsActive);
 

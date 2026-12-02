@@ -434,6 +434,11 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<bool>("IsNearElevator")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsPenaltySlot")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime>("LastStatusChangedAt")
                         .HasColumnType("datetime2");
 
@@ -543,6 +548,11 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("IsPenaltyZone")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");
