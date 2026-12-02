@@ -142,7 +142,7 @@ public sealed class ReportWrongSlotCommandHandler : IRequestHandler<ReportWrongS
                 {
                     violationId = record.Id,
                     sessionId = session.Id,
-                    plate = PiiMask.Plate(formattedPlate),
+                    plate = formattedPlate,
                     originalSlotCode = record.OriginalSlotCode,
                     misplacedSlotCode = record.MisplacedSlotCode,
                     targetPenaltySlotCode = record.TargetPenaltySlotCode
@@ -253,7 +253,7 @@ public sealed class ConfirmRelocationCommandHandler : IRequestHandler<ConfirmRel
             {
                 violationId = record.Id,
                 sessionId = session.Id,
-                plate = PiiMask.Plate(record.LicensePlate),
+                plate = record.LicensePlate,
                 targetPenaltySlotCode = record.TargetPenaltySlotCode
             }
         });
