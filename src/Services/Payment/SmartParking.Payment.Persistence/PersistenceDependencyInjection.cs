@@ -30,7 +30,13 @@ public static class PersistenceDependencyInjection
         services.AddStatusAudit(rules => rules
             .Track<PaymentTransaction>(AuditModules.Payment, AuditActions.PaymentStatusChange,
                 t => t.Id.ToString(), t => t.LotId,
-                t => new { t.TransactionReference, t.OrderReferenceId, t.Amount, t.PaymentMethod, t.PaymentType, t.FailureReason })
+                // FailureReason can hold a raw exception message (hosts, gRPC status), and managers read these rows:
+                // keep only the gateway response code and whether a reason exists; the full text stays on the transaction.
+                t => new
+                {
+                    t.TransactionReference, t.OrderReferenceId, t.Amount, t.PaymentMethod, t.PaymentType,
+                    responseCode = t.VnpayResponseCode, hasFailureReason = !string.IsNullOrWhiteSpace(t.FailureReason)
+                })
             // Wallet rows carry no lot and must never copy the bank account fields.
             .Track<WalletTransaction>(AuditModules.Payment, AuditActions.WalletStatusChange,
                 w => w.Id.ToString(), _ => null,
