@@ -57,25 +57,25 @@ public class SessionAuditingTests
     {
         var recordedBeforeSave = false;
         _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
-            .Callback(() => recordedBeforeSave = _recorded.Count == 1).ReturnsAsync(1);
+            .Callback(() => recordedBeforeSave = _recorded.Any(e => e.Action == AuditActions.SessionFeeOverride)).ReturnsAsync(1);
 
         await _handler.Handle(Checkout(SessionRoles.Manager, 5_000, "Khách quen, giảm phí"), CancellationToken.None);
 
         recordedBeforeSave.Should().BeTrue();
-        var entry = _recorded.Should().ContainSingle().Subject;
-        entry.Action.Should().Be(AuditActions.SessionFeeOverride);
+        var entry = _recorded.Should().ContainSingle(e => e.Action == AuditActions.SessionFeeOverride).Subject;
         entry.LotId.Should().Be(_lotId);
         entry.Reason.Should().Be("Khách quen, giảm phí");
         var json = AuditLog.SerializeChanges(entry.Before, entry.After)!;
         json.Should().Contain("\"computedFeeVnd\":").And.Contain("\"chargedFeeVnd\":5000");
+        json.Should().NotContain("51K-882.99").And.Contain(PiiMask.Plate("51K-882.99")!);
     }
 
     [Fact]
-    public async Task CheckoutWithoutOverride_RecordsNothing()
+    public async Task CheckoutWithoutOverride_RecordsOnlyTheExitGate()
     {
         await _handler.Handle(Checkout(SessionRoles.Staff, 5_000, "not allowed for staff"), CancellationToken.None);
 
-        _recorded.Should().BeEmpty();
+        _recorded.Should().ContainSingle().Which.Action.Should().Be(AuditActions.GateExitOpen);
     }
 
     private static (AuditLogsController controller, Mock<ISender> sender, Mock<IAuditLogReader> reader) Controller(string role)
@@ -107,6 +107,21 @@ public class SessionAuditingTests
         (await controller.List(new AuditLogFilter { LotId = lotId }, CancellationToken.None)).Should().BeOfType<OkObjectResult>();
 
         sender.Verify(s => s.Send(It.Is<EnsureLotAccessCommand>(c => c.LotId == lotId && c.LotIdRequired), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Manager_SummaryIsCheckedAgainstTheLot_WithLotIdRequired()
+    {
+        var (controller, sender, reader) = Controller("Manager");
+        reader.Setup(r => r.SummarizeAsync(It.IsAny<AuditLogFilter>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AuditLogSummary(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, 0, Array.Empty<AuditActionCount>()));
+        var lotId = Guid.NewGuid();
+
+        (await controller.Summary(new AuditLogFilter { LotId = lotId, ActionPrefix = AuditActions.GatePrefix }, CancellationToken.None))
+            .Should().BeOfType<OkObjectResult>();
+
+        sender.Verify(s => s.Send(It.Is<EnsureLotAccessCommand>(c => c.LotId == lotId && c.LotIdRequired), It.IsAny<CancellationToken>()), Times.Once);
+        reader.Verify(r => r.SummarizeAsync(It.Is<AuditLogFilter>(f => f.ActionPrefix == "gate."), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

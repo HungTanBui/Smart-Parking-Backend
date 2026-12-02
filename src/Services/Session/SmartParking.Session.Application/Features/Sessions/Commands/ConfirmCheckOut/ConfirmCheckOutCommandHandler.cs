@@ -318,9 +318,24 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 LotId = session.ParkingLotId,
                 Reason = overrideReason,
                 Before = new { computedFeeVnd },
-                After = new { chargedFeeVnd = session.TotalFeeVnd, plate = session.EntryLicensePlate }
+                After = new { chargedFeeVnd = session.TotalFeeVnd, plate = PiiMask.Plate(session.EntryLicensePlate) }
             });
         }
+        // Same save as the checkout: confirming it is what lets the vehicle out through the exit gate.
+        _auditTrail?.Record(new AuditEntry(AuditModules.Session, AuditActions.GateExitOpen, "ExitGate", session.ParkingLotId.ToString())
+        {
+            LotId = session.ParkingLotId,
+            Reason = lostTicketReason != null ? "LostTicket" : request.ConfirmPlateMismatch ? "PlateMismatchConfirmed" : null,
+            After = new
+            {
+                sessionId = session.Id,
+                plate = PiiMask.Plate(session.ExitLicensePlate ?? session.EntryLicensePlate),
+                feeVnd = session.TotalFeeVnd,
+                autoPay = hadAutoPayConsent,
+                feePendingReconciliation,
+                reservationId = targetReservationId
+            }
+        });
         if (hadAutoPayConsent)
         {
             session.MarkCheckoutPaymentPending();
