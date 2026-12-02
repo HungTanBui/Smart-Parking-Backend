@@ -47,6 +47,9 @@ public class MonthlySubscriptionTests
         new(id ?? SlotId, code, Guid.NewGuid(), 0, Guid.NewGuid(), "Zone A", "Standard", "Available",
             LotId, "Central Lot", IsActive: true, IsBookable: true, Reason: string.Empty);
 
+    private static List<BookableSlotInfo> MakeSlots(int count) =>
+        Enumerable.Range(1, count).Select(i => MakeSlot(Guid.NewGuid(), $"A-{i:00}")).ToList();
+
     [Fact]
     public async Task CreateFixedSubscription_ShouldThrowFixedPlanDisabled()
     {
@@ -66,11 +69,11 @@ public class MonthlySubscriptionTests
     [Fact]
     public async Task CreateRandomSubscription_WhenQuotaAvailable_ShouldSucceedWithoutSlotId()
     {
+        // Capacity = 10 -> strict < 30% max = 2; 1 live subscription leaves 1 slot remaining.
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot(Guid.NewGuid(), "A-01"), MakeSlot(Guid.NewGuid(), "A-02") });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
         var handler = new CreateSubscriptionCommandHandler(
@@ -89,12 +92,12 @@ public class MonthlySubscriptionTests
     [Fact]
     public async Task CreateRandomSubscription_WhenQuotaExceeded_ShouldThrowConflict()
     {
+        // Capacity = 10 -> strict < 30% max = 2; 2 live subscriptions already at cap.
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot(Guid.NewGuid(), "A-01") });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(2);
 
         var handler = new CreateSubscriptionCommandHandler(
             _subRepo.Object, _resRepo.Object, _parking.Object, _uow.Object,
@@ -120,10 +123,9 @@ public class MonthlySubscriptionTests
 
         _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot() });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), sub.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), sub.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
 
         var renewHandler = new RenewSubscriptionCommandHandler(
@@ -242,17 +244,19 @@ public class MonthlySubscriptionTests
     [Fact]
     public async Task GetQuote_ForRandomPlan_ShouldReturnRemainingQuota()
     {
+        // Capacity = 10 -> strict < 30% max = 2; 1 live subscription leaves 1 slot remaining.
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot(Guid.NewGuid(), "A-01"), MakeSlot(Guid.NewGuid(), "A-02"), MakeSlot(Guid.NewGuid(), "A-03") });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid> { Guid.NewGuid() });
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
         var handler = new GetSubscriptionQuoteQueryHandler(_parking.Object, _subRepo.Object);
         var quote = await handler.Handle(new GetSubscriptionQuoteQuery(LotId, "Random", DateTime.UtcNow, 2), CancellationToken.None);
 
         quote.RemainingRandomQuota.Should().Be(1);
+        quote.MaxSubscriptionQuota.Should().Be(2);
+        quote.LotCapacity.Should().Be(10);
         quote.TotalAmount.Should().Be(PricingTerms.Default.MonthlyFee * 2);
     }
 
@@ -576,10 +580,9 @@ public class MonthlySubscriptionTests
     public async Task CreateSubscription_WithNullPlanType_ShouldDefaultToRandom()
     {
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot(Guid.NewGuid(), "A-01") });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
 
         var handler = new CreateSubscriptionCommandHandler(

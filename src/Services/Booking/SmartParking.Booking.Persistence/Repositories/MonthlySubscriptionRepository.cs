@@ -109,7 +109,7 @@ public class MonthlySubscriptionRepository : IMonthlySubscriptionRepository
             .AnyAsync(x => x.ParkingLotId == parkingLotId
                         && x.PlateNumber == normalized
                         && (!excludeSubscriptionId.HasValue || x.Id != excludeSubscriptionId.Value)
-                        && (x.Status == SubscriptionStatus.Active ||
+                        && ((x.Status == SubscriptionStatus.Active && x.EndDate > now) ||
                             (x.Status == SubscriptionStatus.Pending && x.HoldExpiresAt > now))
                         && x.StartDate < endUtc
                         && x.EndDate > startUtc, cancellationToken);
@@ -127,7 +127,7 @@ public class MonthlySubscriptionRepository : IMonthlySubscriptionRepository
             .Where(x => x.ParkingLotId == lotId
                      && x.PlanType == SubscriptionPlanType.Fixed
                      && x.SlotId.HasValue
-                     && (x.Status == SubscriptionStatus.Active ||
+                     && ((x.Status == SubscriptionStatus.Active && x.EndDate > now) ||
                          (x.Status == SubscriptionStatus.Pending && x.HoldExpiresAt > now))
                      && x.StartDate < endUtc
                      && x.EndDate > startUtc)
@@ -151,10 +151,101 @@ public class MonthlySubscriptionRepository : IMonthlySubscriptionRepository
             .CountAsync(x => x.ParkingLotId == lotId
                           && x.PlanType == SubscriptionPlanType.Random
                           && (!excludeSubscriptionId.HasValue || x.Id != excludeSubscriptionId.Value)
-                          && (x.Status == SubscriptionStatus.Active ||
+                          && ((x.Status == SubscriptionStatus.Active && x.EndDate > now) ||
                               (x.Status == SubscriptionStatus.Pending && x.HoldExpiresAt > now))
                           && x.StartDate < endUtc
                           && x.EndDate > startUtc, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<int> CountOverlappingLiveSubscriptionsAsync(
+        Guid lotId,
+        DateTime startUtc,
+        DateTime endUtc,
+        DateTime nowUtc,
+        Guid? excludeSubscriptionId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.MonthlySubscriptions
+            .CountAsync(x => x.ParkingLotId == lotId
+                          && (!excludeSubscriptionId.HasValue || x.Id != excludeSubscriptionId.Value)
+                          && (
+                              // Active subscription not yet ended and overlapping [startUtc, endUtc)
+                              (x.Status == SubscriptionStatus.Active
+                               && x.EndDate > nowUtc
+                               && x.StartDate < endUtc
+                               && x.EndDate > startUtc)
+                              // Unexpired pending registration hold overlapping [startUtc, endUtc)
+                              || (x.Status == SubscriptionStatus.Pending
+                                  && x.HoldExpiresAt > nowUtc
+                                  && x.StartDate < endUtc
+                                  && x.EndDate > startUtc)
+                              // Expired subscription currently holding an unexpired pending renewal order
+                              || (x.Status == SubscriptionStatus.Expired
+                                  && nowUtc < endUtc
+                                  && x.Orders.Any(o => o.OrderType == SubscriptionOrderType.Renewal
+                                                    && o.Status == SubscriptionOrderStatus.Pending
+                                                    && o.HoldExpiresAt > nowUtc
+                                                    && o.NewEndDate > startUtc))
+                          ),
+                cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasLapsedPendingOrderByUserAsync(
+        Guid userId,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.SubscriptionOrders
+            .AnyAsync(o => o.UserId == userId
+                        && o.Status == SubscriptionOrderStatus.Pending
+                        && o.HoldExpiresAt <= nowUtc, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<MonthlySubscription>> GetExpiringActiveSubscriptionsForReminderAsync(
+        DateTime nowUtc,
+        DateTime windowEndUtc,
+        int reminderDaysBefore,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.MonthlySubscriptions
+            .Include(x => x.Orders)
+            .Where(x => x.Status == SubscriptionStatus.Active
+                     && x.EndDate > nowUtc
+                     && x.EndDate <= windowEndUtc
+                     && (!x.LastExpiryReminderPeriodEndUtc.HasValue
+                         || x.LastExpiryReminderPeriodEndUtc.Value != x.EndDate
+                         || x.LastExpiryReminderDays != reminderDaysBefore)
+                     && !x.Orders.Any(o => o.OrderType == SubscriptionOrderType.Renewal
+                                        && ((o.Status == SubscriptionOrderStatus.Paid && o.NewEndDate > x.EndDate)
+                                            || (o.Status == SubscriptionOrderStatus.Pending && o.HoldExpiresAt > nowUtc))))
+            .OrderBy(x => x.EndDate)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasContinuationSubscriptionAsync(
+        Guid subscriptionId,
+        string plateNumber,
+        Guid parkingLotId,
+        DateTime periodEndUtc,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = plateNumber.Trim().ToUpperInvariant();
+        var windowToleranceStart = periodEndUtc.AddDays(-1);
+        return await _context.MonthlySubscriptions
+            .AnyAsync(x => x.Id != subscriptionId
+                        && x.ParkingLotId == parkingLotId
+                        && x.PlateNumber == normalized
+                        && x.EndDate > periodEndUtc
+                        && x.StartDate >= windowToleranceStart
+                        && x.StartDate <= periodEndUtc.AddDays(1)
+                        && ((x.Status == SubscriptionStatus.Active && x.EndDate > nowUtc)
+                            || (x.Status == SubscriptionStatus.Pending && x.HoldExpiresAt > nowUtc)),
+                cancellationToken);
     }
 
     /// <inheritdoc/>

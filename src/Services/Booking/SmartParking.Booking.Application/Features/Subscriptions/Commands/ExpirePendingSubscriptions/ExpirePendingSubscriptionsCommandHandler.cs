@@ -53,6 +53,10 @@ public class ExpirePendingSubscriptionsCommandHandler : IRequestHandler<ExpirePe
         var expiredToSettle = new List<(Guid OrderId, string Reason)>();
 
         var expiredOrders = await _subscriptionRepository.GetExpiredPendingOrdersAsync(now, cancellationToken);
+        if (request.UserId.HasValue)
+        {
+            expiredOrders = expiredOrders.Where(o => o.UserId == request.UserId.Value).ToList();
+        }
         foreach (var order in expiredOrders)
         {
             order.MarkAsExpired(now);

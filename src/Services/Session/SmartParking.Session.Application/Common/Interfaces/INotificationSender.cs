@@ -36,6 +36,19 @@ public interface INotificationSender
     /// <param name="message">The notification.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task SendAsync(NotificationMessage message, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sends the notification and returns whether the downstream Notification Service accepted it.
+    /// Defaults to calling <see cref="SendAsync"/> and returning <c>true</c> for backward-compatible test doubles.
+    /// </summary>
+    /// <param name="message">The notification.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if delivery succeeded; <c>false</c> if Notification Service failed or timed out.</returns>
+    async Task<bool> TrySendAsync(NotificationMessage message, CancellationToken cancellationToken)
+    {
+        await SendAsync(message, cancellationToken);
+        return true;
+    }
 }
 
 /// <summary>
@@ -102,22 +115,41 @@ public static class SessionNotifications
     /// <summary>
     /// Pre-expiry warning sent before a booked parking stay reaches its scheduled end time;
     /// null when the session has no registered owner.
+    /// Includes vehicle plate, parking lot name, local (UTC+7) expected end time, and checkout/fee guidance.
     /// </summary>
     /// <param name="s">The active parking session.</param>
     /// <param name="endTimeUtc">Scheduled end time (UTC) of the reservation.</param>
-    /// <returns>The push notification, or null.</returns>
-    public static NotificationMessage? ExpiringSoon(ParkingSession s, DateTime endTimeUtc) =>
-        s.OwnerUserId is not { } owner ? null : new(
+    /// <param name="lotName">Optional parking lot display name resolved from Parking Service.</param>
+    /// <param name="warningMinutes">Lead time threshold in minutes (defaults to 15).</param>
+    /// <returns>The multi-channel notification, or null.</returns>
+    public static NotificationMessage? ExpiringSoon(
+        ParkingSession s,
+        DateTime endTimeUtc,
+        string? lotName = null,
+        int warningMinutes = 15)
+    {
+        if (s.OwnerUserId is not { } owner)
+        {
+            return null;
+        }
+
+        var normalizedEndUtc = DateTime.SpecifyKind(endTimeUtc, DateTimeKind.Utc);
+        var resolvedLot = string.IsNullOrWhiteSpace(lotName) ? "bãi đỗ xe SPACEIN" : lotName.Trim();
+        var expiryLocal = normalizedEndUtc.AddHours(7).ToString("HH:mm dd/MM/yyyy", Vi);
+        var effectiveMinutes = warningMinutes > 0 ? warningMinutes : 15;
+
+        return new NotificationMessage(
             UserId: owner,
             Category: "Session",
-            Title: "Sắp hết giờ đặt chỗ",
-            Body: $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} sắp hết giờ đặt chỗ lúc {Bold(Local(endTimeUtc))}. Vui lòng gia hạn hoặc ra bãi đúng giờ để tránh phí phát sinh.",
-            LinkUrl: null,
+            Title: "Phiên đỗ xe sắp hết hạn",
+            Body: $"Xe {Bold(s.EntryLicensePlate)} (phiên {Bold(s.SessionCode)}) tại {Bold(resolvedLot)} - ô {Bold(s.SlotCode)} sắp hết giờ dự kiến lúc {Bold(expiryLocal)}. Vui lòng đưa xe ra bãi đúng giờ hoặc đảm bảo ví SpaceIn Pay đủ số dư để thanh toán phí phát sinh (nếu có) khi checkout.",
+            LinkUrl: "/vehicles",
             ReferenceId: s.Id.ToString(),
-            DedupKey: $"session:{s.Id}:expiring-15m",
-            SendEmail: false,
+            DedupKey: $"session:{s.Id}:expiring:{effectiveMinutes}m:{normalizedEndUtc:yyyyMMddHHmmss}",
+            SendEmail: true,
             SendPush: true,
             Priority: "Normal");
+    }
 
     /// <summary>
     /// Escalating overstay alert sent when a booked parking stay exceeds its scheduled end time;

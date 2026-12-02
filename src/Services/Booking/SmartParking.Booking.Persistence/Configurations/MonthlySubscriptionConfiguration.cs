@@ -58,6 +58,9 @@ public class MonthlySubscriptionConfiguration : IEntityTypeConfiguration<Monthly
 
         builder.Property(x => x.HoldExpiresAt).IsRequired();
         builder.Property(x => x.FailureReason).HasMaxLength(500);
+        builder.Property(x => x.LastExpiryReminderPeriodEndUtc);
+        builder.Property(x => x.LastExpiryReminderDays);
+        builder.Property(x => x.LastExpiryReminderSentAtUtc);
         builder.Property(x => x.CreatedAt).IsRequired();
         builder.Property(x => x.RowVersion).IsRowVersion();
 
@@ -77,5 +80,8 @@ public class MonthlySubscriptionConfiguration : IEntityTypeConfiguration<Monthly
 
         builder.HasIndex(x => new { x.PlateNumber, x.ParkingLotId, x.Status })
             .HasDatabaseName("IX_MonthlySubscriptions_Plate_Lot_Status");
+
+        builder.HasIndex(x => new { x.Status, x.EndDate })
+            .HasDatabaseName("IX_MonthlySubscriptions_Status_EndDate");
     }
 }

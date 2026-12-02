@@ -198,6 +198,71 @@ public interface IMonthlySubscriptionRepository
     /// <param name="order">Order entity.</param>
     void UpdateOrder(SubscriptionOrder order);
 
+    /// <summary>
+    /// Counts distinct live monthly subscriptions (Fixed or Random; active and unexpired, pending registration holds,
+    /// or expired subscriptions with an unexpired pending renewal hold) in a lot overlapping [startUtc, endUtc).
+    /// </summary>
+    /// <param name="lotId">Parking lot identifier.</param>
+    /// <param name="startUtc">Window start (UTC).</param>
+    /// <param name="endUtc">Window end (UTC).</param>
+    /// <param name="nowUtc">Current UTC timestamp used to ignore lapsed holds or ended periods.</param>
+    /// <param name="excludeSubscriptionId">Optional subscription ID to exclude (e.g. during renewal).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Count of overlapping live subscriptions occupying lot quota.</returns>
+    Task<int> CountOverlappingLiveSubscriptionsAsync(
+        Guid lotId,
+        DateTime startUtc,
+        DateTime endUtc,
+        DateTime nowUtc,
+        Guid? excludeSubscriptionId = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks whether the user has a lapsed pending subscription order waiting for expiration cleanup.
+    /// </summary>
+    /// <param name="userId">User identifier.</param>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if at least one pending order for the user has elapsed its hold window.</returns>
+    Task<bool> HasLapsedPendingOrderByUserAsync(
+        Guid userId,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves active subscriptions whose validity period ends within (<paramref name="nowUtc"/>, <paramref name="windowEndUtc"/>]
+    /// and which have not yet been reminded for the current period at <paramref name="reminderDaysBefore"/> days before expiry.
+    /// </summary>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="windowEndUtc">Upper bound of the reminder window (UTC).</param>
+    /// <param name="reminderDaysBefore">Configured lead-time days before expiry.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Candidate subscriptions with orders loaded.</returns>
+    Task<IReadOnlyList<MonthlySubscription>> GetExpiringActiveSubscriptionsForReminderAsync(
+        DateTime nowUtc,
+        DateTime windowEndUtc,
+        int reminderDaysBefore,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks whether another live subscription already covers the continuation after <paramref name="periodEndUtc"/>
+    /// for the same plate and parking lot.
+    /// </summary>
+    /// <param name="subscriptionId">Current subscription ID to exclude.</param>
+    /// <param name="plateNumber">Normalized license plate number.</param>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="periodEndUtc">Current subscription validity end time (UTC).</param>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if a follow-on subscription already exists.</returns>
+    Task<bool> HasContinuationSubscriptionAsync(
+        Guid subscriptionId,
+        string plateNumber,
+        Guid parkingLotId,
+        DateTime periodEndUtc,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Gets subscription and order reference metadata (plate, vehicle type, order type) for a lot.</summary>
     /// <param name="parkingLotId">Target parking lot ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
