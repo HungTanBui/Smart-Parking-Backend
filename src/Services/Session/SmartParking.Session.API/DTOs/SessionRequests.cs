@@ -61,3 +61,33 @@ public class LostTicketDocumentUploadRequest
     /// <summary>Gets or sets one to three JPEG, PNG or WebP image files.</summary>
     public List<IFormFile> Files { get; set; } = [];
 }
+
+/// <summary>Request body for reporting a vehicle parked in the wrong slot (Step 1).</summary>
+public class ReportWrongSlotRequest
+{
+    /// <summary>Parking lot identifier.</summary>
+    public Guid ParkingLotId { get; set; }
+
+    /// <summary>Slot code where the vehicle was found wrongly parked.</summary>
+    public string MisplacedSlotCode { get; set; } = string.Empty;
+
+    /// <summary>License plate of the wrong-slot vehicle.</summary>
+    public string LicensePlate { get; set; } = string.Empty;
+
+    /// <summary>Optional staff notes.</summary>
+    public string? Notes { get; set; }
+}
+
+/// <summary>Optional request body for confirming physical relocation into the assigned penalty slot (Step 2).</summary>
+public class ConfirmRelocationRequest
+{
+    /// <summary>Optional relocation completion notes.</summary>
+    public string? Notes { get; set; }
+}
+
+/// <summary>Optional request body for cancelling a pending wrong-slot report.</summary>
+public class CancelWrongSlotReportRequest
+{
+    /// <summary>Optional cancellation reason.</summary>
+    public string? Reason { get; set; }
+}

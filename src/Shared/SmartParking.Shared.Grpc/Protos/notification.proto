@@ -11,13 +11,15 @@ service NotificationGrpc {
 
 message SendNotificationRequest {
   string user_id = 1;      // Guid of the recipient
-  string category = 2;     // Booking | Payment | Session
+  string category = 2;     // Booking | Payment | Session | Shift
   string title = 3;
   string body = 4;
   string link_url = 5;     // optional; relative app path starting with "/"
   string reference_id = 6; // optional; e.g. reservation or session id
   string dedup_key = 7;    // same (user_id, dedup_key) is stored and pushed only once
   bool send_email = 8;
+  bool send_push = 9;      // optional external Web Push / FCM dispatch
+  string priority = 10;    // Normal | High (empty defaults to Normal)
 }
 
 message SendNotificationResponse {

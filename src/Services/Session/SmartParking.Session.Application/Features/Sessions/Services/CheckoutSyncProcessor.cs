@@ -252,22 +252,28 @@ public sealed class CheckoutSyncProcessor
             {
                 if (session.TotalFeeVnd <= 0 || _paymentGateway == null)
                 {
+                    session.ResolveCheckoutPayment(false);
+                    sessionModified = true;
                     task.SkipPaymentRecording();
                 }
                 else
                 {
-                    var paymentResult = await _paymentGateway.RecordSessionCashPaymentSafeAsync(
-                        session.Id,
-                        session.ParkingLotId,
-                        session.TotalFeeVnd,
-                        session.CheckOutStaffId,
-                        session.OwnerUserId,
-                        session.ExitLicensePlate ?? session.EntryLicensePlate,
-                        session.ExitTimeUtc ?? task.CreatedAtUtc,
-                        cancellationToken);
+                    var paymentResult = session.CheckoutPaymentStatus == "Pending"
+                        ? await _paymentGateway.RecordRegisteredSessionPaymentAsync(session, cancellationToken)
+                        : await _paymentGateway.RecordSessionCashPaymentSafeAsync(
+                            session.Id,
+                            session.ParkingLotId,
+                            session.TotalFeeVnd,
+                            session.CheckOutStaffId,
+                            session.OwnerUserId,
+                            session.ExitLicensePlate ?? session.EntryLicensePlate,
+                            session.ExitTimeUtc ?? task.CreatedAtUtc,
+                            cancellationToken);
 
                     if (paymentResult == null || paymentResult.Success)
                     {
+                        session.ResolveCheckoutPayment(paymentResult?.PaidWithWallet == true);
+                        sessionModified = true;
                         task.MarkPaymentRecorded();
                     }
                     else if (paymentResult.IsTransientFailure)
@@ -281,6 +287,8 @@ public sealed class CheckoutSyncProcessor
                         _logger.LogWarning(
                             "Payment refused non-transient session fee recording on outbox retry for Session={SessionId}: {Message}",
                             session.Id, paymentResult.Message);
+                        session.ResolveCheckoutPayment(false);
+                        sessionModified = true;
                         task.SkipPaymentRecording();
                     }
                 }

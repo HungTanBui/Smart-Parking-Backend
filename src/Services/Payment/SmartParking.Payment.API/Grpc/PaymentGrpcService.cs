@@ -6,6 +6,8 @@ using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByBookingId;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentStatus;
 using SmartParking.Payment.Application.Features.Wallet.Queries.ValidateLoyaltyVoucher;
+using SmartParking.Payment.Application.Features.Wallet.Queries.CanAutoPaySessionFee;
+using SmartParking.Payment.Application.Features.Wallet.Commands.AuthorizeVehicleAutoPayment;
 using SmartParking.Shared.Grpc.Payment;
 
 namespace SmartParking.Payment.API.Grpc;
@@ -145,21 +147,8 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             throw new RpcException(new Status(StatusCode.InvalidArgument, "ParkingLotId must be a valid GUID."));
         }
 
-        DateTime? fromUtc = DateTime.TryParse(
-            request.FromUtc,
-            System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
-            out var parsedFrom)
-            ? parsedFrom
-            : null;
-
-        DateTime? toUtc = DateTime.TryParse(
-            request.ToUtc,
-            System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
-            out var parsedTo)
-            ? parsedTo
-            : null;
+        DateTime? fromUtc = ParseOptionalUtc(request.FromUtc);
+        DateTime? toUtc = ParseOptionalUtc(request.ToUtc);
 
         var result = await _sender.Send(
             new GetLotRevenueQuery(
@@ -180,6 +169,16 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             TotalTransactions = result.TotalTransactions
         };
 
+        if (result.AvailableYears != null)
+        {
+            response.AvailableYears.AddRange(result.AvailableYears);
+        }
+
+        if (result.AvailableMonths != null)
+        {
+            response.AvailableMonths.AddRange(result.AvailableMonths);
+        }
+
         foreach (var item in result.ByMethod)
         {
             response.ByMethod.Add(new PaymentMethodBreakdownItem
@@ -192,28 +191,110 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
 
         foreach (var p in result.Payments)
         {
-            response.Payments.Add(new LotPaymentItem
+            response.Payments.Add(MapLotPaymentItem(p));
+        }
+
+        if (result.DailyBreakdown != null)
+        {
+            foreach (var d in result.DailyBreakdown)
             {
-                Id = p.Id.ToString(),
-                TransactionReference = p.TransactionReference,
-                Amount = p.Amount,
-                RefundedAmount = p.RefundedAmount,
-                PaymentMethod = p.PaymentMethod,
-                PaymentType = p.PaymentType,
-                OrderReferenceId = p.OrderReferenceId,
-                PaidAtUtc = p.PaidAtUtc.ToString("O"),
-                OrderInfo = p.OrderInfo,
-                VehiclePlate = p.VehiclePlate,
-                VehicleType = p.VehicleType,
-                TransactionType = p.TransactionType
-            });
+                response.DailyBreakdown.Add(new SmartParking.Shared.Grpc.Payment.DailyRevenueItem
+                {
+                    Date = d.Date,
+                    NetRevenue = d.NetRevenue,
+                    RefundedAmount = d.RefundedAmount,
+                    TransactionCount = d.TransactionCount
+                });
+            }
+        }
+
+        if (result.ByPaymentType != null)
+        {
+            foreach (var t in result.ByPaymentType)
+            {
+                response.ByPaymentType.Add(new PaymentTypeBreakdownItem
+                {
+                    PaymentType = t.PaymentType,
+                    Amount = t.Amount,
+                    Count = t.Count
+                });
+            }
         }
 
         return response;
     }
 
     /// <summary>
-    /// Idempotently records a completed cash session payment when a parking check-out finishes with a fee above zero.
+    /// Computes period-scoped lot revenue breakdowns and full transaction ledger for dashboard Excel export.
+    /// </summary>
+    /// <param name="request">Lot revenue report request containing lot ID and optional UTC bounds.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns>Period-scoped <see cref="GetLotRevenueReportResponse"/>.</returns>
+    public override async Task<GetLotRevenueReportResponse> GetLotRevenueReport(
+        GetLotRevenueReportRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "ParkingLotId must be a valid GUID."));
+        }
+
+        var result = await _sender.Send(
+            new GetLotRevenueReportQuery(
+                lotId,
+                ParseOptionalUtc(request.FromUtc),
+                ParseOptionalUtc(request.ToUtc),
+                request.ReferenceIds.Count > 0 ? request.ReferenceIds.ToList() : null),
+            context.CancellationToken);
+
+        var response = new GetLotRevenueReportResponse
+        {
+            GrossRevenue = result.GrossRevenue,
+            TotalRefunded = result.TotalRefunded,
+            NetRevenue = result.NetRevenue,
+            TotalTransactions = result.TotalTransactions
+        };
+
+        response.AvailableYears.AddRange(result.AvailableYears);
+        if (result.AvailableMonths != null)
+        {
+            response.AvailableMonths.AddRange(result.AvailableMonths);
+        }
+
+        foreach (var item in result.ByMethod)
+        {
+            response.ByMethod.Add(new ReportMethodBreakdownItem
+            {
+                Method = item.Method,
+                GrossAmount = item.GrossAmount,
+                RefundedAmount = item.RefundedAmount,
+                NetAmount = item.NetAmount,
+                Count = item.Count
+            });
+        }
+
+        foreach (var item in result.ByTransactionType)
+        {
+            response.ByTransactionType.Add(new ReportTransactionTypeBreakdownItem
+            {
+                TransactionType = item.TransactionType,
+                GrossAmount = item.GrossAmount,
+                RefundedAmount = item.RefundedAmount,
+                NetAmount = item.NetAmount,
+                Count = item.Count
+            });
+        }
+
+        foreach (var p in result.Payments)
+        {
+            response.Payments.Add(MapLotPaymentItem(p));
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Idempotently settles a session fee by wallet or records cash when a parking check-out finishes with a fee above zero.
     /// </summary>
     /// <param name="request">Session payment payload containing session ID, lot ID, fee, and optional metadata.</param>
     /// <param name="context">gRPC server call context.</param>
@@ -238,13 +319,7 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
         Guid? ownerUserId = Guid.TryParse(request.OwnerUserId, out var parsedOwner) && parsedOwner != Guid.Empty
             ? parsedOwner
             : null;
-        DateTime? paidAtUtc = DateTime.TryParse(
-            request.PaidAtUtc,
-            System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
-            out var parsedPaidAt)
-            ? parsedPaidAt
-            : null;
+        DateTime? paidAtUtc = ParseOptionalUtc(request.PaidAtUtc);
 
         var result = await _sender.Send(
             new RecordInternalSessionCashPaymentCommand(
@@ -254,15 +329,46 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
                 staffUserId,
                 ownerUserId,
                 string.IsNullOrWhiteSpace(request.LicensePlate) ? null : request.LicensePlate.Trim(),
-                paidAtUtc),
+                paidAtUtc,
+                request.TryWallet),
             context.CancellationToken);
 
         return new RecordSessionCashPaymentResponse
         {
             PaymentId = result.PaymentId.ToString(),
             TransactionReference = result.TransactionReference,
-            AlreadyRecorded = result.AlreadyRecorded
+            AlreadyRecorded = result.AlreadyRecorded,
+            PaidWithWallet = result.PaidWithWallet
         };
+    }
+
+    /// <summary>Checks the estimated Auto-pay fee without creating a payment.</summary>
+    /// <param name="request">Owner identifier and estimated exit fee.</param>
+    /// <param name="context">The gRPC call context.</param>
+    /// <returns>Whether the wallet is currently eligible.</returns>
+    public override async Task<CanAutoPaySessionFeeResponse> CanAutoPaySessionFee(
+        CanAutoPaySessionFeeRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.OwnerUserId, out var ownerId) || ownerId == Guid.Empty)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid wallet owner."));
+
+        var eligible = await _sender.Send(new CanAutoPaySessionFeeQuery(ownerId, request.AmountVnd), context.CancellationToken);
+        return new CanAutoPaySessionFeeResponse { Eligible = eligible };
+    }
+
+    /// <summary>Verifies an owner's PIN and eligibility when enabling automatic vehicle payments.</summary>
+    /// <param name="request">The owner and wallet PIN verified for Vehicle Service.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>An empty error on successful authorization.</returns>
+    public override async Task<AuthorizeVehicleAutoPaymentResponse> AuthorizeVehicleAutoPayment(
+        AuthorizeVehicleAutoPaymentRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.UserId, out var userId) || userId == Guid.Empty)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid wallet owner."));
+
+        var error = await _sender.Send(
+            new AuthorizeVehicleAutoPaymentCommand(userId, request.Pin), context.CancellationToken);
+        return new AuthorizeVehicleAutoPaymentResponse { Error = error };
     }
 
     /// <summary>
@@ -296,4 +402,40 @@ public class PaymentGrpcService : PaymentGrpc.PaymentGrpcBase
             Message = result.Message
         };
     }
+
+    /// <summary>
+    /// Parses an optional ISO-8601 timestamp string into a UTC <see cref="DateTime"/>.
+    /// </summary>
+    /// <param name="raw">Raw timestamp string from gRPC request.</param>
+    /// <returns>Parsed UTC <see cref="DateTime"/>, or <c>null</c> when empty or invalid.</returns>
+    private static DateTime? ParseOptionalUtc(string? raw) =>
+        DateTime.TryParse(
+            raw,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var parsed)
+            ? parsed
+            : null;
+
+    /// <summary>
+    /// Maps a <see cref="LotPaymentRecord"/> domain/application projection into a gRPC <see cref="LotPaymentItem"/>.
+    /// </summary>
+    /// <param name="p">Lot payment record.</param>
+    /// <returns>Mapped protobuf payment item.</returns>
+    private static LotPaymentItem MapLotPaymentItem(LotPaymentRecord p) =>
+        new()
+        {
+            Id = p.Id.ToString(),
+            TransactionReference = p.TransactionReference,
+            Amount = p.Amount,
+            RefundedAmount = p.RefundedAmount,
+            PaymentMethod = p.PaymentMethod,
+            PaymentType = p.PaymentType,
+            OrderReferenceId = p.OrderReferenceId,
+            PaidAtUtc = p.PaidAtUtc.ToString("O"),
+            OrderInfo = p.OrderInfo,
+            VehiclePlate = p.VehiclePlate,
+            VehicleType = p.VehicleType,
+            TransactionType = p.TransactionType
+        };
 }

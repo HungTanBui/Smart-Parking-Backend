@@ -21,25 +21,36 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
     private readonly IPaymentRepository _paymentRepository;
     private readonly IBookingServiceGateway _bookingServiceGateway;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IPinHasher? _pinHasher;
+    private readonly IPinHasher _pinHasher;
     private readonly ISender? _sender;
     private readonly ILoyaltyAwardService? _loyaltyAwardService;
     private readonly IParkingLotGateway? _parkingLotGateway;
+    private readonly INotificationSender? _notificationSender;
     private readonly ILogger<PayBookingWithWalletCommandHandler> _logger;
 
     /// <summary>
     /// Initializes a new instance of <see cref="PayBookingWithWalletCommandHandler"/>.
     /// </summary>
+    /// <param name="walletRepository">Stores wallet balances and PIN attempts.</param>
+    /// <param name="paymentRepository">Stores payment records.</param>
+    /// <param name="bookingServiceGateway">Reads and confirms the order.</param>
+    /// <param name="unitOfWork">Persists wallet and payment changes.</param>
+    /// <param name="logger">Logs payment outcomes.</param>
+    /// <param name="pinHasher">Verifies the submitted wallet PIN.</param>
+    /// <param name="sender">Issues receipts when available.</param>
+    /// <param name="loyaltyAwardService">Awards loyalty points for completed payments.</param>
+    /// <param name="parkingLotGateway">Notifies the lot of revenue changes.</param>
     public PayBookingWithWalletCommandHandler(
         IWalletRepository walletRepository,
         IPaymentRepository paymentRepository,
         IBookingServiceGateway bookingServiceGateway,
         IUnitOfWork unitOfWork,
         ILogger<PayBookingWithWalletCommandHandler> logger,
-        IPinHasher? pinHasher = null,
+        IPinHasher pinHasher,
         ISender? sender = null,
         ILoyaltyAwardService? loyaltyAwardService = null,
-        IParkingLotGateway? parkingLotGateway = null)
+        IParkingLotGateway? parkingLotGateway = null,
+        INotificationSender? notificationSender = null)
     {
         _walletRepository = walletRepository;
         _paymentRepository = paymentRepository;
@@ -50,6 +61,7 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         _sender = sender;
         _loyaltyAwardService = loyaltyAwardService;
         _parkingLotGateway = parkingLotGateway;
+        _notificationSender = notificationSender;
     }
 
     /// <summary>
@@ -125,34 +137,29 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
                         ActorId: request.UserId),
                     cancellationToken);
 
+                await _notificationSender.SendSafeAsync(
+                    PaymentNotifications.ForCompletedTransaction(pendingReconcile),
+                    _logger,
+                    cancellationToken);
+
                 return new PayBookingWithWalletResponseDto(
                     PaymentId: pendingReconcile.Id,
-                    BookingId: request.BookingId,
                     BookingCode: booking.Code,
                     AmountPaid: pendingReconcile.Amount,
                     RemainingBalance: wallet.Balance,
                     Status: "Completed",
-                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt,
-                    IsLowBalance: wallet.IsLowBalance,
-                    LowBalanceAlert: wallet.IsLowBalance
-                        ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
-                        : null);
+                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt);
             }
 
             if (booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
             {
                 return new PayBookingWithWalletResponseDto(
                     PaymentId: pendingReconcile.Id,
-                    BookingId: request.BookingId,
                     BookingCode: booking.Code,
                     AmountPaid: pendingReconcile.Amount,
                     RemainingBalance: wallet.Balance,
                     Status: "Confirming",
-                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt,
-                    IsLowBalance: wallet.IsLowBalance,
-                    LowBalanceAlert: wallet.IsLowBalance
-                        ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
-                        : null);
+                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt);
             }
         }
 
@@ -190,41 +197,30 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
                 ErrorCodes.CODE_DAILY_SPENDING_LIMIT_EXCEEDED);
         }
 
-        // 4. Kiểm tra hạn mức thanh toán không cần PIN
-        if (wallet.PinFreePaymentLimit > 0 && totalAmount > wallet.PinFreePaymentLimit)
+        if (string.IsNullOrWhiteSpace(request.Pin))
         {
-            if (string.IsNullOrWhiteSpace(request.Pin))
-            {
-                throw new BadRequestException(
-                    string.Format(PaymentMessages.PinRequiredForAmount, totalAmount, wallet.PinFreePaymentLimit),
-                    ErrorCodes.CODE_PIN_REQUIRED);
-            }
-
-            if (!wallet.HasPin)
-            {
-                throw new BadRequestException(PaymentMessages.WalletPinNotSet, ErrorCodes.CODE_WALLET_PIN_NOT_SET);
-            }
-
-            if (_pinHasher != null)
-            {
-                var isPinValid = _pinHasher.VerifyPin(request.Pin, wallet.PinHash!);
-                if (!isPinValid)
-                {
-                    wallet.RecordFailedPinAttempt();
-                    await _walletRepository.UpdateAsync(wallet, cancellationToken);
-                    await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-                    var remainingAttempts = Math.Max(0, 5 - wallet.FailedPinAttempts);
-                    var errorMsg = wallet.Status == WalletStatus.Locked
-                        ? PaymentMessages.WalletLocked
-                        : $"Mã PIN không chính xác. Bạn còn {remainingAttempts} lần thử.";
-
-                    throw new BadRequestException(errorMsg, ErrorCodes.CODE_INVALID_WALLET_PIN);
-                }
-
-                wallet.ResetFailedPinAttempts();
-            }
+            throw new BadRequestException(PaymentMessages.PaymentPinRequired, ErrorCodes.CODE_PIN_REQUIRED);
         }
+
+        if (!wallet.HasPin)
+        {
+            throw new BadRequestException(PaymentMessages.WalletPinNotSet, ErrorCodes.CODE_WALLET_PIN_NOT_SET);
+        }
+
+        if (!_pinHasher.VerifyPin(request.Pin, wallet.PinHash!))
+        {
+            wallet.RecordFailedPinAttempt();
+            await _walletRepository.UpdateAsync(wallet, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            var remainingAttempts = Math.Max(0, 5 - wallet.FailedPinAttempts);
+            var errorMsg = wallet.Status == WalletStatus.Locked
+                ? PaymentMessages.WalletLocked
+                : $"Mã PIN không chính xác. Bạn còn {remainingAttempts} lần thử.";
+            throw new BadRequestException(errorMsg, ErrorCodes.CODE_INVALID_WALLET_PIN);
+        }
+
+        wallet.ResetFailedPinAttempts();
 
         // 5. Kiểm tra số dư ví
         if (wallet.Balance < totalAmount)
@@ -300,11 +296,6 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             outcome = new BookingConfirmationResult(BookingConfirmationStatus.Uncertain, ex.Message);
         }
 
-        var isLowBalance = wallet.IsLowBalance;
-        var lowBalanceAlert = isLowBalance
-            ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
-            : null;
-
         if (outcome.Status == BookingConfirmationStatus.Rejected)
         {
             _logger.LogWarning("Xác nhận đặt chỗ {BookingId} bị từ chối ({Reason}). Thực hiện hoàn tiền bù trừ {Amount} VND cho ví {WalletId}.",
@@ -342,14 +333,11 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
 
             return new PayBookingWithWalletResponseDto(
                 PaymentId: paymentTx.Id,
-                BookingId: request.BookingId,
                 BookingCode: booking.Code,
                 AmountPaid: totalAmount,
                 RemainingBalance: wallet.Balance,
                 Status: "Confirming",
-                PaidAt: now,
-                IsLowBalance: isLowBalance,
-                LowBalanceAlert: lowBalanceAlert);
+                PaidAt: now);
         }
 
         if (_loyaltyAwardService != null)
@@ -384,15 +372,17 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             }
         }
 
+        await _notificationSender.SendSafeAsync(
+            PaymentNotifications.ForCompletedTransaction(paymentTx),
+            _logger,
+            cancellationToken);
+
         return new PayBookingWithWalletResponseDto(
             PaymentId: paymentTx.Id,
-            BookingId: request.BookingId,
             BookingCode: booking.Code,
             AmountPaid: totalAmount,
             RemainingBalance: wallet.Balance,
             Status: "Completed",
-            PaidAt: now,
-            IsLowBalance: isLowBalance,
-            LowBalanceAlert: lowBalanceAlert);
+            PaidAt: now);
     }
 }

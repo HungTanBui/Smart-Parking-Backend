@@ -659,6 +659,7 @@ public class SessionDeepBranchCoverageTests
         mgrEx.IsManager.Should().BeFalse();
     }
 
+    /// <summary>Verifies vehicle lookups use a deadline and expose active Auto-pay consent.</summary>
     [Fact]
     public async Task VehicleGrpcGateway_CoversAllBranches()
     {
@@ -669,28 +670,31 @@ public class SessionDeepBranchCoverageTests
         var ownerId = Guid.NewGuid();
 
         // 1. Found vehicle with valid owner GUID
-        mockClient.Setup(c => c.GetVehicleByPlateAsync(It.IsAny<GetVehicleByPlateRequest>(), null, null, ct))
+        mockClient.Setup(c => c.GetVehicleByPlateAsync(It.IsAny<GetVehicleByPlateRequest>(), null, It.Is<DateTime?>(deadline => deadline.HasValue), ct))
             .Returns(CreateAsyncUnaryCall(new GetVehicleByIdResponse
             {
                 VehicleId = "V-01",
                 OwnerUserId = ownerId.ToString(),
                 LicensePlate = "51A-12345",
-                VehicleType = "Car"
+                VehicleType = "Car",
+                IsActive = true,
+                AutoPayment = true
             }));
 
         var veh = await gateway.GetVehicleByPlateAsync("51A-12345", ct);
         veh.Should().NotBeNull();
         veh!.OwnerUserId.Should().Be(ownerId);
+        veh.AutoPayment.Should().BeTrue();
 
         // 2. RpcException NotFound returns null
-        mockClient.Setup(c => c.GetVehicleByPlateAsync(It.IsAny<GetVehicleByPlateRequest>(), null, null, ct))
+        mockClient.Setup(c => c.GetVehicleByPlateAsync(It.IsAny<GetVehicleByPlateRequest>(), null, It.Is<DateTime?>(deadline => deadline.HasValue), ct))
             .Throws(new RpcException(new Status(StatusCode.NotFound, "Not found")));
 
         var vehMissing = await gateway.GetVehicleByPlateAsync("51B-00000", ct);
         vehMissing.Should().BeNull();
 
         // 3. Other exception returns null
-        mockClient.Setup(c => c.GetVehicleByPlateAsync(It.IsAny<GetVehicleByPlateRequest>(), null, null, ct))
+        mockClient.Setup(c => c.GetVehicleByPlateAsync(It.IsAny<GetVehicleByPlateRequest>(), null, It.Is<DateTime?>(deadline => deadline.HasValue), ct))
             .Throws(new Exception("Network failure"));
 
         var vehError = await gateway.GetVehicleByPlateAsync("51C-00000", ct);

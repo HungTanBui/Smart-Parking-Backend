@@ -183,12 +183,16 @@ public class User
     public void SetStatus(bool isActive) => Status = isActive;
 
     /// <summary>
-    /// Soft deletes the user by setting IsDeleted true, recording DeletedAt timestamp, and deactivating status.
+    /// Soft deletes the user by setting IsDeleted true, recording DeletedAt timestamp, deactivating status,
+    /// and unlinking external Google and VNeID login subjects so they can be registered again.
     /// </summary>
     public void SoftDelete()
     {
         IsDeleted = true;
         DeletedAt = DateTime.UtcNow;
         Status = false;
+        GoogleSubject = null;
+        VneidSubject = null;
+        VneidVerifiedAt = null;
     }
 }

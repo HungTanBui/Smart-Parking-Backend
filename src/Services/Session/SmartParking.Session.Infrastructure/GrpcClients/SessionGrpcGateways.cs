@@ -296,7 +296,7 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
         {
             var response = await _client.GetParkingLotByIdAsync(
                 new GetParkingLotByIdRequest { ParkingLotId = parkingLotId.ToString() },
-                cancellationToken: cancellationToken);
+                deadline: DateTime.UtcNow.AddSeconds(2), cancellationToken: cancellationToken);
 
             return string.IsNullOrWhiteSpace(response.Name) ? null : response.Name.Trim();
         }
@@ -304,10 +304,102 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
         {
             return null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "ParkingLotGrpc.GetParkingLotById failed while resolving lot name for Lot={LotId}.", parkingLotId);
             return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<AssignPenaltySlotResult> AssignPenaltySlotAsync(
+        Guid parkingLotId,
+        string misplacedSlotCode,
+        string licensePlate,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.AssignPenaltySlotAsync(
+                new AssignPenaltySlotRequest
+                {
+                    ParkingLotId = parkingLotId.ToString(),
+                    MisplacedSlotCode = misplacedSlotCode.Trim(),
+                    LicensePlate = licensePlate.Trim()
+                },
+                cancellationToken: cancellationToken);
+
+            return new AssignPenaltySlotResult(
+                response.Success,
+                response.Message,
+                Guid.TryParse(response.MisplacedSlotId, out var misplacedId) ? misplacedId : null,
+                string.IsNullOrWhiteSpace(response.MisplacedSlotCode) ? null : response.MisplacedSlotCode,
+                Guid.TryParse(response.TargetPenaltySlotId, out var penaltyId) ? penaltyId : null,
+                string.IsNullOrWhiteSpace(response.TargetPenaltySlotCode) ? null : response.TargetPenaltySlotCode);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ParkingLotGrpc.AssignPenaltySlot failed for Lot={LotId}, Slot={SlotCode}.", parkingLotId, misplacedSlotCode);
+            return new AssignPenaltySlotResult(false, "Không thể kết nối Parking Service để chỉ định ô phạt.");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<CompleteRelocationResult> CompleteRelocationAsync(
+        Guid parkingLotId,
+        Guid originalSlotId,
+        Guid targetPenaltySlotId,
+        Guid misplacedSlotId,
+        string licensePlate,
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.CompleteRelocationAsync(
+                new CompleteRelocationRequest
+                {
+                    ParkingLotId = parkingLotId.ToString(),
+                    OriginalSlotId = originalSlotId.ToString(),
+                    TargetPenaltySlotId = targetPenaltySlotId.ToString(),
+                    MisplacedSlotId = misplacedSlotId.ToString(),
+                    LicensePlate = licensePlate.Trim(),
+                    SessionId = sessionId.ToString()
+                },
+                cancellationToken: cancellationToken);
+
+            return new CompleteRelocationResult(response.Success, response.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ParkingLotGrpc.CompleteRelocation failed for Session={SessionId}.", sessionId);
+            return new CompleteRelocationResult(false, "Không thể kết nối Parking Service để hoàn tất di dời.");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ReleasePenaltyHoldResult> ReleasePenaltyHoldAsync(
+        Guid parkingLotId,
+        Guid targetPenaltySlotId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.ReleasePenaltyHoldAsync(
+                new ReleasePenaltyHoldRequest
+                {
+                    ParkingLotId = parkingLotId.ToString(),
+                    TargetPenaltySlotId = targetPenaltySlotId.ToString()
+                },
+                deadline: DateTime.UtcNow.AddSeconds(3),
+                cancellationToken: cancellationToken);
+
+            return new ReleasePenaltyHoldResult(response.Success, response.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ParkingLotGrpc.ReleasePenaltyHold failed for Slot={SlotId}.", targetPenaltySlotId);
+            return new ReleasePenaltyHoldResult(false, "Không thể giải phóng tạm giữ ô phạt.");
         }
     }
 }
@@ -339,20 +431,21 @@ public class VehicleGrpcGateway : IVehicleGrpcGateway
         {
             var response = await _client.GetVehicleByPlateAsync(
                 new GetVehicleByPlateRequest { LicensePlate = licensePlate },
-                cancellationToken: cancellationToken);
+                deadline: DateTime.UtcNow.AddSeconds(2), cancellationToken: cancellationToken);
 
             Guid? ownerGuid = Guid.TryParse(response.OwnerUserId, out var parsed) ? parsed : null;
             return new RegisteredVehicleInfo(
                 VehicleId: response.VehicleId,
                 OwnerUserId: ownerGuid,
                 LicensePlate: response.LicensePlate,
-                VehicleType: response.VehicleType);
+                VehicleType: response.VehicleType,
+                AutoPayment: response.IsActive && response.AutoPayment);
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
         {
             return null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogDebug(ex, "VehicleGrpc.GetVehicleByPlate skipped or unavailable for plate {Plate}.", licensePlate);
             return null;

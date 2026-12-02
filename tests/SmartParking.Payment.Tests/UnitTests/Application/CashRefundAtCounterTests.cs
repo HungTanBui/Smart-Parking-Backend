@@ -205,7 +205,7 @@ public class CashRefundAtCounterTests
 
         var result = await PaidOutHandler().Handle(command, default);
 
-        result.Status.Should().Be("Completed");
+        result.Id.Should().Be(refund.Id);
         refund.Status.Should().Be(PaymentStatus.Completed);
         refund.OrderInfo.Should().Contain(_staff.ToString()).And.Contain("handed over");
         var second = () => PaidOutHandler().Handle(command, default);
@@ -236,7 +236,7 @@ public class CashRefundAtCounterTests
         await asStaff.Should().ThrowAsync<ForbiddenException>();
 
         var asAdmin = await PaidOutHandler().Handle(new MarkCashRefundPaidOutCommand(legacy.Id, _staff, true, false, false), default);
-        asAdmin.Status.Should().Be("Completed");
+        asAdmin.Id.Should().Be(legacy.Id);
     }
 
     [Fact]
@@ -267,7 +267,7 @@ public class CashRefundAtCounterTests
         var sender = new Mock<ISender>();
         sender.Setup(s => s.Send(It.IsAny<MarkCashRefundPaidOutCommand>(), It.IsAny<CancellationToken>()))
             .Callback<IRequest<MarkCashRefundPaidOutResult>, CancellationToken>((c, _) => sent = (MarkCashRefundPaidOutCommand)c)
-            .ReturnsAsync(new MarkCashRefundPaidOutResult(Guid.NewGuid(), 1m, "Completed", DateTime.UtcNow));
+            .ReturnsAsync(new MarkCashRefundPaidOutResult(Guid.NewGuid()));
         var controller = new PaymentsController(sender.Object, NullLogger<PaymentsController>.Instance)
         {
             ControllerContext = new ControllerContext

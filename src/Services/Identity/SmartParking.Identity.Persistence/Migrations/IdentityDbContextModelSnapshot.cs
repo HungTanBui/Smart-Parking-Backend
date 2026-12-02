@@ -145,11 +145,17 @@ namespace SmartParking.Identity.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("[GoogleSubject] IS NOT NULL");
 
+                    b.HasIndex("PhoneNumber")
+                        .HasFilter("[IsDeleted] = 0 AND [PhoneNumber] IS NOT NULL");
+
                     b.HasIndex("RoleId");
 
                     b.HasIndex("VneidSubject")
                         .IsUnique()
                         .HasFilter("[VneidSubject] IS NOT NULL");
+
+                    b.HasIndex("CreatedAt", "UserId")
+                        .HasFilter("[IsDeleted] = 0");
 
                     b.ToTable("Users");
                 });

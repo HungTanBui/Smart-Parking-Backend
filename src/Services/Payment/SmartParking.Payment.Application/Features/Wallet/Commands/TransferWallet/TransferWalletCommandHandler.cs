@@ -4,6 +4,7 @@ using SmartParking.Payment.Application.Common.Constants;
 using SmartParking.Payment.Application.Common.Exceptions;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.DTOs;
+using SmartParking.Payment.Domain.Common;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -152,22 +153,25 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
                 }
                 else if (receiverContact != null && !string.IsNullOrWhiteSpace(receiverContact.PhoneNumber))
                 {
-                    receiverDisplayName = receiverContact.PhoneNumber;
+                    receiverDisplayName = PiiMasker.MaskPhoneNumber(receiverContact.PhoneNumber);
                 }
                 else if (!string.IsNullOrWhiteSpace(request.ReceiverPhone))
                 {
-                    receiverDisplayName = request.ReceiverPhone.Trim();
+                    receiverDisplayName = PiiMasker.MaskPhoneNumber(request.ReceiverPhone);
                 }
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Không thể tra cứu thông tin người nhận {ReceiverUserId}", targetReceiverUserId);
-                if (!string.IsNullOrWhiteSpace(request.ReceiverPhone)) receiverDisplayName = request.ReceiverPhone.Trim();
+                if (!string.IsNullOrWhiteSpace(request.ReceiverPhone))
+                {
+                    receiverDisplayName = PiiMasker.MaskPhoneNumber(request.ReceiverPhone);
+                }
             }
         }
         else if (!string.IsNullOrWhiteSpace(request.ReceiverPhone))
         {
-            receiverDisplayName = request.ReceiverPhone.Trim();
+            receiverDisplayName = PiiMasker.MaskPhoneNumber(request.ReceiverPhone);
         }
 
         string senderDisplayName = "người dùng SPACEIN";
@@ -182,7 +186,7 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
                 }
                 else if (senderContact != null && !string.IsNullOrWhiteSpace(senderContact.PhoneNumber))
                 {
-                    senderDisplayName = senderContact.PhoneNumber;
+                    senderDisplayName = PiiMasker.MaskPhoneNumber(senderContact.PhoneNumber);
                 }
             }
             catch (Exception ex)
@@ -231,23 +235,14 @@ public class TransferWalletCommandHandler : IRequestHandler<TransferWalletComman
         // 9. Lưu toàn bộ thay đổi
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var isLowBalance = senderWallet.IsLowBalance;
-        var lowBalanceAlert = isLowBalance
-            ? string.Format(PaymentMessages.LowBalanceAlertFormat, senderWallet.Balance, senderWallet.LowBalanceAlertThreshold)
-            : null;
-
         _logger.LogInformation(
             "Người dùng {SenderUserId} đã chuyển thành công {Amount} VND tới {ReceiverUserId}. Mã tham chiếu: {Ref}",
             request.SenderUserId, request.Amount, targetReceiverUserId, txnRef);
 
         return new TransferWalletResponseDto(
             TransactionId: senderTx.Id,
-            ReceiverUserId: targetReceiverUserId,
             Amount: request.Amount,
             RemainingBalance: senderWallet.Balance,
-            Status: "Completed",
-            CreatedAt: DateTime.UtcNow,
-            IsLowBalance: isLowBalance,
-            LowBalanceAlert: lowBalanceAlert);
+            CreatedAt: DateTime.UtcNow);
     }
 }

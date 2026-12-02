@@ -80,6 +80,15 @@ public class MonthlySubscription
     /// <summary>Reason for cancellation or failure, if any.</summary>
     public string? FailureReason { get; private set; }
 
+    /// <summary>Validity end timestamp (UTC) for which an expiry reminder was last sent.</summary>
+    public DateTime? LastExpiryReminderPeriodEndUtc { get; private set; }
+
+    /// <summary>Reminder lead-time threshold (in days) used for the last sent expiry reminder.</summary>
+    public int? LastExpiryReminderDays { get; private set; }
+
+    /// <summary>Timestamp (UTC) when the last expiry reminder notification was sent.</summary>
+    public DateTime? LastExpiryReminderSentAtUtc { get; private set; }
+
     /// <summary>Creation timestamp (UTC).</summary>
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
 
@@ -323,4 +332,53 @@ public class MonthlySubscription
     /// <param name="nowUtc">Current UTC timestamp.</param>
     /// <returns>True if pending and past <see cref="HoldExpiresAt"/>.</returns>
     public bool IsHoldExpired(DateTime nowUtc) => Status == SubscriptionStatus.Pending && HoldExpiresAt <= nowUtc;
+
+    /// <summary>
+    /// Records that an expiry reminder notification was sent for the current subscription period and reminder threshold.
+    /// </summary>
+    /// <param name="periodEndUtc">The subscription end timestamp (UTC) being reminded.</param>
+    /// <param name="daysBefore">The reminder lead-time threshold in days.</param>
+    /// <param name="sentAtUtc">The UTC timestamp when the notification was dispatched.</param>
+    public void MarkExpiryReminderSent(DateTime periodEndUtc, int daysBefore, DateTime sentAtUtc)
+    {
+        LastExpiryReminderPeriodEndUtc = DateTime.SpecifyKind(periodEndUtc, DateTimeKind.Utc);
+        LastExpiryReminderDays = daysBefore;
+        LastExpiryReminderSentAtUtc = DateTime.SpecifyKind(sentAtUtc, DateTimeKind.Utc);
+        UpdatedAt = DateTime.SpecifyKind(sentAtUtc, DateTimeKind.Utc);
+    }
+
+    /// <summary>
+    /// Determines whether this subscription is currently eligible to receive an expiry reminder
+    /// for the given <paramref name="daysBefore"/> threshold at <paramref name="nowUtc"/>.
+    /// </summary>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="daysBefore">Reminder lead time in days.</param>
+    /// <returns>True if active, within the reminder window, not yet reminded for this period/threshold, and not already renewed.</returns>
+    public bool ShouldSendExpiryReminder(DateTime nowUtc, int daysBefore)
+    {
+        if (daysBefore <= 0 || Status != SubscriptionStatus.Active || EndDate <= nowUtc)
+        {
+            return false;
+        }
+
+        var windowEndUtc = nowUtc.AddDays(daysBefore);
+        if (EndDate > windowEndUtc)
+        {
+            return false;
+        }
+
+        if (LastExpiryReminderPeriodEndUtc.HasValue &&
+            LastExpiryReminderPeriodEndUtc.Value == EndDate &&
+            LastExpiryReminderDays == daysBefore)
+        {
+            return false;
+        }
+
+        var hasPaidOrPendingRenewal = _orders.Any(o =>
+            o.OrderType == SubscriptionOrderType.Renewal &&
+            ((o.Status == SubscriptionOrderStatus.Paid && o.NewEndDate > EndDate) ||
+             (o.Status == SubscriptionOrderStatus.Pending && o.HoldExpiresAt > nowUtc)));
+
+        return !hasPaidOrPendingRenewal;
+    }
 }

@@ -17,6 +17,7 @@ public class ProcessVnpayReturnHandler : IRequestHandler<ProcessVnpayReturnComma
     private readonly IUnitOfWork _unitOfWork;
     private readonly IVnpayService _vnpayService;
     private readonly IPaymentCompletionService _completionService;
+    private readonly INotificationSender? _notificationSender;
     private readonly ILogger<ProcessVnpayReturnHandler> _logger;
 
     /// <summary>
@@ -27,18 +28,21 @@ public class ProcessVnpayReturnHandler : IRequestHandler<ProcessVnpayReturnComma
     /// <param name="vnpayService">The VNPAY gateway service.</param>
     /// <param name="completionService">Shared completion logic (status, wallet credit, receipt).</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="notificationSender">Optional notification sender for post-completion alerts.</param>
     public ProcessVnpayReturnHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
         IVnpayService vnpayService,
         IPaymentCompletionService completionService,
-        ILogger<ProcessVnpayReturnHandler> logger)
+        ILogger<ProcessVnpayReturnHandler> logger,
+        INotificationSender? notificationSender = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _vnpayService = vnpayService;
         _completionService = completionService;
         _logger = logger;
+        _notificationSender = notificationSender;
     }
 
     /// <summary>
@@ -77,10 +81,15 @@ public class ProcessVnpayReturnHandler : IRequestHandler<ProcessVnpayReturnComma
         {
             if (validation.IsSuccess)
             {
-                await _completionService.CompleteAsync(
+                var completed = await _completionService.CompleteAsync(
                     transaction,
                     VnpayCompletion.FromCallback(validation),
                     cancellationToken);
+
+                if (completed)
+                {
+                    await VnpayCompletion.NotifyCompletedAsync(_notificationSender, transaction, _logger, cancellationToken);
+                }
             }
             else
             {

@@ -169,7 +169,8 @@ public record UpdateSlotCommand(
     int? Col = null,
     string? Orientation = null,
     float? Width = null,
-    float? Height = null
+    float? Height = null,
+    bool? IsPenaltySlot = null
 ) : IRequest<ManagedSlotDto>;
 
 public class UpdateSlotCommandValidator : AbstractValidator<UpdateSlotCommand>
@@ -225,7 +226,8 @@ public class UpdateSlotHandler : IRequestHandler<UpdateSlotCommand, ManagedSlotD
             request.Col,
             request.Orientation,
             request.Width,
-            request.Height);
+            request.Height,
+            request.IsPenaltySlot);
 
         lot.RecordStructureChange(
             await _floors.CountByLotAsync(lot.Id, cancellationToken),

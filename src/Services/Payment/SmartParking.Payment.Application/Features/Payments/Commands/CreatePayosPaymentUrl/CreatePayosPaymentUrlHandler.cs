@@ -86,12 +86,7 @@ public class CreatePayosPaymentUrlHandler : IRequestHandler<CreatePayosPaymentUr
         return new CreatePayosPaymentUrlResponseDto(
             PaymentId: transaction.Id,
             OrderCode: orderCode,
-            TransactionReference: txnRef,
-            PaymentUrl: payosResult.CheckoutUrl,
-            QrCode: payosResult.QrCode,
-            Amount: request.Amount,
-            OrderInfo: request.OrderInfo,
-            PaymentLinkId: payosResult.PaymentLinkId);
+            PaymentUrl: payosResult.CheckoutUrl);
     }
 }
 

@@ -5,6 +5,7 @@ using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Session.Application.Features.Sessions.Commands.RecognizeVehicle;
 
@@ -22,6 +23,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     private readonly INotificationSender? _notifications;
     private readonly IUnitOfWork? _unitOfWork;
     private readonly IVehicleGrpcGateway? _vehicleGateway;
+    private readonly ISessionPaymentGateway? _paymentGateway;
+    private readonly IAuditTrail? _auditTrail;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RecognizeVehicleCommandHandler"/> class.
@@ -35,6 +38,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     /// <param name="notifications">Best-effort notification sender for staff alerts.</param>
     /// <param name="unitOfWork">Unit of work for auto-creating guest parking sessions (US-5.5).</param>
     /// <param name="vehicleGateway">Vehicle gateway to check registered owners.</param>
+    /// <param name="paymentGateway">Read-only Auto-pay eligibility lookup for the exit fee preview.</param>
+    /// <param name="auditTrail">Audit trail that records every entry gate decision.</param>
     public RecognizeVehicleCommandHandler(
         IVisionPlateRecognizer visionRecognizer,
         IParkingSessionRepository sessionRepository,
@@ -44,10 +49,14 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
         IBarrierGateway? barrierGateway = null,
         INotificationSender? notifications = null,
         IUnitOfWork? unitOfWork = null,
-        IVehicleGrpcGateway? vehicleGateway = null)
+        IVehicleGrpcGateway? vehicleGateway = null,
+        ISessionPaymentGateway? paymentGateway = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _unitOfWork = unitOfWork;
         _vehicleGateway = vehicleGateway;
+        _paymentGateway = paymentGateway;
         _prepaidBookings = prepaidBookings;
         _barrierGateway = barrierGateway;
         _notifications = notifications;
@@ -324,6 +333,20 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 barrierMessage = "Xe chưa đến giờ booking – cần nhân viên xác nhận.";
             }
 
+            await RecordEntryGateAsync(
+                request,
+                detectedPlate,
+                visionResult.ConfidencePercent,
+                barrierDecision,
+                barrierOpened,
+                barrierMessage,
+                matchingBooking?.ReservationCode,
+                createdSession?.Id,
+                isTooEarlyBooking ? "Xe chưa đến giờ booking"
+                    : existingSession != null ? "Xe đang ở trong bãi"
+                    : lotFullMessage ?? "Độ tin cậy nhận diện thấp, cần nhân viên xác nhận",
+                cancellationToken);
+
             var status = string.IsNullOrWhiteSpace(detectedPlate)
                 ? "needs_review"
                 : existingSession != null
@@ -335,7 +358,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                             : "needs_review";
 
             var errorMsg = isInOtherLot
-                ? FormatOtherLotMessage(detectedPlate, activeLotName, existingSession!.SlotCode)
+                ? FormatOtherLotMessage(detectedPlate, activeLotName)
                 : existingSession != null
                     ? $"Xe {detectedPlate} hiện đang ở trong bãi (Ô {existingSession.SlotCode})."
                     : string.IsNullOrWhiteSpace(detectedPlate)
@@ -402,6 +425,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                     ? MonthlyPassFee.Owed(activeSession.EntryTimeUtc, nowUtc, prepaid, pricing)
                     : PrepaidBookingFee.Remaining(stayFee.FeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc));
             var reservationId = activeSession.ReservationId ?? prepaid?.ReservationId;
+            var autoPayEligible = estimatedFeeVnd is > 0 && _paymentGateway != null
+                && await _paymentGateway.CanAutoPayEstimateAsync(activeSession, estimatedFeeVnd.Value, cancellationToken);
 
             // Đọc ảnh xe vào & biển số vào đã lưu trong kho lưu trữ để trả về trực tiếp dưới dạng Data URL
             var storedEntryFull = !string.IsNullOrWhiteSpace(activeSession.EntryFullImagePath)
@@ -448,7 +473,8 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 TicketType: SessionTicketTypes.From(reservationId, prepaid?.BookingType),
                 FeePendingReconciliation: feePendingReconciliation ? true : null,
                 PeakSurchargeVnd: feePendingReconciliation ? null : stayFee.PeakSurchargeVnd,
-                PeakLines: feePendingReconciliation ? null : PeakLineDto.FromAll(stayFee.PeakLines));
+                PeakLines: feePendingReconciliation ? null : PeakLineDto.FromAll(stayFee.PeakLines),
+                AutoPayEligible: autoPayEligible ? true : null);
         }
 
         // Không có phiên gửi xe ở bãi hiện tại -> kiểm tra xem xe có đang đỗ ở bãi khác không
@@ -470,7 +496,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
                 otherLotName = await _parkingLotGateway.GetParkingLotNameAsync(
                     otherLotSession.ParkingLotId,
                     cancellationToken);
-                otherLotErrorMessage = FormatOtherLotMessage(detectedPlate, otherLotName, otherLotSession.SlotCode);
+                otherLotErrorMessage = FormatOtherLotMessage(detectedPlate, otherLotName);
             }
         }
 
@@ -504,16 +530,76 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     }
 
     /// <summary>
-    /// Formats a Vietnamese conflict message indicating which other parking lot and slot currently holds the vehicle.
+    /// Formats a Vietnamese conflict message naming the other parking lot that holds the vehicle.
+    /// The slot code in that lot is not shown, since the caller does not operate that lot.
     /// </summary>
     /// <param name="plate">Formatted vehicle license plate.</param>
     /// <param name="lotName">Display name of the other parking lot, if resolved.</param>
-    /// <param name="slotCode">Occupied slot code in that other lot.</param>
     /// <returns>A user-facing Vietnamese message naming the lot when available.</returns>
-    private static string FormatOtherLotMessage(string plate, string? lotName, string slotCode) =>
+    private static string FormatOtherLotMessage(string plate, string? lotName) =>
         !string.IsNullOrWhiteSpace(lotName)
-            ? $"Xe {plate} hiện đang đỗ ở bãi khác: {lotName} (Ô {slotCode})."
-            : $"Xe {plate} hiện đang đỗ ở bãi khác (Ô {slotCode}).";
+            ? $"Xe {plate} hiện đang đỗ ở bãi khác: {lotName}."
+            : $"Xe {plate} hiện đang đỗ ở bãi khác.";
+
+    /// <summary>
+    /// Writes one audit row per recognised entry vehicle: whether the barrier opened, failed to open, or was held.
+    /// Uses a separate save because the barrier has already acted and no session save may follow.
+    /// </summary>
+    /// <param name="request">Recognition command carrying the lot.</param>
+    /// <param name="detectedPlate">Plate read by the camera; stored in full so the trail identifies the vehicle.</param>
+    /// <param name="confidencePercent">Recognition confidence in percent.</param>
+    /// <param name="decision">Entry rule outcome that decided open or hold.</param>
+    /// <param name="opened">Whether the barrier confirmed opening; null when it was not asked to open.</param>
+    /// <param name="message">Operator-facing result message.</param>
+    /// <param name="reservationCode">Matched booking code, if any.</param>
+    /// <param name="createdSessionId">Session created for this entry, if any.</param>
+    /// <param name="holdReason">Reason recorded when the barrier is held.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    private async Task RecordEntryGateAsync(
+        RecognizeVehicleCommand request,
+        string? detectedPlate,
+        double confidencePercent,
+        EntryBarrierDecision decision,
+        bool? opened,
+        string? message,
+        string? reservationCode,
+        Guid? createdSessionId,
+        string holdReason,
+        CancellationToken cancellationToken)
+    {
+        // Frames without a readable plate are camera noise, not vehicles at the gate.
+        if (_auditTrail == null || string.IsNullOrWhiteSpace(detectedPlate))
+            return;
+
+        var details = new
+        {
+            plate = detectedPlate,
+            confidence = Math.Round(confidencePercent, 1),
+            trigger = decision.Reason.ToString(),
+            reservationCode,
+            sessionId = createdSessionId,
+            message
+        };
+
+        var entry = decision.ShouldOpen
+            ? new AuditEntry(AuditModules.Session, AuditActions.GateEntryOpen, "EntryGate", (request.ParkingLotId ?? Guid.Empty).ToString())
+            {
+                LotId = request.ParkingLotId,
+                Reason = decision.Reason.ToString(),
+                After = details,
+                Outcome = opened == true ? AuditOutcome.Success : AuditOutcome.Failed,
+                ErrorCode = opened == true ? null : "BARRIER_NOT_OPENED"
+            }
+            : new AuditEntry(AuditModules.Session, AuditActions.GateEntryHold, "EntryGate", (request.ParkingLotId ?? Guid.Empty).ToString())
+            {
+                LotId = request.ParkingLotId,
+                Reason = holdReason,
+                After = details,
+                Outcome = AuditOutcome.Denied
+            };
+
+        await _auditTrail.WriteNowAsync(entry, cancellationToken);
+    }
 
     /// <summary>
     /// Invokes the configured entry barrier gateway and fails safe to manual operation when no gateway

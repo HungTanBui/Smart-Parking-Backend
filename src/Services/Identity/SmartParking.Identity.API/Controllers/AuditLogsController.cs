@@ -19,6 +19,11 @@ public class AuditLogsController(IAuditLogReader reader) : ControllerBase
     public async Task<IActionResult> List([FromQuery] AuditLogFilter filter, CancellationToken cancellationToken) =>
         Ok(ApiResponse<AuditLogPage>.Ok(await reader.QueryAsync(filter, cancellationToken)));
 
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(ApiResponse<AuditLogSummary>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Summary([FromQuery] AuditLogFilter filter, CancellationToken cancellationToken) =>
+        Ok(ApiResponse<AuditLogSummary>.Ok(await reader.SummarizeAsync(filter, cancellationToken)));
+
     [HttpGet("{id:long}")]
     [ProducesResponseType(typeof(ApiResponse<AuditLogDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

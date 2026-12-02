@@ -8,6 +8,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="ClosedXML" />
     <PackageReference Include="MQTTnet" />
     <PackageReference Include="StackExchange.Redis" />
     <!-- Pin transitive dependency to patched version (GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7) -->

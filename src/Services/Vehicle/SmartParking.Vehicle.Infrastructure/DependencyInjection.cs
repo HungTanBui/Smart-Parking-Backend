@@ -5,6 +5,8 @@ using Microsoft.Extensions.Options;
 using SmartParking.Shared.Grpc.Booking;
 using SmartParking.Shared.Grpc.Identity;
 using SmartParking.Shared.Grpc.Notification;
+using SmartParking.Shared.Grpc.Payment;
+using SmartParking.Shared.Grpc.Security;
 using SmartParking.Shared.Grpc.Session;
 using SmartParking.Vehicle.Application.Common.Settings;
 using SmartParking.Vehicle.Application.Interfaces;
@@ -58,6 +60,11 @@ public static class DependencyInjection
         var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
         services.AddSingleton(_ => new NotificationGrpc.NotificationGrpcClient(GrpcChannel.ForAddress(notificationGrpcUrl)));
         services.AddScoped<IVehicleNotificationSender, VehicleNotificationSender>();
+
+        var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
+        services.AddSingleton(_ => new PaymentGrpc.PaymentGrpcClient(
+            InternalGrpcChannelFactory.CreateCallInvoker(paymentGrpcUrl, configuration, "Vehicle")));
+        services.AddScoped<IVehicleAutoPaymentAuthorization, VehicleAutoPaymentGrpcGateway>();
 
         return services;
     }

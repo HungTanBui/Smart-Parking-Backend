@@ -200,20 +200,22 @@ public class WorkforceGapTests : WorkforceApiTestBase
             await PutStaffOnLotAsync(staff, lot.Id);
         }
 
-        await Factory.WithDbAsync(async db =>
+        var expectedIds = await Factory.WithDbAsync(async db =>
         {
             var protector = Factory.Services.GetRequiredService<IFaceTemplateProtector>();
             var template = protector.Protect("[0.1,0.2]");
-            db.FaceEnrollments.Add(FaceEnrollment.Create(noPhotos, template, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-            db.FaceEnrollments.Add(FaceEnrollment.Create(badCipher, template, "not-encrypted", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-            db.FaceEnrollments.Add(FaceEnrollment.Create(notJson, template, protector.Protect("{not json"), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-            return await db.SaveChangesAsync();
+            var e1 = FaceEnrollment.Create(noPhotos, template, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+            var e2 = FaceEnrollment.Create(badCipher, template, "not-encrypted", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+            var e3 = FaceEnrollment.Create(notJson, template, protector.Protect("{not json"), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+            db.FaceEnrollments.AddRange(e1, e2, e3);
+            await db.SaveChangesAsync();
+            return new[] { e1.Id, e2.Id, e3.Id };
         });
 
         var result = await GetAsync<PagedData<EnrollmentRow>>($"{ManagerBase}/{lot.Id}/face-enrollments", manager);
 
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
-        result.Data!.Items.Select(x => x.StaffUserId).Should().BeEquivalentTo([noPhotos, badCipher, notJson]);
+        result.Data!.Items.Select(x => x.Id).Should().BeEquivalentTo(expectedIds);
         result.Data.Items.Should().OnlyContain(x => x.Photos.Count == 0);
     }
 
@@ -322,5 +324,5 @@ public class WorkforceGapTests : WorkforceApiTestBase
 
     private sealed record PositionRow(Guid Id, string Name, int SortOrder);
 
-    private sealed record EnrollmentRow(Guid StaffUserId, IReadOnlyList<string> Photos);
+    private sealed record EnrollmentRow(Guid Id, IReadOnlyList<string> Photos);
 }

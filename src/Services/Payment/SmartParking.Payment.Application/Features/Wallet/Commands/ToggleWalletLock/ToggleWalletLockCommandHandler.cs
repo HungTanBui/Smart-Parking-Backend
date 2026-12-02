@@ -73,13 +73,11 @@ public class ToggleWalletLockCommandHandler : IRequestHandler<ToggleWalletLockCo
         await _walletRepository.UpdateAsync(wallet, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var todaySpent = await _walletRepository.GetDailySpentAmountAsync(wallet.Id, DateTime.UtcNow.Date, cancellationToken);
-
         _logger.LogInformation(
             "Trạng thái ví của người dùng {UserId} đã được cập nhật thành {Status}",
             request.UserId, wallet.Status);
 
-        return WalletDto.FromEntity(wallet, todaySpent);
+        return WalletDto.FromEntity(wallet);
     }
 
     private async Task EnsureCanUnlockAsync(Domain.Entities.Wallet wallet, string? pin, CancellationToken cancellationToken)

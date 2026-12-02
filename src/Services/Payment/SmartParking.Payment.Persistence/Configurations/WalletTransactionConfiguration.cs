@@ -9,6 +9,8 @@ namespace SmartParking.Payment.Persistence.Configurations;
 /// </summary>
 public class WalletTransactionConfiguration : IEntityTypeConfiguration<WalletTransaction>
 {
+    /// <summary>Configures the WalletTransaction table and its indexes.</summary>
+    /// <param name="builder">The entity type builder.</param>
     public void Configure(EntityTypeBuilder<WalletTransaction> builder)
     {
         builder.ToTable("WalletTransactions");
@@ -19,6 +21,7 @@ public class WalletTransactionConfiguration : IEntityTypeConfiguration<WalletTra
             .IsRequired();
 
         builder.HasIndex(x => x.WalletId);
+        builder.HasIndex(x => new { x.WalletId, x.CreatedAt, x.Id });
 
         builder.Property(x => x.UserId)
             .IsRequired();

@@ -28,3 +28,28 @@ public interface INotificationEmailQueue
     /// <returns>False when the queue is full.</returns>
     bool TryEnqueue(Guid notificationId);
 }
+
+/// <summary>
+/// Hands a notification to the background external push sender so Send never waits on remote push endpoints.
+/// </summary>
+public interface INotificationPushQueue
+{
+    /// <summary>
+    /// Queues external push delivery for a stored notification.
+    /// </summary>
+    /// <param name="notificationId">Notification id.</param>
+    /// <returns>False when the queue is full.</returns>
+    bool TryEnqueue(Guid notificationId);
+}
+
+/// <summary>
+/// Provides the public Web Push configuration for client subscription setup.
+/// </summary>
+public interface IPushConfigProvider
+{
+    /// <summary>
+    /// Gets the public Web Push configuration (enabled status and VAPID public key).
+    /// </summary>
+    /// <returns>Public push configuration.</returns>
+    PushConfigDto GetConfig();
+}

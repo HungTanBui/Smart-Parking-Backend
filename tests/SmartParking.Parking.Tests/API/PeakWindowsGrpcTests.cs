@@ -9,6 +9,7 @@ using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Parking.Tests.Infrastructure;
 
 namespace SmartParking.Parking.Tests.API;
 
@@ -135,7 +136,7 @@ public class PeakWindowsGrpcTests
     [Fact]
     public async Task GetLotPricing_LegacyEveryDay_SendsSevenDays()
     {
-        GivenTariff(PricingTerms.Default with { PeakWeekdaysOnly = false, SecondPeakStart = null, SecondPeakEnd = null });
+        GivenTariff((PricingTerms.Default with { PeakWeekdaysOnly = false, SecondPeakStart = null, SecondPeakEnd = null }).LegacyScheduled());
 
         var response = await PricingAsync();
 

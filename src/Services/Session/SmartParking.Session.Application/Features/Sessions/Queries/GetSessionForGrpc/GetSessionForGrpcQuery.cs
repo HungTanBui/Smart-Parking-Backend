@@ -14,8 +14,12 @@ public sealed record SessionGrpcDto(
     string Status,
     DateTime EntryTimeUtc,
     DateTime? ExitTimeUtc,
-    long TotalFeeVnd)
+    long TotalFeeVnd,
+    bool CheckoutPaymentPending = false)
 {
+    /// <summary>Maps a session and its pending payment state for internal callers.</summary>
+    /// <param name="session">The persisted session.</param>
+    /// <returns>Session details for the gRPC response.</returns>
     public static SessionGrpcDto FromEntity(ParkingSession session) => new(
         session.Id,
         session.OwnerUserId,
@@ -25,7 +29,8 @@ public sealed record SessionGrpcDto(
         session.Status.ToString(),
         session.EntryTimeUtc,
         session.ExitTimeUtc,
-        session.TotalFeeVnd);
+        session.TotalFeeVnd,
+        session.CheckoutPaymentStatus == "Pending" || session.FeePendingReconciliation);
 }
 
 public sealed record GetSessionForGrpcQuery(Guid SessionId) : IRequest<SessionGrpcDto?>;
@@ -86,6 +91,45 @@ public sealed class GetActiveSessionReservationByPlateHandler(IParkingSessionRep
 
         var session = await sessionRepository.GetActiveByNormalizedPlateAsync(normalized, null, cancellationToken);
         return session?.ReservationId;
+    }
+}
+
+/// <summary>Query to check active session statuses for a batch of license plates in one database roundtrip.</summary>
+/// <param name="PlateNumbers">License plates to evaluate.</param>
+public sealed record GetActiveSessionsByPlatesQuery(IReadOnlyCollection<string> PlateNumbers)
+    : IRequest<IReadOnlyDictionary<string, Guid?>>;
+
+/// <summary>Handles <see cref="GetActiveSessionsByPlatesQuery"/> using a single batch repository lookup.</summary>
+public sealed class GetActiveSessionsByPlatesHandler(IParkingSessionRepository sessionRepository)
+    : IRequestHandler<GetActiveSessionsByPlatesQuery, IReadOnlyDictionary<string, Guid?>>
+{
+    /// <summary>
+    /// Normalizes the requested plates and fetches active session reservation IDs keyed by normalized plate.
+    /// </summary>
+    /// <param name="request">Batch query containing license plates.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Dictionary mapping active normalized plates to their optional linked reservation ID.</returns>
+    public async Task<IReadOnlyDictionary<string, Guid?>> Handle(
+        GetActiveSessionsByPlatesQuery request,
+        CancellationToken cancellationToken)
+    {
+        if (request.PlateNumbers == null || request.PlateNumbers.Count == 0)
+        {
+            return new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var normalized = request.PlateNumbers
+            .Select(LicensePlateNormalizer.Normalize)
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (normalized.Length == 0)
+        {
+            return new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return await sessionRepository.GetActiveReservationIdsByNormalizedPlatesAsync(normalized, cancellationToken);
     }
 }
 

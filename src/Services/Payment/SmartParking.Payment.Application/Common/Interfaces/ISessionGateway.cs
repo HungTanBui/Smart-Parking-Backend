@@ -5,7 +5,7 @@ namespace SmartParking.Payment.Application.Common.Interfaces;
 /// </summary>
 /// <param name="ParkingLotId">Lot the session belongs to.</param>
 /// <param name="Fee">Fee in VND the session owes.</param>
-public record SessionFeeInfo(Guid ParkingLotId, decimal Fee);
+public record SessionFeeInfo(Guid ParkingLotId, decimal Fee, bool CheckoutPaymentPending = false);
 
 /// <summary>
 /// Session reference metadata owned by a parking lot for payment attribution and dashboard display.
@@ -23,6 +23,23 @@ public sealed record SessionReferenceMetadata(
     string? BodyType,
     bool EntryAutoAccepted,
     bool HasReservation);
+
+/// <summary>
+/// Completed parking session fee metadata used for unpaid debt reminder evaluation.
+/// </summary>
+/// <param name="SessionId">Session identifier.</param>
+/// <param name="SessionCode">Human-readable session code.</param>
+/// <param name="ParkingLotId">Parking lot identifier.</param>
+/// <param name="OwnerUserId">Authenticated owner user identifier.</param>
+/// <param name="ExitTimeUtc">UTC timestamp when the session exited.</param>
+/// <param name="TotalFeeVnd">Total fee owed in VND.</param>
+public sealed record CompletedSessionDebtInfo(
+    Guid SessionId,
+    string SessionCode,
+    Guid ParkingLotId,
+    Guid OwnerUserId,
+    DateTime ExitTimeUtc,
+    long TotalFeeVnd);
 
 /// <summary>
 /// Read-only lookup against Session Service.
@@ -48,5 +65,19 @@ public interface ISessionGateway
     /// <returns>List of <see cref="SessionReferenceMetadata"/> items.</returns>
     Task<IReadOnlyList<SessionReferenceMetadata>> GetLotSessionDetailsAsync(
         Guid parkingLotId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets completed parking sessions that incurred a positive fee within the specified UTC exit time window.
+    /// </summary>
+    /// <param name="completedAfterUtc">Inclusive lower UTC exit time boundary.</param>
+    /// <param name="completedBeforeUtc">Inclusive upper UTC exit time boundary.</param>
+    /// <param name="limit">Maximum number of sessions to return.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of <see cref="CompletedSessionDebtInfo"/> items.</returns>
+    Task<IReadOnlyList<CompletedSessionDebtInfo>> GetCompletedSessionsWithFeeAsync(
+        DateTime completedAfterUtc,
+        DateTime completedBeforeUtc,
+        int limit,
         CancellationToken cancellationToken = default);
 }

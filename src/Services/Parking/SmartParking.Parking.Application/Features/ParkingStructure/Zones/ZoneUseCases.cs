@@ -53,7 +53,7 @@ public class ZoneQueriesHandler :
 // ── Create ───────────────────────────────────────────────────────────────
 
 /// <param name="ZoneCode">1–5 upper-case letters/digits, unique among the lot's active zones; part of the slot codes, cannot change.</param>
-public record CreateZoneCommand(Guid LotId, Guid FloorId, Guid AdminId, string? ZoneCode, string? ZoneName, string? Description) : IRequest<ZoneDto>;
+public record CreateZoneCommand(Guid LotId, Guid FloorId, Guid AdminId, string? ZoneCode, string? ZoneName, string? Description, bool IsPenaltyZone = false) : IRequest<ZoneDto>;
 
 public class CreateZoneCommandValidator : AbstractValidator<CreateZoneCommand>
 {
@@ -94,7 +94,7 @@ public class CreateZoneHandler : IRequestHandler<CreateZoneCommand, ZoneDto>
             throw new ConflictException(ParkingStructureMessages.ZoneCodeExists);
         }
 
-        var zone = ParkingZone.Create(lot.Id, floor.Id, code, request.ZoneName!, string.IsNullOrWhiteSpace(request.Description) ? null : request.Description);
+        var zone = ParkingZone.Create(lot.Id, floor.Id, code, request.ZoneName!, string.IsNullOrWhiteSpace(request.Description) ? null : request.Description, request.IsPenaltyZone);
         await _zones.AddAsync(zone, cancellationToken);
 
         lot.RecordStructureChange(
@@ -118,7 +118,7 @@ public class CreateZoneHandler : IRequestHandler<CreateZoneCommand, ZoneDto>
 // ── Update ───────────────────────────────────────────────────────────────
 
 /// <summary>Updates name and description. The code and the floor of a zone never change.</summary>
-public record UpdateZoneCommand(Guid LotId, Guid ZoneId, Guid AdminId, string? ZoneName, string? Description) : IRequest<ZoneDto>;
+public record UpdateZoneCommand(Guid LotId, Guid ZoneId, Guid AdminId, string? ZoneName, string? Description, bool? IsPenaltyZone = null) : IRequest<ZoneDto>;
 
 public class UpdateZoneCommandValidator : AbstractValidator<UpdateZoneCommand>
 {
@@ -150,7 +150,7 @@ public class UpdateZoneHandler : IRequestHandler<UpdateZoneCommand, ZoneDto>
         var lot = await StructureRules.GetLotForUpdateAsync(_lots, request.LotId, cancellationToken);
         var zone = await _zones.GetAsync(lot.Id, request.ZoneId, cancellationToken) ?? throw StructureRules.ZoneNotFound();
 
-        zone.Update(request.ZoneName!, request.Description);
+        zone.Update(request.ZoneName!, request.Description, request.IsPenaltyZone);
         var slotCount = await _slots.CountByLotAsync(lot.Id, cancellationToken);
         lot.RecordStructureChange(await _floors.CountByLotAsync(lot.Id, cancellationToken), slotCount, request.AdminId);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

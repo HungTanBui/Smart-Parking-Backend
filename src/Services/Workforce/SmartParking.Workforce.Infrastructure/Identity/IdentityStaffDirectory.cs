@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using SmartParking.Workforce.Application.Common.Exceptions;
@@ -90,8 +91,37 @@ public class IdentityStaffDirectory : IStaffDirectory
         }
     }
 
+    /// <summary>
+    /// Maps a gRPC <see cref="GetUserByIdResponse"/> into a <see cref="StaffBasicInfo"/> record.
+    /// </summary>
+    /// <param name="userId">The staff user identifier.</param>
+    /// <param name="response">The gRPC response returned by Identity.</param>
+    /// <returns>The mapped staff basic info.</returns>
     private static StaffBasicInfo ToInfo(Guid userId, GetUserByIdResponse response) =>
-        new(userId, response.FullName, BlankToNull(response.PhoneNumber), response.IsActive, response.Role);
+        new(
+            userId,
+            response.FullName,
+            BlankToNull(response.PhoneNumber),
+            response.IsActive,
+            response.Role,
+            ParseUtc(response.CreatedAtUtc),
+            BlankToNull(response.AvatarUrl));
 
+    /// <summary>
+    /// Parses an ISO-8601 UTC timestamp string returned over gRPC, returning null if blank or invalid.
+    /// </summary>
+    /// <param name="value">The raw ISO-8601 timestamp string.</param>
+    /// <returns>The parsed UTC <see cref="DateTime"/>, or null.</returns>
+    private static DateTime? ParseUtc(string value) =>
+        !string.IsNullOrWhiteSpace(value) &&
+        DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed)
+            ? parsed.ToUniversalTime()
+            : null;
+
+    /// <summary>
+    /// Returns null for blank strings; otherwise returns the non-empty value.
+    /// </summary>
+    /// <param name="value">The raw string value.</param>
+    /// <returns>Null if whitespace; otherwise the original value.</returns>
     private static string? BlankToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

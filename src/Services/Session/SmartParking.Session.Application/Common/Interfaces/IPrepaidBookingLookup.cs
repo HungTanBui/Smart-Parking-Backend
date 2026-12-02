@@ -248,8 +248,7 @@ internal static class PrepaidBookingLookupExtensions
     }
 
     /// <summary>
-    /// Explains why a plate has no active booking, falling back to <see cref="IPrepaidBookingLookup.ExplainNoBookingAsync"/>
-    /// when legacy test doubles do not override <see cref="IPrepaidBookingLookup.ExplainNoBookingDetailAsync"/>.
+    /// Returns entry warnings relevant to the present stay and omits historical expired bookings.
     /// </summary>
     /// <param name="lookup">The Booking service client.</param>
     /// <param name="plate">Entry license plate.</param>
@@ -261,13 +260,20 @@ internal static class PrepaidBookingLookupExtensions
         this IPrepaidBookingLookup lookup, string plate, Guid parkingLotId, DateTime atUtc, CancellationToken cancellationToken)
     {
         var detail = await lookup.ExplainNoBookingDetailAsync(plate, parkingLotId, atUtc, cancellationToken);
-        if (detail != null)
+        if (detail == null)
         {
-            return string.IsNullOrWhiteSpace(detail.Message) ? null : detail;
+            var fallback = await lookup.ExplainNoBookingAsync(plate, parkingLotId, atUtc, cancellationToken);
+            if (string.IsNullOrWhiteSpace(fallback)) return null;
+            detail = new NoBookingExplanation(string.Empty, fallback);
         }
 
-        var message = await lookup.ExplainNoBookingAsync(plate, parkingLotId, atUtc, cancellationToken);
-        return string.IsNullOrWhiteSpace(message) ? null : new NoBookingExplanation(string.Empty, message);
+        if (string.IsNullOrWhiteSpace(detail.Message)) return null;
+
+        var ended = string.Equals(detail.Reason?.Trim(), "ENDED", StringComparison.OrdinalIgnoreCase)
+            || (string.IsNullOrWhiteSpace(detail.Reason) &&
+                (detail.Message.Contains("đã hết giờ", StringComparison.OrdinalIgnoreCase) ||
+                 detail.Message.Contains("đã hết hạn", StringComparison.OrdinalIgnoreCase)));
+        return ended ? null : detail;
     }
     /// <summary>Finds the booking at entry time and checks it against any reservation already linked to the session.</summary>
     /// <param name="lookup">The optional Booking service client.</param>

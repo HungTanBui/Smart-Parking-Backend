@@ -29,6 +29,7 @@ public class SessionGrpcServiceTests
         var getSessionHandler = new GetSessionForGrpcHandler(_sessionRepositoryMock.Object);
         var getActiveByUserHandler = new GetActiveSessionByUserHandler(_sessionRepositoryMock.Object);
         var getLotSessionsHandler = new GetLotSessionIdsForGrpcHandler(_sessionRepositoryMock.Object);
+        var getActiveByPlatesHandler = new GetActiveSessionsByPlatesHandler(_sessionRepositoryMock.Object);
 
         _senderMock
             .Setup(s => s.Send(It.IsAny<GetSessionForGrpcQuery>(), It.IsAny<CancellationToken>()))
@@ -39,6 +40,9 @@ public class SessionGrpcServiceTests
         _senderMock
             .Setup(s => s.Send(It.IsAny<GetLotSessionIdsForGrpcQuery>(), It.IsAny<CancellationToken>()))
             .Returns((GetLotSessionIdsForGrpcQuery q, CancellationToken ct) => getLotSessionsHandler.Handle(q, ct));
+        _senderMock
+            .Setup(s => s.Send(It.IsAny<GetActiveSessionsByPlatesQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((GetActiveSessionsByPlatesQuery q, CancellationToken ct) => getActiveByPlatesHandler.Handle(q, ct));
 
         _service = new SessionGrpcService(_senderMock.Object);
     }
@@ -217,6 +221,36 @@ public class SessionGrpcServiceTests
             && i.BodyType == "gas/oil"
             && !i.EntryAutoAccepted
             && i.HasReservation);
+    }
+
+    /// <summary>
+    /// Verifies GetActiveSessionsByPlates normalizes distinct plates and returns active session statuses in one call.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Fact]
+    public async Task GetActiveSessionsByPlates_ReturnsNormalizedMatchesInSingleBatch()
+    {
+        var reservationId = Guid.NewGuid();
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveReservationIdsByNormalizedPlatesAsync(
+                It.Is<IReadOnlyCollection<string>>(p => p.SequenceEqual(new[] { "51K88299", "30A12345" })),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, Guid?>
+            {
+                ["51K88299"] = reservationId,
+                ["30A12345"] = null
+            });
+
+        var request = new GetActiveSessionsByPlatesRequest();
+        request.PlateNumbers.Add("51K-882.99");
+        request.PlateNumbers.Add(" 51k 88299 ");
+        request.PlateNumbers.Add("30A-123.45");
+
+        var response = await _service.GetActiveSessionsByPlates(request, new TestServerCallContext());
+
+        response.Items.Should().HaveCount(2);
+        response.Items.Should().Contain(i => i.PlateNumber == "51K88299" && i.HasActiveSession && i.ReservationId == reservationId.ToString());
+        response.Items.Should().Contain(i => i.PlateNumber == "30A12345" && i.HasActiveSession && i.ReservationId == string.Empty);
     }
 }
 

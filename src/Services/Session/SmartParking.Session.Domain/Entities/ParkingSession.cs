@@ -37,6 +37,15 @@ public class ParkingSession
     public string? ExitCroppedPlatePath { get; private set; }
     public double? ExitConfidence { get; private set; }
     public bool? IsPlateMatched { get; private set; }
+    public string? CheckoutPaymentStatus { get; private set; }
+    public bool IsVehicleAutoPaymentCandidate => IsPlateMatched == true && OwnerUserId.HasValue && !string.IsNullOrEmpty(RegisteredVehicleId);
+
+    /// <summary>Persists the unresolved payment state before calling Payment Service.</summary>
+    public void MarkCheckoutPaymentPending() => CheckoutPaymentStatus = "Pending";
+
+    /// <summary>Persists the confirmed method for the staff check-out screen.</summary>
+    /// <param name="paidWithWallet">Whether payment settled through the wallet.</param>
+    public void ResolveCheckoutPayment(bool paidWithWallet) => CheckoutPaymentStatus = paidWithWallet ? "Wallet" : null;
     public Guid? CheckOutStaffId { get; private set; }
     public string? CheckOutStaffName { get; private set; }
 
@@ -71,6 +80,9 @@ public class ParkingSession
 
     // Booking this stay was prepaid under; unique when set, so one booking opens at most one session.
     public Guid? ReservationId { get; private set; }
+
+    /// <summary>Gets the scheduled end time (UTC) of the linked reservation, if any.</summary>
+    public DateTime? BookedEndTimeUtc { get; private set; }
 
     /// <summary>Gets whether check-out completed with Booking unavailable and fee pending asynchronous reconciliation.</summary>
     public bool FeePendingReconciliation { get; private set; }
@@ -109,6 +121,7 @@ public class ParkingSession
     /// <param name="checkInStaffName">Staff name.</param>
     /// <param name="entryTimeUtc">Entry time; now when null.</param>
     /// <param name="reservationId">Booking the stay is prepaid under, if any.</param>
+    /// <param name="bookedEndTimeUtc">Scheduled end time (UTC) of the linked reservation, if any.</param>
     /// <returns>The active session.</returns>
     public static ParkingSession CreateCheckIn(
         Guid id,
@@ -128,7 +141,8 @@ public class ParkingSession
         Guid? checkInStaffId = null,
         string? checkInStaffName = null,
         DateTime? entryTimeUtc = null,
-        Guid? reservationId = null)
+        Guid? reservationId = null,
+        DateTime? bookedEndTimeUtc = null)
     {
         var formattedPlate = LicensePlateNormalizer.FormatDisplay(entryLicensePlate);
         var normalizedPlate = LicensePlateNormalizer.Normalize(entryLicensePlate);
@@ -174,7 +188,8 @@ public class ParkingSession
             DynamicMultiplier = pricing.DynamicMultiplier,
             PeakWindowsJson = pricing.PeakWindows is null ? null : PeakWindowJson.Serialize(pricing.PeakWindows),
             TotalFeeVnd = 0,
-            ReservationId = reservationId == Guid.Empty ? null : reservationId
+            ReservationId = reservationId == Guid.Empty ? null : reservationId,
+            BookedEndTimeUtc = bookedEndTimeUtc
         };
     }
 
@@ -211,11 +226,16 @@ public class ParkingSession
 
     /// <summary>Links an overlapping booking to a walk-in stay for prepaid credit.</summary>
     /// <param name="reservationId">Reservation to link.</param>
-    public void LinkReservation(Guid reservationId)
+    /// <param name="bookedEndTimeUtc">Optional scheduled end time (UTC) of the linked reservation.</param>
+    public void LinkReservation(Guid reservationId, DateTime? bookedEndTimeUtc = null)
     {
         if (ReservationId == null && reservationId != Guid.Empty)
         {
             ReservationId = reservationId;
+            if (bookedEndTimeUtc.HasValue)
+            {
+                BookedEndTimeUtc = bookedEndTimeUtc;
+            }
         }
     }
 
@@ -345,5 +365,86 @@ public class ParkingSession
     public void MarkBookingCompleted()
     {
         BookingCompleted = true;
+    }
+
+    /// <summary>
+    /// Extends the booked end time (UTC) for an active parking session that is prepaid under a reservation.
+    /// </summary>
+    /// <param name="newBookedEndTimeUtc">The updated scheduled end timestamp in UTC.</param>
+    public void ExtendBookedEndTime(DateTime newBookedEndTimeUtc)
+    {
+        if (Status != ParkingSessionStatus.Active)
+        {
+            throw new InvalidOperationException("Chỉ có thể gia hạn phiên đỗ xe đang hoạt động.");
+        }
+
+        var normalizedNewEnd = DateTime.SpecifyKind(newBookedEndTimeUtc, DateTimeKind.Utc);
+        var baseline = DateTime.SpecifyKind(BookedEndTimeUtc ?? EntryTimeUtc, DateTimeKind.Utc);
+        if (normalizedNewEnd <= baseline)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(newBookedEndTimeUtc),
+                "Thời điểm kết thúc mới phải lớn hơn thời điểm kết thúc hiện tại.");
+        }
+
+        BookedEndTimeUtc = normalizedNewEnd;
+    }
+
+    /// <summary>
+    /// Marks an active parking session as cancelled (e.g., administrative voiding before check-out).
+    /// </summary>
+    /// <param name="reason">Optional cancellation reason recorded in notes.</param>
+    public void MarkAsCancelled(string? reason = null)
+    {
+        if (Status != ParkingSessionStatus.Active)
+        {
+            throw new InvalidOperationException("Chỉ có thể hủy phiên đỗ xe đang hoạt động.");
+        }
+
+        Status = ParkingSessionStatus.Cancelled;
+        if (!string.IsNullOrWhiteSpace(reason))
+        {
+            Notes = reason.Trim();
+        }
+    }
+
+    /// <summary>
+    /// Determines whether this session qualifies for a pre-expiry warning at <paramref name="nowUtc"/>.
+    /// Only open (<see cref="ParkingSessionStatus.Active"/>) sessions with an owner and a booked end time qualify.
+    /// </summary>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="warningMinutes">Reminder lead time in minutes (must be positive).</param>
+    /// <returns><c>true</c> if the session is inside the pre-expiry window and before <see cref="BookedEndTimeUtc"/>.</returns>
+    public bool ShouldTriggerPreExpiryReminder(DateTime nowUtc, int warningMinutes)
+    {
+        if (Status != ParkingSessionStatus.Active ||
+            !OwnerUserId.HasValue ||
+            BookedEndTimeUtc is not { } bookedEnd ||
+            warningMinutes <= 0)
+        {
+            return false;
+        }
+
+        var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
+        var end = DateTime.SpecifyKind(bookedEnd, DateTimeKind.Utc);
+        return now < end && (end - now) <= TimeSpan.FromMinutes(warningMinutes);
+    }
+
+    /// <summary>
+    /// Relocates an active parking session to an assigned penalty-zone slot after staff confirms physical relocation.
+    /// </summary>
+    /// </summary>
+    /// <param name="penaltySlotId">The target penalty-zone slot identifier.</param>
+    /// <param name="penaltySlotCode">The target penalty-zone slot code.</param>
+    /// <exception cref="InvalidOperationException">Thrown when the session is no longer active.</exception>
+    public void RelocateToPenaltySlot(Guid penaltySlotId, string penaltySlotCode)
+    {
+        if (Status != ParkingSessionStatus.Active)
+        {
+            throw new InvalidOperationException("Chỉ có thể di dời phiên gửi xe đang hoạt động.");
+        }
+
+        SlotId = penaltySlotId;
+        SlotCode = penaltySlotCode.Trim().ToUpperInvariant();
     }
 }

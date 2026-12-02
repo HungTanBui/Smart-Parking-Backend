@@ -132,11 +132,7 @@ public class RedeemLoyaltyVoucherCommandHandler : IRequestHandler<RedeemLoyaltyV
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return new RedeemLoyaltyVoucherResponseDto(
-            LoyaltyVoucherDto.FromEntity(voucher),
-            package.PointsCost,
-            wallet.LoyaltyPoints,
-            wallet.LifetimeLoyaltyPoints,
-            wallet.LoyaltyTier.ToString());
+            LoyaltyVoucherDto.FromEntity(voucher));
     }
 
     private async Task<string> GenerateUniqueCodeAsync(Guid userId, string prefix, CancellationToken cancellationToken)

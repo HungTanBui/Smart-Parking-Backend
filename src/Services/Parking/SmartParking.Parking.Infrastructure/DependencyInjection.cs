@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Grpc.Net.Client;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Infrastructure.Identity;
 using SmartParking.Parking.Infrastructure.Messaging.Mqtt;
@@ -60,11 +59,12 @@ public static class DependencyInjection
             InternalGrpcChannelFactory.CreateChannel(bookingGrpcUrl)));
         services.AddScoped<ILotBookingSnapshotGateway, Services.BookingLotSnapshotGrpcGateway>();
 
-        // Payment revenue aggregation for lot dashboards (:5107).
+        // Payment revenue aggregation & Excel reporting for lot dashboards (:5107).
         var paymentGrpcUrl = configuration["GrpcServices:PaymentUrl"] ?? "http://localhost:5107";
         services.AddSingleton(_ => new SmartParking.Shared.Grpc.Payment.PaymentGrpc.PaymentGrpcClient(
             InternalGrpcChannelFactory.CreateChannel(paymentGrpcUrl)));
         services.AddScoped<ILotRevenueGateway, Services.PaymentLotRevenueGrpcGateway>();
+        services.AddSingleton<IDashboardExcelExporter, Services.ClosedXmlDashboardExcelExporter>();
         // Memory Cache cho ETA Geo-bucket
         services.AddMemoryCache();
 

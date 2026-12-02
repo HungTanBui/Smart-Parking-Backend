@@ -4,6 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using SmartParking.Payment.Application.Common.Behaviors;
 using SmartParking.Payment.Application.Common.Interfaces;
 using SmartParking.Payment.Application.Common.Services;
+using SmartParking.Payment.Application.Features.Payments.Queries.GetLotRevenue;
+using SmartParking.Payment.Application.Features.VatInvoices.Commands.ResendVatInvoiceEmail;
 
 namespace SmartParking.Payment.Application;
 
@@ -29,6 +31,9 @@ public static class DependencyInjection
         services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
         services.AddScoped<ILoyaltyAwardService, LoyaltyAwardService>();
         services.AddScoped<IWalletBookingReconciliationService, WalletBookingReconciliationService>();
+        services.AddScoped<DebtReminderProcessor>();
+        services.AddSingleton<IVatInvoiceResendLimiter>(_ => new InMemoryVatInvoiceResendLimiter());
+        services.AddSingleton<ILotRevenueSnapshotCache>(_ => new InMemoryLotRevenueSnapshotCache());
         services.AddValidatorsFromAssembly(assembly);
 
         return services;

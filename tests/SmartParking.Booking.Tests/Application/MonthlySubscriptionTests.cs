@@ -47,6 +47,9 @@ public class MonthlySubscriptionTests
         new(id ?? SlotId, code, Guid.NewGuid(), 0, Guid.NewGuid(), "Zone A", "Standard", "Available",
             LotId, "Central Lot", IsActive: true, IsBookable: true, Reason: string.Empty);
 
+    private static List<BookableSlotInfo> MakeSlots(int count) =>
+        Enumerable.Range(1, count).Select(i => MakeSlot(Guid.NewGuid(), $"A-{i:00}")).ToList();
+
     [Fact]
     public async Task CreateFixedSubscription_ShouldThrowFixedPlanDisabled()
     {
@@ -66,11 +69,11 @@ public class MonthlySubscriptionTests
     [Fact]
     public async Task CreateRandomSubscription_WhenQuotaAvailable_ShouldSucceedWithoutSlotId()
     {
+        // Capacity = 10 -> strict < 30% max = 2; 1 live subscription leaves 1 slot remaining.
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot(Guid.NewGuid(), "A-01"), MakeSlot(Guid.NewGuid(), "A-02") });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
         var handler = new CreateSubscriptionCommandHandler(
@@ -89,12 +92,12 @@ public class MonthlySubscriptionTests
     [Fact]
     public async Task CreateRandomSubscription_WhenQuotaExceeded_ShouldThrowConflict()
     {
+        // Capacity = 10 -> strict < 30% max = 2; 2 live subscriptions already at cap.
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot(Guid.NewGuid(), "A-01") });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(2);
 
         var handler = new CreateSubscriptionCommandHandler(
             _subRepo.Object, _resRepo.Object, _parking.Object, _uow.Object,
@@ -120,10 +123,9 @@ public class MonthlySubscriptionTests
 
         _subRepo.Setup(r => r.GetByIdAsync(sub.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sub);
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot() });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), sub.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), sub.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
 
         var renewHandler = new RenewSubscriptionCommandHandler(
@@ -175,9 +177,9 @@ public class MonthlySubscriptionTests
             UserId, LotId, "Central Lot", SubscriptionPlanType.Fixed,
             Guid.NewGuid(), Guid.NewGuid(), SlotId, "A-01", "51A-22222", "car4",
             now.AddMinutes(-20), 1, PricingTerms.Default.MonthlyFee);
-        _subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), ExpirePendingSubscriptionsCommandHandler.BatchSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<SubscriptionOrder> { order2 });
-        _subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), ExpirePendingSubscriptionsCommandHandler.BatchSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<MonthlySubscription>());
 
         var expireHandler = new ExpirePendingSubscriptionsCommandHandler(_subRepo.Object, _parking.Object, _uow.Object);
@@ -242,17 +244,19 @@ public class MonthlySubscriptionTests
     [Fact]
     public async Task GetQuote_ForRandomPlan_ShouldReturnRemainingQuota()
     {
+        // Capacity = 10 -> strict < 30% max = 2; 1 live subscription leaves 1 slot remaining.
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot(Guid.NewGuid(), "A-01"), MakeSlot(Guid.NewGuid(), "A-02"), MakeSlot(Guid.NewGuid(), "A-03") });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid> { Guid.NewGuid() });
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
         var handler = new GetSubscriptionQuoteQueryHandler(_parking.Object, _subRepo.Object);
         var quote = await handler.Handle(new GetSubscriptionQuoteQuery(LotId, "Random", DateTime.UtcNow, 2), CancellationToken.None);
 
         quote.RemainingRandomQuota.Should().Be(1);
+        quote.MaxSubscriptionQuota.Should().Be(2);
+        quote.LotCapacity.Should().Be(10);
         quote.TotalAmount.Should().Be(PricingTerms.Default.MonthlyFee * 2);
     }
 
@@ -526,9 +530,9 @@ public class MonthlySubscriptionTests
             UserId, LotId, "Central Lot", SubscriptionPlanType.Random,
             null, null, null, null, "51A-44444", "car4",
             DateTime.UtcNow.AddMinutes(-20), 1, PricingTerms.Default.MonthlyFee);
-        _subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), ExpirePendingSubscriptionsCommandHandler.BatchSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<SubscriptionOrder> { order });
-        _subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), ExpirePendingSubscriptionsCommandHandler.BatchSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<MonthlySubscription>());
 
         var events = new Mock<IBookingEventPublisher>();
@@ -576,10 +580,9 @@ public class MonthlySubscriptionTests
     public async Task CreateSubscription_WithNullPlanType_ShouldDefaultToRandom()
     {
         _parking.Setup(p => p.GetSlotsOfLotAsync(LotId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BookableSlotInfo> { MakeSlot(Guid.NewGuid(), "A-01") });
-        _subRepo.Setup(r => r.GetBusyFixedSlotIdsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        _subRepo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MakeSlots(10));
+        _subRepo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(
+                LotId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
 
         var handler = new CreateSubscriptionCommandHandler(
@@ -592,5 +595,59 @@ public class MonthlySubscriptionTests
 
         dto.PlanType.Should().Be("Random");
         dto.SlotId.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="ExpirePendingSubscriptionsCommandHandler"/> processes expired pending holds
+    /// in bounded batches of 0, 1, and 101 rows, saving each batch and looping until exhausted.
+    /// </summary>
+    /// <param name="totalExpiredHolds">Total number of expired pending order holds across batches.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(101)]
+    public async Task ExpirePendingSubscriptions_ProcessesHoldsInBatches(int totalExpiredHolds)
+    {
+        var allOrders = Enumerable.Range(0, totalExpiredHolds)
+            .Select(i => MonthlySubscription.CreatePending(
+                UserId, LotId, "Central Lot", SubscriptionPlanType.Random,
+                null, null, null, null, $"51A{10000 + i}", "car4",
+                DateTime.UtcNow.AddMinutes(-20), 1, PricingTerms.Default.MonthlyFee).InitialOrder)
+            .ToList();
+
+        var batchSize = ExpirePendingSubscriptionsCommandHandler.BatchSize;
+        var pendingQueue = new Queue<SubscriptionOrder>(allOrders);
+
+        var subRepo = new Mock<IMonthlySubscriptionRepository>();
+        subRepo.Setup(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), batchSize, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                var batch = new List<SubscriptionOrder>(Math.Min(batchSize, pendingQueue.Count));
+                while (batch.Count < batchSize && pendingQueue.Count > 0)
+                {
+                    batch.Add(pendingQueue.Dequeue());
+                }
+                return batch;
+            });
+        subRepo.Setup(r => r.GetExpiredActiveSubscriptionsAsync(It.IsAny<DateTime>(), batchSize, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<MonthlySubscription>());
+
+        var uow = new Mock<IUnitOfWork>();
+        var handler = new ExpirePendingSubscriptionsCommandHandler(subRepo.Object, _parking.Object, uow.Object);
+
+        var processed = await handler.Handle(new ExpirePendingSubscriptionsCommand(), CancellationToken.None);
+
+        processed.Should().Be(totalExpiredHolds);
+        allOrders.Where(o => o.Status != SubscriptionOrderStatus.Expired).Should().BeEmpty();
+
+        var expectedOrderQueries = totalExpiredHolds switch
+        {
+            0 => 1,
+            1 => 1,
+            _ => 2
+        };
+        var expectedSaves = totalExpiredHolds == 0 ? 0 : expectedOrderQueries;
+        subRepo.Verify(r => r.GetExpiredPendingOrdersAsync(It.IsAny<DateTime>(), batchSize, It.IsAny<CancellationToken>()), Times.Exactly(expectedOrderQueries));
+        uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(expectedSaves));
     }
 }

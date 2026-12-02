@@ -11,6 +11,7 @@ using SmartParking.Payment.Infrastructure.Configuration;
 using SmartParking.Payment.Infrastructure.Consumers;
 using SmartParking.Payment.Infrastructure.Services;
 using SmartParking.Shared.Grpc.Identity;
+using SmartParking.Shared.Grpc.Notification;
 using SmartParking.Shared.Grpc.ParkingLot;
 using SmartParking.Shared.Grpc.Security;
 
@@ -122,6 +123,24 @@ public static class DependencyInjection
         services.Configure<VatInvoiceSettings>(configuration.GetSection(VatInvoiceSettings.SectionName));
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<VatInvoiceSettings>>().Value);
 
+        var debtReminderOptions = new DebtReminderOptions();
+        configuration.GetSection(DebtReminderOptions.SectionName).Bind(debtReminderOptions);
+
+        var envDebtReminderEnabled = configuration["DEBT_REMINDER_ENABLED"] ?? Environment.GetEnvironmentVariable("DEBT_REMINDER_ENABLED");
+        if (bool.TryParse(envDebtReminderEnabled, out var parsedEnabled))
+        {
+            debtReminderOptions.Enabled = parsedEnabled;
+        }
+
+        var envDebtReminderPollMinutes = configuration["DEBT_REMINDER_POLL_MINUTES"] ?? Environment.GetEnvironmentVariable("DEBT_REMINDER_POLL_MINUTES");
+        if (int.TryParse(envDebtReminderPollMinutes, out var parsedPollMinutes) && parsedPollMinutes > 0)
+        {
+            debtReminderOptions.PollIntervalMinutes = parsedPollMinutes;
+        }
+
+        services.AddSingleton(debtReminderOptions);
+        services.AddSingleton(Options.Create(debtReminderOptions));
+
         services.AddScoped<IVnpayService, VnpayService>();
         services.AddScoped<IPayosService, PayosService>();
         services.AddSingleton<IPinHasher, PinHasher>();
@@ -170,10 +189,19 @@ public static class DependencyInjection
             return new IdentityGrpc.IdentityGrpcClient(invoker);
         });
 
+        // gRPC Client to Notification Service (:5109)
+        var notificationGrpcUrl = configuration["GrpcServices:NotificationUrl"] ?? "http://localhost:5109";
+        services.AddSingleton(_ =>
+        {
+            var invoker = InternalGrpcChannelFactory.CreateCallInvoker(notificationGrpcUrl, configuration, "Payment");
+            return new NotificationGrpc.NotificationGrpcClient(invoker);
+        });
+
         services.AddScoped<IBookingServiceGateway, BookingServiceGateway>();
         services.AddScoped<IParkingLotGateway, ParkingLotGateway>();
         services.AddScoped<ISessionGateway, SessionGateway>();
         services.AddScoped<IUserContactGateway, UserContactGateway>();
+        services.AddScoped<INotificationSender, NotificationGrpcSender>();
         services.AddScoped<IPaymentEventPublisher, MassTransitPaymentEventPublisher>();
         services.AddScoped<IReservationRefundService, ReservationRefundService>();
 
@@ -243,6 +271,10 @@ public static class DependencyInjection
         // Background worker checking for expired transactions (> 15 minutes)
         services.AddHostedService<PaymentExpirationWorker>();
         services.AddHostedService<WalletBookingReconciliationWorker>();
+        if (debtReminderOptions.Enabled)
+        {
+            services.AddHostedService<DebtReminderWorker>();
+        }
 
         return services;
     }

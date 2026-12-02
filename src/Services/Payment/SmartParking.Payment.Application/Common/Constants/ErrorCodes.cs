@@ -95,6 +95,7 @@ public static class ErrorCodes
     public const string CODE_VAT_INVOICE_TAX_CODE_INVALID = "VAT_INVOICE_TAX_CODE_INVALID";
     public const string CODE_VAT_NOT_APPLICABLE_FOR_TOPUP = "VAT_NOT_APPLICABLE_FOR_TOPUP";
     public const string CODE_VAT_INVOICE_TYPE_CONFLICT = "VAT_INVOICE_TYPE_CONFLICT";
+    public const string CODE_VAT_INVOICE_RESEND_COOLDOWN = "VAT_INVOICE_RESEND_COOLDOWN";
 
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP LỖI / NGOẠI LỆ (ERROR & EXCEPTION MESSAGES - UPPER_SNAKE_CASE)

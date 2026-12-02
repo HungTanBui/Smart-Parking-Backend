@@ -318,4 +318,26 @@ public sealed class ManagerShiftsController : ApiControllerBase
         await Sender.Send(new DismissVacancyCommand(lotId, vacancyId, GetUserId()), cancellationToken);
         return NoContent();
     }
+
+    /// <summary>
+    /// Retrieves detailed profile information for a staff member assigned to the managed parking lot,
+    /// including Identity profile details, registered face enrollment photo, and shift statistics.
+    /// </summary>
+    /// <param name="lotId">The managed parking lot identifier.</param>
+    /// <param name="staffUserId">The assigned staff user identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The aggregated staff profile for manager review.</returns>
+    [HttpGet("shifts/staff/{staffUserId:guid}/profile")]
+    [ProducesResponseType(typeof(ApiResponse<ManagerStaffProfileDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetStaffProfile(
+        Guid lotId,
+        Guid staffUserId,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetManagerStaffProfileQuery(lotId, staffUserId), cancellationToken);
+        return Ok(ApiResponse<ManagerStaffProfileDto>.Ok(result));
+    }
 }

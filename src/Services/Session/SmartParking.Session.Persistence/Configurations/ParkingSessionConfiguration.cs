@@ -4,6 +4,7 @@ using SmartParking.Session.Domain.Entities;
 
 namespace SmartParking.Session.Persistence.Configurations;
 
+/// <summary>Maps ParkingSession storage and indexes.</summary>
 public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSession>
 {
     /// <summary>Configures session persistence and active occupancy constraints.</summary>
@@ -13,6 +14,8 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
         builder.ToTable("ParkingSessions");
 
         builder.HasKey(x => x.Id);
+        builder.HasIndex(x => new { x.OwnerUserId, x.Status, x.EntryTimeUtc });
+        builder.HasIndex(x => new { x.Status, x.ExitTimeUtc, x.Id });
 
         builder.Property(x => x.SessionCode)
             .HasMaxLength(32)
@@ -126,8 +129,11 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
 
         builder.Property(x => x.FeePendingReconciliation).IsRequired();
         builder.Property(x => x.FeeReconciledAtUtc);
+        builder.Property(x => x.CheckoutPaymentStatus).HasMaxLength(16);
+        builder.Ignore(x => x.IsVehicleAutoPaymentCandidate);
         builder.Property(x => x.SlotReleased).IsRequired();
         builder.Property(x => x.BookingCompleted).IsRequired();
+        builder.Property(x => x.BookedEndTimeUtc).IsRequired(false);
 
         // BR-SPOT-05: A vehicle can have only one open parking session at a time
         builder.HasIndex(x => x.NormalizedEntryPlate)
@@ -151,5 +157,8 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
             .HasDatabaseName("IX_ParkingSessions_Active_Lot_Slot")
             .HasFilter("[Status] = 'Active'")
             .IsUnique();
+
+        builder.HasIndex(x => new { x.Status, x.BookedEndTimeUtc })
+            .HasDatabaseName("IX_ParkingSessions_Status_BookedEndTimeUtc");
     }
 }

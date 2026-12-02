@@ -92,10 +92,16 @@ public class GetMyReservationsQueryHandler : IRequestHandler<GetMyReservationsQu
                 now,
                 cancellationToken);
 
+            var checkedInIds = await ReservationCheckInResolver.ResolveCheckedInIdsAsync(
+                candidates,
+                now,
+                _sessionActivity,
+                cancellationToken);
+
             var matching = new List<ReservationDto>(candidates.Count);
             foreach (var candidate in candidates)
             {
-                var isCheckedIn = await IsReservationCheckedInAsync(candidate, now, cancellationToken);
+                var isCheckedIn = checkedInIds.Contains(candidate.Id);
                 if ((isActiveFilter && isCheckedIn) || (isConfirmedFilter && !isCheckedIn))
                 {
                     matching.Add(ReservationDto.FromEntity(candidate, now, isCheckedIn));
@@ -124,51 +130,19 @@ public class GetMyReservationsQueryHandler : IRequestHandler<GetMyReservationsQu
             return new PagedResult<ReservationDto>(Array.Empty<ReservationDto>(), page, pageSize, 0);
         }
 
+        var pageCheckedInIds = await ReservationCheckInResolver.ResolveCheckedInIdsAsync(
+            items,
+            now,
+            _sessionActivity,
+            cancellationToken);
+
         var dtos = new List<ReservationDto>(items.Count);
         foreach (var item in items)
         {
-            var isCheckedIn = await IsReservationCheckedInAsync(item, now, cancellationToken);
-            dtos.Add(ReservationDto.FromEntity(item, now, isCheckedIn));
+            dtos.Add(ReservationDto.FromEntity(item, now, pageCheckedInIds.Contains(item.Id)));
         }
 
         return new PagedResult<ReservationDto>(dtos, page, pageSize, total);
-    }
-
-    private async Task<bool> IsReservationCheckedInAsync(
-        Reservation reservation,
-        DateTime nowUtc,
-        CancellationToken cancellationToken)
-    {
-        if (_sessionActivity == null ||
-            reservation.Status != ReservationStatus.Confirmed ||
-            reservation.EndTime < nowUtc)
-        {
-            return false;
-        }
-
-        try
-        {
-            if (await _sessionActivity.IsParkedUnderReservationAsync(
-                    reservation.PlateNumber,
-                    reservation.Id,
-                    cancellationToken))
-            {
-                return true;
-            }
-
-            if (reservation.BookingType == BookingType.Monthly &&
-                reservation.StartTime <= nowUtc &&
-                await _sessionActivity.HasActiveSessionAsync(reservation.PlateNumber, cancellationToken))
-            {
-                return true;
-            }
-        }
-        catch (ServiceUnavailableException)
-        {
-            return false;
-        }
-
-        return false;
     }
 
     private static string? NormalizeStatus(string? rawStatus)

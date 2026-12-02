@@ -82,6 +82,8 @@ public class DashboardGrpcGatewayTests
         var now = DateTime.UtcNow; var lot = Guid.NewGuid(); var id = Guid.NewGuid();
         var response = new GetLotRevenueResponse { TotalRevenue = 1000, MonthlyRevenue = 400, DailyRevenue = 100, RangeRevenue = 500, TotalRefunded = 20, TotalTransactions = 2 };
         response.ByMethod.Add(new PaymentMethodBreakdownItem { Method = "Wallet", Amount = 980, Count = 2 });
+        response.DailyBreakdown.Add(new DailyRevenueItem { Date = "2026-11-01", NetRevenue = 980, RefundedAmount = 20, TransactionCount = 2 });
+        response.ByPaymentType.Add(new PaymentTypeBreakdownItem { PaymentType = "HourlySession", Amount = 980, Count = 2 });
         response.Payments.Add(new LotPaymentItem { Id = id.ToString(), PaidAtUtc = "2026-11-01T07:00:00+07:00", Amount = 1000, RefundedAmount = 20, PaymentMethod = "Wallet", PaymentType = "SessionFee", OrderReferenceId = "order", TransactionReference = "TX", OrderInfo = "Parking", VehiclePlate = "51A12345", VehicleType = "ev", TransactionType = "HourlySession" });
         response.Payments.Add(new LotPaymentItem { Id = "invalid", PaidAtUtc = "bad" });
         using var cts = new CancellationTokenSource(); var client = new Mock<PaymentGrpc.PaymentGrpcClient>();
@@ -90,9 +92,59 @@ public class DashboardGrpcGatewayTests
         result!.TotalRevenue.Should().Be(1000); result.MonthlyRevenue.Should().Be(400); result.DailyRevenue.Should().Be(100);
         result.RangeRevenue.Should().Be(500); result.TotalRefunded.Should().Be(20); result.TotalTransactions.Should().Be(2);
         result.ByMethod.Should().ContainSingle().Which.Method.Should().Be("Wallet");
+        result.DailyBreakdown.Should().ContainSingle().Which.Should().Be(new SmartParking.Parking.Application.DTOs.DailyRevenueDto("2026-11-01", 980, 20, 2));
+        result.ByPaymentType.Should().ContainSingle().Which.Should().Be(new SmartParking.Parking.Application.DTOs.RevenueByTypeDto("HourlySession", 980, 2));
         result.RecentPayments[0].Id.Should().Be(id); result.RecentPayments[0].VehicleType.Should().Be("ev");
         result.RecentPayments[0].PaidAtUtc.Should().Be(new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc));
         result.RecentPayments[1].Id.Should().Be(Guid.Empty); result.RecentPayments[1].PaidAtUtc.Should().BeOnOrAfter(now);
+        client.VerifyAll();
+    }
+
+    /// <summary>Checks report RPC request bounds and full period breakdown mapping.</summary>
+    /// <returns>The report gateway assertion task.</returns>
+    [Fact]
+    public async Task RevenueReport_Response_MapsScopedBreakdownsAndYears()
+    {
+        var lot = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var from = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var to = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var response = new GetLotRevenueReportResponse
+        {
+            GrossRevenue = 500_000,
+            TotalRefunded = 50_000,
+            NetRevenue = 450_000,
+            TotalTransactions = 1
+        };
+        response.AvailableYears.Add(2025);
+        response.AvailableYears.Add(2026);
+        response.AvailableMonths.Add("2025-05");
+        response.AvailableMonths.Add("2026-01");
+        response.ByMethod.Add(new ReportMethodBreakdownItem { Method = "PayOs", GrossAmount = 500_000, RefundedAmount = 50_000, NetAmount = 450_000, Count = 1 });
+        response.ByTransactionType.Add(new ReportTransactionTypeBreakdownItem { TransactionType = "HourlyBooking", GrossAmount = 500_000, RefundedAmount = 50_000, NetAmount = 450_000, Count = 1 });
+        response.Payments.Add(new LotPaymentItem { Id = id.ToString(), TransactionReference = "TX-RPT-1", Amount = 500_000, RefundedAmount = 50_000, PaymentMethod = "PayOs", PaymentType = "BookingDeposit", PaidAtUtc = "2026-01-10T03:00:00Z", TransactionType = "HourlyBooking" });
+
+        var client = new Mock<PaymentGrpc.PaymentGrpcClient>();
+        client.Setup(c => c.GetLotRevenueReportAsync(
+                It.Is<GetLotRevenueReportRequest>(r => r.ParkingLotId == lot.ToString() && r.FromUtc == from.ToString("O") && r.ToUtc == to.ToString("O")),
+                It.IsAny<Metadata>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Reply(response));
+
+        var result = await new PaymentLotRevenueGrpcGateway(client.Object, NullLogger<PaymentLotRevenueGrpcGateway>.Instance)
+            .GetLotRevenueReportAsync(lot, from, to, CancellationToken.None);
+
+        result.Should().NotBeNull();
+        result!.GrossRevenue.Should().Be(500_000);
+        result.TotalRefunded.Should().Be(50_000);
+        result.NetRevenue.Should().Be(450_000);
+        result.AvailableYears.Should().Equal(2026, 2025);
+        result.AvailableMonths.Should().Equal("2026-01", "2025-05");
+        result.ByMethod.Should().ContainSingle(m => m.Method == "PayOs" && m.NetAmount == 450_000);
+        result.ByTransactionType.Should().ContainSingle(t => t.TransactionType == "HourlyBooking" && t.Count == 1);
+        result.Payments.Should().ContainSingle(p => p.TransactionReference == "TX-RPT-1");
         client.VerifyAll();
     }
 

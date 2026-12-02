@@ -93,7 +93,7 @@ public class VehicleGrpcService : VehicleGrpc.VehicleGrpcBase
     /// Maps a <see cref="VehicleGrpcDto"/> to the protobuf <see cref="GetVehicleByIdResponse"/> message.
     /// </summary>
     /// <param name="vehicle">Internal vehicle gRPC DTO.</param>
-    /// <returns>Protobuf response containing vehicle metadata and normalized engine type.</returns>
+    /// <returns>Protobuf response containing vehicle metadata, normalized engine type, and active Auto-pay consent.</returns>
     private static GetVehicleByIdResponse MapToProto(VehicleGrpcDto vehicle) => new()
     {
         VehicleId = vehicle.VehicleCode,
@@ -103,6 +103,7 @@ public class VehicleGrpcService : VehicleGrpc.VehicleGrpcBase
         Model = vehicle.Model,
         VehicleType = vehicle.VehicleType,
         IsActive = vehicle.IsActive,
-        EngineType = vehicle.EngineType
+        EngineType = vehicle.EngineType,
+        AutoPayment = vehicle.IsActive && vehicle.AutoPayment
     };
 }

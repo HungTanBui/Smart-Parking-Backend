@@ -58,14 +58,13 @@ public class FaceEnrollment
     }
 
     /// <summary>
-    /// Approves the enrollment and removes temporary review photos.
+    /// Approves the enrollment while retaining its encrypted photo so the lot manager can review the registered face in staff details.
     /// </summary>
     /// <param name="by">The reviewer identifier.</param>
     /// <param name="at">The UTC review timestamp.</param>
     public void Approve(Guid by, DateTimeOffset at)
     {
         SetReview(FaceEnrollmentStatus.Approved, by, at, null);
-        ClearPhotos();
     }
 
     /// <summary>

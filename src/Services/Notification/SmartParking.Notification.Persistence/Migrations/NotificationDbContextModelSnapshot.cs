@@ -30,6 +30,9 @@ namespace SmartParking.Notification.Persistence.Migrations
                     b.Property<bool>("EmailEnabled")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("PushEnabled")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
 
@@ -74,6 +77,16 @@ namespace SmartParking.Notification.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("Priority")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("PushStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<DateTime?>("ReadAt")
                         .HasColumnType("datetime2");
 
@@ -91,12 +104,77 @@ namespace SmartParking.Notification.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedAt");
+
                     b.HasIndex("UserId", "DedupKey")
                         .IsUnique();
 
+                    b.HasIndex("UserId", "CreatedAt", "Id");
+
                     b.HasIndex("UserId", "IsRead", "CreatedAt");
 
+                    b.HasIndex(new[] { "CreatedAt" }, "IX_Notifications_PendingEmail_CreatedAt")
+                        .HasFilter("[EmailStatus] = 'Pending'");
+
+                    b.HasIndex(new[] { "CreatedAt" }, "IX_Notifications_PendingPush_CreatedAt")
+                        .HasFilter("[PushStatus] = 'Pending'");
+
                     b.ToTable("Notifications", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Notification.Domain.Entities.UserPushDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Auth")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeviceName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("EndpointOrToken")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("LastSeenAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("P256dh")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "IsActive");
+
+                    b.HasIndex("UserId", "TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("UserPushDevices", (string)null);
                 });
 #pragma warning restore 612, 618
         }

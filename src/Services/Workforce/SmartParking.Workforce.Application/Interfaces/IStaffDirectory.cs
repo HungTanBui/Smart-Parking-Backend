@@ -4,7 +4,14 @@ namespace SmartParking.Workforce.Application.Interfaces;
 /// Minimal profile of a staff member, owned by the Identity service. <see cref="Role"/> is the account role
 /// name (Admin, Manager, Staff, User) so callers can check that only Staff are assigned to a lot.
 /// </summary>
-public sealed record StaffBasicInfo(Guid UserId, string FullName, string? PhoneNumber, bool IsActive, string Role);
+public sealed record StaffBasicInfo(
+    Guid UserId,
+    string FullName,
+    string? PhoneNumber,
+    bool IsActive,
+    string Role,
+    DateTime? CreatedAt = null,
+    string? AvatarUrl = null);
 
 /// <summary>
 /// Result of a directory lookup. <see cref="Available"/> is false when Identity could not be reached, so the

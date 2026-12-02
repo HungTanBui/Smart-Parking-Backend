@@ -154,6 +154,69 @@ public class ParkingSlotRepository : IParkingSlotRepository
                 });
     }
 
+    /// <summary>
+    /// Computes aggregated slot status counts grouped by parking lot and floor, adjusting for floor maintenance and expired holds.
+    /// </summary>
+    /// <param name="lotIds">Collection of parking lot IDs to summarize.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of <see cref="FloorSlotCounts"/> for each floor that contains active slots.</returns>
+    public async Task<IReadOnlyList<FloorSlotCounts>> GetStatusCountsByFloorsAsync(
+        IReadOnlyCollection<Guid> lotIds, CancellationToken cancellationToken = default)
+    {
+        if (lotIds.Count == 0)
+        {
+            return Array.Empty<FloorSlotCounts>();
+        }
+
+        var nowUtc = DateTime.UtcNow;
+        var grouped = await _context.ParkingSlots
+            .AsNoTracking()
+            .Where(x => lotIds.Contains(x.ParkingLotId))
+            .GroupBy(x => new
+            {
+                x.ParkingLotId,
+                x.FloorId,
+                x.Status,
+                FloorStatus = x.Floor.Status,
+                IsExpiredHold = x.Status == SlotStatus.Reserved && x.ReservedUntil != null && x.ReservedUntil <= nowUtc
+            })
+            .Select(g => new
+            {
+                g.Key.ParkingLotId,
+                g.Key.FloorId,
+                g.Key.Status,
+                g.Key.FloorStatus,
+                g.Key.IsExpiredHold,
+                Count = g.Count()
+            })
+            .ToListAsync(cancellationToken);
+
+        var rows = grouped.Select(r => new
+        {
+            r.ParkingLotId,
+            r.FloorId,
+            Status = ParkingSlot.EffectiveStatus(r.Status, r.FloorStatus, r.IsExpiredHold ? nowUtc : null, nowUtc),
+            r.Count
+        });
+
+        return rows
+            .GroupBy(r => new { r.ParkingLotId, r.FloorId })
+            .Select(g =>
+            {
+                int Count(SlotStatus status) => g.Where(r => r.Status == status).Sum(r => r.Count);
+                return new FloorSlotCounts(
+                    ParkingLotId: g.Key.ParkingLotId,
+                    FloorId: g.Key.FloorId,
+                    Total: g.Sum(r => r.Count),
+                    Available: Count(SlotStatus.Available),
+                    Reserved: Count(SlotStatus.Reserved),
+                    Occupied: Count(SlotStatus.Occupied),
+                    Maintenance: Count(SlotStatus.Maintenance),
+                    Unavailable: Count(SlotStatus.Unavailable));
+            })
+            .ToList();
+    }
+
     public async Task<IEnumerable<ParkingSlot>> GetSlotsOfLotAsync(Guid lotId, int? floorNumber, CancellationToken cancellationToken = default)
     {
         var query = _context.ParkingSlots
@@ -181,6 +244,26 @@ public class ParkingSlotRepository : IParkingSlotRepository
     public async Task<IReadOnlyList<SlotStatusHistory>> GetStatusHistoryOfLotAsync(
         Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
     {
+        return await _context.SlotStatusHistories
+            .AsNoTracking()
+            .Where(h => h.ChangedAt >= fromUtc && h.ChangedAt < toUtc
+                && _context.ParkingSlots.IgnoreQueryFilters()
+                    .Any(s => s.Id == h.SlotId && s.ParkingLotId == lotId))
+            .OrderBy(h => h.ChangedAt)
+            .ThenBy(h => h.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns UTC timestamps of all status history transitions for a parking lot without loading full history entities.
+    /// </summary>
+    /// <param name="lotId">Target parking lot ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of UTC transition timestamps.</returns>
+    public async Task<IReadOnlyList<DateTime>> GetStatusHistoryTimestampsOfLotAsync(
+        Guid lotId,
+        CancellationToken cancellationToken = default)
+    {
         var slotIds = await _context.ParkingSlots.IgnoreQueryFilters()
             .Where(s => s.ParkingLotId == lotId)
             .Select(s => s.Id)
@@ -188,14 +271,13 @@ public class ParkingSlotRepository : IParkingSlotRepository
 
         if (slotIds.Count == 0)
         {
-            return Array.Empty<SlotStatusHistory>();
+            return Array.Empty<DateTime>();
         }
 
         return await _context.SlotStatusHistories
             .AsNoTracking()
-            .Where(h => h.ChangedAt >= fromUtc && h.ChangedAt < toUtc && slotIds.Contains(h.SlotId))
-            .OrderBy(h => h.ChangedAt)
-            .ThenBy(h => h.Id)
+            .Where(h => slotIds.Contains(h.SlotId))
+            .Select(h => h.ChangedAt)
             .ToListAsync(cancellationToken);
     }
 

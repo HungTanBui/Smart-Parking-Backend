@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Enums;
 using SmartParking.Session.Domain.ValueObjects;
@@ -363,6 +364,292 @@ public class SessionPersistenceTests : IDisposable
             Assert.Equal(10_000, finalSession.TotalFeeVnd);
             Assert.True(finalSession.SlotReleased);
             Assert.True(finalSession.BookingCompleted);
+        }
+    }
+
+    /// <summary>
+    /// Verifies <see cref="ParkingSessionRepository.GetActiveSessionsWithOwnerAsync"/> and
+    /// <see cref="ParkingSessionRepository.GetCompletedWithFeeAsync"/> filtering, ordering, limits, and <see cref="ParkingSession.BookedEndTimeUtc"/>.
+    /// </summary>
+    [Fact]
+    public async Task Repository_GetActiveSessionsWithOwnerAndCompletedWithFee_ShouldFilterAndOrderCorrectly()
+    {
+        var lotId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var baseUtc = new DateTime(2026, 11, 28, 8, 0, 0, DateTimeKind.Utc);
+        var bookedEndUtc = baseUtc.AddHours(2);
+
+        // Active with owner only (later entry)
+        var activeOwner = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-01", "51A-100.01",
+            "/img/1.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddMinutes(30));
+
+        // Active with BookedEndTimeUtc only (earlier entry)
+        var activeBooked = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-02", "51A-100.02",
+            "/img/2.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: null, entryTimeUtc: baseUtc, reservationId: Guid.NewGuid(), bookedEndTimeUtc: bookedEndUtc);
+
+        // Active walk-in without owner or booked end (excluded from GetActiveSessionsWithOwnerAsync)
+        var activeWalkIn = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-03", "51A-100.03",
+            "/img/3.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: null, entryTimeUtc: baseUtc.AddMinutes(-10));
+
+        // Completed with fee > 0, owner, reconciled (included in window)
+        var completedValid1 = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-04", "51A-100.04",
+            "/img/4.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-3));
+        completedValid1.CompleteCheckOut("51A-100.04", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(10), overriddenFeeVnd: 20_000);
+
+        var completedValid2 = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-05", "51A-100.05",
+            "/img/5.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-4));
+        completedValid2.CompleteCheckOut("51A-100.05", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(20), overriddenFeeVnd: 35_000);
+
+        // Excluded: zero fee, no owner, pending reconciliation, out of window
+        var completedZeroFee = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-06", "51A-100.06",
+            "/img/6.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddMinutes(5));
+        completedZeroFee.CompleteCheckOut("51A-100.06", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(12), overriddenFeeVnd: 0);
+
+        var completedNoOwner = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-07", "51A-100.07",
+            "/img/7.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: null, entryTimeUtc: baseUtc.AddHours(-2));
+        completedNoOwner.CompleteCheckOut("51A-100.07", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(15), overriddenFeeVnd: 25_000);
+
+        var completedPending = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "D-08", "51A-100.08",
+            "/img/8.jpg", null, 95, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-2));
+        completedPending.CompleteCheckOut("51A-100.08", null, null, 95, exitTimeUtc: baseUtc.AddMinutes(18), feePendingReconciliation: true);
+
+        using (var setupCtx = new SessionDbContext(_options))
+        {
+            var repo = new ParkingSessionRepository(setupCtx);
+            foreach (var s in new[] { activeOwner, activeBooked, activeWalkIn, completedValid1, completedValid2, completedZeroFee, completedNoOwner, completedPending })
+            {
+                await repo.AddAsync(s);
+            }
+            await setupCtx.SaveChangesAsync();
+        }
+
+        using (var queryCtx = new SessionDbContext(_options))
+        {
+            var repo = new ParkingSessionRepository(queryCtx);
+
+            var activeResults = await repo.GetActiveSessionsWithOwnerAsync();
+            Assert.Equal(2, activeResults.Count);
+            Assert.Equal(activeBooked.Id, activeResults[0].Id);
+            Assert.Equal(bookedEndUtc, activeResults[0].BookedEndTimeUtc);
+            Assert.Equal(activeOwner.Id, activeResults[1].Id);
+
+            var completedResults = await repo.GetCompletedWithFeeAsync(baseUtc, baseUtc.AddMinutes(25), 10);
+            Assert.Equal(2, completedResults.Count);
+            Assert.Equal(completedValid1.Id, completedResults[0].Id);
+            Assert.Equal(completedValid2.Id, completedResults[1].Id);
+
+            var limited = await repo.GetCompletedWithFeeAsync(baseUtc, baseUtc.AddMinutes(25), 1);
+            Assert.Single(limited);
+            Assert.Equal(completedValid1.Id, limited[0].Id);
+
+            var empty = await repo.GetCompletedWithFeeAsync(baseUtc, baseUtc.AddMinutes(25), 0);
+            Assert.Empty(empty);
+        }
+    }
+
+    /// <summary>
+    /// Verifies EF Core migrations apply cleanly on SQL Server LocalDB including <c>AddBookedEndTimeToParkingSession</c>.
+    /// </summary>
+    [Fact]
+    public async Task SessionDbContext_MigrateAsync_AppliesAllMigrationsCleanly()
+    {
+        var dbName = $"Test_SessionMigrate_{Guid.NewGuid():N}";
+        var conn = $"Server=(localdb)\\MSSQLLocalDB;Database={dbName};Trusted_Connection=True;MultipleActiveResultSets=true";
+        var opts = new DbContextOptionsBuilder<SessionDbContext>().UseSqlServer(conn).Options;
+
+        try
+        {
+            await using var ctx = new SessionDbContext(opts);
+            await ctx.Database.MigrateAsync();
+
+            var pending = await ctx.Database.GetPendingMigrationsAsync();
+            Assert.Empty(pending);
+        }
+        finally
+        {
+            await using var cleanup = new SessionDbContext(opts);
+            await cleanup.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>
+    /// Verifies that LostTicket filtering excludes ordinary sessions and server-side sorting supports entryTime, exitTime, duration, and fee.
+    /// </summary>
+    [Fact]
+    public async Task GetHistoryPagedAsync_FiltersLostTicketAndSortsBySupportedColumns()
+    {
+        var lotId = Guid.NewGuid();
+        var baseEntry = new DateTime(2026, 12, 1, 1, 0, 0, DateTimeKind.Utc);
+        var defaultPricing = SessionPricingSnapshot.Default;
+
+        var sShort = ParkingSession.CreateCheckIn(Guid.NewGuid(), lotId, Guid.NewGuid(), "A-01", "51A-111.11", "/in/1.jpg", null, 98, true, defaultPricing, entryTimeUtc: baseEntry);
+        sShort.CompleteCheckOut("51A-111.11", "/out/1.jpg", null, 99, exitTimeUtc: baseEntry.AddMinutes(30), overriddenFeeVnd: 30_000, feeSetManually: true);
+
+        var sLost = ParkingSession.CreateCheckIn(Guid.NewGuid(), lotId, Guid.NewGuid(), "A-02", "51A-222.22", "/in/2.jpg", null, 98, true, defaultPricing, entryTimeUtc: baseEntry.AddHours(1));
+        sLost.CompleteCheckOut("51A-222.22", "/out/2.jpg", null, 99, exitTimeUtc: baseEntry.AddHours(5), overriddenFeeVnd: 150_000, notes: "Khách mất vé: Đã kiểm tra CCCD", feeSetManually: true);
+
+        var sActive = ParkingSession.CreateCheckIn(Guid.NewGuid(), lotId, Guid.NewGuid(), "A-03", "51A-333.33", "/in/3.jpg", null, 98, true, defaultPricing, entryTimeUtc: baseEntry.AddHours(2));
+
+        await using (var context = new SessionDbContext(_options))
+        {
+            await context.ParkingSessions.AddRangeAsync(sShort, sLost, sActive);
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = new SessionDbContext(_options))
+        {
+            var repo = new ParkingSessionRepository(context);
+
+            var (lostItems, lostCount) = await repo.GetHistoryPagedAsync(null, "LostTicket", lotId, 1, 10);
+            Assert.Equal(1, lostCount);
+            Assert.Single(lostItems);
+            Assert.Equal(sLost.Id, lostItems[0].Id);
+            Assert.True(SessionHistoryItemDto.From(lostItems[0]).HasLostTicket);
+
+            var (entryAsc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "entryTime", "asc");
+            Assert.Equal(new[] { sShort.Id, sLost.Id, sActive.Id }, entryAsc.Select(x => x.Id).ToArray());
+
+            var (entryDesc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "entryTime", "desc");
+            Assert.Equal(new[] { sActive.Id, sLost.Id, sShort.Id }, entryDesc.Select(x => x.Id).ToArray());
+
+            var (exitAsc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "exitTime", "asc");
+            Assert.Equal(new[] { sShort.Id, sLost.Id, sActive.Id }, exitAsc.Select(x => x.Id).ToArray());
+
+            var (exitDesc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "exitTime", "desc");
+            Assert.Equal(new[] { sLost.Id, sShort.Id, sActive.Id }, exitDesc.Select(x => x.Id).ToArray());
+
+            var (feeAsc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "fee", "asc");
+            Assert.Equal(new[] { sActive.Id, sShort.Id, sLost.Id }, feeAsc.Select(x => x.Id).ToArray());
+
+            var (feeDesc, _) = await repo.GetHistoryPagedAsync(null, "all", lotId, 1, 10, "fee", "desc");
+            Assert.Equal(new[] { sLost.Id, sShort.Id, sActive.Id }, feeDesc.Select(x => x.Id).ToArray());
+
+            var (durAsc, _) = await repo.GetHistoryPagedAsync(null, "completed", lotId, 1, 10, "duration", "asc");
+            Assert.Equal(new[] { sShort.Id, sLost.Id }, durAsc.Select(x => x.Id).ToArray());
+
+            var (durDesc, _) = await repo.GetHistoryPagedAsync(null, "completed", lotId, 1, 10, "duration", "desc");
+            Assert.Equal(new[] { sLost.Id, sShort.Id }, durDesc.Select(x => x.Id).ToArray());
+        }
+    }
+
+    /// <summary>
+    /// Verifies atomic pre-expiry reminder claiming on SQL Server LocalDB:
+    /// no duplicate across repeated runs/concurrent workers, aborts on checkout/cancel/extension,
+    /// allows new reminder after extension, and does not mutate RowVersion so checkout commits cleanly.
+    /// </summary>
+    [Fact]
+    public async Task PreExpiryReminderClaim_HandlesConcurrencyDeduplicationExtensionAndCheckoutRace()
+    {
+        var lotId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var baseUtc = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        var bookedEndUtc = baseUtc.AddMinutes(10);
+
+        var activeSession = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "E-01", "51A-777.77",
+            "/img/e1.jpg", null, 98, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-1),
+            reservationId: Guid.NewGuid(), bookedEndTimeUtc: bookedEndUtc);
+
+        await using (var setupCtx = new SessionDbContext(_options))
+        {
+            setupCtx.ParkingSessions.Add(activeSession);
+            await setupCtx.SaveChangesAsync();
+        }
+
+        // 1. Concurrent workers racing to claim the same milestone -> strictly 1 wins
+        var claimResults = await Task.WhenAll(
+            Task.Run(async () =>
+            {
+                await using var ctx = new SessionDbContext(_options);
+                return await new ParkingSessionRepository(ctx).TryClaimPreExpiryReminderAsync(
+                    activeSession.Id, bookedEndUtc, 15, baseUtc);
+            }),
+            Task.Run(async () =>
+            {
+                await using var ctx = new SessionDbContext(_options);
+                return await new ParkingSessionRepository(ctx).TryClaimPreExpiryReminderAsync(
+                    activeSession.Id, bookedEndUtc, 15, baseUtc);
+            }));
+
+        Assert.Equal(1, claimResults.Count(x => x));
+        Assert.Equal(1, claimResults.Count(x => !x));
+
+        // 2. Repeated run / restart sees already claimed milestone -> false
+        await using (var recheckCtx = new SessionDbContext(_options))
+        {
+            var again = await new ParkingSessionRepository(recheckCtx).TryClaimPreExpiryReminderAsync(
+                activeSession.Id, bookedEndUtc, 15, baseUtc.AddMinutes(1));
+            Assert.False(again);
+        }
+
+        // 3. Simulating an already-loaded entity checking out AFTER reminder claimed: RowVersion must NOT conflict!
+        await using (var checkoutCtx = new SessionDbContext(_options))
+        {
+            var loaded = await checkoutCtx.ParkingSessions.FirstAsync(x => x.Id == activeSession.Id);
+            // Concurrent worker re-claims / releases while checkout is open: simulate extension vs checkout
+            var extendedEndUtc = bookedEndUtc.AddHours(1);
+            // Claim with stale bookedEndUtc returns false; and after extending, new milestone succeeds.
+            await using (var staleCtx = new SessionDbContext(_options))
+            {
+                Assert.False(await new ParkingSessionRepository(staleCtx).TryClaimPreExpiryReminderAsync(
+                    activeSession.Id, extendedEndUtc, 15, baseUtc.AddMinutes(2)));
+            }
+
+            // Checkout completes cleanly even after reminder tracking row existed
+            loaded.CompleteCheckOut("51A-777.77", null, null, 99, exitTimeUtc: baseUtc.AddMinutes(2), overriddenFeeVnd: 0);
+            await checkoutCtx.SaveChangesAsync();
+        }
+
+        // 4. After checkout completed, claiming MUST return false
+        await using (var postCheckoutCtx = new SessionDbContext(_options))
+        {
+            Assert.False(await new ParkingSessionRepository(postCheckoutCtx).TryClaimPreExpiryReminderAsync(
+                activeSession.Id, bookedEndUtc, 15, baseUtc.AddMinutes(3)));
+        }
+
+        // 5. Separate active session extended -> stale claim fails, new milestone claim succeeds, release clears it
+        var extendable = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "E-02", "51A-888.88",
+            "/img/e2.jpg", null, 98, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-1),
+            reservationId: Guid.NewGuid(), bookedEndTimeUtc: bookedEndUtc);
+
+        await using (var ctx = new SessionDbContext(_options))
+        {
+            ctx.ParkingSessions.Add(extendable);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ParkingSessionRepository(ctx);
+            Assert.True(await repo.TryClaimPreExpiryReminderAsync(extendable.Id, bookedEndUtc, 15, baseUtc));
+
+            var newEndUtc = bookedEndUtc.AddMinutes(60);
+            extendable.ExtendBookedEndTime(newEndUtc);
+            await ctx.SaveChangesAsync();
+
+            // Stale bookedEndUtc rejected; new milestone accepted
+            Assert.False(await repo.TryClaimPreExpiryReminderAsync(extendable.Id, bookedEndUtc, 15, baseUtc.AddMinutes(1)));
+            Assert.True(await repo.TryClaimPreExpiryReminderAsync(extendable.Id, newEndUtc, 15, newEndUtc.AddMinutes(-10)));
+
+            // Release on delivery failure removes claim so retry succeeds
+            await repo.ReleasePreExpiryReminderClaimAsync(extendable.Id, newEndUtc, newEndUtc.AddMinutes(-10));
+            Assert.True(await repo.TryClaimPreExpiryReminderAsync(extendable.Id, newEndUtc, 15, newEndUtc.AddMinutes(-9)));
         }
     }
 }
