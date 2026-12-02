@@ -258,6 +258,8 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasIndex("ShiftAssignmentId", "ChangedAt");
 
+                    b.HasIndex("ShiftAssignmentId", "ChangedAt", "Id");
+
                     b.ToTable("AttendanceChangeLogs", (string)null);
                 });
 
@@ -441,6 +443,10 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasIndex("StaffUserId", "FromDate");
 
+                    b.HasIndex("ParkingLotId", "CreatedAt", "Id");
+
+                    b.HasIndex("StaffUserId", "CreatedAt", "Id");
+
                     b.ToTable("LeaveRequests", (string)null);
                 });
 
@@ -553,6 +559,10 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasIndex("StaffUserId", "WorkDate");
 
+                    b.HasIndex("ParkingLotId", "CreatedAt", "Id");
+
+                    b.HasIndex("StaffUserId", "CreatedAt", "Id");
+
                     b.ToTable("OvertimeRequests", (string)null);
                 });
 
@@ -653,6 +663,8 @@ namespace SmartParking.Workforce.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RuleSetId");
 
                     b.HasIndex("ParkingLotId", "Year", "Month")
                         .IsUnique();
@@ -1182,6 +1194,12 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasIndex("ParkingLotId", "Status");
 
+                    b.HasIndex("ColleagueId", "CreatedAt", "Id");
+
+                    b.HasIndex("ParkingLotId", "CreatedAt", "Id");
+
+                    b.HasIndex("RequesterId", "CreatedAt", "Id");
+
                     b.ToTable("ShiftSwapRequests", (string)null);
                 });
 
@@ -1252,6 +1270,12 @@ namespace SmartParking.Workforce.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LeaveRequestId");
+
+                    b.HasIndex("PositionId");
+
+                    b.HasIndex("ShiftId");
+
                     b.HasIndex("ParkingLotId", "Status", "WorkDate");
 
                     b.ToTable("ShiftVacancies", (string)null);
@@ -1288,6 +1312,15 @@ namespace SmartParking.Workforce.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("ShiftAssignment");
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayrollPeriod", b =>
+                {
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.PayrollRuleSet", null)
+                        .WithMany()
+                        .HasForeignKey("RuleSetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.Payslip", b =>
@@ -1334,6 +1367,26 @@ namespace SmartParking.Workforce.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.ShiftVacancy", b =>
+                {
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.LeaveRequest", null)
+                        .WithMany()
+                        .HasForeignKey("LeaveRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.LotPosition", null)
+                        .WithMany()
+                        .HasForeignKey("PositionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartParking.Workforce.Domain.Entities.Shift", null)
+                        .WithMany()
+                        .HasForeignKey("ShiftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmartParking.Workforce.Domain.Entities.PayrollPeriod", b =>

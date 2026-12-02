@@ -24,7 +24,7 @@ public class ConfirmCheckOutAutoPaymentTests
     private readonly Mock<IPrepaidBookingLookup> _prepaidBookingsMock = new();
     private readonly Mock<ISessionPaymentGateway> _paymentGatewayMock = new();
 
-    private static ParkingSession CreateActiveSession(int parkedMinutes = 60, Guid? reservationId = null) =>
+    private static ParkingSession CreateActiveSession(int parkedMinutes = 60, Guid? reservationId = null, string? vehicleId = null) =>
         ParkingSession.CreateCheckIn(
             id: Guid.NewGuid(),
             parkingLotId: Guid.NewGuid(),
@@ -36,6 +36,7 @@ public class ConfirmCheckOutAutoPaymentTests
             entryConfidence: 96.0,
             entryAutoAccepted: true,
             pricing: SessionPricingSnapshot.Default,
+            registeredVehicleId: vehicleId,
             ownerUserId: Guid.NewGuid(),
             reservationId: reservationId,
             entryTimeUtc: FixedTimeProvider.DaytimeUtc.AddMinutes(-parkedMinutes));
@@ -107,6 +108,31 @@ public class ConfirmCheckOutAutoPaymentTests
         createdTask.Should().NotBeNull();
         createdTask!.PaymentRecorded.Should().BeTrue();
         createdTask.IsFullySynced.Should().BeTrue();
+    }
+
+    /// <summary>Verifies the wallet result is persisted and returned only after Payment confirms it.</summary>
+    [Fact]
+    public async Task Handle_WhenPaymentConfirmsWallet_ShouldReturnWalletStatus()
+    {
+        var session = CreateActiveSession(vehicleId: "veh-51h-12345");
+        _sessionsMock.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
+        _prepaidBookingsMock
+            .Setup(b => b.LookupForStayAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrepaidBookingLookupResult(PrepaidLookupStatus.NotFound));
+        _paymentGatewayMock.Setup(p => p.HasVehicleAutoPayConsentAsync(session, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _paymentGatewayMock.Setup(p => p.RecordRegisteredSessionPaymentAsync(session, It.IsAny<CancellationToken>()))
+            .Callback(() => session.CheckoutPaymentStatus.Should().Be("Pending"))
+            .ReturnsAsync(SessionPaymentRecordResult.Recorded(paidWithWallet: true));
+
+        var result = await CreateHandler().Handle(new ConfirmCheckOutCommand(
+            SessionId: session.Id, EntryLicensePlate: "51H-123.45", ExitLicensePlate: "51H-123.45",
+            AssignedSlot: "A-01", Confidence: 95.0, TotalFeeVnd: null, FullImageBytes: null,
+            FullImageContentType: null, CroppedPlateDataUrl: null, ParkingLotId: session.ParkingLotId,
+            StaffUserId: Guid.NewGuid(), StaffName: "Staff", ExitTicketCode: session.SessionCode), CancellationToken.None);
+
+        result.TotalFeeVnd.Should().Be(30_000);
+        result.CheckoutPaymentStatus.Should().Be("Wallet");
+        session.CheckoutPaymentStatus.Should().Be("Wallet");
     }
 
     /// <summary>

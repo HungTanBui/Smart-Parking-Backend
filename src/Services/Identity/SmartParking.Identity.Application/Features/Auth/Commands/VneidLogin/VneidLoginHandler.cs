@@ -94,6 +94,10 @@ public class VneidLoginHandler : IRequestHandler<VneidLoginCommand, VneidLoginRe
                 request.Code!, request.CodeVerifier!, request.RedirectUri!, request.Nonce!, cancellationToken);
 
             user = await _userRepository.GetByVneidSubjectAsync(info.Subject, cancellationToken);
+            if (user is { IsDeleted: true })
+            {
+                user = null;
+            }
 
             if (user == null)
             {

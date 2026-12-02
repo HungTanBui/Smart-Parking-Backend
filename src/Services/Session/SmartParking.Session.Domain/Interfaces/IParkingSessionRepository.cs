@@ -46,6 +46,17 @@ public interface IParkingSessionRepository
     Task<ParkingSession?> GetActiveByNormalizedPlateAsync(string normalizedPlate, Guid? parkingLotId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves active session reservation IDs keyed by normalized entry plate for a batch of license plates in a single query.
+    /// </summary>
+    /// <param name="normalizedPlates">Distinct normalized license plates to look up.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Dictionary mapping each active normalized plate to its linked reservation ID (or null for walk-ins).</returns>
+    Task<IReadOnlyDictionary<string, Guid?>> GetActiveReservationIdsByNormalizedPlatesAsync(
+        IReadOnlyCollection<string> normalizedPlates,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, Guid?>>(new Dictionary<string, Guid?>());
+
+    /// <summary>
     /// Retrieves an active parking session by assigned slot code.
     /// </summary>
     /// <param name="slotCode">The slot code string.</param>
@@ -71,6 +82,22 @@ public interface IParkingSessionRepository
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>A read-only list of the user's parking sessions.</returns>
     Task<IReadOnlyList<ParkingSession>> GetByOwnerUserIdAsync(Guid ownerUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets only active sessions owned by one user.</summary>
+    /// <param name="ownerUserId">Authenticated vehicle owner.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Open parking sessions sorted by entry time.</returns>
+    Task<IReadOnlyList<ParkingSession>> GetActiveByOwnerUserIdAsync(Guid ownerUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the signed-in owner's completed stays for a single plate.</summary>
+    /// <param name="ownerId">Authenticated vehicle owner.</param>
+    /// <param name="plate">Normalized entry license plate.</param>
+    /// <param name="offset">Number of completed sessions to skip.</param>
+    /// <param name="limit">Maximum number of sessions to return.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completed sessions in reverse entry order.</returns>
+    Task<IReadOnlyList<ParkingSession>> GetCompletedByOwnerAndPlateAsync(
+        Guid ownerId, string plate, int offset, int limit, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves paginated parking session history with optional search and filters.
@@ -98,7 +125,31 @@ public interface IParkingSessionRepository
     /// <returns>The subset of the given identifiers that have a lost-ticket document.</returns>
     Task<IReadOnlySet<Guid>> GetSessionIdsWithLostTicketAsync(
         IReadOnlyCollection<Guid> sessionIds,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
+    /// <summary>
+    /// Retrieves paginated parking session history with optional search, status filtering (including lost tickets), and sorting.
+    /// </summary>
+    /// <param name="searchPlateOrCode">Search term matching license plate or slot code.</param>
+    /// <param name="status">Optional status string (active, completed, lostticket).</param>
+    /// <param name="parkingLotId">Optional parking lot ID.</param>
+    /// <param name="pageNumber">1-indexed page number.</param>
+    /// <param name="pageSize">Number of items per page.</param>
+    /// <param name="sortBy">Optional sort column (entryTime, exitTime, duration, fee).</param>
+    /// <param name="sortDir">Optional sort direction (asc, desc).</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Tuple containing paginated items and total match count.</returns>
+    Task<(IReadOnlyList<ParkingSession> Items, int TotalCount)> GetHistoryPagedAsync(
+        string? searchPlateOrCode,
+        string? status,
+        Guid? parkingLotId,
+        int pageNumber,
+        int pageSize,
+        string? sortBy,
+        string? sortDir,
+        CancellationToken cancellationToken = default) =>
+        GetHistoryPagedAsync(searchPlateOrCode, status, parkingLotId, pageNumber, pageSize, cancellationToken);
 
     /// <summary>
     /// Tells whether a session is already linked to a booking.
@@ -132,6 +183,59 @@ public interface IParkingSessionRepository
     /// <returns>List of distinct <see cref="LotSessionReferenceMetadata"/> items for the parking lot.</returns>
     Task<IReadOnlyList<LotSessionReferenceMetadata>> GetSessionReferenceMetadataByLotAsync(
         Guid parkingLotId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves active parking sessions that have a registered owner or a scheduled booking end time.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A read-only list of active sessions ordered by entry time.</returns>
+    Task<IReadOnlyList<ParkingSession>> GetActiveSessionsWithOwnerAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves completed, reconciled parking sessions with a positive fee and a registered owner within an exit-time window.
+    /// </summary>
+    /// <param name="completedAfterUtc">Inclusive lower bound for <see cref="ParkingSession.ExitTimeUtc"/> (UTC).</param>
+    /// <param name="completedBeforeUtc">Inclusive upper bound for <see cref="ParkingSession.ExitTimeUtc"/> (UTC).</param>
+    /// <param name="limit">Maximum number of sessions to return.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A read-only list of matching completed sessions ordered by exit time.</returns>
+    Task<IReadOnlyList<ParkingSession>> GetCompletedWithFeeAsync(
+        DateTime completedAfterUtc,
+        DateTime completedBeforeUtc,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically claims the right to send a pre-expiry reminder for an active session and booked end milestone.
+    /// Returns <c>false</c> when already sent for this <paramref name="expectedBookedEndUtc"/> and
+    /// <paramref name="warningMinutes"/>, or when the session checked out, cancelled, or changed end time concurrently.
+    /// </summary>
+    /// <param name="sessionId">Parking session identifier.</param>
+    /// <param name="expectedBookedEndUtc">Expected booked end time (UTC) evaluated by the sweep.</param>
+    /// <param name="warningMinutes">Lead time threshold in minutes.</param>
+    /// <param name="claimedAtUtc">Claim timestamp (UTC).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if the claim succeeded; otherwise <c>false</c>.</returns>
+    Task<bool> TryClaimPreExpiryReminderAsync(
+        Guid sessionId,
+        DateTime expectedBookedEndUtc,
+        int warningMinutes,
+        DateTime claimedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Releases a previously acquired pre-expiry reminder claim matching the exact timestamp and booked end time
+    /// so a failed notification delivery can retry on the next sweep.
+    /// </summary>
+    /// <param name="sessionId">Parking session identifier.</param>
+    /// <param name="expectedBookedEndUtc">Booked end time (UTC) that was claimed.</param>
+    /// <param name="claimedAtUtc">Timestamp (UTC) returned when the claim was acquired.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task ReleasePreExpiryReminderClaimAsync(
+        Guid sessionId,
+        DateTime expectedBookedEndUtc,
+        DateTime claimedAtUtc,
         CancellationToken cancellationToken = default);
 }
 

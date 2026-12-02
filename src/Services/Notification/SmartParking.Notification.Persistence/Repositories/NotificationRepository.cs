@@ -100,6 +100,40 @@ public class NotificationRepository : INotificationRepository
     /// <inheritdoc />
     public Task<int> DeleteCreatedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default) =>
         _context.Notifications.Where(x => x.CreatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> GetPendingPushIdsAsync(int max, CancellationToken cancellationToken = default) =>
+        await _context.Notifications.AsNoTracking()
+            .Where(x => x.PushStatus == PushDeliveryStatus.Pending)
+            .OrderBy(x => x.CreatedAt)
+            .Select(x => x.Id)
+            .Take(max)
+            .ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<UserPushDevice>> GetActivePushDevicesAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        await _context.UserPushDevices
+            .Where(x => x.UserId == userId && x.IsActive)
+            .OrderByDescending(x => x.LastSeenAtUtc)
+            .ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<UserPushDevice>> GetPushDevicesByUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        await _context.UserPushDevices.AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .OrderByDescending(x => x.LastSeenAtUtc)
+            .ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task<UserPushDevice?> GetPushDeviceAsync(Guid deviceId, Guid userId, CancellationToken cancellationToken = default) =>
+        _context.UserPushDevices.FirstOrDefaultAsync(x => x.Id == deviceId && x.UserId == userId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<UserPushDevice?> FindPushDeviceByHashAsync(Guid userId, string tokenHash, CancellationToken cancellationToken = default) =>
+        _context.UserPushDevices.FirstOrDefaultAsync(x => x.UserId == userId && x.TokenHash == tokenHash, cancellationToken);
+
+    /// <inheritdoc />
+    public void AddPushDevice(UserPushDevice device) => _context.UserPushDevices.Add(device);
 }
 
 /// <summary>

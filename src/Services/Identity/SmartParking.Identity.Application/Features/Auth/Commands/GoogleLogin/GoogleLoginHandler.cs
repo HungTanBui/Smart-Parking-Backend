@@ -66,7 +66,7 @@ public class GoogleLoginHandler : IRequestHandler<GoogleLoginCommand, LoginResul
     private async Task<User> FindOrCreateGoogleUserAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken)
     {
         var existingBySubject = await _userRepository.GetByGoogleSubjectAsync(googleUser.Subject, cancellationToken);
-        if (existingBySubject != null)
+        if (existingBySubject is { IsDeleted: false })
         {
             await SyncExistingUserAvatarAsync(existingBySubject, googleUser.Picture, cancellationToken);
             return existingBySubject;

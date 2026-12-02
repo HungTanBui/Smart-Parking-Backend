@@ -100,7 +100,7 @@ public static class PaymentMessages
     public const string NoContactInfoFound = "Không tìm thấy thông tin Email hoặc Số điện thoại để gửi mã OTP.";
     public const string InvalidOtpFormat = "Mã OTP phải gồm đúng 6 chữ số.";
     public const string DailySpendingLimitExceeded = "Giao dịch vượt quá hạn mức chi tiêu tối đa trong ngày ({0:N0} VND). Hôm nay bạn đã chi tiêu {1:N0} VND.";
-    public const string PinRequiredForAmount = "Giao dịch ({0:N0} VND) vượt quá hạn mức thanh toán không cần PIN ({1:N0} VND). Vui lòng nhập mã PIN ví để xác thực.";
+    public const string PaymentPinRequired = "Vui lòng nhập mã PIN ví để xác nhận thanh toán.";
     public const string LowBalanceAlertFormat = "Số dư ví hiện tại ({0:N0} VND) đã xuống dưới ngưỡng cảnh báo ({1:N0} VND). Vui lòng nạp thêm tiền để không gián đoạn giao dịch.";
     public const string InvalidSettingsLimit = "Hạn mức cài đặt phải lớn hơn hoặc bằng 0.";
     public const string WalletQrFetchedSuccess = "Lấy mã QR ví thành công.";
@@ -117,6 +117,7 @@ public static class PaymentMessages
     public const string ReceiptRetrievedSuccess = "Lấy thông tin biên lai thanh toán thành công.";
     public const string VatInvoiceCreatedSuccess = "Phát hành hóa đơn VAT thành công.";
     public const string VatInvoiceRetrievedSuccess = "Lấy thông tin hóa đơn VAT thành công.";
+    public const string VatInvoiceResentSuccess = "Đã gửi lại email hóa đơn VAT thành công.";
     public const string InvoiceAuditsRetrievedSuccess = "Lấy danh sách log kiểm toán hóa đơn thành công.";
 
     public const string PaymentNotCompleted = "Giao dịch thanh toán chưa hoàn tất thành công, không thể xuất biên lai hoặc hóa đơn VAT.";
@@ -136,4 +137,5 @@ public static class PaymentMessages
     public const string BuyerCitizenIdInvalid = "Số CCCD không hợp lệ (nếu nhập phải gồm đúng 12 chữ số).";
     public const string VatNotApplicableForTopup = "Giao dịch nạp tiền vào ví không áp dụng thuế VAT và không hỗ trợ xuất hóa đơn VAT.";
     public const string VatInvoiceTypeConflict = "Giao dịch này đã được xuất hóa đơn VAT ở phân loại khác và không thể chuyển đổi loại hóa đơn.";
+    public const string VatInvoiceResendCooldownFormat = "Vui lòng đợi {0} giây trước khi gửi lại email hóa đơn.";
 }

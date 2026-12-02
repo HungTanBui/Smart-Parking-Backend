@@ -42,6 +42,8 @@ message GetUserByIdResponse {
   string phone_number = 4;
   bool is_active = 5;
   string role = 6; // Admin | Manager | Staff | User
+  string created_at_utc = 7;
+  string avatar_url = 8;
 }
 
 message ListActiveStaffRequest {

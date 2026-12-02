@@ -331,9 +331,15 @@ public class ReservationRepository : IReservationRepository
         }
 
         var total = await query.CountAsync(cancellationToken);
+        var offset = (long)(page - 1) * pageSize;
+        if (total == 0 || offset >= total)
+        {
+            return (Array.Empty<Reservation>(), total);
+        }
+
         var items = await query
             .OrderByDescending(r => r.CreatedAt)
-            .Skip((page - 1) * pageSize)
+            .Skip((int)offset)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
@@ -397,9 +403,15 @@ public class ReservationRepository : IReservationRepository
         query = ApplyLifecycleStatusFilter(query, lifecycleStatus, nowUtc);
 
         var total = await query.CountAsync(cancellationToken);
+        var offset = (long)(page - 1) * pageSize;
+        if (total == 0 || offset >= total)
+        {
+            return (Array.Empty<Reservation>(), total);
+        }
+
         var items = await query
             .OrderByDescending(r => r.CreatedAt)
-            .Skip((page - 1) * pageSize)
+            .Skip((int)offset)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 

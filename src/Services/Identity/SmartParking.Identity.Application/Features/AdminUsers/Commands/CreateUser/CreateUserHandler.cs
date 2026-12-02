@@ -83,7 +83,6 @@ public class CreateUserHandler : IRequestHandler<CreateUserCommand, ManagedUserD
             user.PhoneNumber,
             role.RoleName.ToLowerInvariant(),
             user.Status,
-            user.AvatarUrl,
             user.CreatedAt
         );
     }

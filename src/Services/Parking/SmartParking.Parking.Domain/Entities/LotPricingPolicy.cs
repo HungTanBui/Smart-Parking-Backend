@@ -53,9 +53,10 @@ public class LotPricingPolicy
     public decimal PeakMultiplier { get; private set; }
 
     /// <summary>
-    /// Weekly peak-hour schedule; null for versions saved before it existed (their two legacy windows apply).
+    /// Weekly peak-hour schedule, the only source of peak prices. Versions saved before it existed got it from their
+    /// legacy columns (migration FillLegacyPeakWindows).
     /// </summary>
-    public IReadOnlyList<PeakWindow>? PeakWindows { get; private set; }
+    public IReadOnlyList<PeakWindow> PeakWindows { get; private set; } = [];
 
     public ParkingLot ParkingLot { get; private set; } = null!;
 
@@ -100,7 +101,7 @@ public class LotPricingPolicy
             SecondPeakEnd = terms.SecondPeakEnd,
             PeakWeekdaysOnly = terms.PeakWeekdaysOnly,
             PeakMultiplier = terms.PeakMultiplier,
-            PeakWindows = terms.PeakWindows?.ToList()
+            PeakWindows = terms.PeakWindows.ToList()
         };
     }
 

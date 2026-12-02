@@ -39,6 +39,8 @@ public sealed record RenewSubscriptionRequest(int Months = 1);
 /// <param name="MonthlyFee">Unit monthly fee in VND.</param>
 /// <param name="TotalAmount">Total fee in VND.</param>
 /// <param name="RemainingRandomQuota">Remaining random subscription quota for the lot (populated for Random plan).</param>
+/// <param name="MaxSubscriptionQuota">Maximum monthly subscriptions allowed for the lot (&lt; 30% of usable lot capacity).</param>
+/// <param name="LotCapacity">Usable slot capacity of the lot used for quota calculation.</param>
 public sealed record SubscriptionQuoteDto(
     Guid ParkingLotId,
     string PlanType,
@@ -47,7 +49,9 @@ public sealed record SubscriptionQuoteDto(
     int Months,
     long MonthlyFee,
     long TotalAmount,
-    int? RemainingRandomQuota = null);
+    int? RemainingRandomQuota = null,
+    int? MaxSubscriptionQuota = null,
+    int? LotCapacity = null);
 
 /// <summary>
 /// DTO representing a payable order for subscription registration or renewal.

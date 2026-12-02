@@ -13,10 +13,17 @@ public class GetWalletQrHandler : IRequestHandler<GetWalletQrQuery, WalletQrDto>
 {
     private readonly IWalletRepository _walletRepository;
     private readonly IWalletQrService _walletQrService;
-    private readonly IUserContactGateway? _userContactGateway;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<GetWalletQrHandler> _logger;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="GetWalletQrHandler"/> class.
+    /// </summary>
+    /// <param name="walletRepository">Wallet repository.</param>
+    /// <param name="walletQrService">Wallet QR payload generator.</param>
+    /// <param name="unitOfWork">Unit of work.</param>
+    /// <param name="logger">Logger instance.</param>
+    /// <param name="userContactGateway">Optional user contact gateway (kept for constructor compatibility).</param>
     public GetWalletQrHandler(
         IWalletRepository walletRepository,
         IWalletQrService walletQrService,
@@ -28,9 +35,15 @@ public class GetWalletQrHandler : IRequestHandler<GetWalletQrQuery, WalletQrDto>
         _walletQrService = walletQrService;
         _unitOfWork = unitOfWork;
         _logger = logger;
-        _userContactGateway = userContactGateway;
+        _ = userContactGateway;
     }
 
+    /// <summary>
+    /// Retrieves or creates the user's wallet and returns its signed static QR payload.
+    /// </summary>
+    /// <param name="request">Query containing the user ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The signed QR payload DTO.</returns>
     public async Task<WalletQrDto> Handle(GetWalletQrQuery request, CancellationToken cancellationToken)
     {
         var wallet = await _walletRepository.GetByUserIdAsync(request.UserId, cancellationToken);
@@ -42,31 +55,10 @@ public class GetWalletQrHandler : IRequestHandler<GetWalletQrQuery, WalletQrDto>
         }
 
         var qrData = _walletQrService.GenerateStaticQrPayload(request.UserId, wallet.Id);
-        var qrUrl = _walletQrService.BuildQrImageUrl(qrData, 250);
-
-        string userName = "Khách hàng SPACEIN";
-        if (_userContactGateway != null)
-        {
-            var contact = await _userContactGateway.GetUserContactAsync(request.UserId, cancellationToken);
-            if (!string.IsNullOrWhiteSpace(contact?.FullName))
-            {
-                userName = contact.FullName;
-            }
-        }
-
-        // Định dạng mã số thẻ ví hiển thị (4 nhóm 4 chữ số dựa trên WalletId)
-        var rawHex = wallet.Id.ToString("N").ToUpperInvariant();
-        var cardNumber = $"{rawHex[..4]} {rawHex[4..8]} {rawHex[8..12]} {rawHex[12..16]}";
 
         _logger.LogInformation("Đã tạo mã Static QR ví cho người dùng {UserId}, WalletId: {WalletId}", request.UserId, wallet.Id);
 
-        return new WalletQrDto(
-            WalletId: wallet.Id,
-            UserId: request.UserId,
-            UserName: userName,
-            CardNumber: cardNumber,
-            QrData: qrData,
-            QrUrl: qrUrl);
+        return new WalletQrDto(QrData: qrData);
     }
 }
 

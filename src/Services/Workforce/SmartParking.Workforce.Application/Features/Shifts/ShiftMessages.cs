@@ -16,6 +16,7 @@ public static class ShiftMessages
     public const string ShiftRestTooShortCode = "SHIFT_REST_TOO_SHORT";
     public const string ShiftWeekTooLongCode = "SHIFT_WEEK_TOO_LONG";
     public const string ShiftAssignmentStartedCode = "SHIFT_ASSIGNMENT_STARTED";
+    public const string ShiftAssignmentHasCorrectionCode = "SHIFT_ASSIGNMENT_HAS_CORRECTION";
     public const string ShiftDateInPastCode = "SHIFT_DATE_IN_PAST";
     public const string ShiftSameStaffCode = "SHIFT_SAME_STAFF";
     public const string ReplacementOnLeaveCode = "REPLACEMENT_ON_LEAVE";
@@ -47,6 +48,7 @@ public static class ShiftMessages
     public const string ShiftAssignmentNotFound = "Không tìm thấy phân công ca làm việc.";
     public const string ShiftOverlap = "Nhân viên đã có ca làm việc trùng thời gian.";
     public const string ShiftAssignmentStarted = "Không thể bỏ phân công sau khi nhân viên đã vào ca.";
+    public const string ShiftAssignmentHasCorrection = "Không thể bỏ phân công đã có giải trình chấm công.";
     public const string ShiftDateInPast = "Không thể phân công ca vào ngày đã qua.";
     public const string ShiftSameStaff = "Nhân viên thay thế phải khác nhân viên hiện tại.";
     public const string ReplacementOnLeave = "Nhân viên này đang có đơn nghỉ phép vào ngày này.";

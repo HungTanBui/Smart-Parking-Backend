@@ -16,6 +16,12 @@ public class ParkingSlot
     public SlotType SlotType { get; private set; } = SlotType.Standard;
     public bool IsNearElevator { get; private set; }
 
+    /// <summary>True when this individual slot is designated as a penalty slot for relocated wrong-slot vehicles.</summary>
+    public bool IsPenaltySlot { get; private set; }
+
+    /// <summary>True when either this slot itself or its parent zone is designated for penalty relocations.</summary>
+    public bool IsEffectivePenaltySlot => IsPenaltySlot || (Zone?.IsPenaltyZone ?? false);
+
     // 2D Architectural Grid & Dimensions
     public int? Row { get; private set; }
     public int? Col { get; private set; }
@@ -216,6 +222,53 @@ public class ParkingSlot
         LastStatusChangedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Places an indefinite internal hold on a penalty-zone slot while staff relocates a wrong-slot vehicle.
+    /// Leaves <see cref="ReservedByReservationId"/> and <see cref="ReservedUntil"/> null so Booking hold expiry never touches it.
+    /// </summary>
+    /// <param name="plateNumber">License plate of the vehicle being relocated.</param>
+    public void HoldForPenalty(string plateNumber)
+    {
+        Status = SlotStatus.Reserved;
+        PendingStatus = null;
+        CurrentPlateNumber = plateNumber.Trim();
+        ReservedByUserId = null;
+        ReservedByReservationId = null;
+        ReservedUntil = null;
+        LastStatusChangedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Marks a penalty-zone slot as occupied once staff finishes relocating the wrong-slot vehicle.
+    /// </summary>
+    /// <param name="plateNumber">License plate of the relocated vehicle.</param>
+    public void OccupyForPenalty(string plateNumber)
+    {
+        Status = SlotStatus.Occupied;
+        PendingStatus = null;
+        CurrentPlateNumber = plateNumber.Trim();
+        ReservedByUserId = null;
+        ReservedByReservationId = null;
+        ReservedUntil = null;
+        LastStatusChangedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Releases an internal penalty hold back to <see cref="SlotStatus.Available"/> when a wrong-slot report is cancelled or rolled back.
+    /// No-ops if the slot is held by a Booking reservation or already occupied.
+    /// </summary>
+    /// <returns><c>true</c> if the penalty hold was released; otherwise <c>false</c>.</returns>
+    public bool ReleasePenaltyHold()
+    {
+        if (Status != SlotStatus.Reserved || ReservedByReservationId.HasValue || ReservedUntil.HasValue)
+        {
+            return false;
+        }
+
+        MarkAsAvailable();
+        return true;
+    }
+
     /// <summary>Occupied or Reserved slots cannot be deleted (OR-LOT-03).</summary>
     public bool IsInUse => Status is SlotStatus.Occupied or SlotStatus.Reserved;
 
@@ -244,10 +297,15 @@ public class ParkingSlot
         int? col = null,
         string? orientation = null,
         float? width = null,
-        float? height = null)
+        float? height = null,
+        bool? isPenaltySlot = null)
     {
         SlotType = slotType.Normalize();
         IsNearElevator = isNearElevator;
+        if (isPenaltySlot.HasValue)
+        {
+            IsPenaltySlot = isPenaltySlot.Value;
+        }
         PositionX = x ?? PositionX;
         PositionY = y ?? PositionY;
         PositionZ = z ?? PositionZ;

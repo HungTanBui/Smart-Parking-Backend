@@ -68,7 +68,7 @@ public class ParkingLotRepository : IParkingLotRepository
     }
 
     /// <summary>Loads a read-only parking lot and its floors for a facility summary.</summary>
-    /// <param name="lotIdOrCode">Trimmed lot ID or code, or null or empty for the oldest lot.</param>
+    /// <param name="lotIdOrCode">Trimmed lot ID or code, or null or empty for the oldest active lot.</param>
     /// <param name="cancellationToken">Cancellation token for the query.</param>
     /// <returns>The matching lot with its floors, or null if no lot matches.</returns>
     public async Task<ParkingLot?> GetFacilitySummaryAsync(string? lotIdOrCode, CancellationToken cancellationToken = default)
@@ -80,6 +80,7 @@ public class ParkingLotRepository : IParkingLotRepository
         if (string.IsNullOrWhiteSpace(lotIdOrCode))
         {
             return await query
+                .Where(x => x.IsActive)
                 .OrderBy(x => x.CreatedAt)
                 .ThenBy(x => x.Id)
                 .FirstOrDefaultAsync(cancellationToken);
@@ -95,6 +96,54 @@ public class ParkingLotRepository : IParkingLotRepository
         }
 
         return await query.FirstOrDefaultAsync(x => x.Code == lotIdOrCode, cancellationToken);
+    }
+
+    /// <summary>
+    /// Loads read-only active parking lots and their floors matching the requested IDs or codes in a single query.
+    /// </summary>
+    /// <param name="lotIdsOrCodes">Trimmed lot IDs or codes; empty returns all active lots ordered oldest first.</param>
+    /// <param name="cancellationToken">Cancellation token for the query.</param>
+    /// <returns>Matching active <see cref="ParkingLot"/> entities with floors included.</returns>
+    public async Task<IReadOnlyList<ParkingLot>> GetFacilitySummariesAsync(
+        IReadOnlyCollection<string> lotIdsOrCodes,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.ParkingLots
+            .AsNoTracking()
+            .Include(x => x.Floors)
+            .Where(x => x.IsActive);
+
+        if (lotIdsOrCodes.Count == 0)
+        {
+            return await query
+                .OrderBy(x => x.CreatedAt)
+                .ThenBy(x => x.Id)
+                .ToListAsync(cancellationToken);
+        }
+
+        var guidIds = new List<Guid>();
+        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in lotIdsOrCodes)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var trimmed = raw.Trim();
+            if (Guid.TryParse(trimmed, out var guid))
+            {
+                guidIds.Add(guid);
+            }
+            codes.Add(trimmed);
+        }
+
+        if (guidIds.Count == 0 && codes.Count == 0)
+        {
+            return Array.Empty<ParkingLot>();
+        }
+
+        return await query
+            .Where(x => guidIds.Contains(x.Id) || codes.Contains(x.Code))
+            .OrderBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
+            .ToListAsync(cancellationToken);
     }
 
     /// <summary>Thêm một bãi đỗ xe mới vào cơ sở dữ liệu.</summary>

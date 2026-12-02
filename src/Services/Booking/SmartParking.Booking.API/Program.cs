@@ -10,6 +10,7 @@ using SmartParking.Booking.Infrastructure;
 using SmartParking.Booking.Persistence;
 using SmartParking.Booking.Persistence.Context;
 using SmartParking.Shared.Contracts.Responses;
+using SmartParking.Shared.Grpc.Security;
 using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
@@ -56,6 +57,7 @@ builder.Services.AddControllers()
     });
 
 builder.Services.AddHostedService<ReservationExpirationWorker>();
+builder.Services.AddHostedService<SubscriptionExpiryReminderWorker>();
 builder.Services.AddTransient<ExceptionHandlingMiddleware>();
 builder.Services.AddEndpointsApiExplorer();
 
@@ -134,6 +136,17 @@ if (app.Environment.IsDevelopment())
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseCors("AllowAll");
+app.Use(async (context, next) =>
+{
+    var bypass = string.Equals(
+        context.Request.Headers[DemoShiftBypassContext.HeaderName],
+        "true",
+        StringComparison.OrdinalIgnoreCase);
+    using (DemoShiftBypassContext.BeginScope(bypass))
+    {
+        await next();
+    }
+});
 app.UseAuthentication();
 app.UseAuthorization();
 

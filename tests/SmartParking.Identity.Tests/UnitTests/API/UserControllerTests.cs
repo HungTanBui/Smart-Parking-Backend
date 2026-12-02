@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -10,6 +11,7 @@ using SmartParking.Identity.Application.Features.Users.Queries.GetProfile;
 using SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
 using SmartParking.Identity.Application.Common.Constants;
 using SmartParking.Identity.Application.Common.Exceptions;
+using SmartParking.Identity.Domain.Constants;
 
 namespace SmartParking.Identity.Tests.UnitTests.API;
 
@@ -114,12 +116,75 @@ public class UserControllerTests
     {
         var staffList = new List<StaffUserResult>
         {
-            new(Guid.NewGuid(), "staff1@gmail.com", "Staff One", "0901234567", null, true, "Staff", DateTime.UtcNow, null)
+            new(Guid.NewGuid(), "staff1@gmail.com", "Staff One", "0901234567", null, DateTime.UtcNow)
         };
         var pagedResult = new PagedStaffResultDto(staffList, 1, 6, 1, 1);
 
         _senderMock.Setup(s => s.Send(It.IsAny<GetStaffUsersQuery>(), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(pagedResult);
+
+        var response = await _controller.GetStaffUsers(cancellationToken: CancellationToken.None);
+
+        var okResult = response as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+    }
+
+    [Fact]
+    public async Task GetStaffUsers_AsManager_ShouldPassCallerUserIdAndManagerRole()
+    {
+        var managerClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, _userId.ToString()),
+            new Claim(ClaimTypes.Role, Roles.Manager)
+        }, "mock_auth"));
+        _controller.ControllerContext.HttpContext.User = managerClaims;
+
+        var pagedResult = new PagedStaffResultDto([], 1, 6, 0, 0);
+        _senderMock.Setup(s => s.Send(
+                It.Is<GetStaffUsersQuery>(q => q.CallerUserId == _userId && q.CallerRole == Roles.Manager),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(pagedResult);
+
+        var response = await _controller.GetStaffUsers(cancellationToken: CancellationToken.None);
+
+        var okResult = response as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+        _senderMock.Verify(s => s.Send(
+            It.Is<GetStaffUsersQuery>(q => q.CallerUserId == _userId && q.CallerRole == Roles.Manager),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetStaffUsers_AsManagerWithoutUserId_ShouldThrowUnauthorized()
+    {
+        var managerNoIdClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, Roles.Manager)
+        }, "mock_auth"));
+        _controller.ControllerContext.HttpContext.User = managerNoIdClaims;
+
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() =>
+            _controller.GetStaffUsers(cancellationToken: CancellationToken.None));
+        ex.ErrorCode.Should().Be(ErrorCodes.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetStaffUsers_AsAdmin_ShouldPassAdminRole()
+    {
+        var adminClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, _userId.ToString()),
+            new Claim(ClaimTypes.Role, Roles.Admin)
+        }, "mock_auth"));
+        _controller.ControllerContext.HttpContext.User = adminClaims;
+
+        var pagedResult = new PagedStaffResultDto([], 1, 6, 0, 0);
+        _senderMock.Setup(s => s.Send(
+                It.Is<GetStaffUsersQuery>(q => q.CallerUserId == _userId && q.CallerRole == Roles.Admin),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(pagedResult);
 
         var response = await _controller.GetStaffUsers(cancellationToken: CancellationToken.None);
 
@@ -140,7 +205,7 @@ public class UserControllerTests
         _controller.ControllerContext.HttpContext.User = managerClaims;
 
         var request = new UpdateStaffProfileRequest("Staff Updated", "0911222333", "newstaff@gmail.com");
-        var profileResult = new UserProfileResult(staffId, "newstaff@gmail.com", "Staff Updated", "0911222333", "Staff", null);
+        var profileResult = new UserProfileResult(staffId, "newstaff@gmail.com", "Staff Updated", "0911222333", "Staff", null, DateTime.UtcNow, true);
 
         _senderMock.Setup(s => s.Send(It.Is<UpdateProfileCommand>(c => c.UserId == staffId && c.RequiredRole == "Staff" && c.Email == "newstaff@gmail.com" && c.ActingManagerUserId == _userId), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(profileResult);
@@ -150,6 +215,17 @@ public class UserControllerTests
         var okResult = response as OkObjectResult;
         okResult.Should().NotBeNull();
         okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+
+        var data = JsonDocument.Parse(JsonSerializer.Serialize(okResult.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web)))
+            .RootElement.GetProperty("data");
+        data.GetProperty("userId").GetGuid().Should().Be(staffId);
+        data.TryGetProperty("passwordLastChanged", out _).Should().BeFalse();
+        data.TryGetProperty("isVneidVerified", out _).Should().BeFalse();
+        data.TryGetProperty("email", out _).Should().BeFalse();
+        data.TryGetProperty("fullName", out _).Should().BeFalse();
+        data.TryGetProperty("phoneNumber", out _).Should().BeFalse();
+        data.TryGetProperty("roleName", out _).Should().BeFalse();
+        data.TryGetProperty("avatarUrl", out _).Should().BeFalse();
     }
 
     [Fact]

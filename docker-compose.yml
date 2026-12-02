@@ -148,6 +148,7 @@ services:
       - SupabaseSettings__VehicleBucket=${SUPABASE_VEHICLE_BUCKET}
       - GrpcServices__IdentityUrl=http://identity-service:5101
       - GrpcServices__NotificationUrl=http://notification-service:5109
+      - GrpcServices__PaymentUrl=http://payment-service:5107
     depends_on:
       - sqlserver
       - redis

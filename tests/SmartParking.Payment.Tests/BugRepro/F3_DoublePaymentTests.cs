@@ -35,6 +35,8 @@ public class F3_DoublePaymentTests
         return repo;
     }
 
+    /// <summary>Confirms that a prior VNPay payment prevents a wallet debit.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenReservationAlreadyHasCompletedVnpayPayment_ShouldRejectWithoutCharging()
     {
@@ -52,7 +54,7 @@ public class F3_DoublePaymentTests
         gateway.Setup(g => g.ConfirmBookingAsync(bookingId, It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var paymentRepo = RepoReturning(CompletedDeposit(bookingId, userId, PaymentMethod.Vnpay));
         var handler = new PayBookingWithWalletCommandHandler(walletRepo.Object, paymentRepo.Object, gateway.Object,
-            new Mock<IUnitOfWork>().Object, NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            new Mock<IUnitOfWork>().Object, NullLogger<PayBookingWithWalletCommandHandler>.Instance, Mock.Of<IPinHasher>());
 
         // Act
         var act = () => handler.Handle(new PayBookingWithWalletCommand(userId, bookingId), CancellationToken.None);

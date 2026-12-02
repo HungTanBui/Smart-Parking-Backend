@@ -9,13 +9,28 @@ namespace SmartParking.Shared.Infrastructure.Auditing;
 /// <summary>
 /// Reads the actor from the validated JWT and the client IP from <see cref="ConnectionInfo.RemoteIpAddress"/>,
 /// which UseForwardedHeaders has already rewritten from X-Forwarded-For only when the hop is a trusted proxy.
-/// Outside a request (background jobs) every value is null, so the row is attributed to the system.
+/// Outside a request (background jobs) every value is null, so the row is attributed to the system, unless an
+/// internal call named its actor through <see cref="IAuditActorOverride"/>.
 /// </summary>
-public sealed class HttpAuditContext(IHttpContextAccessor accessor) : IAuditContext
+/// <param name="accessor">Gives access to the current HTTP request, if any.</param>
+public sealed class HttpAuditContext(IHttpContextAccessor accessor) : IAuditContext, IAuditActorOverride
 {
+    private Guid? _overrideUserId;
+    private string? _overrideRole;
+
     private HttpContext? Http => accessor.HttpContext;
 
-    public Guid? ActorUserId
+    /// <summary>
+    /// User id from the validated JWT; otherwise the actor named by an internal call; otherwise null.
+    /// </summary>
+    public Guid? ActorUserId => TokenUserId ?? _overrideUserId;
+
+    /// <summary>
+    /// Role from the validated JWT; otherwise the role named by an internal call (only when no JWT user is present).
+    /// </summary>
+    public string? ActorRole => TokenUserId.HasValue ? TokenRole : _overrideRole;
+
+    private Guid? TokenUserId
     {
         get
         {
@@ -26,7 +41,20 @@ public sealed class HttpAuditContext(IHttpContextAccessor accessor) : IAuditCont
         }
     }
 
-    public string? ActorRole => Http?.User.FindFirst(ClaimTypes.Role)?.Value ?? Http?.User.FindFirst("role")?.Value;
+    private string? TokenRole => Http?.User.FindFirst(ClaimTypes.Role)?.Value ?? Http?.User.FindFirst("role")?.Value;
+
+    /// <summary>
+    /// Names the actor of an internal call; ignored for an empty id, and never replaces a signed-in user.
+    /// </summary>
+    /// <param name="actorUserId">User who performed the action in the calling service.</param>
+    /// <param name="actorRole">Role of that user, when known.</param>
+    public void Use(Guid actorUserId, string? actorRole)
+    {
+        if (actorUserId == Guid.Empty)
+            return;
+        _overrideUserId = actorUserId;
+        _overrideRole = string.IsNullOrWhiteSpace(actorRole) ? null : actorRole;
+    }
 
     public string? IpAddress => Http?.Connection.RemoteIpAddress?.ToString();
 

@@ -18,6 +18,7 @@ public class MonthlySubscriptionConfiguration : IEntityTypeConfiguration<Monthly
         builder.ToTable("MonthlySubscriptions");
 
         builder.HasKey(x => x.Id);
+        builder.HasIndex(x => new { x.Status, x.EndDate, x.Id });
 
         builder.Property(x => x.SubscriptionCode)
             .IsRequired()
@@ -58,13 +59,16 @@ public class MonthlySubscriptionConfiguration : IEntityTypeConfiguration<Monthly
 
         builder.Property(x => x.HoldExpiresAt).IsRequired();
         builder.Property(x => x.FailureReason).HasMaxLength(500);
+        builder.Property(x => x.LastExpiryReminderPeriodEndUtc);
+        builder.Property(x => x.LastExpiryReminderDays);
+        builder.Property(x => x.LastExpiryReminderSentAtUtc);
         builder.Property(x => x.CreatedAt).IsRequired();
         builder.Property(x => x.RowVersion).IsRowVersion();
 
         builder.HasMany(x => x.Orders)
             .WithOne(o => o.MonthlySubscription)
             .HasForeignKey(o => o.MonthlySubscriptionId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(x => new { x.UserId, x.Status })
             .HasDatabaseName("IX_MonthlySubscriptions_UserId_Status");
@@ -77,5 +81,8 @@ public class MonthlySubscriptionConfiguration : IEntityTypeConfiguration<Monthly
 
         builder.HasIndex(x => new { x.PlateNumber, x.ParkingLotId, x.Status })
             .HasDatabaseName("IX_MonthlySubscriptions_Plate_Lot_Status");
+
+        builder.HasIndex(x => new { x.Status, x.EndDate })
+            .HasDatabaseName("IX_MonthlySubscriptions_Status_EndDate");
     }
 }

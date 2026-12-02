@@ -21,6 +21,7 @@ public static class DependencyInjection
 
         services.AddValidatorsFromAssembly(assembly);
         services.AddScoped<CheckoutSyncProcessor>();
+        services.AddScoped<SessionOverstayMonitorProcessor>();
         services.TryAddSingleton(TimeProvider.System);
 
         return services;

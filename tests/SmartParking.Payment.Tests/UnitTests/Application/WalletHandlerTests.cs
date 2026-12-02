@@ -182,7 +182,7 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.CurrentBalance.Should().Be(50000m);
+        result.TransactionId.Should().NotBeEmpty();
         wallet.Balance.Should().Be(50000m);
         _walletRepoMock.Verify(r => r.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
@@ -380,6 +380,8 @@ public class WalletHandlerTests
     // -------------------------------------------------------------
     // 5. PayBookingWithWalletCommandHandler
     // -------------------------------------------------------------
+    /// <summary>Checks that a verified PIN allows the reservation debit and confirmation.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WithValidBookingAndBalance_ShouldDeductBalanceAndConfirmBooking()
     {
@@ -387,6 +389,8 @@ public class WalletHandlerTests
         var userId = Guid.NewGuid();
         var bookingId = Guid.NewGuid();
         var wallet = Wallet.Create(userId);
+        wallet.SetPin("test-hash");
+        _pinHasherMock.Setup(h => h.VerifyPin("012345", "test-hash")).Returns(true);
         wallet.Deposit(100000m);
 
         var bookingInfo = new BookingDetails(
@@ -416,16 +420,16 @@ public class WalletHandlerTests
             _bookingGatewayMock.Object,
             _unitOfWorkMock.Object,
             NullLogger<PayBookingWithWalletCommandHandler>.Instance,
+            _pinHasherMock.Object,
             sender: senderMock.Object);
 
-        var command = new PayBookingWithWalletCommand(userId, bookingId, "Thanh toan giu cho");
+        var command = new PayBookingWithWalletCommand(userId, bookingId, Pin: "012345", Note: "Thanh toan giu cho");
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);
 
         // Assert
         result.Should().NotBeNull();
-        result.BookingId.Should().Be(bookingId);
         result.AmountPaid.Should().Be(50000m);
         result.RemainingBalance.Should().Be(50000m);
         wallet.Balance.Should().Be(50000m);
@@ -436,6 +440,8 @@ public class WalletHandlerTests
         senderMock.Verify(s => s.Send(It.Is<CreateReceiptCommand>(c => c.PaymentId == result.PaymentId && c.LicensePlate == "51F-12345"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>Rejects a payment for a missing reservation.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenReservationNotFound_ShouldThrowNotFoundException()
     {
@@ -455,7 +461,7 @@ public class WalletHandlerTests
             _paymentRepoMock.Object,
             _bookingGatewayMock.Object,
             _unitOfWorkMock.Object,
-            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance, _pinHasherMock.Object);
 
         var command = new PayBookingWithWalletCommand(userId, bookingId);
 
@@ -466,6 +472,8 @@ public class WalletHandlerTests
         await act.Should().ThrowAsync<NotFoundException>();
     }
 
+    /// <summary>Rejects payment for another user’s reservation.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenUserNotOwner_ShouldThrowForbiddenException()
     {
@@ -499,7 +507,7 @@ public class WalletHandlerTests
             _paymentRepoMock.Object,
             _bookingGatewayMock.Object,
             _unitOfWorkMock.Object,
-            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance, _pinHasherMock.Object);
 
         var command = new PayBookingWithWalletCommand(userId, bookingId);
 
@@ -511,6 +519,8 @@ public class WalletHandlerTests
             .WithMessage("*không có quyền*");
     }
 
+    /// <summary>Rejects payment after the reservation hold expires.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenHoldExpired_ShouldThrowBadRequestException()
     {
@@ -543,7 +553,7 @@ public class WalletHandlerTests
             _paymentRepoMock.Object,
             _bookingGatewayMock.Object,
             _unitOfWorkMock.Object,
-            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance, _pinHasherMock.Object);
 
         var command = new PayBookingWithWalletCommand(userId, bookingId);
 
@@ -555,6 +565,8 @@ public class WalletHandlerTests
             .WithMessage("*quá hạn*");
     }
 
+    /// <summary>Checks that a valid PIN cannot authorize a debit above the wallet balance.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenInsufficientBalance_ShouldThrowBadRequestException()
     {
@@ -562,6 +574,8 @@ public class WalletHandlerTests
         var userId = Guid.NewGuid();
         var bookingId = Guid.NewGuid();
         var wallet = Wallet.Create(userId);
+        wallet.SetPin("test-hash");
+        _pinHasherMock.Setup(h => h.VerifyPin("012345", "test-hash")).Returns(true);
         wallet.Deposit(20000m); // only 20,000
 
         var bookingInfo = new BookingDetails(
@@ -587,9 +601,9 @@ public class WalletHandlerTests
             _paymentRepoMock.Object,
             _bookingGatewayMock.Object,
             _unitOfWorkMock.Object,
-            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance, _pinHasherMock.Object);
 
-        var command = new PayBookingWithWalletCommand(userId, bookingId);
+        var command = new PayBookingWithWalletCommand(userId, bookingId, Pin: "012345");
 
         // Act
         var act = () => handler.Handle(command, CancellationToken.None);
@@ -599,6 +613,8 @@ public class WalletHandlerTests
             .WithMessage("*Số dư ví không đủ*");
     }
 
+    /// <summary>Checks that rejected booking confirmation refunds the wallet.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenBookingConfirmationFails_ShouldRefundWalletAndThrowBadRequestException()
     {
@@ -606,6 +622,8 @@ public class WalletHandlerTests
         var userId = Guid.NewGuid();
         var bookingId = Guid.NewGuid();
         var wallet = Wallet.Create(userId);
+        wallet.SetPin("test-hash");
+        _pinHasherMock.Setup(h => h.VerifyPin("012345", "test-hash")).Returns(true);
         wallet.Deposit(100000m);
 
         var bookingInfo = new BookingDetails(
@@ -633,9 +651,9 @@ public class WalletHandlerTests
             _paymentRepoMock.Object,
             _bookingGatewayMock.Object,
             _unitOfWorkMock.Object,
-            NullLogger<PayBookingWithWalletCommandHandler>.Instance);
+            NullLogger<PayBookingWithWalletCommandHandler>.Instance, _pinHasherMock.Object);
 
-        var command = new PayBookingWithWalletCommand(userId, bookingId, "Thanh toan giu cho");
+        var command = new PayBookingWithWalletCommand(userId, bookingId, Pin: "012345", Note: "Thanh toan giu cho");
 
         // Act
         var act = () => handler.Handle(command, CancellationToken.None);
@@ -842,7 +860,6 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.ReceiverUserId.Should().Be(receiverUserId);
         result.Amount.Should().Be(50000m);
         result.RemainingBalance.Should().Be(150000m);
         senderWallet.Balance.Should().Be(150000m);
@@ -978,9 +995,7 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Channel.Should().Be("Email");
         result.SentTo.Should().Be("n***a@gmail.com");
-        result.ExpiresInSeconds.Should().Be(600);
 
         _walletOtpServiceMock.Verify(s => s.SaveOtpAsync(userId, It.IsAny<string>(), TimeSpan.FromMinutes(10), It.IsAny<CancellationToken>()), Times.Once);
         _walletEmailServiceMock.Verify(s => s.SendPinResetOtpEmailAsync("nguyenvana@gmail.com", "Nguyen Van A", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -1014,7 +1029,6 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Channel.Should().Be("Sms");
         result.SentTo.Should().Be("09****5678");
 
         _walletOtpServiceMock.Verify(s => s.SaveOtpAsync(userId, It.IsAny<string>(), TimeSpan.FromMinutes(10), It.IsAny<CancellationToken>()), Times.Once);
@@ -1211,7 +1225,6 @@ public class WalletHandlerTests
         result.LowBalanceAlertThreshold.Should().Be(30000m);
         result.PinFreePaymentLimit.Should().Be(500000m);
         result.DailySpendingLimit.Should().Be(2000000m);
-        result.TodaySpent.Should().Be(50000m);
 
         _walletRepoMock.Verify(r => r.UpdateAsync(wallet, It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
@@ -1278,8 +1291,14 @@ public class WalletHandlerTests
     // -------------------------------------------------------------
     // 10. PayBookingWithWalletCommandHandler - Limits & Alerts
     // -------------------------------------------------------------
-    [Fact]
-    public async Task PayBookingWithWallet_WhenAmountExceedsPinFreeLimitAndNoPin_ShouldThrowBadRequestException()
+    /// <summary>Rejects a small payment with a missing or incorrect PIN before debiting the wallet.</summary>
+    /// <param name="pin">The missing or incorrect PIN submitted for the payment.</param>
+    /// <param name="errorCode">The expected rejection code.</param>
+    /// <returns>A task representing the test execution.</returns>
+    [Theory]
+    [InlineData(null, "PIN_REQUIRED")]
+    [InlineData("111111", "INVALID_WALLET_PIN")]
+    public async Task PayBookingWithWallet_WhenSmallPaymentHasInvalidPin_ShouldReject(string? pin, string errorCode)
     {
         // Arrange
         var userId = Guid.NewGuid();
@@ -1298,7 +1317,7 @@ public class WalletHandlerTests
             SlotCode: "VIP-01",
             PlateNumber: "51F-12345",
             Status: "Pending",
-            TotalAmount: 1500000m, // 1.5M > 1M
+            TotalAmount: 10000m,
             IsHoldExpired: false,
             HoldExpiresAt: DateTime.UtcNow.AddMinutes(10));
 
@@ -1315,13 +1334,13 @@ public class WalletHandlerTests
             NullLogger<PayBookingWithWalletCommandHandler>.Instance,
             _pinHasherMock.Object);
 
-        // Act: không truyền Pin
-        var command = new PayBookingWithWalletCommand(userId, bookingId, Pin: null);
+        var command = new PayBookingWithWalletCommand(userId, bookingId, Pin: pin);
         var act = () => handler.Handle(command, CancellationToken.None);
 
         // Assert
         await act.Should().ThrowAsync<BadRequestException>()
-            .WithMessage("*Vui lòng nhập mã PIN*");
+            .Where(error => error.ErrorCode == errorCode);
+        wallet.Balance.Should().Be(2000000m);
     }
 
     [Fact]
@@ -1425,6 +1444,8 @@ public class WalletHandlerTests
             .WithMessage("*hạn mức chi tiêu tối đa trong ngày*");
     }
 
+    /// <summary>Returns a low-balance alert after an authorized debit.</summary>
+    /// <returns>A task representing the test execution.</returns>
     [Fact]
     public async Task PayBookingWithWallet_WhenBalanceDropsBelowThreshold_ShouldReturnLowBalanceAlert()
     {
@@ -1432,6 +1453,8 @@ public class WalletHandlerTests
         var userId = Guid.NewGuid();
         var bookingId = Guid.NewGuid();
         var wallet = Wallet.Create(userId);
+        wallet.SetPin("test-hash");
+        _pinHasherMock.Setup(h => h.VerifyPin("012345", "test-hash")).Returns(true);
         wallet.Deposit(70000m);
         wallet.UpdateSettings(50000m, 1000000m, 5000000m); // Threshold = 50,000
 
@@ -1465,7 +1488,7 @@ public class WalletHandlerTests
             NullLogger<PayBookingWithWalletCommandHandler>.Instance,
             _pinHasherMock.Object);
 
-        var command = new PayBookingWithWalletCommand(userId, bookingId);
+        var command = new PayBookingWithWalletCommand(userId, bookingId, Pin: "012345");
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);
@@ -1473,9 +1496,7 @@ public class WalletHandlerTests
         // Assert
         result.Should().NotBeNull();
         result.RemainingBalance.Should().Be(40000m);
-        result.IsLowBalance.Should().BeTrue();
-        result.LowBalanceAlert.Should().NotBeNull();
-        result.LowBalanceAlert.Should().Contain("40,000 VND");
+        wallet.IsLowBalance.Should().BeTrue();
     }
 
     // -------------------------------------------------------------
@@ -1556,7 +1577,6 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.ReceiverUserId.Should().Be(receiverUserId);
         result.Amount.Should().Be(100000m);
         result.RemainingBalance.Should().Be(400000m);
     }
@@ -1575,10 +1595,6 @@ public class WalletHandlerTests
             .ReturnsAsync(wallet);
         _walletQrServiceMock.Setup(q => q.GenerateStaticQrPayload(userId, wallet.Id))
             .Returns($"SPACEIN:WALLET:{userId}:{wallet.Id}:abcd1234efgh5678");
-        _walletQrServiceMock.Setup(q => q.BuildQrImageUrl(It.IsAny<string>(), It.IsAny<int>()))
-            .Returns("https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=test");
-        _userContactGatewayMock.Setup(g => g.GetUserContactAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserContactInfo(userId, "u@example.com", "0912345678", "Nguyen Van A"));
 
         var handler = new GetWalletQrHandler(
             _walletRepoMock.Object,
@@ -1594,22 +1610,32 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.UserId.Should().Be(userId);
-        result.WalletId.Should().Be(wallet.Id);
-        result.UserName.Should().Be("Nguyen Van A");
         result.QrData.Should().Contain("SPACEIN:WALLET");
     }
 
     // -------------------------------------------------------------
     // 13. LookupWalletRecipientHandler
     // -------------------------------------------------------------
-    [Fact]
-    public async Task LookupRecipient_ByPhone_ShouldReturnRecipientDto()
+    /// <summary>Checks which name is returned for active and locked phone lookup recipients.</summary>
+    /// <param name="isWalletActive">Whether the recipient can receive transfers.</param>
+    /// <param name="expectedName">The expected display name.</param>
+    /// <returns>A task that represents the test execution.</returns>
+    [Theory]
+    [InlineData(true, "Tran Thi B")]
+    [InlineData(false, "Tran T*** B")]
+    public async Task LookupRecipient_ByPhone_ShouldReturnRecipientDto(bool isWalletActive, string expectedName)
     {
         // Arrange
         var currentUserId = Guid.NewGuid();
         var recipientUserId = Guid.NewGuid();
         var contact = new UserContactInfo(recipientUserId, "b@example.com", "0987654321", "Tran Thi B");
+        var recipientWallet = Wallet.Create(recipientUserId);
+        if (!isWalletActive)
+        {
+            recipientWallet.Lock();
+        }
+        _walletRepoMock.Setup(r => r.GetByUserIdAsync(recipientUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(recipientWallet);
 
         _userContactGatewayMock.Setup(g => g.GetUserByPhoneAsync("0987654321", It.IsAny<CancellationToken>()))
             .ReturnsAsync(contact);
@@ -1628,8 +1654,8 @@ public class WalletHandlerTests
         // Assert
         result.Should().NotBeNull();
         result.UserId.Should().Be(recipientUserId);
-        result.FullName.Should().Be("Tran T*** B");
-        result.MaskedPhone.Should().Be("098****321");
+        result.FullName.Should().Be(expectedName);
+        result.IsWalletActive.Should().Be(isWalletActive);
     }
 
     [Fact]
@@ -1661,6 +1687,7 @@ public class WalletHandlerTests
         result.Should().NotBeNull();
         result.UserId.Should().Be(recipientUserId);
         result.FullName.Should().Be("Le V*** C");
+        result.IsWalletActive.Should().BeTrue("a recipient without a wallet yet can still receive transfers");
     }
 
     [Fact]

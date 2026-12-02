@@ -17,6 +17,12 @@ public interface IAttendanceCorrectionRepository
     /// <returns>The pending correction when found; otherwise null.</returns>
     Task<AttendanceCorrection?> GetPendingByAssignmentAsync(Guid shiftAssignmentId, CancellationToken ct = default);
 
+    /// <summary>Checks whether any attendance correction exists for the specified assignment.</summary>
+    /// <param name="shiftAssignmentId">The assignment identifier.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>True when at least one correction references the assignment; otherwise false.</returns>
+    Task<bool> ExistsForAssignmentAsync(Guid shiftAssignmentId, CancellationToken ct = default);
+
     /// <summary>Gets corrections for a lot and status.</summary>
     /// <param name="parkingLotId">The parking lot identifier.</param>
     /// <param name="status">The correction status.</param>

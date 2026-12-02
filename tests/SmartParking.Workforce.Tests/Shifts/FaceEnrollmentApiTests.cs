@@ -9,9 +9,26 @@ namespace SmartParking.Workforce.Tests.Shifts;
 
 public record FaceInfoData(Guid Id, string Status, DateTime CreatedAt, DateTime? ReviewedAt, string? RejectReason, bool HasApprovedTemplate);
 
-public record ManagerFaceData(Guid Id, Guid StaffUserId, string? StaffName, string Status, List<string> Photos);
+public record ManagerFaceData(Guid Id, Guid StaffUserId, string? StaffName, List<string> Photos);
 
 public record FacePoseData(bool FaceFound, string? Issue, double? Yaw, bool Frontal, int ImageWidth, int ImageHeight);
+
+public record StaffFaceProfileData(Guid Id, string Status, DateTime CreatedAt, DateTime? ReviewedAt, string? RejectReason, bool HasApprovedTemplate, List<string> Photos);
+
+public record StaffShiftStatsData(int TotalShifts, int CompletedShifts, int UpcomingShifts, bool WorkingNow, int TotalWorkedMinutes, int LateCount, int AbsentCount, int MissingClockOutCount);
+
+public record StaffProfileData(
+    Guid StaffUserId,
+    Guid LotId,
+    string? FullName,
+    string? PhoneNumber,
+    bool IsActive,
+    DateTime? AccountCreatedAt,
+    string? AvatarUrl,
+    DateTime AssignedFrom,
+    bool DirectoryAvailable,
+    StaffFaceProfileData? FaceEnrollment,
+    StaffShiftStatsData ShiftStats);
 
 /// <summary>
 /// Face enrollment: the staff member enrolls (consent, Vision builds the template, stored encrypted, pending), the
@@ -144,9 +161,10 @@ public class FaceEnrollmentApiTests : WorkforceApiTestBase, IDisposable
         (await PostAsync<object>($"{ReviewUrl(lotId)}/{second.Id}/approve", new { }, manager)).Status.Should().Be(HttpStatusCode.OK);
 
         var rows = await Factory.WithDbAsync(db => db.FaceEnrollments.Where(x => x.StaffUserId == staff.UserId).ToListAsync());
-        rows.Should().ContainSingle(x => x.Status == FaceEnrollmentStatus.Approved).Which.Id.Should().Be(second.Id);
-        rows.Should().OnlyContain(x => x.EncryptedPhotos == null);
-        rows.Single(x => x.Id == row.Id).Should().Match<FaceEnrollment>(x => x.Status == FaceEnrollmentStatus.Revoked && x.EncryptedTemplate == null);
+        var activeRow = rows.Should().ContainSingle(x => x.Status == FaceEnrollmentStatus.Approved).Which;
+        activeRow.Id.Should().Be(second.Id);
+        activeRow.EncryptedPhotos.Should().StartWith("v1.").And.NotContain("AAAA");
+        rows.Single(x => x.Id == row.Id).Should().Match<FaceEnrollment>(x => x.Status == FaceEnrollmentStatus.Revoked && x.EncryptedTemplate == null && x.EncryptedPhotos == null);
     }
 
     [Fact]
@@ -196,7 +214,39 @@ public class FaceEnrollmentApiTests : WorkforceApiTestBase, IDisposable
 
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
         var rows = await Factory.WithDbAsync(db => db.FaceEnrollments.Where(x => x.StaffUserId == staff.UserId).ToListAsync());
-        rows.Should().HaveCount(2).And.OnlyContain(x => x.Status == FaceEnrollmentStatus.Revoked && x.EncryptedTemplate == null);
+        rows.Should().HaveCount(2).And.OnlyContain(x => x.Status == FaceEnrollmentStatus.Revoked && x.EncryptedTemplate == null && x.EncryptedPhotos == null);
+    }
+
+    [Fact]
+    public async Task Manager_GetsDetailedStaffProfile_WithFacePhotoCreatedAtAndShiftStats()
+    {
+        var manager = NewManager();
+        var lot = await CreateOkAsync(manager);
+        var staff = NewUser("Staff");
+        var createdAt = new DateTime(2026, 10, 15, 4, 30, 0, DateTimeKind.Utc);
+        Factory.StaffDirectory.Add(staff.UserId, "Nguyễn Văn A", "0901234567", isActive: true, createdAt: createdAt);
+        await PutStaffOnLotAsync(staff.UserId, lot.Id);
+
+        await EnrollAsync(staff);
+        var enrollmentId = (await GetAsync<PagedResult<ManagerFaceData>>(ReviewUrl(lot.Id), manager)).Data!.Items.Single(x => x.StaffUserId == staff.UserId).Id;
+        (await PostAsync<object>($"{ReviewUrl(lot.Id)}/{enrollmentId}/approve", new { }, manager)).Status.Should().Be(HttpStatusCode.OK);
+
+        var response = await GetAsync<StaffProfileData>($"{ManagerBase}/{lot.Id}/shifts/staff/{staff.UserId}/profile", manager);
+
+        response.Status.Should().Be(HttpStatusCode.OK, response.Body);
+        response.Data.Should().NotBeNull();
+        response.Data!.FullName.Should().Be("Nguyễn Văn A");
+        response.Data.PhoneNumber.Should().Be("0901234567");
+        response.Data.AccountCreatedAt.Should().Be(createdAt);
+        response.Data.FaceEnrollment.Should().NotBeNull();
+        response.Data.FaceEnrollment!.Status.Should().Be("Approved");
+        response.Data.FaceEnrollment.HasApprovedTemplate.Should().BeTrue();
+        response.Data.FaceEnrollment.Photos.Should().Equal(Frames[0]);
+        response.Data.ShiftStats.TotalShifts.Should().Be(0);
+
+        var otherUser = NewUser("Staff");
+        var notOnLot = await GetAsync<object>($"{ManagerBase}/{lot.Id}/shifts/staff/{otherUser.UserId}/profile", manager);
+        notOnLot.Status.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]

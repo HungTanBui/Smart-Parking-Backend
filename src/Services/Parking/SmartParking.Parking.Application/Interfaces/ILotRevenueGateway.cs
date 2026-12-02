@@ -22,4 +22,18 @@ public interface ILotRevenueGateway
         DateTime? toUtc = null,
         int recentLimit = 25,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Queries period-scoped revenue breakdowns and full transaction ledger for dashboard Excel export.
+    /// </summary>
+    /// <param name="parkingLotId">Target parking lot ID.</param>
+    /// <param name="fromUtc">Optional inclusive lower UTC bound.</param>
+    /// <param name="toUtc">Optional exclusive upper UTC bound.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Period-scoped <see cref="LotRevenueReportDto"/>, or <c>null</c> when Payment Service is unavailable.</returns>
+    Task<LotRevenueReportDto?> GetLotRevenueReportAsync(
+        Guid parkingLotId,
+        DateTime? fromUtc = null,
+        DateTime? toUtc = null,
+        CancellationToken cancellationToken = default);
 }

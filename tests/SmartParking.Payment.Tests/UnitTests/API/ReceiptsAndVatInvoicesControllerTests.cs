@@ -49,8 +49,8 @@ public class ReceiptsAndVatInvoicesControllerTests
         _invoicesController.ControllerContext = new ControllerContext { HttpContext = httpContext };
 
         _senderMock.Setup(s => s.Send(It.IsAny<GetPaymentByIdQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PaymentTransactionDto(Guid.NewGuid(), "REF", null, Guid.NewGuid(), 30000m, PaymentMethod.Vnpay,
-                PaymentType.SessionFee, PaymentStatus.Completed, "info", null, null, null, null, null, null, null, DateTime.UtcNow, null));
+            .ReturnsAsync(new PaymentTransactionDto(Guid.NewGuid(), "REF", null, 30000m,
+                PaymentType.SessionFee, PaymentStatus.Completed, "info", null, null, null, DateTime.UtcNow));
     }
 
     [Fact]
@@ -210,9 +210,6 @@ public class ReceiptsAndVatInvoicesControllerTests
             InvoiceNumber: "0000001",
             InvoiceSerial: "1C26TMM",
             InvoiceType: InvoiceType.Corporate,
-            PaymentId: paymentId,
-            ReceiptId: null,
-            UserId: null,
             SellerName: "CÔNG TY CỔ PHẦN SMART PARKING VIỆT NAM",
             SellerTaxCode: "0318999888",
             SellerAddress: "TP. Thủ Đức",
@@ -230,8 +227,7 @@ public class ReceiptsAndVatInvoicesControllerTests
             TotalAmount: 110000m,
             AmountInWords: "Một trăm mười nghìn đồng chẵn.",
             Status: VatInvoiceStatus.Issued,
-            IssuedAtUtc: DateTime.UtcNow,
-            InvoiceUrl: $"/api/v1/payments/{paymentId}/vat-invoice/html");
+            IssuedAtUtc: DateTime.UtcNow);
 
         _senderMock.Setup(x => x.Send(It.Is<CreateVatInvoiceCommand>(c => c.PaymentId == paymentId && c.BuyerTaxCode == request.BuyerTaxCode && c.InvoiceType == InvoiceType.Corporate), It.IsAny<CancellationToken>()))
             .ReturnsAsync(invoiceDto);
@@ -263,9 +259,6 @@ public class ReceiptsAndVatInvoicesControllerTests
             InvoiceNumber: "0000002",
             InvoiceSerial: "1C26TML",
             InvoiceType: InvoiceType.Individual,
-            PaymentId: paymentId,
-            ReceiptId: null,
-            UserId: null,
             SellerName: "CÔNG TY CỔ PHẦN SMART PARKING VIỆT NAM",
             SellerTaxCode: "0318999888",
             SellerAddress: "TP. Thủ Đức",
@@ -276,15 +269,14 @@ public class ReceiptsAndVatInvoicesControllerTests
             BuyerEmail: request.BuyerEmail,
             BuyerName: request.BuyerName,
             BuyerPhone: request.BuyerPhone,
-            BuyerCitizenId: request.BuyerCitizenId,
+            BuyerCitizenId: "********1234",
             PreTaxAmount: 45455m,
             VatRate: 0.10m,
             VatAmount: 4545m,
             TotalAmount: 50000m,
             AmountInWords: "Năm mươi nghìn đồng chẵn.",
             Status: VatInvoiceStatus.Issued,
-            IssuedAtUtc: DateTime.UtcNow,
-            InvoiceUrl: $"/api/v1/payments/{paymentId}/vat-invoice/html");
+            IssuedAtUtc: DateTime.UtcNow);
 
         _senderMock.Setup(x => x.Send(
                 It.Is<CreateVatInvoiceCommand>(c =>
@@ -357,15 +349,15 @@ public class ReceiptsAndVatInvoicesControllerTests
 
         var senderMock = new Mock<ISender>();
         senderMock.Setup(s => s.Send(It.IsAny<GetPaymentByIdQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PaymentTransactionDto(paymentId, "REF", null, userId, 50000m, PaymentMethod.PayOs,
-                PaymentType.SessionFee, PaymentStatus.Completed, "info", null, null, null, null, null, null, null, DateTime.UtcNow, null));
+            .ReturnsAsync(new PaymentTransactionDto(paymentId, "REF", null, 50000m,
+                PaymentType.SessionFee, PaymentStatus.Completed, "info", null, null, null, DateTime.UtcNow));
         senderMock.Setup(s => s.Send(It.Is<CreateReceiptCommand>(c => c.ActorEmail == "staboyvn12@gmail.com"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PaymentReceiptDto(Guid.NewGuid(), "REC1", paymentId, "REF", null, userId, "Tran Dinh Quoc Hung", null,
                 45455m, 0.10m, 4545m, 50000m, PaymentMethod.PayOs, PaymentType.SessionFee, ReceiptStatus.Issued, DateTime.UtcNow, null, null, "/r"));
         senderMock.Setup(s => s.Send(It.Is<CreateVatInvoiceCommand>(c => c.ActorEmail == "staboyvn12@gmail.com"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new VatInvoiceDto(Guid.NewGuid(), "0000001", "1C26TML", InvoiceType.Individual, paymentId, null, userId,
+            .ReturnsAsync(new VatInvoiceDto(Guid.NewGuid(), "0000001", "1C26TML", InvoiceType.Individual,
                 "Seller", "031", "Addr", "1900", null, null, null, "staboyvn12@gmail.com", "Hung", "0901234567", null,
-                45455m, 0.10m, 4545m, 50000m, "Nam muoi nghin", VatInvoiceStatus.Issued, DateTime.UtcNow, "/v"));
+                45455m, 0.10m, 4545m, 50000m, "Nam muoi nghin", VatInvoiceStatus.Issued, DateTime.UtcNow));
 
         var receiptsController = new ReceiptsController(senderMock.Object)
         {

@@ -79,7 +79,8 @@ public sealed record RecognitionResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingWarningCode = null,
     // Exit mode only: surcharge and lines of the whole stay's time fee, before any prepaid booking or pass is deducted
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AutoPayEligible = null);
 
 /// <summary>
 /// The booking or monthly pass a vehicle enters with (US-5.1), shown to the gate staff.
@@ -135,7 +136,8 @@ public sealed record ParkingSessionDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null,
     // Peak surcharge recorded at exit and its lines (completed sessions only)
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckoutPaymentStatus = null)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
@@ -203,7 +205,8 @@ public sealed record ParkingSessionDto(
             SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
             BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd,
-            PeakLines: CompletedPeakLines(session));
+            PeakLines: CompletedPeakLines(session),
+            CheckoutPaymentStatus: session.CheckoutPaymentStatus);
     }
 
     /// <summary>
@@ -334,7 +337,7 @@ public sealed record SessionHistoryItemDto(
             SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
             BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd,
-            HasLostTicket: hasLostTicket);
+            HasLostTicket: hasLostTicket || (!string.IsNullOrWhiteSpace(session.Notes) && session.Notes.Contains("Khách mất vé:", StringComparison.OrdinalIgnoreCase)));
     }
 
     public long TotalFeeVnd => TotalFee;
@@ -375,20 +378,20 @@ public sealed record ParkingSessionDetailDto(
     string EntryTime,
     string? EntryFullImageUrl,
     string? EntryCroppedPlateUrl,
-    Guid? CheckInStaffId,
-    string? CheckInStaffName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CheckInStaffId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckInStaffName,
     string? ExitLicensePlate,
     double? ExitConfidence,
     string? ExitDate,
     string? ExitTime,
     string? ExitFullImageUrl,
     string? ExitCroppedPlateUrl,
-    Guid? CheckOutStaffId,
-    string? CheckOutStaffName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CheckOutStaffId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckOutStaffName,
     bool? IsPlateMatched,
     string TotalDuration,
     long TotalFeeVnd,
-    string? Notes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Notes,
     DateTime? EntryTimeUtc = null,
     DateTime? ExitTimeUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
@@ -397,7 +400,8 @@ public sealed record ParkingSessionDetailDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SlotReleased = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BookingCompleted = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PeakSurchargeVnd = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PeakLineDto>? PeakLines = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckoutPaymentStatus = null)
 {
     /// <summary>
     /// Creates a <see cref="ParkingSessionDetailDto"/> from a <see cref="ParkingSession"/> entity.
@@ -459,7 +463,8 @@ public sealed record ParkingSessionDetailDto(
             SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
             BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd,
-            PeakLines: ParkingSessionDto.CompletedPeakLines(session));
+            PeakLines: ParkingSessionDto.CompletedPeakLines(session),
+            CheckoutPaymentStatus: session.CheckoutPaymentStatus);
     }
 
     public long TotalFee => TotalFeeVnd;
@@ -467,4 +472,19 @@ public sealed record ParkingSessionDetailDto(
     public string CheckInTime => EntryTime;
     public string? CheckOutDate => ExitDate;
     public string? CheckOutTime => ExitTime;
+
+    /// <summary>
+    /// Returns a copy without the staff identifiers, staff names and operator notes,
+    /// for the customer who owns the session.
+    /// </summary>
+    /// <returns>The session detail as a customer may see it.</returns>
+    public ParkingSessionDetailDto ForCustomer() =>
+        this with
+        {
+            CheckInStaffId = null,
+            CheckInStaffName = null,
+            CheckOutStaffId = null,
+            CheckOutStaffName = null,
+            Notes = null
+        };
 }

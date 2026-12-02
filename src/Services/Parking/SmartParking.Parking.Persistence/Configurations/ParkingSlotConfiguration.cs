@@ -4,8 +4,11 @@ using SmartParking.Parking.Domain.Entities;
 
 namespace SmartParking.Parking.Infrastructure.Persistence.Configurations;
 
+/// <summary>Maps ParkingSlot storage and indexes.</summary>
 public class ParkingSlotConfiguration : IEntityTypeConfiguration<ParkingSlot>
 {
+    /// <summary>Configures the ParkingSlot table and its indexes.</summary>
+    /// <param name="builder">The entity type builder.</param>
     public void Configure(EntityTypeBuilder<ParkingSlot> builder)
     {
         builder.ToTable("ParkingSlots");
@@ -23,6 +26,9 @@ public class ParkingSlotConfiguration : IEntityTypeConfiguration<ParkingSlot>
 
         // Soft delete: deleted slots are hidden from every query (IgnoreQueryFilters to see them)
         builder.HasQueryFilter(x => x.IsActive);
+        builder.HasIndex(x => x.SlotCode).HasFilter("[IsActive] = 1");
+        builder.HasIndex(x => new { x.ReservedUntil, x.Id })
+            .HasFilter("[IsActive] = 1 AND [Status] = 1");
 
         builder.Property(x => x.Status)
             .IsRequired()
@@ -34,6 +40,10 @@ public class ParkingSlotConfiguration : IEntityTypeConfiguration<ParkingSlot>
         builder.Property(x => x.SlotType)
             .IsRequired()
             .HasConversion<byte>();
+
+        builder.Property(x => x.IsPenaltySlot)
+            .IsRequired()
+            .HasDefaultValue(false);
 
         builder.Property(x => x.Orientation)
             .HasMaxLength(15)

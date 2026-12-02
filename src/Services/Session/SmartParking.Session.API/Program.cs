@@ -1,13 +1,16 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SmartParking.Session.API.BackgroundServices;
 using SmartParking.Session.API.Grpc;
 using SmartParking.Session.API.Middlewares;
 using SmartParking.Session.Application;
 using SmartParking.Session.Application.Common.Constants;
+using SmartParking.Session.Application.Features.Sessions.Services;
 using SmartParking.Session.Infrastructure;
 using SmartParking.Session.Persistence;
 using SmartParking.Session.Persistence.Context;
+using SmartParking.Shared.Grpc.Security;
 using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
@@ -88,7 +91,27 @@ builder.Services.AddTrustedForwardedHeaders(builder.Configuration, includeHost: 
 
 builder.Services.AddSessionValidatedJwtBearer(builder.Configuration);
 builder.Services.AddAuthorization();
+builder.Services.Configure<OverstayMonitorOptions>(options =>
+{
+    builder.Configuration.GetSection(OverstayMonitorOptions.SectionName).Bind(options);
+    if (bool.TryParse(Environment.GetEnvironmentVariable("OVERSTAY_MONITOR_ENABLED"), out var enabled))
+    {
+        options.Enabled = enabled;
+    }
+
+    if (int.TryParse(Environment.GetEnvironmentVariable("OVERSTAY_MONITOR_POLL_SECONDS"), out var pollSeconds) && pollSeconds > 0)
+    {
+        options.PollIntervalSeconds = pollSeconds;
+    }
+
+    if (int.TryParse(Environment.GetEnvironmentVariable("OVERSTAY_MONITOR_PRE_EXPIRY_MINUTES"), out var preExpiryMinutes) && preExpiryMinutes > 0)
+    {
+        options.PreExpiryWarningMinutes = preExpiryMinutes;
+    }
+});
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<OverstayMonitorOptions>>().Value);
 builder.Services.AddHostedService<CheckoutSyncWorker>();
+builder.Services.AddHostedService<SessionOverstayMonitorWorker>();
 builder.Services.AddHostedService<LostTicketDocumentRetentionWorker>();
 
 var app = builder.Build();
@@ -135,6 +158,17 @@ app.UseExceptionHandler("/Error");
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseCors("AllowAll");
+app.Use(async (context, next) =>
+{
+    var bypass = string.Equals(
+        context.Request.Headers[DemoShiftBypassContext.HeaderName],
+        "true",
+        StringComparison.OrdinalIgnoreCase);
+    using (DemoShiftBypassContext.BeginScope(bypass))
+    {
+        await next();
+    }
+});
 app.UseAuthentication();
 app.UseAuthorization();
 

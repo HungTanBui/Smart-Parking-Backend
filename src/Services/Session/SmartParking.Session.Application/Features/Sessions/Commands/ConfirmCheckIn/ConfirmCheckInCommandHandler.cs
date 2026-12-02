@@ -7,6 +7,7 @@ using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
 
@@ -23,6 +24,7 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
     private readonly INotificationSender _notifications;
     private readonly ILogger<ConfirmCheckInCommandHandler> _logger;
     private readonly IPrepaidBookingLookup? _prepaidBookings;
+    private readonly IAuditTrail? _auditTrail;
 
     /// <summary>
     /// Creates the handler.
@@ -43,8 +45,10 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
         IVehicleGrpcGateway vehicleGateway,
         INotificationSender notifications,
         ILogger<ConfirmCheckInCommandHandler> logger,
-        IPrepaidBookingLookup? prepaidBookings = null)
+        IPrepaidBookingLookup? prepaidBookings = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _prepaidBookings = prepaidBookings;
         _logger = logger;
         _notifications = notifications;
@@ -147,38 +151,24 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                 throw new SlotOccupiedException();
             }
 
-            // 2. Check if vehicle belongs to a registered member in Vehicle Service via gRPC
-            var registeredVehicle = await _vehicleGateway.GetVehicleByPlateAsync(formattedPlate, cancellationToken);
+            // Run independent lookups and uploads together after the slot has been secured.
+            var vehicleTask = _vehicleGateway.GetVehicleByPlateAsync(formattedPlate, cancellationToken);
+            var fullImageTask = fullImageContentType != null
+                ? _imageStorage.UploadAsync(sessionId, "entry-full", request.FullImageBytes!, fullImageContentType, cancellationToken)
+                : Task.FromResult(string.Empty);
+            var plateImageTask = croppedContentType != null
+                ? _imageStorage.UploadAsync(sessionId, "entry-plate", croppedBytes!, croppedContentType, cancellationToken)
+                : Task.FromResult(string.Empty);
+            var bookingTask = ResolveBookingAsync(formattedPlate, occupyResult.ParkingLotId, sessionId, cancellationToken);
 
-            // 3. Upload Entry Full Image & Entry Cropped Plate Image
-            var entryFullPath = string.Empty;
-            if (fullImageContentType != null)
-            {
-                entryFullPath = await _imageStorage.UploadAsync(
-                    sessionId,
-                    "entry-full",
-                    request.FullImageBytes!,
-                    fullImageContentType,
-                    cancellationToken);
-            }
+            await Task.WhenAll(vehicleTask, fullImageTask, plateImageTask, bookingTask);
 
-            string? entryPlatePath = null;
-            if (croppedContentType != null)
-            {
-                entryPlatePath = await _imageStorage.UploadAsync(
-                    sessionId,
-                    "entry-plate",
-                    croppedBytes!,
-                    croppedContentType,
-                    cancellationToken);
-            }
-            else if (!string.IsNullOrWhiteSpace(entryFullPath))
-            {
-                entryPlatePath = entryFullPath;
-            }
-
-            // 3b. Link the booking of this plate and lot; a booking already used by another session degrades to walk-in.
-            booking = await ResolveBookingAsync(formattedPlate, occupyResult.ParkingLotId, sessionId, cancellationToken);
+            var registeredVehicle = await vehicleTask;
+            var entryFullPath = await fullImageTask;
+            var entryPlatePath = croppedContentType != null
+                ? await plateImageTask
+                : string.IsNullOrWhiteSpace(entryFullPath) ? null : entryFullPath;
+            booking = await bookingTask;
 
             // 4. Create & persist ParkingSession in SmartParking_Session DB
             session = ParkingSession.CreateCheckIn(
@@ -198,9 +188,24 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                 ownerUserId: registeredVehicle?.OwnerUserId,
                 checkInStaffId: request.StaffUserId,
                 checkInStaffName: request.StaffName,
-                reservationId: booking?.ReservationId);
+                reservationId: booking?.ReservationId,
+                bookedEndTimeUtc: booking?.EndTimeUtc);
 
             await _sessionRepository.AddAsync(session, cancellationToken);
+            // Same save as the session: a confirmed check-in is the staff letting the vehicle through the entry gate.
+            _auditTrail?.Record(new AuditEntry(AuditModules.Session, AuditActions.GateEntryManual, "EntryGate", occupyResult.ParkingLotId.ToString())
+            {
+                LotId = occupyResult.ParkingLotId,
+                Reason = request.AutoAccepted ? "AutoAccepted" : "StaffConfirmed",
+                After = new
+                {
+                    sessionId,
+                    plate = formattedPlate,
+                    slotCode = occupyResult.SlotCode,
+                    confidence = Math.Round(request.Confidence, 1),
+                    reservationId = booking?.ReservationId
+                }
+            });
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (SlotOccupiedException)

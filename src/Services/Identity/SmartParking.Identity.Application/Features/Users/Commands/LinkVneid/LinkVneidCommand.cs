@@ -63,7 +63,7 @@ public class LinkVneidHandler : IRequestHandler<LinkVneidCommand>
         }
 
         var owner = await _userRepository.GetByVneidSubjectAsync(info.Subject, cancellationToken);
-        if (owner != null || user.VneidSubject != null)
+        if (owner is { IsDeleted: false } || user.VneidSubject != null)
         {
             throw new ConflictException(ErrorCodes.VneidAlreadyLinked, ErrorCodes.MSG_VNEID_ALREADY_LINKED);
         }

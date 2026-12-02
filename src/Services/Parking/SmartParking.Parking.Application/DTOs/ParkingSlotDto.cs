@@ -35,7 +35,9 @@ public record ParkingSlotDto(
     string? Orientation = "vertical",
     float Width = 2.5f,
     float Height = 5.0f,
-    Guid ParkingLotId = default
+    Guid ParkingLotId = default,
+    bool IsPenaltyZone = false,
+    bool IsPenaltySlot = false
 )
 {
     /// <summary>
@@ -78,7 +80,9 @@ public record ParkingSlotDto(
         s.Orientation,
         s.Width,
         s.Height,
-        s.ParkingLotId);
+        s.ParkingLotId,
+        s.IsEffectivePenaltySlot,
+        s.IsPenaltySlot);
 }
 
 /// <summary>

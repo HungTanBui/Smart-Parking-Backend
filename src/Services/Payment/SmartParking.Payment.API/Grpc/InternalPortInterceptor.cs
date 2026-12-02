@@ -16,7 +16,9 @@ public class InternalPortInterceptor : Interceptor
     private static readonly Dictionary<string, string[]> AllowedMutatingCallers = new(StringComparer.OrdinalIgnoreCase)
     {
         ["SettleReservationRefund"] = ["Booking"],
-        ["RecordSessionCashPayment"] = ["Session"]
+        ["RecordSessionCashPayment"] = ["Session"],
+        ["CanAutoPaySessionFee"] = ["Session"],
+        ["AuthorizeVehicleAutoPayment"] = ["Vehicle"]
     };
 
     private readonly int _grpcPort;

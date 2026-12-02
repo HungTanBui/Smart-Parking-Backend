@@ -25,6 +25,7 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
     private readonly ISender? _sender;
     private readonly ILoyaltyAwardService? _loyaltyAwardService;
     private readonly IAuditTrail? _auditTrail;
+    private readonly INotificationSender? _notificationSender;
     private readonly ILogger<RecordCashPaymentHandler> _logger;
 
     /// <summary>
@@ -39,7 +40,8 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         ILogger<RecordCashPaymentHandler> logger,
         ISender? sender = null,
         ILoyaltyAwardService? loyaltyAwardService = null,
-        IAuditTrail? auditTrail = null)
+        IAuditTrail? auditTrail = null,
+        INotificationSender? notificationSender = null)
     {
         _paymentRepository = paymentRepository;
         _bookingGateway = bookingGateway;
@@ -50,6 +52,7 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         _sender = sender;
         _loyaltyAwardService = loyaltyAwardService;
         _auditTrail = auditTrail;
+        _notificationSender = notificationSender;
     }
 
     /// <summary>
@@ -215,6 +218,11 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
             _logger.LogWarning(ex, "Best-effort lot revenue notification failed for cash payment {PaymentId}.", payment.Id);
         }
 
+        await _notificationSender.SendSafeAsync(
+            PaymentNotifications.ForCompletedTransaction(payment),
+            _logger,
+            cancellationToken);
+
         return new RecordCashPaymentResponseDto(
             payment.Id, payment.TransactionReference, orderRef, payment.PaymentType,
             payment.Amount, "Completed", now, request.StaffUserId);
@@ -234,6 +242,10 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         }
     }
 
+    /// <summary>Checks the session, final fee, and payment status before accepting cash.</summary>
+    /// <param name="request">The operator's cash payment request.</param>
+    /// <param name="orderRef">The session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     private async Task EnsureSessionMatchesAsync(RecordCashPaymentCommand request, string orderRef, CancellationToken cancellationToken)
     {
         var session = Guid.TryParse(orderRef, out var sessionId)
@@ -247,6 +259,11 @@ public class RecordCashPaymentHandler : IRequestHandler<RecordCashPaymentCommand
         if (session.ParkingLotId != request.LotId)
         {
             throw new BadRequestException(PaymentMessages.SessionLotMismatch, ErrorCodes.CODE_CASH_LOT_MISMATCH);
+        }
+
+        if (session.CheckoutPaymentPending)
+        {
+            throw new ConflictException("Đang kiểm tra thanh toán. Vui lòng chờ trước khi thu tiền.", ErrorCodes.CODE_CONFLICT);
         }
 
         if (request.Amount != session.Fee)

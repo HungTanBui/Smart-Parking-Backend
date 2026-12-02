@@ -1,7 +1,9 @@
+using System.Globalization;
 using Grpc.Core;
 using MediatR;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetActiveSessionByUser;
 using SmartParking.Session.Application.Features.Sessions.Queries.GetSessionForGrpc;
+using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Shared.Grpc.Session;
 
 namespace SmartParking.Session.API.Grpc;
@@ -12,14 +14,17 @@ namespace SmartParking.Session.API.Grpc;
 public class SessionGrpcService : SessionGrpc.SessionGrpcBase
 {
     private readonly ISender _sender;
+    private readonly IParkingSessionRepository? _sessionRepository;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SessionGrpcService"/> class.
     /// </summary>
     /// <param name="sender">The MediatR sender.</param>
-    public SessionGrpcService(ISender sender)
+    /// <param name="sessionRepository">Optional parking session repository for completed-session queries.</param>
+    public SessionGrpcService(ISender sender, IParkingSessionRepository? sessionRepository = null)
     {
         _sender = sender;
+        _sessionRepository = sessionRepository;
     }
 
     /// <summary>
@@ -88,6 +93,39 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
     }
 
     /// <summary>
+    /// Checks active parking sessions for a batch of license plates in a single database query.
+    /// </summary>
+    /// <param name="request">The gRPC request containing multiple plate numbers.</param>
+    /// <param name="context">The gRPC server call context.</param>
+    /// <returns>A <see cref="GetActiveSessionsByPlatesResponse"/> containing active status for matched plates.</returns>
+    public override async Task<GetActiveSessionsByPlatesResponse> GetActiveSessionsByPlates(
+        GetActiveSessionsByPlatesRequest request,
+        ServerCallContext context)
+    {
+        var response = new GetActiveSessionsByPlatesResponse();
+        if (request.PlateNumbers.Count == 0)
+        {
+            return response;
+        }
+
+        var activeByPlate = await _sender.Send(
+            new GetActiveSessionsByPlatesQuery(request.PlateNumbers),
+            context.CancellationToken);
+
+        foreach (var (normalizedPlate, reservationId) in activeByPlate)
+        {
+            response.Items.Add(new ActiveSessionPlateStatus
+            {
+                PlateNumber = normalizedPlate,
+                HasActiveSession = true,
+                ReservationId = reservationId?.ToString() ?? string.Empty
+            });
+        }
+
+        return response;
+    }
+
+    /// <summary>
     /// Maps a <see cref="SessionGrpcDto"/> to its gRPC proto response.
     /// </summary>
     /// <param name="session">The parking session DTO.</param>
@@ -103,7 +141,8 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
             Status = session.Status,
             CheckInTime = session.EntryTimeUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
             CheckOutTime = session.ExitTimeUtc.HasValue ? session.ExitTimeUtc.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") : string.Empty,
-            Fee = session.TotalFeeVnd
+            Fee = session.TotalFeeVnd,
+            CheckoutPaymentPending = session.CheckoutPaymentPending
         };
 
     /// <summary>
@@ -138,5 +177,69 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
         }
 
         return response;
+    }
+
+    /// <summary>
+    /// Retrieves completed, reconciled parking sessions with positive fees and registered owners within an exit-time window.
+    /// </summary>
+    /// <param name="request">The gRPC request containing UTC bounds and item limit.</param>
+    /// <param name="context">The gRPC server call context.</param>
+    /// <returns>A <see cref="GetCompletedSessionsWithFeeResponse"/> containing matching sessions.</returns>
+    public override async Task<GetCompletedSessionsWithFeeResponse> GetCompletedSessionsWithFee(
+        GetCompletedSessionsWithFeeRequest request,
+        ServerCallContext context)
+    {
+        if (_sessionRepository == null)
+        {
+            throw new RpcException(new Status(StatusCode.Internal, "Session repository is not configured."));
+        }
+
+        var afterUtc = ParseUtcTimestamp(request.CompletedAfterUtc, DateTime.MinValue, nameof(request.CompletedAfterUtc));
+        var beforeUtc = ParseUtcTimestamp(request.CompletedBeforeUtc, DateTime.MaxValue, nameof(request.CompletedBeforeUtc));
+        var limit = request.Limit <= 0 ? 200 : Math.Clamp(request.Limit, 1, 500);
+
+        var sessions = await _sessionRepository.GetCompletedWithFeeAsync(afterUtc, beforeUtc, limit, context.CancellationToken);
+
+        var response = new GetCompletedSessionsWithFeeResponse();
+        foreach (var session in sessions)
+        {
+            response.Items.Add(new CompletedSessionWithFeeItem
+            {
+                SessionId = session.Id.ToString(),
+                SessionCode = session.SessionCode,
+                ParkingLotId = session.ParkingLotId.ToString(),
+                OwnerUserId = session.OwnerUserId?.ToString() ?? string.Empty,
+                ExitTimeUtc = (session.ExitTimeUtc ?? session.EntryTimeUtc).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+                TotalFeeVnd = session.TotalFeeVnd
+            });
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Parses an optional ISO-8601 UTC timestamp string or throws <see cref="RpcException"/> when malformed.
+    /// </summary>
+    /// <param name="value">Input timestamp string.</param>
+    /// <param name="fallbackUtc">Default UTC value when <paramref name="value"/> is blank.</param>
+    /// <param name="fieldName">Request field name for error details.</param>
+    /// <returns>Parsed UTC <see cref="DateTime"/>.</returns>
+    private static DateTime ParseUtcTimestamp(string? value, DateTime fallbackUtc, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return DateTime.SpecifyKind(fallbackUtc, DateTimeKind.Utc);
+        }
+
+        if (!DateTime.TryParse(
+                value,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                out var parsed))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, $"Invalid {fieldName} timestamp."));
+        }
+
+        return DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
     }
 }

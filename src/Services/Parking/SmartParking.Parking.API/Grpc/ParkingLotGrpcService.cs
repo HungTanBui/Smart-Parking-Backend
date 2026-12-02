@@ -9,7 +9,9 @@ using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
 using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.ValueObjects;
+using SmartParking.Shared.Contracts.Seed;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Grpc.Security;
 
 namespace SmartParking.Parking.API.Grpc;
 
@@ -18,6 +20,8 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
     private readonly ISender _sender;
     private readonly ILogger<ParkingLotGrpcService> _logger;
     private readonly ILotStatusChangedNotifier? _notifier;
+    private readonly IConfiguration? _configuration;
+    private readonly IHostEnvironment? _environment;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ParkingLotGrpcService"/>.
@@ -25,14 +29,20 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
     /// <param name="sender">MediatR command/query sender.</param>
     /// <param name="logger">Service logger.</param>
     /// <param name="notifier">Optional SignalR notifier for real-time lot dashboard updates.</param>
+    /// <param name="configuration">Optional host configuration used to evaluate Demo mode gating.</param>
+    /// <param name="environment">Optional host environment used to evaluate Development Demo mode gating.</param>
     public ParkingLotGrpcService(
         ISender sender,
         ILogger<ParkingLotGrpcService> logger,
-        ILotStatusChangedNotifier? notifier = null)
+        ILotStatusChangedNotifier? notifier = null,
+        IConfiguration? configuration = null,
+        IHostEnvironment? environment = null)
     {
         _sender = sender;
         _logger = logger;
         _notifier = notifier;
+        _configuration = configuration;
+        _environment = environment;
     }
 
     public override async Task<GetParkingLotByIdResponse> GetParkingLotById(
@@ -294,6 +304,13 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             return message;
         });
 
+    /// <summary>
+    /// Checks whether the specified staff user is assigned and permitted to operate at the target parking lot,
+    /// allowing shift-window bypass only when explicitly requested in Demo/Development environments.
+    /// </summary>
+    /// <param name="request">Staff user ID and target parking lot ID or code.</param>
+    /// <param name="context">gRPC server call context containing optional Demo bypass metadata.</param>
+    /// <returns>Assignment authorization result and resolved lot name.</returns>
     public override async Task<CheckStaffLotAssignmentResponse> CheckStaffLotAssignment(
         CheckStaffLotAssignmentRequest request,
         ServerCallContext context)
@@ -307,8 +324,17 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
             };
         }
 
+        var demoBypassRequested = string.Equals(
+            context.RequestHeaders.GetValue(DemoShiftBypassContext.GrpcMetadataKey),
+            "true",
+            StringComparison.OrdinalIgnoreCase);
+        var allowShiftBypass = demoBypassRequested
+            && _configuration != null
+            && _environment != null
+            && DemoAccounts.IsEnabled(_configuration[DemoAccounts.EnabledKey], _environment.IsDevelopment());
+
         var result = await _sender.Send(
-            new CheckStaffLotAssignmentForGrpcQuery(staffUserId, request.ParkingLotId),
+            new CheckStaffLotAssignmentForGrpcQuery(staffUserId, request.ParkingLotId, allowShiftBypass),
             context.CancellationToken);
 
         return new CheckStaffLotAssignmentResponse
@@ -558,5 +584,99 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? "revenue" : request.Reason.Trim();
         await _notifier.NotifyDashboardUpdatedAsync(lotId, reason, context.CancellationToken);
         return new NotifyLotRevenueChangedResponse { Notified = true };
+    }
+
+    /// <summary>
+    /// Validates a misplaced slot and places an internal penalty hold on an available penalty-zone slot.
+    /// </summary>
+    /// <param name="request">Lot ID, misplaced slot code, and license plate.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns><see cref="AssignPenaltySlotResponse"/> with the held penalty slot details.</returns>
+    public override async Task<AssignPenaltySlotResponse> AssignPenaltySlot(
+        AssignPenaltySlotRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) || lotId == Guid.Empty)
+        {
+            return new AssignPenaltySlotResponse { Success = false, Message = "Mã bãi đỗ không hợp lệ." };
+        }
+
+        var result = await _sender.Send(
+            new AssignPenaltySlotForGrpcCommand(lotId, request.MisplacedSlotCode ?? string.Empty, request.LicensePlate ?? string.Empty),
+            context.CancellationToken);
+
+        return new AssignPenaltySlotResponse
+        {
+            Success = result.Success,
+            Message = result.Message,
+            MisplacedSlotId = result.MisplacedSlotId?.ToString() ?? string.Empty,
+            MisplacedSlotCode = result.MisplacedSlotCode ?? string.Empty,
+            TargetPenaltySlotId = result.TargetPenaltySlotId?.ToString() ?? string.Empty,
+            TargetPenaltySlotCode = result.TargetPenaltySlotCode ?? string.Empty
+        };
+    }
+
+    /// <summary>
+    /// Marks the assigned penalty-zone slot as occupied and releases the original slot when still occupied by the same plate.
+    /// </summary>
+    /// <param name="request">Relocation identifiers and license plate.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns><see cref="CompleteRelocationResponse"/> indicating completion status.</returns>
+    public override async Task<CompleteRelocationResponse> CompleteRelocation(
+        CompleteRelocationRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) ||
+            !Guid.TryParse(request.TargetPenaltySlotId?.Trim(), out var targetPenaltySlotId))
+        {
+            return new CompleteRelocationResponse { Success = false, Message = "Thông tin ô phạt hoặc bãi đỗ không hợp lệ." };
+        }
+
+        Guid.TryParse(request.OriginalSlotId?.Trim(), out var originalSlotId);
+        Guid.TryParse(request.MisplacedSlotId?.Trim(), out var misplacedSlotId);
+        Guid.TryParse(request.SessionId?.Trim(), out var sessionId);
+
+        var result = await _sender.Send(
+            new CompleteRelocationForGrpcCommand(
+                lotId,
+                originalSlotId,
+                targetPenaltySlotId,
+                misplacedSlotId,
+                request.LicensePlate ?? string.Empty,
+                sessionId),
+            context.CancellationToken);
+
+        return new CompleteRelocationResponse
+        {
+            Success = result.Success,
+            Message = result.Message
+        };
+    }
+
+    /// <summary>
+    /// Releases an internal penalty hold back to available when a wrong-slot report is cancelled or rolled back.
+    /// </summary>
+    /// <param name="request">Parking lot ID and target penalty slot ID.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns><see cref="ReleasePenaltyHoldResponse"/> indicating release status.</returns>
+    public override async Task<ReleasePenaltyHoldResponse> ReleasePenaltyHold(
+        ReleasePenaltyHoldRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) ||
+            !Guid.TryParse(request.TargetPenaltySlotId?.Trim(), out var targetPenaltySlotId))
+        {
+            return new ReleasePenaltyHoldResponse { Success = false, Message = "Thông tin ô phạt không hợp lệ." };
+        }
+
+        var result = await _sender.Send(
+            new ReleasePenaltyHoldForGrpcCommand(lotId, targetPenaltySlotId),
+            context.CancellationToken);
+
+        return new ReleasePenaltyHoldResponse
+        {
+            Success = result.Success,
+            Message = result.Message
+        };
     }
 }

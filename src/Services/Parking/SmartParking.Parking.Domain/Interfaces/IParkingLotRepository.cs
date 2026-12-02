@@ -26,6 +26,17 @@ public interface IParkingLotRepository
     /// <returns>The matching lot with its floors, or null if no lot matches.</returns>
     Task<ParkingLot?> GetFacilitySummaryAsync(string? lotIdOrCode, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Loads read-only active parking lots and their floors matching a collection of lot IDs or codes in a single query.
+    /// </summary>
+    /// <param name="lotIdsOrCodes">Trimmed lot IDs or codes; empty returns all active lots.</param>
+    /// <param name="cancellationToken">Cancellation token for the query.</param>
+    /// <returns>Active matching parking lots with their floors loaded.</returns>
+    Task<IReadOnlyList<ParkingLot>> GetFacilitySummariesAsync(
+        IReadOnlyCollection<string> lotIdsOrCodes,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ParkingLot>>(Array.Empty<ParkingLot>());
+
     /// <summary>Thêm một bãi đỗ xe mới vào cơ sở dữ liệu.</summary>
     Task AddAsync(ParkingLot lot, CancellationToken cancellationToken = default);
 

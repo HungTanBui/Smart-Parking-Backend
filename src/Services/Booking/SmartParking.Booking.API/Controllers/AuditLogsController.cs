@@ -48,6 +48,35 @@ public class AuditLogsController(IAuditLogReader reader, LotAccess lotAccess) : 
     }
 
     /// <summary>
+    /// Counts audit rows per action and outcome for the same filters as the list (cursor and page size ignored).
+    /// </summary>
+    /// <param name="filter">Time range, lot, action/prefix/suffix and outcome filters.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Row counts per action and outcome.</returns>
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(ApiResponse<AuditLogSummary>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Summary([FromQuery] AuditLogFilter filter, CancellationToken cancellationToken)
+    {
+        var caller = GetLotCaller();
+        if (!caller.IsAdmin)
+        {
+            if (!filter.LotId.HasValue || filter.LotId.Value == Guid.Empty)
+            {
+                return BadRequest(ApiResponse<AuditLogSummary>.Fail("Vui lòng chọn bãi đỗ xe (lotId).", ErrorCodes.CODE_VALIDATION_FAILED));
+            }
+
+            if (!await lotAccess.CanManageAsync(caller, filter.LotId.Value, cancellationToken))
+            {
+                return NotFound(ApiResponse<AuditLogSummary>.Fail("Không tìm thấy bãi đỗ xe.", ErrorCodes.CODE_NOT_FOUND));
+            }
+        }
+
+        return Ok(ApiResponse<AuditLogSummary>.Ok(await reader.SummarizeAsync(filter, cancellationToken)));
+    }
+
+    /// <summary>
     /// Retrieves a single booking audit log entry by identifier, including serialized before/after changes.
     /// </summary>
     /// <param name="id">Audit log identifier.</param>

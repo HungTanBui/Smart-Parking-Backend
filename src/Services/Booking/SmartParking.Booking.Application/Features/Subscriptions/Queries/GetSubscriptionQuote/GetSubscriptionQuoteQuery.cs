@@ -1,5 +1,6 @@
 using FluentValidation;
 using MediatR;
+using SmartParking.Booking.Application.Common.Options;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Interfaces;
@@ -44,22 +45,30 @@ public class GetSubscriptionQuoteQueryHandler : IRequestHandler<GetSubscriptionQ
 {
     private readonly IParkingSlotGateway _parkingSlotGateway;
     private readonly IMonthlySubscriptionRepository _subscriptionRepository;
+    private readonly BookingOptions _options;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Initializes a new instance of <see cref="GetSubscriptionQuoteQueryHandler"/>.
     /// </summary>
     /// <param name="parkingSlotGateway">Gateway to Parking microservice.</param>
     /// <param name="subscriptionRepository">Monthly subscription repository.</param>
+    /// <param name="options">Optional booking feature options.</param>
+    /// <param name="timeProvider">Optional clock provider.</param>
     public GetSubscriptionQuoteQueryHandler(
         IParkingSlotGateway parkingSlotGateway,
-        IMonthlySubscriptionRepository subscriptionRepository)
+        IMonthlySubscriptionRepository subscriptionRepository,
+        BookingOptions? options = null,
+        TimeProvider? timeProvider = null)
     {
         _parkingSlotGateway = parkingSlotGateway;
         _subscriptionRepository = subscriptionRepository;
+        _options = options ?? new BookingOptions();
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
-    /// Computes the total monthly fee and remaining random quota for a monthly subscription.
+    /// Computes the total monthly fee and remaining random quota (&lt; 30% of usable lot capacity) for a monthly subscription.
     /// </summary>
     /// <param name="request">The quote query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -74,7 +83,8 @@ public class GetSubscriptionQuoteQueryHandler : IRequestHandler<GetSubscriptionQ
                 Common.Constants.ErrorCodes.CODE_SUBSCRIPTION_FIXED_PLAN_DISABLED);
         }
 
-        var startUtc = DateTime.SpecifyKind(request.StartDate, DateTimeKind.Utc);
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var startUtc = DateTime.SpecifyKind(request.StartDate == default ? now : request.StartDate, DateTimeKind.Utc);
         var endUtc = startUtc.AddMonths(request.Months);
 
         var pricing = await _parkingSlotGateway.GetLotPricingAsync(request.ParkingLotId, cancellationToken);
@@ -85,12 +95,14 @@ public class GetSubscriptionQuoteQueryHandler : IRequestHandler<GetSubscriptionQ
             !string.Equals(s.CurrentStatus, "Maintenance", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(s.CurrentStatus, "Unavailable", StringComparison.OrdinalIgnoreCase));
 
-        var busyFixed = await _subscriptionRepository.GetBusyFixedSlotIdsAsync(
-            request.ParkingLotId, startUtc, endUtc, cancellationToken);
-        var activeRandom = await _subscriptionRepository.CountOverlappingRandomSubscriptionsAsync(
-            request.ParkingLotId, startUtc, endUtc, excludeSubscriptionId: null, cancellationToken);
-
-        var remainingQuota = Math.Max(0, usableCount - busyFixed.Count - activeRandom);
+        var maxQuota = SubscriptionCapacityPolicy.CalculateMaxAllowedSubscriptions(
+            usableCount, _options.MaxLotCapacityPercent);
+        var occupiedCount = usableCount > 0
+            ? await _subscriptionRepository.CountOverlappingLiveSubscriptionsAsync(
+                request.ParkingLotId, startUtc, endUtc, now, excludeSubscriptionId: null, cancellationToken)
+            : 0;
+        var remainingQuota = SubscriptionCapacityPolicy.CalculateRemainingQuota(
+            occupiedCount, usableCount, _options.MaxLotCapacityPercent);
 
         return new SubscriptionQuoteDto(
             request.ParkingLotId,
@@ -100,6 +112,8 @@ public class GetSubscriptionQuoteQueryHandler : IRequestHandler<GetSubscriptionQ
             request.Months,
             pricing.MonthlyFee,
             totalAmount,
-            remainingQuota);
+            remainingQuota,
+            maxQuota,
+            usableCount);
     }
 }

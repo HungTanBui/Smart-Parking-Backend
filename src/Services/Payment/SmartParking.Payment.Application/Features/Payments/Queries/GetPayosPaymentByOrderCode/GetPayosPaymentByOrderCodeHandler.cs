@@ -17,6 +17,7 @@ public class GetPayosPaymentByOrderCodeHandler : IRequestHandler<GetPayosPayment
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPayosService _payosService;
     private readonly IPaymentCompletionService _completionService;
+    private readonly INotificationSender? _notificationSender;
     private readonly ILogger<GetPayosPaymentByOrderCodeHandler> _logger;
 
     /// <summary>
@@ -27,18 +28,21 @@ public class GetPayosPaymentByOrderCodeHandler : IRequestHandler<GetPayosPayment
     /// <param name="payosService">The PayOS gateway service.</param>
     /// <param name="completionService">Shared completion logic (status, wallet credit, receipt).</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="notificationSender">Optional notification sender for post-completion alerts.</param>
     public GetPayosPaymentByOrderCodeHandler(
         IPaymentRepository paymentRepository,
         IUnitOfWork unitOfWork,
         IPayosService payosService,
         IPaymentCompletionService completionService,
-        ILogger<GetPayosPaymentByOrderCodeHandler> logger)
+        ILogger<GetPayosPaymentByOrderCodeHandler> logger,
+        INotificationSender? notificationSender = null)
     {
         _paymentRepository = paymentRepository;
         _unitOfWork = unitOfWork;
         _payosService = payosService;
         _completionService = completionService;
         _logger = logger;
+        _notificationSender = notificationSender;
     }
 
     /// <summary>
@@ -73,7 +77,7 @@ public class GetPayosPaymentByOrderCodeHandler : IRequestHandler<GetPayosPayment
                 var payosInfo = await _payosService.GetPaymentLinkInformationAsync(request.OrderCode, cancellationToken);
                 if (string.Equals(payosInfo.Status, "PAID", StringComparison.OrdinalIgnoreCase))
                 {
-                    await _completionService.CompleteAsync(
+                    var completed = await _completionService.CompleteAsync(
                         transaction,
                         new PaymentCompletionDetails(
                             GatewayTransactionNo: payosInfo.Id,
@@ -84,6 +88,14 @@ public class GetPayosPaymentByOrderCodeHandler : IRequestHandler<GetPayosPayment
                             PayDate: DateTime.UtcNow,
                             TopupDescription: $"Nạp tiền từ ngân hàng qua chuyển khoản VietQR ({txnRef})"),
                         cancellationToken);
+
+                    if (completed)
+                    {
+                        await _notificationSender.SendSafeAsync(
+                            PaymentNotifications.ForCompletedTransaction(transaction),
+                            _logger,
+                            cancellationToken);
+                    }
 
                     _logger.LogInformation("Payment {Id} for orderCode {OrderCode} updated to Completed via PayOS status sync.", transaction.Id, request.OrderCode);
                 }

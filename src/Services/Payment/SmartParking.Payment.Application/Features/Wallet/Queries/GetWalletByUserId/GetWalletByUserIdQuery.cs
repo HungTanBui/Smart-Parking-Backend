@@ -36,8 +36,7 @@ public class GetWalletByUserIdHandler : IRequestHandler<GetWalletByUserIdQuery, 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        var todaySpent = await _walletRepository.GetDailySpentAmountAsync(wallet.Id, DateTime.UtcNow.Date, cancellationToken);
-        return WalletDto.FromEntity(wallet, todaySpent);
+        return WalletDto.FromEntity(wallet);
     }
 }
 

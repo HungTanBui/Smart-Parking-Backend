@@ -34,6 +34,7 @@ public class GetLoyaltyVouchersQueryHandler : IRequestHandler<GetLoyaltyVouchers
     /// <returns>List of <see cref="LoyaltyVoucherDto"/>.</returns>
     public async Task<IReadOnlyList<LoyaltyVoucherDto>> Handle(GetLoyaltyVouchersQuery request, CancellationToken cancellationToken)
     {
+        // TODO: Add pagination or a cap to GetVouchersByUserIdAsync so redeemed vouchers do not grow unbounded in a single response.
         var vouchers = await _loyaltyRepository.GetVouchersByUserIdAsync(request.UserId, cancellationToken);
         return vouchers.Select(LoyaltyVoucherDto.FromEntity).ToList();
     }

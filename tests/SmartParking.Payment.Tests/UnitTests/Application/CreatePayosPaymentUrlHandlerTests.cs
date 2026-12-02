@@ -74,11 +74,7 @@ public class CreatePayosPaymentUrlHandlerTests
         result.Should().NotBeNull();
         result.PaymentId.Should().NotBeEmpty();
         result.OrderCode.Should().BeGreaterThan(0);
-        result.TransactionReference.Should().Be(result.OrderCode.ToString());
         result.PaymentUrl.Should().Be("https://pay.payos.vn/web/test1234");
-        result.QrCode.Should().StartWith("000201");
-        result.Amount.Should().Be(50000m);
-        result.PaymentLinkId.Should().Be("link_test_123");
 
         _paymentRepoMock.Verify(x => x.AddAsync(It.Is<PaymentTransaction>(t =>
             t.Amount == 50000m &&

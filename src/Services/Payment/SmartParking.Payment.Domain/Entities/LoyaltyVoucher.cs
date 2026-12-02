@@ -123,18 +123,24 @@ public class LoyaltyVoucher
     /// </summary>
     /// <param name="referenceId">Optional booking or payment identifier.</param>
     /// <param name="utcNow">Optional UTC timestamp.</param>
+    /// <exception cref="InvalidOperationException">Thrown when the voucher has already been used, is expired, or is not available.</exception>
     public void MarkAsUsed(string? referenceId = null, DateTime? utcNow = null)
     {
         var now = utcNow ?? DateTime.UtcNow;
         if (Status == LoyaltyVoucherStatus.Used)
         {
-            return;
+            throw new InvalidOperationException("Voucher này đã được sử dụng.");
         }
 
         if (Status == LoyaltyVoucherStatus.Expired || ExpiresAt <= now)
         {
             Status = LoyaltyVoucherStatus.Expired;
             throw new InvalidOperationException("Voucher đã hết hạn sử dụng.");
+        }
+
+        if (Status != LoyaltyVoucherStatus.Available)
+        {
+            throw new InvalidOperationException("Voucher không ở trạng thái khả dụng.");
         }
 
         Status = LoyaltyVoucherStatus.Used;

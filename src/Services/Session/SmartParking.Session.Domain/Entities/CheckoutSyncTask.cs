@@ -98,6 +98,7 @@ public class CheckoutSyncTask
     /// <param name="needsBookingCompletion">Whether Booking reservation completion is needed.</param>
     /// <param name="createdAtUtc">Creation UTC timestamp.</param>
     /// <param name="needsPaymentRecording">Whether Payment Service fee recording is needed.</param>
+    /// <param name="nextRetryAtUtc">Earliest time the worker may claim a task already being tried by check-out.</param>
     /// <returns>The initialized outbox task entity.</returns>
     public static CheckoutSyncTask Create(
         Guid sessionId,
@@ -110,7 +111,8 @@ public class CheckoutSyncTask
         bool needsSlotRelease,
         bool needsBookingCompletion,
         DateTime createdAtUtc,
-        bool needsPaymentRecording = false)
+        bool needsPaymentRecording = false,
+        DateTime? nextRetryAtUtc = null)
     {
         return new CheckoutSyncTask
         {
@@ -130,7 +132,7 @@ public class CheckoutSyncTask
             NeedsPaymentRecording = needsPaymentRecording,
             PaymentRecorded = !needsPaymentRecording,
             RetryCount = 0,
-            NextRetryAtUtc = createdAtUtc,
+            NextRetryAtUtc = nextRetryAtUtc ?? createdAtUtc,
             CreatedAtUtc = createdAtUtc,
             CompletedAtUtc = !needsFeeReconciliation && !needsSlotRelease && !needsBookingCompletion && !needsPaymentRecording
                 ? createdAtUtc

@@ -64,6 +64,8 @@ public class CreateZoneRequest
     public string? ZoneCode { get; init; }
     public string? ZoneName { get; init; }
     public string? Description { get; init; }
+    /// <summary>True when this zone is reserved for relocated wrong-slot vehicles.</summary>
+    public bool IsPenaltyZone { get; init; }
 }
 
 /// <summary>PUT /api/v1/parking-lots/{lotId}/zones/{zoneId}.</summary>
@@ -71,6 +73,8 @@ public class UpdateZoneRequest
 {
     public string? ZoneName { get; init; }
     public string? Description { get; init; }
+    /// <summary>Optional flag to toggle whether this zone is a penalty zone.</summary>
+    public bool? IsPenaltyZone { get; init; }
 }
 
 /// <summary>POST /api/v1/parking-lots/{lotId}/zones/{zoneId}/slots/bulk.</summary>
@@ -100,6 +104,8 @@ public class UpdateSlotRequest
     public float? PositionY { get; init; }
     public float? PositionZ { get; init; }
     public float? RotationY { get; init; }
+    /// <summary>True when this slot is designated for relocated wrong-slot vehicles.</summary>
+    public bool? IsPenaltySlot { get; init; }
 }
 
 /// <summary>PATCH /api/v1/parking-lots/{lotId}/slots/batch (OR-LOT-04, OR-LOT-05).</summary>

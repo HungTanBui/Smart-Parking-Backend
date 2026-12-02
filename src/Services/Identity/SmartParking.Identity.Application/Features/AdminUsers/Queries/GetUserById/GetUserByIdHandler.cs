@@ -54,7 +54,6 @@ public class GetUserByIdHandler : IRequestHandler<GetUserByIdQuery, ManagedUserD
             user.PhoneNumber,
             user.Role?.RoleName?.ToLowerInvariant() ?? "user",
             user.Status,
-            user.AvatarUrl,
             user.CreatedAt
         );
     }

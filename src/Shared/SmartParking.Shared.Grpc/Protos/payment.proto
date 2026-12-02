@@ -9,7 +9,10 @@ service PaymentGrpc {
   rpc GetPaymentStatus (GetPaymentStatusRequest) returns (GetPaymentStatusResponse);
   rpc SettleReservationRefund (SettleReservationRefundRequest) returns (SettleReservationRefundResponse);
   rpc GetLotRevenue (GetLotRevenueRequest) returns (GetLotRevenueResponse);
+  rpc GetLotRevenueReport (GetLotRevenueReportRequest) returns (GetLotRevenueReportResponse);
   rpc RecordSessionCashPayment (RecordSessionCashPaymentRequest) returns (RecordSessionCashPaymentResponse);
+  rpc CanAutoPaySessionFee (CanAutoPaySessionFeeRequest) returns (CanAutoPaySessionFeeResponse);
+  rpc AuthorizeVehicleAutoPayment (AuthorizeVehicleAutoPaymentRequest) returns (AuthorizeVehicleAutoPaymentResponse);
   rpc ValidateLoyaltyVoucher (ValidateLoyaltyVoucherRequest) returns (ValidateLoyaltyVoucherResponse);
 }
 
@@ -69,6 +72,58 @@ message GetLotRevenueResponse {
   int32 total_transactions = 6;
   repeated PaymentMethodBreakdownItem by_method = 7;
   repeated LotPaymentItem payments = 8;
+  repeated int32 available_years = 9;
+  repeated string available_months = 10;
+  repeated DailyRevenueItem daily_breakdown = 11;
+  repeated PaymentTypeBreakdownItem by_payment_type = 12;
+}
+
+message DailyRevenueItem {
+  string date = 1;
+  int64 net_revenue = 2;
+  int64 refunded_amount = 3;
+  int32 transaction_count = 4;
+}
+
+message PaymentTypeBreakdownItem {
+  string payment_type = 1;
+  int64 amount = 2;
+  int32 count = 3;
+}
+
+message GetLotRevenueReportRequest {
+  string parking_lot_id = 1;
+  string from_utc = 2;
+  string to_utc = 3;
+  repeated string reference_ids = 4;
+}
+
+message GetLotRevenueReportResponse {
+  int64 gross_revenue = 1;
+  int64 total_refunded = 2;
+  int64 net_revenue = 3;
+  int32 total_transactions = 4;
+  repeated int32 available_years = 5;
+  repeated ReportMethodBreakdownItem by_method = 6;
+  repeated ReportTransactionTypeBreakdownItem by_transaction_type = 7;
+  repeated LotPaymentItem payments = 8;
+  repeated string available_months = 9;
+}
+
+message ReportMethodBreakdownItem {
+  string method = 1;
+  int64 gross_amount = 2;
+  int64 refunded_amount = 3;
+  int64 net_amount = 4;
+  int32 count = 5;
+}
+
+message ReportTransactionTypeBreakdownItem {
+  string transaction_type = 1;
+  int64 gross_amount = 2;
+  int64 refunded_amount = 3;
+  int64 net_amount = 4;
+  int32 count = 5;
 }
 
 message PaymentMethodBreakdownItem {
@@ -100,12 +155,32 @@ message RecordSessionCashPaymentRequest {
   string owner_user_id = 5;
   string license_plate = 6;
   string paid_at_utc = 7;
+  bool try_wallet = 8;
 }
 
 message RecordSessionCashPaymentResponse {
   string payment_id = 1;
   string transaction_reference = 2;
   bool already_recorded = 3;
+  bool paid_with_wallet = 4;
+}
+
+message CanAutoPaySessionFeeRequest {
+  string owner_user_id = 1;
+  int64 amount_vnd = 2;
+}
+
+message CanAutoPaySessionFeeResponse {
+  bool eligible = 1;
+}
+
+message AuthorizeVehicleAutoPaymentRequest {
+  string user_id = 1;
+  string pin = 2;
+}
+
+message AuthorizeVehicleAutoPaymentResponse {
+  string error = 1;
 }
 
 message ValidateLoyaltyVoucherRequest {

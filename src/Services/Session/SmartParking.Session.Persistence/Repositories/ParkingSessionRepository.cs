@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Enums;
@@ -62,6 +63,42 @@ public class ParkingSessionRepository : IParkingSessionRepository
         return await query
             .OrderByDescending(x => x.EntryTimeUtc)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Queries active sessions across a batch of normalized plates in a single projection query using the active plate index.
+    /// </summary>
+    /// <param name="normalizedPlates">Collection of normalized license plates.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Dictionary mapping each active normalized plate to its reservation ID (null for walk-ins).</returns>
+    public async Task<IReadOnlyDictionary<string, Guid?>> GetActiveReservationIdsByNormalizedPlatesAsync(
+        IReadOnlyCollection<string> normalizedPlates,
+        CancellationToken cancellationToken = default)
+    {
+        var distinctPlates = normalizedPlates
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (distinctPlates.Length == 0)
+        {
+            return new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var rows = await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(x => x.Status == ParkingSessionStatus.Active && distinctPlates.Contains(x.NormalizedEntryPlate))
+            .OrderByDescending(x => x.EntryTimeUtc)
+            .Select(x => new { x.NormalizedEntryPlate, x.ReservationId })
+            .ToListAsync(cancellationToken);
+
+        var result = new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            result.TryAdd(row.NormalizedEntryPlate, row.ReservationId);
+        }
+        return result;
     }
 
     /// <summary>
@@ -136,6 +173,29 @@ public class ParkingSessionRepository : IParkingSessionRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ParkingSession>> GetActiveByOwnerUserIdAsync(
+        Guid ownerUserId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions.AsNoTracking()
+            .Where(x => x.OwnerUserId == ownerUserId && x.Status == ParkingSessionStatus.Active)
+            .OrderByDescending(x => x.EntryTimeUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<ParkingSession>> GetCompletedByOwnerAndPlateAsync(
+        Guid ownerId, string plate, int offset, int limit, CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions.AsNoTracking()
+            .Where(x => x.OwnerUserId == ownerId && x.NormalizedEntryPlate == plate && x.Status == ParkingSessionStatus.Completed)
+            .OrderByDescending(x => x.EntryTimeUtc)
+            .ThenByDescending(x => x.Id)
+            .Skip(offset)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Retrieves a paginated list of parking session history filtered by search term, status, and lot ID.
     /// </summary>
@@ -146,12 +206,35 @@ public class ParkingSessionRepository : IParkingSessionRepository
     /// <param name="pageSize">Number of items per page.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>Tuple containing the paged items and total match count.</returns>
+    public Task<(IReadOnlyList<ParkingSession> Items, int TotalCount)> GetHistoryPagedAsync(
+        string? searchPlateOrCode,
+        string? status,
+        Guid? parkingLotId,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default) =>
+        GetHistoryPagedAsync(searchPlateOrCode, status, parkingLotId, pageNumber, pageSize, null, null, cancellationToken);
+
+    /// <summary>
+    /// Retrieves a paginated list of parking session history filtered by search term, status, and lot ID with optional sorting.
+    /// </summary>
+    /// <param name="searchPlateOrCode">Optional search query matching session code, slot, or license plate.</param>
+    /// <param name="status">Optional status filter (e.g. 'active', 'completed', 'lostticket').</param>
+    /// <param name="parkingLotId">Optional parking lot ID filter.</param>
+    /// <param name="pageNumber">1-indexed page number.</param>
+    /// <param name="pageSize">Number of items per page.</param>
+    /// <param name="sortBy">Optional sort column (entryTime, exitTime, duration, fee).</param>
+    /// <param name="sortDir">Optional sort direction (asc, desc).</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Tuple containing the paged items and total match count.</returns>
     public async Task<(IReadOnlyList<ParkingSession> Items, int TotalCount)> GetHistoryPagedAsync(
         string? searchPlateOrCode,
         string? status,
         Guid? parkingLotId,
         int pageNumber,
         int pageSize,
+        string? sortBy,
+        string? sortDir,
         CancellationToken cancellationToken = default)
     {
         var query = _context.ParkingSessions.AsNoTracking().AsQueryable();
@@ -172,10 +255,12 @@ public class ParkingSessionRepository : IParkingSessionRepository
             {
                 query = query.Where(x => x.Status == ParkingSessionStatus.Completed);
             }
-            else if (cleanStatus is "lostticket" or "lost-ticket")
+            else if (cleanStatus is "lostticket" or "lost_ticket" or "lost-ticket" or "mất vé" or "mat ve")
             {
-                // A lost-ticket report is kept as document rows; they stay after retention deletes the image.
-                query = query.Where(x => _context.LostTicketDocuments.Any(d => d.SessionId == x.Id));
+                // Match both lost-ticket document rows and legacy lost-ticket notes.
+                query = query.Where(x =>
+                    _context.LostTicketDocuments.Any(d => d.SessionId == x.Id) ||
+                    (x.Notes != null && x.Notes.Contains("Khách mất vé:")));
             }
         }
 
@@ -197,10 +282,9 @@ public class ParkingSessionRepository : IParkingSessionRepository
 
         var safePageNumber = Math.Max(1, pageNumber);
         var safePageSize = Math.Clamp(pageSize, 1, 100);
+        var orderedQuery = ApplyHistoryOrdering(query, sortBy, sortDir);
 
-        var items = await query
-            .OrderByDescending(x => x.ExitTimeUtc ?? x.EntryTimeUtc)
-            .ThenByDescending(x => x.Id)
+        var items = await orderedQuery
             .Skip((safePageNumber - 1) * safePageSize)
             .Take(safePageSize)
             .ToListAsync(cancellationToken);
@@ -231,6 +315,54 @@ public class ParkingSessionRepository : IParkingSessionRepository
             .ToListAsync(cancellationToken);
 
         return ids.ToHashSet();
+    }
+
+    /// <summary>
+    /// Applies server-side ordering to the parking session history query.
+    /// </summary>
+    /// <param name="query">Filtered parking session query.</param>
+    /// <param name="sortBy">Requested sort column (entryTime, exitTime, duration, fee).</param>
+    /// <param name="sortDir">Requested sort direction (asc or desc).</param>
+    /// <returns>An ordered <see cref="IOrderedQueryable{T}"/> of parking sessions.</returns>
+    private IOrderedQueryable<ParkingSession> ApplyHistoryOrdering(
+        IQueryable<ParkingSession> query,
+        string? sortBy,
+        string? sortDir)
+    {
+        var ascending = string.Equals(sortDir?.Trim(), "asc", StringComparison.OrdinalIgnoreCase);
+        var cleanSort = sortBy?.Trim().ToLowerInvariant();
+        var nowUtc = DateTime.UtcNow;
+
+        return cleanSort switch
+        {
+            "entrytime" => ascending
+                ? query.OrderBy(x => x.EntryTimeUtc).ThenBy(x => x.Id)
+                : query.OrderByDescending(x => x.EntryTimeUtc).ThenByDescending(x => x.Id),
+
+            "exittime" => ascending
+                ? query.OrderByDescending(x => x.ExitTimeUtc.HasValue)
+                    .ThenBy(x => x.ExitTimeUtc)
+                    .ThenBy(x => x.EntryTimeUtc)
+                    .ThenBy(x => x.Id)
+                : query.OrderByDescending(x => x.ExitTimeUtc.HasValue)
+                    .ThenByDescending(x => x.ExitTimeUtc)
+                    .ThenByDescending(x => x.EntryTimeUtc)
+                    .ThenByDescending(x => x.Id),
+
+            "duration" => _context.Database.IsSqlServer()
+                ? (ascending
+                    ? query.OrderBy(x => x.TotalDurationMinutes ?? EF.Functions.DateDiffMinute(x.EntryTimeUtc, nowUtc)).ThenBy(x => x.Id)
+                    : query.OrderByDescending(x => x.TotalDurationMinutes ?? EF.Functions.DateDiffMinute(x.EntryTimeUtc, nowUtc)).ThenByDescending(x => x.Id))
+                : (ascending
+                    ? query.OrderBy(x => x.TotalDurationMinutes ?? (int)Math.Ceiling((nowUtc - x.EntryTimeUtc).TotalMinutes)).ThenBy(x => x.Id)
+                    : query.OrderByDescending(x => x.TotalDurationMinutes ?? (int)Math.Ceiling((nowUtc - x.EntryTimeUtc).TotalMinutes)).ThenByDescending(x => x.Id)),
+
+            "fee" => ascending
+                ? query.OrderBy(x => x.TotalFeeVnd).ThenBy(x => x.Id)
+                : query.OrderByDescending(x => x.TotalFeeVnd).ThenByDescending(x => x.Id),
+
+            _ => query.OrderByDescending(x => x.ExitTimeUtc ?? x.EntryTimeUtc).ThenByDescending(x => x.Id),
+        };
     }
 
     /// <summary>
@@ -302,5 +434,164 @@ public class ParkingSessionRepository : IParkingSessionRepository
                     first.HasReservation);
             })
             .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ParkingSession>> GetActiveSessionsWithOwnerAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(x => x.Status == ParkingSessionStatus.Active &&
+                        (x.OwnerUserId != null || x.BookedEndTimeUtc != null))
+            .OrderBy(x => x.EntryTimeUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ParkingSession>> GetCompletedWithFeeAsync(
+        DateTime completedAfterUtc,
+        DateTime completedBeforeUtc,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0)
+        {
+            return Array.Empty<ParkingSession>();
+        }
+
+        return await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(x => x.Status == ParkingSessionStatus.Completed &&
+                        x.TotalFeeVnd > 0 &&
+                        x.OwnerUserId != null &&
+                        !x.FeePendingReconciliation &&
+                        x.ExitTimeUtc != null &&
+                        x.ExitTimeUtc >= completedAfterUtc &&
+                        x.ExitTimeUtc <= completedBeforeUtc)
+            .OrderBy(x => x.ExitTimeUtc)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryClaimPreExpiryReminderAsync(
+        Guid sessionId,
+        DateTime expectedBookedEndUtc,
+        int warningMinutes,
+        DateTime claimedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (warningMinutes <= 0)
+        {
+            return false;
+        }
+
+        var normalizedEndUtc = DateTime.SpecifyKind(expectedBookedEndUtc, DateTimeKind.Utc);
+        var normalizedClaimedUtc = DateTime.SpecifyKind(claimedAtUtc, DateTimeKind.Utc);
+
+        await using var transaction = _context.Database.IsRelational() && _context.Database.CurrentTransaction == null
+            ? await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken)
+            : null;
+
+        if (_context.Database.IsSqlServer())
+        {
+            var lockResource = $"session-pre-expiry:{sessionId:N}";
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"EXEC sp_getapplock @Resource = {lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;",
+                cancellationToken);
+        }
+
+        // Re-verify live session state under lock so concurrent checkout, cancellation, or extension aborts the reminder.
+        var stillEligible = await _context.ParkingSessions
+            .AsNoTracking()
+            .AnyAsync(
+                x => x.Id == sessionId &&
+                     x.Status == ParkingSessionStatus.Active &&
+                     x.OwnerUserId != null &&
+                     x.BookedEndTimeUtc == normalizedEndUtc,
+                cancellationToken);
+
+        if (!stillEligible)
+        {
+            return false;
+        }
+
+        var existing = await _context.SessionPreExpiryReminders
+            .FirstOrDefaultAsync(x => x.SessionId == sessionId, cancellationToken);
+
+        if (existing != null &&
+            existing.LastBookedEndTimeUtc == normalizedEndUtc &&
+            existing.LastWarningMinutes == warningMinutes)
+        {
+            return false;
+        }
+
+        if (existing != null)
+        {
+            existing.UpdateMilestone(normalizedEndUtc, warningMinutes, normalizedClaimedUtc);
+        }
+        else
+        {
+            var staleEntry = _context.ChangeTracker.Entries<SessionPreExpiryReminder>()
+                .FirstOrDefault(e => e.Entity.SessionId == sessionId);
+            if (staleEntry != null)
+            {
+                staleEntry.State = EntityState.Detached;
+            }
+
+            await _context.SessionPreExpiryReminders.AddAsync(
+                SessionPreExpiryReminder.Create(sessionId, normalizedEndUtc, warningMinutes, normalizedClaimedUtc),
+                cancellationToken);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        if (transaction != null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task ReleasePreExpiryReminderClaimAsync(
+        Guid sessionId,
+        DateTime expectedBookedEndUtc,
+        DateTime claimedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedEndUtc = DateTime.SpecifyKind(expectedBookedEndUtc, DateTimeKind.Utc);
+        var normalizedClaimedUtc = DateTime.SpecifyKind(claimedAtUtc, DateTimeKind.Utc);
+
+        if (_context.Database.IsRelational())
+        {
+            await _context.SessionPreExpiryReminders
+                .Where(x => x.SessionId == sessionId &&
+                            x.LastBookedEndTimeUtc == normalizedEndUtc &&
+                            x.SentAtUtc == normalizedClaimedUtc)
+                .ExecuteDeleteAsync(cancellationToken);
+
+            var tracked = _context.ChangeTracker.Entries<SessionPreExpiryReminder>()
+                .FirstOrDefault(e => e.Entity.SessionId == sessionId);
+            if (tracked != null)
+            {
+                tracked.State = EntityState.Detached;
+            }
+            return;
+        }
+
+        var existing = await _context.SessionPreExpiryReminders
+            .FirstOrDefaultAsync(
+                x => x.SessionId == sessionId &&
+                     x.LastBookedEndTimeUtc == normalizedEndUtc &&
+                     x.SentAtUtc == normalizedClaimedUtc,
+                cancellationToken);
+        if (existing != null)
+        {
+            _context.SessionPreExpiryReminders.Remove(existing);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
     }
 }

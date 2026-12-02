@@ -493,5 +493,47 @@ public class ParkingPersistenceTests : IDisposable
                 repo.GetPublishedHistoryAsync(lot.Id));
         }
     }
+
+    /// <summary>
+    /// Verifies that <see cref="ParkingLotRepository.GetFacilitySummaryAsync"/> skips inactive lots
+    /// when selecting the default lot, and returns <c>null</c> when all lots are inactive.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Fact]
+    public async Task GetFacilitySummaryAsync_DefaultLookup_NeverSelectsInactiveLot()
+    {
+        var inactiveOlder = ParkingLot.Create("LOT-OLD", "Inactive Old", "Addr 1");
+        inactiveOlder.Deactivate(Guid.NewGuid());
+        var activeNewer = ParkingLot.Create("LOT-NEW", "Active New", "Addr 2");
+
+        using (var db = new ParkingDbContext(_options))
+        {
+            await db.ParkingLots.AddAsync(inactiveOlder);
+            await db.SaveChangesAsync();
+            await Task.Delay(15);
+            await db.ParkingLots.AddAsync(activeNewer);
+            await db.SaveChangesAsync();
+        }
+
+        using (var db = new ParkingDbContext(_options))
+        {
+            var repo = new ParkingLotRepository(db);
+            var selected = await repo.GetFacilitySummaryAsync(null);
+            selected.Should().NotBeNull();
+            selected!.Id.Should().Be(activeNewer.Id);
+
+            // Deactivate the remaining lot and verify default lookup returns null
+            var tracked = await repo.GetForUpdateAsync(activeNewer.Id);
+            tracked!.Deactivate(Guid.NewGuid());
+            await db.SaveChangesAsync();
+        }
+
+        using (var db = new ParkingDbContext(_options))
+        {
+            var repo = new ParkingLotRepository(db);
+            var selected = await repo.GetFacilitySummaryAsync(null);
+            selected.Should().BeNull();
+        }
+    }
 }
 

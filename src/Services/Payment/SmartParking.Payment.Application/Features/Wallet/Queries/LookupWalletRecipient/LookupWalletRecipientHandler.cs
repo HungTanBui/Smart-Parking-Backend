@@ -31,11 +31,18 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
         _logger = logger;
     }
 
+    /// <summary>
+    /// Resolves and validates a wallet transfer recipient. A phone lookup shows the full name
+    /// of a recipient who can receive transfers so the sender can verify the destination.
+    /// </summary>
+    /// <param name="request">The caller and recipient lookup criteria.</param>
+    /// <param name="cancellationToken">Cancellation token for the lookup.</param>
+    /// <returns>The recipient's display name, masked phone number, and wallet status.</returns>
     public async Task<WalletRecipientDto> Handle(LookupWalletRecipientQuery request, CancellationToken cancellationToken)
     {
         Guid targetUserId;
-        string? resolvedPhone = null;
         string? resolvedFullName = null;
+        var isPhoneLookup = string.IsNullOrWhiteSpace(request.QrData) && !string.IsNullOrWhiteSpace(request.Phone);
 
         // 1. Phân giải từ dữ liệu mã QR nếu có
         if (!string.IsNullOrWhiteSpace(request.QrData))
@@ -65,16 +72,15 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
             }
         }
         // 2. Tra cứu từ Số điện thoại
-        else if (!string.IsNullOrWhiteSpace(request.Phone))
+        else if (isPhoneLookup)
         {
-            var contact = await _userContactGateway.GetUserByPhoneAsync(request.Phone.Trim(), cancellationToken);
+            var contact = await _userContactGateway.GetUserByPhoneAsync(request.Phone!.Trim(), cancellationToken);
             if (contact == null)
             {
                 throw new NotFoundException(PaymentMessages.RecipientNotFound, ErrorCodes.CODE_RECIPIENT_NOT_FOUND);
             }
 
             targetUserId = contact.UserId;
-            resolvedPhone = contact.PhoneNumber;
             resolvedFullName = contact.FullName;
         }
         // 3. Tra cứu từ UserId trực tiếp
@@ -93,14 +99,13 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
             throw new BadRequestException(PaymentMessages.CannotTransferToSelf, ErrorCodes.CODE_CANNOT_TRANSFER_TO_SELF);
         }
 
-        // 5. Lấy thông tin họ tên & số điện thoại nếu chưa có
-        if (string.IsNullOrWhiteSpace(resolvedFullName) || string.IsNullOrWhiteSpace(resolvedPhone))
+        // 5. Lấy thông tin họ tên nếu chưa có
+        if (string.IsNullOrWhiteSpace(resolvedFullName))
         {
             var contact = await _userContactGateway.GetUserContactAsync(targetUserId, cancellationToken);
             if (contact != null)
             {
                 resolvedFullName = contact.FullName;
-                resolvedPhone = contact.PhoneNumber;
             }
         }
 
@@ -108,15 +113,19 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
         var wallet = await _walletRepository.GetByUserIdAsync(targetUserId, cancellationToken);
         var isWalletActive = wallet == null || wallet.Status == WalletStatus.Active;
 
-        var finalFullName = !string.IsNullOrWhiteSpace(resolvedFullName) ? MaskFullName(resolvedFullName) : "Hội viên SPACEIN";
-        var maskedPhone = MaskPhoneNumber(resolvedPhone ?? string.Empty);
+        var finalFullName = "Hội viên SPACEIN";
+        if (!string.IsNullOrWhiteSpace(resolvedFullName))
+        {
+            finalFullName = isPhoneLookup && isWalletActive
+                ? resolvedFullName.Trim()
+                : MaskFullName(resolvedFullName);
+        }
 
         _logger.LogInformation("Đã xác định người nhận tiền: UserId={UserId}", targetUserId);
 
         return new WalletRecipientDto(
             UserId: targetUserId,
             FullName: finalFullName,
-            MaskedPhone: maskedPhone,
             IsWalletActive: isWalletActive);
     }
 
@@ -148,25 +157,6 @@ public class LookupWalletRecipientHandler : IRequestHandler<LookupWalletRecipien
     private static string MaskWord(string word)
     {
         return word.Length <= 1 ? word : word[0] + "***";
-    }
-
-    private static string MaskPhoneNumber(string phone)
-    {
-        if (string.IsNullOrWhiteSpace(phone))
-        {
-            return string.Empty;
-        }
-
-        if (phone.Length < 7)
-        {
-            return new string('*', phone.Length);
-        }
-
-        // Ví dụ: 0912345678 -> 091****678
-        var prefix = phone[..3];
-        var suffix = phone[^3..];
-        var mask = new string('*', Math.Max(0, phone.Length - 6));
-        return $"{prefix}{mask}{suffix}";
     }
 }
 

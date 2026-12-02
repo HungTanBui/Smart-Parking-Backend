@@ -212,6 +212,12 @@ public sealed class InternalGrpcClientInterceptor : Interceptor
             headers.Add(InternalGrpcAuthHelper.ServiceKeyHeader, _sharedSecret);
         }
 
+        if (DemoShiftBypassContext.IsActive &&
+            headers.Get(DemoShiftBypassContext.GrpcMetadataKey) == null)
+        {
+            headers.Add(DemoShiftBypassContext.GrpcMetadataKey, "true");
+        }
+
         var options = context.Options.WithHeaders(headers);
         return new ClientInterceptorContext<TRequest, TResponse>(context.Method, context.Host, options);
     }

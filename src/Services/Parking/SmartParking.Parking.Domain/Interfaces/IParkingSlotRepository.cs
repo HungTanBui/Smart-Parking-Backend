@@ -31,6 +31,17 @@ public interface IParkingSlotRepository
     /// <summary>Slot counts per status for each lot, in one query. Lots without slots are absent from the result.</summary>
     Task<IReadOnlyDictionary<Guid, LotSlotCounts>> GetStatusCountsByLotsAsync(IReadOnlyCollection<Guid> lotIds, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Computes aggregated slot status counts grouped by parking lot and floor in a single query.
+    /// </summary>
+    /// <param name="lotIds">Collection of parking lot identifiers to summarize.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of per-floor slot status counts.</returns>
+    Task<IReadOnlyList<FloorSlotCounts>> GetStatusCountsByFloorsAsync(
+        IReadOnlyCollection<Guid> lotIds,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<FloorSlotCounts>>(Array.Empty<FloorSlotCounts>());
+
     // ── Slots of a given lot (active slots only) ────────────────────────
 
     /// <summary>Slots of the lot (with zone), optionally only one floor number, ordered by code.</summary>
@@ -38,6 +49,9 @@ public interface IParkingSlotRepository
 
     /// <summary>Status changes of the lot's slots (deleted slots included) in [fromUtc, toUtc), oldest first.</summary>
     Task<IReadOnlyList<SlotStatusHistory>> GetStatusHistoryOfLotAsync(Guid lotId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>Returns UTC timestamps of all slot status transitions for the given parking lot (deleted slots included).</summary>
+    Task<IReadOnlyList<DateTime>> GetStatusHistoryTimestampsOfLotAsync(Guid lotId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ParkingSlot>> GetByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default);
 

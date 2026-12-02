@@ -70,6 +70,30 @@ public static class ReservationNotifications
             SendEmail: false);
 
     /// <summary>
+    /// Builds an expiry-reminder notification for an active monthly subscription before its end date.
+    /// Includes lot name, plate number, local (UTC+7) expiration date, and renewal instructions.
+    /// </summary>
+    /// <param name="s">The active monthly subscription entity.</param>
+    /// <param name="daysBefore">Configured reminder lead time in days.</param>
+    /// <returns>A configured notification message.</returns>
+    public static NotificationMessage SubscriptionExpiringSoon(MonthlySubscription s, int daysBefore)
+    {
+        var lotName = string.IsNullOrWhiteSpace(s.ParkingLotName) ? "bãi đỗ xe SPACEIN" : s.ParkingLotName.Trim();
+        var expiryLocal = s.EndDate.ToUniversalTime().AddHours(7).ToString("HH:mm dd/MM/yyyy", Vi);
+        return new NotificationMessage(
+            UserId: s.UserId,
+            Category: Category,
+            Title: "Vé tháng sắp hết hạn",
+            Body: $"Vé tháng {Bold(s.SubscriptionCode)} cho xe {Bold(s.PlateNumber)} tại {Bold(lotName)} sẽ hết hạn vào {Bold(expiryLocal)}. Vui lòng vào mục Vé tháng của tôi và chọn \"Gia hạn vé tháng\" để tiếp tục sử dụng không gián đoạn.",
+            LinkUrl: $"/subscriptions?subscriptionId={s.Id}",
+            ReferenceId: s.Id.ToString(),
+            DedupKey: $"subscription:{s.Id}:expiring:{daysBefore}d:{s.EndDate.ToUniversalTime():yyyyMMddHHmmss}",
+            SendEmail: true,
+            SendPush: true,
+            Priority: "Normal");
+    }
+
+    /// <summary>
     /// Builds notification message for an expired reservation.
     /// </summary>
     /// <param name="r">The reservation entity.</param>
