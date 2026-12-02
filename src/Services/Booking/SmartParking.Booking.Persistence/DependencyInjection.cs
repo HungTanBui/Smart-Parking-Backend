@@ -33,10 +33,10 @@ public static class DependencyInjection
         services.AddStatusAudit(rules => rules
             .Track<Reservation>(AuditModules.Booking, AuditActions.ReservationStatusChange,
                 r => r.Id.ToString(), r => r.ParkingLotId,
-                r => new { r.ReservationCode, plate = PiiMask.Plate(r.PlateNumber), r.SlotCode, r.TotalAmount, r.CancellationRefundPercent })
+                r => new { r.ReservationCode, plate = r.PlateNumber, r.SlotCode, r.TotalAmount, r.CancellationRefundPercent })
             .Track<MonthlySubscription>(AuditModules.Booking, AuditActions.SubscriptionStatusChange,
                 m => m.Id.ToString(), m => m.ParkingLotId,
-                m => new { m.SubscriptionCode, plate = PiiMask.Plate(m.PlateNumber), m.PlanType, m.TotalAmount, m.EndDate, m.CancellationRefundPercent })
+                m => new { m.SubscriptionCode, plate = m.PlateNumber, m.PlanType, m.TotalAmount, m.EndDate, m.CancellationRefundPercent })
             // An order only knows its subscription id; the lot lives on the subscription, so these rows stay admin-only
             // unless the subscription is loaded alongside.
             .Track<SubscriptionOrder>(AuditModules.Booking, AuditActions.SubscriptionOrderStatusChange,

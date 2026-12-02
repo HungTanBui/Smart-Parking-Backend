@@ -60,10 +60,10 @@ public class BookingStatusAuditRulesTests
     }
 
     /// <summary>
-    /// Verifies the Reservation status audit rule captures action, entity id, lot id, details, and masked plate.
+    /// Verifies the Reservation status audit rule captures action, entity id, lot id, details, and the full plate.
     /// </summary>
     [Fact]
-    public void Reservation_rule_audits_creation_with_lot_and_masked_plate()
+    public void Reservation_rule_audits_creation_with_lot_and_full_plate()
     {
         // Arrange
         using var provider = BuildProvider();
@@ -97,7 +97,7 @@ public class BookingStatusAuditRulesTests
         row.EntityType.Should().Be(nameof(Reservation));
         row.EntityId.Should().Be(reservation.Id.ToString());
         row.LotId.Should().Be(lotId);
-        row.Changes.Should().NotContain(rawPlate);
+        row.Changes.Should().Contain(rawPlate);
 
         var changes = ParseChanges(row);
         changes.GetProperty("before").ValueKind.Should().Be(JsonValueKind.Null);
@@ -105,17 +105,17 @@ public class BookingStatusAuditRulesTests
         after.GetProperty("status").GetString().Should().Be(nameof(ReservationStatus.Pending));
         var details = after.GetProperty("details");
         details.GetProperty("reservationCode").GetString().Should().Be(reservation.ReservationCode);
-        details.GetProperty("plate").GetString().Should().Be(PiiMask.Plate(rawPlate));
+        details.GetProperty("plate").GetString().Should().Be(rawPlate);
         details.GetProperty("slotCode").GetString().Should().Be("A-01");
         details.GetProperty("totalAmount").GetInt64().Should().Be(50_000L);
         details.GetProperty("cancellationRefundPercent").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     /// <summary>
-    /// Verifies the MonthlySubscription status audit rule captures action, entity id, lot id, details, and masked plate.
+    /// Verifies the MonthlySubscription status audit rule captures action, entity id, lot id, details, and the full plate.
     /// </summary>
     [Fact]
-    public void MonthlySubscription_rule_audits_creation_with_lot_and_masked_plate()
+    public void MonthlySubscription_rule_audits_creation_with_lot_and_full_plate()
     {
         // Arrange
         using var provider = BuildProvider();
@@ -152,7 +152,7 @@ public class BookingStatusAuditRulesTests
         row.EntityType.Should().Be(nameof(MonthlySubscription));
         row.EntityId.Should().Be(subscription.Id.ToString());
         row.LotId.Should().Be(lotId);
-        row.Changes.Should().NotContain(rawPlate);
+        row.Changes.Should().Contain(rawPlate);
 
         var changes = ParseChanges(row);
         changes.GetProperty("before").ValueKind.Should().Be(JsonValueKind.Null);
@@ -160,7 +160,7 @@ public class BookingStatusAuditRulesTests
         after.GetProperty("status").GetString().Should().Be(nameof(SubscriptionStatus.Pending));
         var details = after.GetProperty("details");
         details.GetProperty("subscriptionCode").GetString().Should().Be(subscription.SubscriptionCode);
-        details.GetProperty("plate").GetString().Should().Be(PiiMask.Plate(rawPlate));
+        details.GetProperty("plate").GetString().Should().Be(rawPlate);
         details.GetProperty("planType").GetInt32().Should().Be((int)SubscriptionPlanType.Random);
         details.GetProperty("totalAmount").GetInt64().Should().Be(3_000_000L);
         details.GetProperty("endDate").GetDateTime().Should().Be(subscription.EndDate);

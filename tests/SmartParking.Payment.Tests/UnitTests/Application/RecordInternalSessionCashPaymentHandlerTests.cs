@@ -9,6 +9,7 @@ using SmartParking.Payment.Application.Features.Wallet.Commands.AuthorizeVehicle
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Payment.Tests.UnitTests.Application;
 
@@ -178,5 +179,67 @@ public class RecordInternalSessionCashPaymentHandlerTests
         result.TransactionReference.Should().Be("CASH_EXISTING");
         result.AlreadyRecorded.Should().BeTrue();
         _paymentRepoMock.Verify(r => r.AddAsync(It.IsAny<PaymentTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Verifies the staff member who collected the fee is named as the audit actor before the payment is staged,
+    /// so the internal gRPC call is not attributed to the system.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WithStaff_ShouldNameStaffAsAuditActorBeforeStagingPayment()
+    {
+        var sessionId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        var actor = new Mock<IAuditActorOverride>();
+        var calls = new List<string>();
+        actor.Setup(a => a.Use(staffId, null)).Callback(() => calls.Add("actor"));
+        _paymentRepoMock
+            .Setup(r => r.GetCompletedByOrderReferenceIdAsync(sessionId.ToString(), PaymentType.SessionFee, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<PaymentTransaction>());
+        _paymentRepoMock
+            .Setup(r => r.AddAsync(It.IsAny<PaymentTransaction>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("add"))
+            .Returns(Task.CompletedTask);
+        var handler = new RecordInternalSessionCashPaymentHandler(
+            _paymentRepoMock.Object,
+            _parkingLotGatewayMock.Object,
+            _unitOfWorkMock.Object,
+            NullLogger<RecordInternalSessionCashPaymentHandler>.Instance,
+            _senderMock.Object,
+            walletRepository: _walletRepoMock.Object,
+            auditActor: actor.Object);
+
+        await handler.Handle(
+            new RecordInternalSessionCashPaymentCommand(sessionId, Guid.NewGuid(), 5_000m, staffId),
+            CancellationToken.None);
+
+        calls.Should().Equal("actor", "add");
+    }
+
+    /// <summary>
+    /// Verifies no actor is named when Session sent no staff member (background reconciliation).
+    /// </summary>
+    [Fact]
+    public async Task Handle_WithoutStaff_ShouldNotNameAnAuditActor()
+    {
+        var sessionId = Guid.NewGuid();
+        var actor = new Mock<IAuditActorOverride>();
+        _paymentRepoMock
+            .Setup(r => r.GetCompletedByOrderReferenceIdAsync(sessionId.ToString(), PaymentType.SessionFee, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<PaymentTransaction>());
+        var handler = new RecordInternalSessionCashPaymentHandler(
+            _paymentRepoMock.Object,
+            _parkingLotGatewayMock.Object,
+            _unitOfWorkMock.Object,
+            NullLogger<RecordInternalSessionCashPaymentHandler>.Instance,
+            _senderMock.Object,
+            walletRepository: _walletRepoMock.Object,
+            auditActor: actor.Object);
+
+        await handler.Handle(
+            new RecordInternalSessionCashPaymentCommand(sessionId, Guid.NewGuid(), 5_000m),
+            CancellationToken.None);
+
+        actor.Verify(a => a.Use(It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
     }
 }

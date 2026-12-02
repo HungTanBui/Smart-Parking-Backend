@@ -318,7 +318,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 LotId = session.ParkingLotId,
                 Reason = overrideReason,
                 Before = new { computedFeeVnd },
-                After = new { chargedFeeVnd = session.TotalFeeVnd, plate = PiiMask.Plate(session.EntryLicensePlate) }
+                After = new { chargedFeeVnd = session.TotalFeeVnd, plate = session.EntryLicensePlate }
             });
         }
         // Same save as the checkout: confirming it is what lets the vehicle out through the exit gate.
@@ -329,7 +329,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             After = new
             {
                 sessionId = session.Id,
-                plate = PiiMask.Plate(session.ExitLicensePlate ?? session.EntryLicensePlate),
+                plate = session.ExitLicensePlate ?? session.EntryLicensePlate,
                 feeVnd = session.TotalFeeVnd,
                 autoPay = hadAutoPayConsent,
                 feePendingReconciliation,

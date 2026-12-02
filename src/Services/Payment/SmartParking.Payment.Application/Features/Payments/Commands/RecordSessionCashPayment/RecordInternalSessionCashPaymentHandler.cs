@@ -25,6 +25,7 @@ public class RecordInternalSessionCashPaymentHandler
     private readonly ILoyaltyAwardService? _loyaltyAwardService;
     private readonly IAuditTrail? _auditTrail;
     private readonly IWalletRepository? _walletRepository;
+    private readonly IAuditActorOverride? _auditActor;
     private readonly ILogger<RecordInternalSessionCashPaymentHandler> _logger;
 
     /// <summary>
@@ -38,6 +39,7 @@ public class RecordInternalSessionCashPaymentHandler
     /// <param name="loyaltyAwardService">Optional loyalty service.</param>
     /// <param name="auditTrail">Optional audit trail.</param>
     /// <param name="walletRepository">Stores wallet balances and transactions.</param>
+    /// <param name="auditActor">Names the staff member who collected the fee on the audit rows of this internal call.</param>
     public RecordInternalSessionCashPaymentHandler(
         IPaymentRepository paymentRepository,
         IParkingLotGateway parkingLotGateway,
@@ -46,8 +48,10 @@ public class RecordInternalSessionCashPaymentHandler
         ISender? sender = null,
         ILoyaltyAwardService? loyaltyAwardService = null,
         IAuditTrail? auditTrail = null,
-        IWalletRepository? walletRepository = null)
+        IWalletRepository? walletRepository = null,
+        IAuditActorOverride? auditActor = null)
     {
+        _auditActor = auditActor;
         _paymentRepository = paymentRepository;
         _parkingLotGateway = parkingLotGateway;
         _unitOfWork = unitOfWork;
@@ -93,6 +97,9 @@ public class RecordInternalSessionCashPaymentHandler
         if (request.StaffUserId is { } staffId && staffId != Guid.Empty)
         {
             info += $" · NV {staffId}";
+            // The call comes from Session over internal gRPC without a user token: name the staff member who took
+            // the money, or both audit rows of this payment would read "system".
+            _auditActor?.Use(staffId, null);
         }
 
         var paidWithWallet = await TryDebitWalletAsync(request, plate, cancellationToken);

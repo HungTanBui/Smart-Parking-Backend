@@ -86,8 +86,16 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
         });
     }
 
+    /// <summary>
+    /// Drops the dedicated test database, starts the host, then migrates and seeds a fresh database.
+    /// </summary>
+    /// <returns>The completed task.</returns>
     public async Task InitializeAsync()
     {
+        // Startup migrates the database before this method can reset it, so a test database left behind with a
+        // migration history that no longer exists in the code would fail every API test. Drop it before the host starts.
+        await DropTestDatabaseAsync();
+
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ParkingDbContext>();
 
@@ -104,6 +112,19 @@ public class ParkingApiFactory : WebApplicationFactory<ParkingLotsController>, I
     }
 
     Task IAsyncLifetime.DisposeAsync() => Task.CompletedTask;
+
+    /// <summary>
+    /// Drops the dedicated test database without starting the API host.
+    /// </summary>
+    /// <returns>The completed task.</returns>
+    private static async Task DropTestDatabaseAsync()
+    {
+        var options = new DbContextOptionsBuilder<ParkingDbContext>()
+            .UseSqlServer(TestConnectionString)
+            .Options;
+        await using var db = new ParkingDbContext(options);
+        await db.Database.EnsureDeletedAsync();
+    }
 
     /// <summary>Signs a JWT exactly like Identity's JwtProvider (same settings and claims, role as ClaimTypes.Role).</summary>
     public string CreateToken(Guid userId, Guid sessionId, string role)

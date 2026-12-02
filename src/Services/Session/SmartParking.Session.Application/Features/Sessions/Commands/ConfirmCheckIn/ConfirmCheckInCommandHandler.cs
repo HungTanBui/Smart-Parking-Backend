@@ -200,7 +200,7 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                 After = new
                 {
                     sessionId,
-                    plate = PiiMask.Plate(formattedPlate),
+                    plate = formattedPlate,
                     slotCode = occupyResult.SlotCode,
                     confidence = Math.Round(request.Confidence, 1),
                     reservationId = booking?.ReservationId

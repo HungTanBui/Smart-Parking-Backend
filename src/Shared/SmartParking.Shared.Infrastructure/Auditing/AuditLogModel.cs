@@ -37,10 +37,16 @@ public sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
 public static class AuditingServiceCollectionExtensions
 {
     /// <summary>Registers the request audit context, the trail that writes into <typeparamref name="TContext"/> and the reader.</summary>
+    /// <typeparam name="TContext">DbContext that owns the AuditLogs table.</typeparam>
+    /// <param name="services">Service collection.</param>
+    /// <returns>The same service collection.</returns>
     public static IServiceCollection AddAuditTrail<TContext>(this IServiceCollection services) where TContext : DbContext
     {
         services.AddHttpContextAccessor();
-        services.AddScoped<IAuditContext, HttpAuditContext>();
+        // One instance per scope, so an actor named through IAuditActorOverride is the one IAuditContext reads.
+        services.AddScoped<HttpAuditContext>();
+        services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<HttpAuditContext>());
+        services.AddScoped<IAuditActorOverride>(sp => sp.GetRequiredService<HttpAuditContext>());
         services.AddScoped<IAuditTrail, AuditTrail<TContext>>();
         services.AddScoped<IAuditLogReader, AuditLogReader<TContext>>();
         return services;

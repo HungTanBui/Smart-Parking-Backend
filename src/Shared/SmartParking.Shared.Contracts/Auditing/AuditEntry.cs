@@ -35,6 +35,20 @@ public interface IAuditContext
     string? CorrelationId { get; }
 }
 
+/// <summary>
+/// Names the person behind an internal service-to-service call (no user token on the request), so the audit row
+/// is not attributed to the system. A signed-in user on the request always wins and cannot be replaced.
+/// </summary>
+public interface IAuditActorOverride
+{
+    /// <summary>
+    /// Uses this actor for every audit row of the current scope that has no signed-in user.
+    /// </summary>
+    /// <param name="actorUserId">User who performed the action in the calling service.</param>
+    /// <param name="actorRole">Role of that user, when the caller knows it.</param>
+    void Use(Guid actorUserId, string? actorRole);
+}
+
 public interface IAuditTrail
 {
     /// <summary>

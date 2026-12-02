@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Persistence.Context;
+using SmartParking.Payment.Persistence.Repositories;
 using SmartParking.Shared.Contracts.Auditing;
 using SmartParking.Shared.Infrastructure.Auditing;
 
@@ -140,6 +141,113 @@ public sealed class StatusAuditSaveChangesTests : IDisposable
 
         // Assert
         Rows().Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// A cash refund claimed with ExecuteUpdate and then marked paid out on the tracked entity still gets its status row.
+    /// </summary>
+    /// <returns>The completed task.</returns>
+    [Fact]
+    public async Task Cash_refund_claimed_with_a_conditional_update_still_writes_its_status_row()
+    {
+        // Arrange: a pending cash refund, loaded tracked like MarkCashRefundPaidOutHandler does
+        var original = NewTransaction();
+        var refund = PaymentTransaction.CreateCashRefund(original, 20_000m, "Hủy phiên");
+        await using (var db = Create())
+        {
+            db.Add(refund);
+            await db.SaveChangesAsync();
+        }
+
+        // Act: claim with ExecuteUpdate (bypasses the interceptor), then mark paid out and save
+        await using (var db = Create())
+        {
+            var repo = new PaymentRepository(db);
+            var loaded = await repo.GetByIdAsync(refund.Id);
+            (await repo.TryClaimCashRefundAsync(refund.Id)).Should().BeTrue();
+            loaded!.MarkCashRefundPaidOut(Guid.NewGuid(), null).Should().BeTrue();
+            repo.Update(loaded);
+            await db.SaveChangesAsync();
+        }
+
+        // Assert: the tracked entity keeps its loaded status as the original value, so the change is audited
+        var rows = Rows();
+        rows.Should().HaveCount(2);
+        var changes = JsonDocument.Parse(rows[1].Changes!).RootElement;
+        changes.GetProperty("before").GetProperty("status").GetString().Should().Be(nameof(PaymentStatus.Pending));
+        changes.GetProperty("after").GetProperty("status").GetString().Should().Be(nameof(PaymentStatus.Completed));
+    }
+
+    /// <summary>
+    /// After a failed save the caller gives up, so a later save must not write the abandoned transition.
+    /// </summary>
+    /// <returns>The completed task.</returns>
+    [Fact]
+    public async Task A_failed_save_leaves_no_audit_row_behind_for_a_later_save()
+    {
+        // Arrange
+        var tx = NewTransaction();
+        await using (var db = Create())
+        {
+            db.Add(tx);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = Create())
+        {
+            var loaded = await db.Set<PaymentTransaction>().SingleAsync(t => t.Id == tx.Id);
+            loaded.MarkAsFailed("timeout");
+            var duplicate = PaymentTransaction.Create("TX-SAVE", 1_000m, "Trùng mã", PaymentMethod.Cash, PaymentType.SessionFee, "S-2", null, LotId);
+            db.Add(duplicate);
+
+            // Act: the save fails on the unique reference; the caller gives the status change up and saves other work
+            var save = async () => await db.SaveChangesAsync();
+            await save.Should().ThrowAsync<DbUpdateException>();
+            db.Entry(duplicate).State = EntityState.Detached;
+            await db.Entry(loaded).ReloadAsync();
+            db.Add(PaymentTransaction.Create("TX-OTHER", 2_000m, "Khác", PaymentMethod.Cash, PaymentType.SessionFee, "S-3", null, LotId));
+            await db.SaveChangesAsync();
+        }
+
+        // Assert: only the two inserts are audited; nothing says the first transaction failed
+        var rows = Rows();
+        rows.Should().HaveCount(2);
+        rows.Should().OnlyContain(r => r.Changes!.Contains("\"status\":\"Pending\"") && !r.Changes.Contains("Failed"));
+    }
+
+    /// <summary>
+    /// Saving the same change again after a failed save writes its transition exactly once.
+    /// </summary>
+    /// <returns>The completed task.</returns>
+    [Fact]
+    public async Task Saving_again_after_a_failed_save_writes_the_transition_once()
+    {
+        // Arrange
+        var tx = NewTransaction();
+        await using (var db = Create())
+        {
+            db.Add(tx);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = Create())
+        {
+            var loaded = await db.Set<PaymentTransaction>().SingleAsync(t => t.Id == tx.Id);
+            loaded.MarkAsFailed("timeout");
+            var duplicate = PaymentTransaction.Create("TX-SAVE", 1_000m, "Trùng mã", PaymentMethod.Cash, PaymentType.SessionFee, "S-2", null, LotId);
+            db.Add(duplicate);
+            var save = async () => await db.SaveChangesAsync();
+            await save.Should().ThrowAsync<DbUpdateException>();
+
+            // Act: drop the offending row and save the same status change again
+            db.Entry(duplicate).State = EntityState.Detached;
+            await db.SaveChangesAsync();
+        }
+
+        // Assert
+        var rows = Rows();
+        rows.Should().HaveCount(2);
+        rows.Count(r => r.Changes!.Contains("Failed")).Should().Be(1);
     }
 
     private async Task SeedAsync(params (string Action, AuditOutcome Outcome, Guid? Lot)[] rows)

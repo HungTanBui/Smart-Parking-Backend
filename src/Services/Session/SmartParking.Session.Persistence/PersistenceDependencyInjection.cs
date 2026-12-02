@@ -26,7 +26,7 @@ public static class PersistenceDependencyInjection
         services.AddStatusAudit(rules => rules
             .Track<ParkingSession>(AuditModules.Session, AuditActions.SessionStatusChange,
                 s => s.Id.ToString(), s => s.ParkingLotId,
-                s => new { s.SessionCode, plate = PiiMask.Plate(s.EntryLicensePlate), s.SlotCode, s.TotalFeeVnd, s.CheckoutPaymentStatus }));
+                s => new { s.SessionCode, plate = s.EntryLicensePlate, s.SlotCode, s.TotalFeeVnd, s.CheckoutPaymentStatus }));
 
         services.AddDbContext<SessionDbContext>((sp, options) =>
             options.UseSqlServer(connectionString).UseStatusAudit(sp));
