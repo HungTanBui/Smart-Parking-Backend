@@ -12,6 +12,7 @@ namespace SmartParking.Shared.Infrastructure.Auditing;
 /// Outside a request (background jobs) every value is null, so the row is attributed to the system, unless an
 /// internal call named its actor through <see cref="IAuditActorOverride"/>.
 /// </summary>
+/// <param name="accessor">Gives access to the current HTTP request, if any.</param>
 public sealed class HttpAuditContext(IHttpContextAccessor accessor) : IAuditContext, IAuditActorOverride
 {
     private Guid? _overrideUserId;

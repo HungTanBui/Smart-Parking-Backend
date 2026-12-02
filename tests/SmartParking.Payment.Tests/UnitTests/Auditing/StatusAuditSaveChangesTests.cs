@@ -143,6 +143,10 @@ public sealed class StatusAuditSaveChangesTests : IDisposable
         Rows().Should().ContainSingle();
     }
 
+    /// <summary>
+    /// A cash refund claimed with ExecuteUpdate and then marked paid out on the tracked entity still gets its status row.
+    /// </summary>
+    /// <returns>The completed task.</returns>
     [Fact]
     public async Task Cash_refund_claimed_with_a_conditional_update_still_writes_its_status_row()
     {
@@ -174,6 +178,10 @@ public sealed class StatusAuditSaveChangesTests : IDisposable
         changes.GetProperty("after").GetProperty("status").GetString().Should().Be(nameof(PaymentStatus.Completed));
     }
 
+    /// <summary>
+    /// After a failed save the caller gives up, so a later save must not write the abandoned transition.
+    /// </summary>
+    /// <returns>The completed task.</returns>
     [Fact]
     public async Task A_failed_save_leaves_no_audit_row_behind_for_a_later_save()
     {
@@ -207,6 +215,10 @@ public sealed class StatusAuditSaveChangesTests : IDisposable
         rows.Should().OnlyContain(r => r.Changes!.Contains("\"status\":\"Pending\"") && !r.Changes.Contains("Failed"));
     }
 
+    /// <summary>
+    /// Saving the same change again after a failed save writes its transition exactly once.
+    /// </summary>
+    /// <returns>The completed task.</returns>
     [Fact]
     public async Task Saving_again_after_a_failed_save_writes_the_transition_once()
     {
