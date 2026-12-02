@@ -52,6 +52,10 @@ public class SessionAuditingTests
         StaffUserId: Guid.NewGuid(), StaffName: "Op", CallerRole: role, FeeOverrideReason: reason,
         ExitTicketCode: _session.SessionCode);
 
+    /// <summary>
+    /// A manager fee override is recorded with the computed and charged fee and the full plate, before the save.
+    /// </summary>
+    /// <returns>The completed task.</returns>
     [Fact]
     public async Task ManagerFeeOverride_RecordsComputedAndChargedFee_BeforeSaving()
     {
@@ -67,7 +71,7 @@ public class SessionAuditingTests
         entry.Reason.Should().Be("Khách quen, giảm phí");
         var json = AuditLog.SerializeChanges(entry.Before, entry.After)!;
         json.Should().Contain("\"computedFeeVnd\":").And.Contain("\"chargedFeeVnd\":5000");
-        json.Should().NotContain("51K-882.99").And.Contain(PiiMask.Plate("51K-882.99")!);
+        json.Should().Contain("51K-882.99");
     }
 
     [Fact]

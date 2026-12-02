@@ -64,8 +64,12 @@ public class GateAuditTests
 
     private static string Json(AuditEntry e) => AuditLog.SerializeChanges(e.Before, e.After)!;
 
+    /// <summary>
+    /// An entry gate opened on a confident read is audited as a success with the full plate.
+    /// </summary>
+    /// <returns>The completed task.</returns>
     [Fact]
-    public async Task An_auto_opened_entry_gate_is_audited_with_a_masked_plate()
+    public async Task An_auto_opened_entry_gate_is_audited_with_the_full_plate()
     {
         SeeCar(96.5, autoAccepted: true);
         _barrier.Setup(b => b.OpenEntryBarrierAsync(It.IsAny<BarrierOpenCommand>(), It.IsAny<CancellationToken>()))
@@ -78,7 +82,7 @@ public class GateAuditTests
         entry.Outcome.Should().Be(AuditOutcome.Success);
         entry.LotId.Should().Be(_lotId);
         entry.Reason.Should().Be(nameof(BarrierTriggerReason.HighConfidence));
-        Json(entry).Should().Contain(PiiMask.Plate(Plate)!).And.NotContain(Plate);
+        Json(entry).Should().Contain(Plate);
     }
 
     [Fact]
@@ -120,6 +124,10 @@ public class GateAuditTests
         _written.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A staff check-in is audited with the full plate in the same save as the session.
+    /// </summary>
+    /// <returns>The completed task.</returns>
     [Fact]
     public async Task A_staff_check_in_is_audited_in_the_same_save_as_the_session()
     {
@@ -143,9 +151,13 @@ public class GateAuditTests
         entry.Action.Should().Be(AuditActions.GateEntryManual);
         entry.LotId.Should().Be(_lotId);
         entry.Reason.Should().Be("StaffConfirmed");
-        Json(entry).Should().Contain("G-A01").And.NotContain(Plate);
+        Json(entry).Should().Contain("G-A01").And.Contain(Plate);
     }
 
+    /// <summary>
+    /// A confirmed checkout audits the exit gate with the full plate before the save.
+    /// </summary>
+    /// <returns>The completed task.</returns>
     [Fact]
     public async Task A_confirmed_checkout_audits_the_exit_gate_before_saving()
     {
@@ -168,6 +180,6 @@ public class GateAuditTests
         recordedBeforeSave.Should().BeTrue();
         var entry = _recorded.Should().ContainSingle(e => e.Action == AuditActions.GateExitOpen).Subject;
         entry.LotId.Should().Be(_lotId);
-        Json(entry).Should().Contain("feeVnd").And.NotContain(Plate);
+        Json(entry).Should().Contain("feeVnd").And.Contain(Plate);
     }
 }
