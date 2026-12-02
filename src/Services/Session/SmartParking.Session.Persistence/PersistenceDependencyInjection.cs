@@ -34,6 +34,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<IParkingSessionRepository, ParkingSessionRepository>();
         services.AddScoped<ILostTicketDocumentRepository, LostTicketDocumentRepository>();
         services.AddScoped<ICheckoutSyncTaskRepository, CheckoutSyncTaskRepository>();
+        services.AddScoped<ISlotViolationRepository, SlotViolationRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         return services;

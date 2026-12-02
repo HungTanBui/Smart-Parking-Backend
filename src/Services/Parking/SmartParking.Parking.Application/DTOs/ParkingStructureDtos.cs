@@ -49,10 +49,17 @@ public sealed record ZoneDto(
     string ZoneCode,
     string ZoneName,
     string? Description,
-    int SlotCount)
+    int SlotCount,
+    bool IsPenaltyZone = false)
 {
+    /// <summary>
+    /// Maps a <see cref="ParkingZone"/> entity to a <see cref="ZoneDto"/>.
+    /// </summary>
+    /// <param name="z">The parking zone entity.</param>
+    /// <param name="slotCount">Active slot count in the zone.</param>
+    /// <returns>The mapped <see cref="ZoneDto"/>.</returns>
     public static ZoneDto From(ParkingZone z, int slotCount) => new(
-        z.Id, z.ParkingLotId, z.FloorId, z.ZoneCode, z.ZoneName, z.Description, slotCount);
+        z.Id, z.ParkingLotId, z.FloorId, z.ZoneCode, z.ZoneName, z.Description, slotCount, z.IsPenaltyZone);
 }
 
 /// <summary>
@@ -82,7 +89,8 @@ public sealed record ManagedSlotDto(
     [property: JsonIgnore] float PositionZ,
     [property: JsonIgnore] float RotationY,
     string? CurrentPlateNumber,
-    DateTime LastStatusChangedAt)
+    DateTime LastStatusChangedAt,
+    bool IsPenaltySlot = false)
 {
     /// <summary>
     /// Creates a <see cref="ManagedSlotDto"/> from a domain <see cref="ParkingSlot"/> entity.
@@ -112,7 +120,8 @@ public sealed record ManagedSlotDto(
         s.PositionZ,
         s.RotationY,
         s.CurrentPlateNumber,
-        DateTime.SpecifyKind(s.LastStatusChangedAt, DateTimeKind.Utc));
+        DateTime.SpecifyKind(s.LastStatusChangedAt, DateTimeKind.Utc),
+        s.IsPenaltySlot);
 }
 
 /// <summary>
