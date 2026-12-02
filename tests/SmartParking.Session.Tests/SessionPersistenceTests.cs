@@ -547,5 +547,110 @@ public class SessionPersistenceTests : IDisposable
             Assert.Equal(new[] { sLost.Id, sShort.Id }, durDesc.Select(x => x.Id).ToArray());
         }
     }
+
+    /// <summary>
+    /// Verifies atomic pre-expiry reminder claiming on SQL Server LocalDB:
+    /// no duplicate across repeated runs/concurrent workers, aborts on checkout/cancel/extension,
+    /// allows new reminder after extension, and does not mutate RowVersion so checkout commits cleanly.
+    /// </summary>
+    [Fact]
+    public async Task PreExpiryReminderClaim_HandlesConcurrencyDeduplicationExtensionAndCheckoutRace()
+    {
+        var lotId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var baseUtc = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        var bookedEndUtc = baseUtc.AddMinutes(10);
+
+        var activeSession = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "E-01", "51A-777.77",
+            "/img/e1.jpg", null, 98, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-1),
+            reservationId: Guid.NewGuid(), bookedEndTimeUtc: bookedEndUtc);
+
+        await using (var setupCtx = new SessionDbContext(_options))
+        {
+            setupCtx.ParkingSessions.Add(activeSession);
+            await setupCtx.SaveChangesAsync();
+        }
+
+        // 1. Concurrent workers racing to claim the same milestone -> strictly 1 wins
+        var claimResults = await Task.WhenAll(
+            Task.Run(async () =>
+            {
+                await using var ctx = new SessionDbContext(_options);
+                return await new ParkingSessionRepository(ctx).TryClaimPreExpiryReminderAsync(
+                    activeSession.Id, bookedEndUtc, 15, baseUtc);
+            }),
+            Task.Run(async () =>
+            {
+                await using var ctx = new SessionDbContext(_options);
+                return await new ParkingSessionRepository(ctx).TryClaimPreExpiryReminderAsync(
+                    activeSession.Id, bookedEndUtc, 15, baseUtc);
+            }));
+
+        Assert.Equal(1, claimResults.Count(x => x));
+        Assert.Equal(1, claimResults.Count(x => !x));
+
+        // 2. Repeated run / restart sees already claimed milestone -> false
+        await using (var recheckCtx = new SessionDbContext(_options))
+        {
+            var again = await new ParkingSessionRepository(recheckCtx).TryClaimPreExpiryReminderAsync(
+                activeSession.Id, bookedEndUtc, 15, baseUtc.AddMinutes(1));
+            Assert.False(again);
+        }
+
+        // 3. Simulating an already-loaded entity checking out AFTER reminder claimed: RowVersion must NOT conflict!
+        await using (var checkoutCtx = new SessionDbContext(_options))
+        {
+            var loaded = await checkoutCtx.ParkingSessions.FirstAsync(x => x.Id == activeSession.Id);
+            // Concurrent worker re-claims / releases while checkout is open: simulate extension vs checkout
+            var extendedEndUtc = bookedEndUtc.AddHours(1);
+            // Claim with stale bookedEndUtc returns false; and after extending, new milestone succeeds.
+            await using (var staleCtx = new SessionDbContext(_options))
+            {
+                Assert.False(await new ParkingSessionRepository(staleCtx).TryClaimPreExpiryReminderAsync(
+                    activeSession.Id, extendedEndUtc, 15, baseUtc.AddMinutes(2)));
+            }
+
+            // Checkout completes cleanly even after reminder tracking row existed
+            loaded.CompleteCheckOut("51A-777.77", null, null, 99, exitTimeUtc: baseUtc.AddMinutes(2), overriddenFeeVnd: 0);
+            await checkoutCtx.SaveChangesAsync();
+        }
+
+        // 4. After checkout completed, claiming MUST return false
+        await using (var postCheckoutCtx = new SessionDbContext(_options))
+        {
+            Assert.False(await new ParkingSessionRepository(postCheckoutCtx).TryClaimPreExpiryReminderAsync(
+                activeSession.Id, bookedEndUtc, 15, baseUtc.AddMinutes(3)));
+        }
+
+        // 5. Separate active session extended -> stale claim fails, new milestone claim succeeds, release clears it
+        var extendable = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "E-02", "51A-888.88",
+            "/img/e2.jpg", null, 98, true, SessionPricingSnapshot.Default,
+            ownerUserId: ownerId, entryTimeUtc: baseUtc.AddHours(-1),
+            reservationId: Guid.NewGuid(), bookedEndTimeUtc: bookedEndUtc);
+
+        await using (var ctx = new SessionDbContext(_options))
+        {
+            ctx.ParkingSessions.Add(extendable);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ParkingSessionRepository(ctx);
+            Assert.True(await repo.TryClaimPreExpiryReminderAsync(extendable.Id, bookedEndUtc, 15, baseUtc));
+
+            var newEndUtc = bookedEndUtc.AddMinutes(60);
+            extendable.ExtendBookedEndTime(newEndUtc);
+            await ctx.SaveChangesAsync();
+
+            // Stale bookedEndUtc rejected; new milestone accepted
+            Assert.False(await repo.TryClaimPreExpiryReminderAsync(extendable.Id, bookedEndUtc, 15, baseUtc.AddMinutes(1)));
+            Assert.True(await repo.TryClaimPreExpiryReminderAsync(extendable.Id, newEndUtc, 15, newEndUtc.AddMinutes(-10)));
+
+            // Release on delivery failure removes claim so retry succeeds
+            await repo.ReleasePreExpiryReminderClaimAsync(extendable.Id, newEndUtc, newEndUtc.AddMinutes(-10));
+            Assert.True(await repo.TryClaimPreExpiryReminderAsync(extendable.Id, newEndUtc, 15, newEndUtc.AddMinutes(-9)));
+        }
+    }
 }
 

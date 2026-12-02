@@ -118,27 +118,30 @@ public class SubscriptionEdgeCaseTests
         (await new GetMySubscriptionsQueryHandler(repo.Object).Handle(new(Guid.NewGuid()), default)).Items.Should().BeEmpty();
     }
 
-    /// <summary>Checks random quota excludes inactive and unavailable slots and cannot be negative.</summary>
-    /// <param name="randomCount">Existing random subscriptions.</param>
+    /// <summary>Checks random quota excludes inactive/maintenance/unavailable slots, enforces strict &lt; 30% cap, and cannot be negative.</summary>
+    /// <param name="liveCount">Existing live subscriptions.</param>
     /// <param name="expectedQuota">The expected free quota.</param>
     /// <returns>The quote assertion task.</returns>
     [Theory]
     [InlineData(0, 1)]
+    [InlineData(1, 0)]
     [InlineData(8, 0)]
-    public async Task Quote_RandomPlan_FiltersCapacityAndClampsQuota(int randomCount, int expectedQuota)
+    public async Task Quote_RandomPlan_FiltersCapacityAndClampsQuota(int liveCount, int expectedQuota)
     {
         var lot = Guid.NewGuid();
         var start = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
         var gateway = new Mock<IParkingSlotGateway>();
         var repo = new Mock<IMonthlySubscriptionRepository>();
         gateway.Setup(g => g.GetLotPricingAsync(lot, It.IsAny<CancellationToken>())).ReturnsAsync(PricingTerms.Default);
-        var slots = new[] { (true, "Available"), (true, "Occupied"), (true, "maintenance"), (true, "UNAVAILABLE"), (false, "Available") }
+        // 4 usable active slots (Available + Occupied) + 3 excluded (maintenance, UNAVAILABLE, inactive) -> capacity = 4 -> max (<30%) = 1.
+        var slots = new[] { (true, "Available"), (true, "Occupied"), (true, "Available"), (true, "Available"), (true, "maintenance"), (true, "UNAVAILABLE"), (false, "Available") }
             .Select(x => new BookableSlotInfo(Guid.NewGuid(), "A1", Guid.NewGuid(), 1, Guid.NewGuid(), "A", "car4", x.Item2, lot, "Lot", x.Item1, true, "")).ToList();
         gateway.Setup(g => g.GetSlotsOfLotAsync(lot, null, It.IsAny<CancellationToken>())).ReturnsAsync(slots);
-        repo.Setup(r => r.GetBusyFixedSlotIdsAsync(lot, start, start.AddMonths(2), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid> { slots[0].SlotId });
-        repo.Setup(r => r.CountOverlappingRandomSubscriptionsAsync(lot, start, start.AddMonths(2), null, It.IsAny<CancellationToken>())).ReturnsAsync(randomCount);
+        repo.Setup(r => r.CountOverlappingLiveSubscriptionsAsync(lot, start, start.AddMonths(2), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(liveCount);
         var result = await new GetSubscriptionQuoteQueryHandler(gateway.Object, repo.Object).Handle(new(lot, "rAnDoM", start, 2), default);
         result.RemainingRandomQuota.Should().Be(expectedQuota);
+        result.MaxSubscriptionQuota.Should().Be(1);
+        result.LotCapacity.Should().Be(4);
         result.TotalAmount.Should().Be(2 * PricingTerms.Default.MonthlyFee);
         result.EndDate.Should().Be(start.AddMonths(2));
         repo.VerifyAll();

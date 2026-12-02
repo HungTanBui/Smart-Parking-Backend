@@ -57,6 +57,7 @@ builder.Services.AddControllers()
     });
 
 builder.Services.AddHostedService<ReservationExpirationWorker>();
+builder.Services.AddHostedService<SubscriptionExpiryReminderWorker>();
 builder.Services.AddTransient<ExceptionHandlingMiddleware>();
 builder.Services.AddEndpointsApiExplorer();
 
