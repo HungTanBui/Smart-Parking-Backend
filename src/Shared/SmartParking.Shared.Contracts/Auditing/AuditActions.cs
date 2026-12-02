@@ -35,14 +35,30 @@ public static class AuditActions
 
     // Session
     public const string SessionFeeOverride = "session.fee.override";
+    public const string SessionStatusChange = "session.status.change";
+
+    // Gates (written by Session, which drives the lanes)
+    public const string GateEntryOpen = "gate.entry.open";
+    public const string GateEntryHold = "gate.entry.hold";
+    public const string GateEntryManual = "gate.entry.manual";
+    public const string GateExitOpen = "gate.exit.open";
+    public const string GatePrefix = "gate.";
 
     // Payment
     public const string PaymentCashRecord = "payment.cash.record";
     public const string PaymentWalletAutoPay = "payment.wallet.auto_pay";
     public const string RefundCashPaidOut = "refund.cash.paid_out";
+    public const string PaymentStatusChange = "payment.status.change";
+    public const string WalletStatusChange = "wallet.status.change";
 
     // Booking
     public const string ReservationCancelOnBehalf = "reservation.cancel_on_behalf";
+    public const string ReservationStatusChange = "reservation.status.change";
+    public const string SubscriptionStatusChange = "subscription.status.change";
+    public const string SubscriptionOrderStatusChange = "subscription_order.status.change";
+
+    // Suffix shared by every automatic status-change action
+    public const string StatusChangeSuffix = ".status.change";
 
     // Workforce
     public const string AttendanceEdit = "attendance.edit";

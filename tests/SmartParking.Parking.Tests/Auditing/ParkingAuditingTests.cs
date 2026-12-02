@@ -11,6 +11,7 @@ using SmartParking.Parking.Application.Features.ParkingLots.Commands.AssignLotMa
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Shared.Contracts.Auditing;
+using SmartParking.Shared.Contracts.Responses;
 
 namespace SmartParking.Parking.Tests.Auditing;
 
@@ -103,5 +104,43 @@ public class ParkingAuditingTests
         ManagedLotAccessFilter.ShouldAuditDenied(manager, lot, now.AddSeconds(30)).Should().BeFalse();
         ManagedLotAccessFilter.ShouldAuditDenied(manager, Guid.NewGuid(), now.AddSeconds(30)).Should().BeTrue();
         ManagedLotAccessFilter.ShouldAuditDenied(manager, lot, now.AddMinutes(2)).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Verifies that Summary enforces the same lot scoping as List and calls SummarizeAsync once for an allowed lot.
+    /// </summary>
+    [Fact]
+    public async Task Manager_Summary_WithoutLot_Is400_OtherLot_Is404_OwnLot_Is200()
+    {
+        // Arrange
+        var otherLot = Guid.NewGuid();
+        var summary = new AuditLogSummary(
+            DateTime.UtcNow.AddDays(-7),
+            DateTime.UtcNow,
+            1,
+            [new AuditActionCount(AuditActions.PricingUpdate, "Success", 1)]);
+        _reader.Setup(r => r.SummarizeAsync(It.IsAny<AuditLogFilter>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(summary);
+        var controller = Controller("Manager");
+        var ownLotFilter = new AuditLogFilter { LotId = _ownLot };
+
+        // Act
+        var missingLotResult = await controller.Summary(new AuditLogFilter(), default);
+        var otherLotResult = await controller.Summary(new AuditLogFilter { LotId = otherLot }, default);
+        var ownLotResult = await controller.Summary(ownLotFilter, default);
+
+        // Assert
+        missingLotResult.Should().BeOfType<BadRequestObjectResult>();
+        otherLotResult.Should().BeOfType<NotFoundObjectResult>();
+        ownLotResult.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ApiResponse<AuditLogSummary>>()
+            .Which.Data.Should().Be(summary);
+        _reader.Verify(
+            r => r.SummarizeAsync(
+                It.Is<AuditLogFilter>(f => f.LotId == null || f.LotId == otherLot),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+        _reader.Verify(r => r.SummarizeAsync(ownLotFilter, It.IsAny<CancellationToken>()), Times.Once);
+        _reader.Verify(r => r.SummarizeAsync(It.IsAny<AuditLogFilter>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

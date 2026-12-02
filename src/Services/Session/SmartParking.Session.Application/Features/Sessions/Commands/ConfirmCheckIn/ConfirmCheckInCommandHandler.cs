@@ -7,6 +7,7 @@ using SmartParking.Session.Application.DTOs;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 using SmartParking.Session.Domain.ValueObjects;
+using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Session.Application.Features.Sessions.Commands.ConfirmCheckIn;
 
@@ -23,6 +24,7 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
     private readonly INotificationSender _notifications;
     private readonly ILogger<ConfirmCheckInCommandHandler> _logger;
     private readonly IPrepaidBookingLookup? _prepaidBookings;
+    private readonly IAuditTrail? _auditTrail;
 
     /// <summary>
     /// Creates the handler.
@@ -43,8 +45,10 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
         IVehicleGrpcGateway vehicleGateway,
         INotificationSender notifications,
         ILogger<ConfirmCheckInCommandHandler> logger,
-        IPrepaidBookingLookup? prepaidBookings = null)
+        IPrepaidBookingLookup? prepaidBookings = null,
+        IAuditTrail? auditTrail = null)
     {
+        _auditTrail = auditTrail;
         _prepaidBookings = prepaidBookings;
         _logger = logger;
         _notifications = notifications;
@@ -188,6 +192,20 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                 bookedEndTimeUtc: booking?.EndTimeUtc);
 
             await _sessionRepository.AddAsync(session, cancellationToken);
+            // Same save as the session: a confirmed check-in is the staff letting the vehicle through the entry gate.
+            _auditTrail?.Record(new AuditEntry(AuditModules.Session, AuditActions.GateEntryManual, "EntryGate", occupyResult.ParkingLotId.ToString())
+            {
+                LotId = occupyResult.ParkingLotId,
+                Reason = request.AutoAccepted ? "AutoAccepted" : "StaffConfirmed",
+                After = new
+                {
+                    sessionId,
+                    plate = PiiMask.Plate(formattedPlate),
+                    slotCode = occupyResult.SlotCode,
+                    confidence = Math.Round(request.Confidence, 1),
+                    reservationId = booking?.ReservationId
+                }
+            });
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (SlotOccupiedException)

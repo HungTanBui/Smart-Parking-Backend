@@ -13,6 +13,12 @@ public sealed record AuditLogFilter
     public Guid? LotId { get; init; }
     public Guid? ActorUserId { get; init; }
     public string? Action { get; init; }
+
+    /// <summary>Keeps actions starting with this text, e.g. "gate." for every gate event.</summary>
+    public string? ActionPrefix { get; init; }
+
+    /// <summary>Keeps actions ending with this text, e.g. ".status.change" for every automatic status change.</summary>
+    public string? ActionSuffix { get; init; }
     public string? EntityType { get; init; }
     public string? EntityId { get; init; }
     public AuditOutcome? Outcome { get; init; }
@@ -50,10 +56,18 @@ public sealed record AuditLogDto(
 
 public sealed record AuditLogPage(IReadOnlyList<AuditLogDto> Items, long? NextBeforeId);
 
+/// <summary>Number of audit rows for one action and outcome inside the filtered range.</summary>
+public sealed record AuditActionCount(string Action, string Outcome, int Count);
+
+/// <summary>Row counts per action and outcome for the filtered range (cursor and page size are ignored).</summary>
+public sealed record AuditLogSummary(DateTime FromUtc, DateTime ToUtc, int Total, IReadOnlyList<AuditActionCount> Items);
+
 public interface IAuditLogReader
 {
     /// <summary>List view: <see cref="AuditLogDto.Changes"/> is left null to keep pages light.</summary>
     Task<AuditLogPage> QueryAsync(AuditLogFilter filter, CancellationToken cancellationToken = default);
 
     Task<AuditLogDto?> GetAsync(long id, CancellationToken cancellationToken = default);
+
+    Task<AuditLogSummary> SummarizeAsync(AuditLogFilter filter, CancellationToken cancellationToken = default);
 }
