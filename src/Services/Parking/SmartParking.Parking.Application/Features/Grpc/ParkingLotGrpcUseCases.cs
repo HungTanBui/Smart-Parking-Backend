@@ -166,7 +166,9 @@ public sealed class CheckSlotAvailabilityForGrpcHandler
             return null;
         }
 
-        var slots = (await _slotRepository.GetSlotsByLotAsync(lot.Id, cancellationToken)).ToList();
+        var slots = (await _slotRepository.GetSlotsByLotAsync(lot.Id, cancellationToken))
+            .Where(s => !s.IsEffectivePenaltySlot)
+            .ToList();
         var availableSlot = !string.IsNullOrWhiteSpace(request.PreferredSlotCode)
             ? slots.FirstOrDefault(s =>
                 s.SlotCode.Equals(request.PreferredSlotCode.Trim(), StringComparison.OrdinalIgnoreCase) &&
@@ -244,7 +246,7 @@ public sealed class PrepareOccupySlotHandler : IRequestHandler<PrepareOccupySlot
         if (string.IsNullOrWhiteSpace(slotCodeToUse) && lot != null)
         {
             var slots = await _slotRepository.GetSlotsByLotAsync(lot.Id, cancellationToken);
-            slotCodeToUse = slots.FirstOrDefault(s => s.Status == SlotStatus.Available)?.SlotCode;
+            slotCodeToUse = slots.FirstOrDefault(s => s.Status == SlotStatus.Available && !s.IsEffectivePenaltySlot)?.SlotCode;
         }
 
         if (string.IsNullOrWhiteSpace(slotCodeToUse))
@@ -578,6 +580,11 @@ public sealed class GetBookableSlotForGrpcHandler : IRequestHandler<GetBookableS
             return new BookableSlotGrpcResult(true, false, "Tầng chứa ô đỗ đang trong trạng thái bảo trì.", Guid.Empty, string.Empty, Guid.Empty, 0, Guid.Empty, string.Empty, string.Empty, Guid.Empty, string.Empty);
         }
 
+        if (slot.IsEffectivePenaltySlot)
+        {
+            return new BookableSlotGrpcResult(true, false, "Ô đỗ thuộc khu vực phạt, không thể đặt trước.", Guid.Empty, string.Empty, Guid.Empty, 0, Guid.Empty, string.Empty, string.Empty, Guid.Empty, string.Empty);
+        }
+
         var now = DateTime.UtcNow;
         var isSlotCurrentlyHeld = slot.Status == SlotStatus.Reserved && slot.ReservedUntil.HasValue && slot.ReservedUntil.Value > now;
         var isBookable = slot.Status == SlotStatus.Available || (!isSlotCurrentlyHeld && slot.Status == SlotStatus.Reserved);
@@ -641,7 +648,9 @@ public sealed class GetSlotsOfLotForGrpcHandler : IRequestHandler<GetSlotsOfLotF
         }
 
         var slots = await _slotRepository.GetSlotsOfLotAsync(request.ParkingLotId, request.FloorNumber, cancellationToken);
-        var items = slots.Select(s => new SlotOfLotGrpcItem(
+        var items = slots
+            .Where(s => !s.IsEffectivePenaltySlot)
+            .Select(s => new SlotOfLotGrpcItem(
             s.Id,
             s.SlotCode,
             s.FloorId,

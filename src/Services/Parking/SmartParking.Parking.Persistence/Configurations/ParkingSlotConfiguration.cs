@@ -41,6 +41,10 @@ public class ParkingSlotConfiguration : IEntityTypeConfiguration<ParkingSlot>
             .IsRequired()
             .HasConversion<byte>();
 
+        builder.Property(x => x.IsPenaltySlot)
+            .IsRequired()
+            .HasDefaultValue(false);
+
         builder.Property(x => x.Orientation)
             .HasMaxLength(15)
             .HasDefaultValue("vertical");

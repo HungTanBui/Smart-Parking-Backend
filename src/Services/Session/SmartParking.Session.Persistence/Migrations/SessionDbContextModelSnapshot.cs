@@ -394,6 +394,107 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.ToTable("ParkingSessions", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("LastBookedEndTimeUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("LastWarningMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("SentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("SessionId");
+
+                    b.ToTable("SessionPreExpiryReminders", (string)null);
+                });
+
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.SlotViolationRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("LicensePlate")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("MisplacedSlotCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("MisplacedSlotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("NormalizedPlate")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("OriginalSlotCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("OriginalSlotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ParkingLotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("RelocatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("RelocatedByStaffId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RelocatedByStaffName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime>("ReportedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ReportedByStaffId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ReportedByStaffName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TargetPenaltySlotCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("TargetPenaltySlotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("ParkingLotId", "Status", "ReportedAtUtc");
+
+                    b.ToTable("SlotViolationRecords", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Shared.Contracts.Auditing.AuditLog", b =>
                 {
                     b.Property<long>("Id")
@@ -493,6 +594,15 @@ namespace SmartParking.Session.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", b =>
+                {
+                    b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
+                        .WithOne()
+                        .HasForeignKey("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", "SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SmartParking.Session.Domain.Entities.CheckoutSyncTask", b =>
                 {
                     b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
@@ -509,6 +619,17 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.SlotViolationRecord", b =>
+                {
+                    b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", "Session")
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Session");
                 });
 #pragma warning restore 612, 618
         }

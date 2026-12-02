@@ -585,4 +585,98 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         await _notifier.NotifyDashboardUpdatedAsync(lotId, reason, context.CancellationToken);
         return new NotifyLotRevenueChangedResponse { Notified = true };
     }
+
+    /// <summary>
+    /// Validates a misplaced slot and places an internal penalty hold on an available penalty-zone slot.
+    /// </summary>
+    /// <param name="request">Lot ID, misplaced slot code, and license plate.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns><see cref="AssignPenaltySlotResponse"/> with the held penalty slot details.</returns>
+    public override async Task<AssignPenaltySlotResponse> AssignPenaltySlot(
+        AssignPenaltySlotRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) || lotId == Guid.Empty)
+        {
+            return new AssignPenaltySlotResponse { Success = false, Message = "Mã bãi đỗ không hợp lệ." };
+        }
+
+        var result = await _sender.Send(
+            new AssignPenaltySlotForGrpcCommand(lotId, request.MisplacedSlotCode ?? string.Empty, request.LicensePlate ?? string.Empty),
+            context.CancellationToken);
+
+        return new AssignPenaltySlotResponse
+        {
+            Success = result.Success,
+            Message = result.Message,
+            MisplacedSlotId = result.MisplacedSlotId?.ToString() ?? string.Empty,
+            MisplacedSlotCode = result.MisplacedSlotCode ?? string.Empty,
+            TargetPenaltySlotId = result.TargetPenaltySlotId?.ToString() ?? string.Empty,
+            TargetPenaltySlotCode = result.TargetPenaltySlotCode ?? string.Empty
+        };
+    }
+
+    /// <summary>
+    /// Marks the assigned penalty-zone slot as occupied and releases the original slot when still occupied by the same plate.
+    /// </summary>
+    /// <param name="request">Relocation identifiers and license plate.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns><see cref="CompleteRelocationResponse"/> indicating completion status.</returns>
+    public override async Task<CompleteRelocationResponse> CompleteRelocation(
+        CompleteRelocationRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) ||
+            !Guid.TryParse(request.TargetPenaltySlotId?.Trim(), out var targetPenaltySlotId))
+        {
+            return new CompleteRelocationResponse { Success = false, Message = "Thông tin ô phạt hoặc bãi đỗ không hợp lệ." };
+        }
+
+        Guid.TryParse(request.OriginalSlotId?.Trim(), out var originalSlotId);
+        Guid.TryParse(request.MisplacedSlotId?.Trim(), out var misplacedSlotId);
+        Guid.TryParse(request.SessionId?.Trim(), out var sessionId);
+
+        var result = await _sender.Send(
+            new CompleteRelocationForGrpcCommand(
+                lotId,
+                originalSlotId,
+                targetPenaltySlotId,
+                misplacedSlotId,
+                request.LicensePlate ?? string.Empty,
+                sessionId),
+            context.CancellationToken);
+
+        return new CompleteRelocationResponse
+        {
+            Success = result.Success,
+            Message = result.Message
+        };
+    }
+
+    /// <summary>
+    /// Releases an internal penalty hold back to available when a wrong-slot report is cancelled or rolled back.
+    /// </summary>
+    /// <param name="request">Parking lot ID and target penalty slot ID.</param>
+    /// <param name="context">gRPC server call context.</param>
+    /// <returns><see cref="ReleasePenaltyHoldResponse"/> indicating release status.</returns>
+    public override async Task<ReleasePenaltyHoldResponse> ReleasePenaltyHold(
+        ReleasePenaltyHoldRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId?.Trim(), out var lotId) ||
+            !Guid.TryParse(request.TargetPenaltySlotId?.Trim(), out var targetPenaltySlotId))
+        {
+            return new ReleasePenaltyHoldResponse { Success = false, Message = "Thông tin ô phạt không hợp lệ." };
+        }
+
+        var result = await _sender.Send(
+            new ReleasePenaltyHoldForGrpcCommand(lotId, targetPenaltySlotId),
+            context.CancellationToken);
+
+        return new ReleasePenaltyHoldResponse
+        {
+            Success = result.Success,
+            Message = result.Message
+        };
+    }
 }

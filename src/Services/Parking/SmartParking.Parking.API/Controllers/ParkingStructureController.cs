@@ -148,7 +148,7 @@ public class ParkingStructureController : ApiControllerBase
     [ProducesResponseType(typeof(ApiResponse<ZoneDto>), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateZone(Guid lotId, Guid floorId, [FromBody] CreateZoneRequest request, CancellationToken cancellationToken)
     {
-        var zone = await Sender.Send(new CreateZoneCommand(lotId, floorId, GetUserId(), request.ZoneCode, request.ZoneName, request.Description), cancellationToken);
+        var zone = await Sender.Send(new CreateZoneCommand(lotId, floorId, GetUserId(), request.ZoneCode, request.ZoneName, request.Description, request.IsPenaltyZone), cancellationToken);
         return CreatedAtAction(nameof(GetZone), new { lotId, zoneId = zone.Id }, ApiResponse<ZoneDto>.Ok(zone, ParkingStructureMessages.ZoneCreated));
     }
 
@@ -156,7 +156,7 @@ public class ParkingStructureController : ApiControllerBase
     [ProducesResponseType(typeof(ApiResponse<ZoneDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateZone(Guid lotId, Guid zoneId, [FromBody] UpdateZoneRequest request, CancellationToken cancellationToken)
     {
-        var zone = await Sender.Send(new UpdateZoneCommand(lotId, zoneId, GetUserId(), request.ZoneName, request.Description), cancellationToken);
+        var zone = await Sender.Send(new UpdateZoneCommand(lotId, zoneId, GetUserId(), request.ZoneName, request.Description, request.IsPenaltyZone), cancellationToken);
         return Ok(ApiResponse<ZoneDto>.Ok(zone, ParkingStructureMessages.ZoneUpdated));
     }
 
@@ -206,7 +206,7 @@ public class ParkingStructureController : ApiControllerBase
         var slot = await Sender.Send(new UpdateSlotCommand(
             lotId, slotId, GetUserId(), request.SlotType, request.IsNearElevator,
             request.PositionX, request.PositionY, request.PositionZ, request.RotationY,
-            request.Row, request.Col, request.Orientation, request.Width, request.Height), cancellationToken);
+            request.Row, request.Col, request.Orientation, request.Width, request.Height, request.IsPenaltySlot), cancellationToken);
         return Ok(ApiResponse<ManagedSlotDto>.Ok(slot, ParkingStructureMessages.SlotUpdated));
     }
 

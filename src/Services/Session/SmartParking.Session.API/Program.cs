@@ -103,6 +103,11 @@ builder.Services.Configure<OverstayMonitorOptions>(options =>
     {
         options.PollIntervalSeconds = pollSeconds;
     }
+
+    if (int.TryParse(Environment.GetEnvironmentVariable("OVERSTAY_MONITOR_PRE_EXPIRY_MINUTES"), out var preExpiryMinutes) && preExpiryMinutes > 0)
+    {
+        options.PreExpiryWarningMinutes = preExpiryMinutes;
+    }
 });
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<OverstayMonitorOptions>>().Value);
 builder.Services.AddHostedService<CheckoutSyncWorker>();

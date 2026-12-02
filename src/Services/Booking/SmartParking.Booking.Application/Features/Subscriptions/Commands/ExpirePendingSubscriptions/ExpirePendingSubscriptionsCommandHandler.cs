@@ -56,7 +56,11 @@ public class ExpirePendingSubscriptionsCommandHandler : IRequestHandler<ExpirePe
 
         while (true)
         {
-            var expiredOrders = await _subscriptionRepository.GetExpiredPendingOrdersAsync(now, BatchSize, cancellationToken);
+            var expiredOrders = request.UserId.HasValue
+                ? (await _subscriptionRepository.GetExpiredPendingOrdersAsync(now, cancellationToken))
+                    .Where(order => order.UserId == request.UserId.Value)
+                    .ToList()
+                : await _subscriptionRepository.GetExpiredPendingOrdersAsync(now, BatchSize, cancellationToken);
             if (expiredOrders.Count == 0)
             {
                 break;
@@ -105,7 +109,7 @@ public class ExpirePendingSubscriptionsCommandHandler : IRequestHandler<ExpirePe
                 }
             }
 
-            if (expiredOrders.Count < BatchSize)
+            if (request.UserId.HasValue || expiredOrders.Count < BatchSize)
             {
                 break;
             }

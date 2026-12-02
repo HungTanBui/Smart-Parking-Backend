@@ -25,6 +25,10 @@ service ParkingLotGrpc {
   rpc HasAcceptedLotPolicy (HasAcceptedLotPolicyRequest) returns (HasAcceptedLotPolicyResponse);
   // Real-time dashboard refresh signal when lot revenue or payments change.
   rpc NotifyLotRevenueChanged (NotifyLotRevenueChangedRequest) returns (NotifyLotRevenueChangedResponse);
+  // Wrong-slot relocation: assign/hold a penalty-zone slot, complete relocation, or release penalty hold.
+  rpc AssignPenaltySlot (AssignPenaltySlotRequest) returns (AssignPenaltySlotResponse);
+  rpc CompleteRelocation (CompleteRelocationRequest) returns (CompleteRelocationResponse);
+  rpc ReleasePenaltyHold (ReleasePenaltyHoldRequest) returns (ReleasePenaltyHoldResponse);
 }
 
 message GetParkingLotByIdRequest {
@@ -321,4 +325,43 @@ message NotifyLotRevenueChangedRequest {
 
 message NotifyLotRevenueChangedResponse {
   bool notified = 1;
+}
+
+message AssignPenaltySlotRequest {
+  string parking_lot_id = 1;
+  string misplaced_slot_code = 2;
+  string license_plate = 3;
+}
+
+message AssignPenaltySlotResponse {
+  bool success = 1;
+  string message = 2;
+  string misplaced_slot_id = 3;
+  string misplaced_slot_code = 4;
+  string target_penalty_slot_id = 5;
+  string target_penalty_slot_code = 6;
+}
+
+message CompleteRelocationRequest {
+  string parking_lot_id = 1;
+  string original_slot_id = 2;
+  string target_penalty_slot_id = 3;
+  string misplaced_slot_id = 4;
+  string license_plate = 5;
+  string session_id = 6;
+}
+
+message CompleteRelocationResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message ReleasePenaltyHoldRequest {
+  string parking_lot_id = 1;
+  string target_penalty_slot_id = 2;
+}
+
+message ReleasePenaltyHoldResponse {
+  bool success = 1;
+  string message = 2;
 }

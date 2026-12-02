@@ -310,6 +310,98 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
             return null;
         }
     }
+
+    /// <inheritdoc />
+    public async Task<AssignPenaltySlotResult> AssignPenaltySlotAsync(
+        Guid parkingLotId,
+        string misplacedSlotCode,
+        string licensePlate,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.AssignPenaltySlotAsync(
+                new AssignPenaltySlotRequest
+                {
+                    ParkingLotId = parkingLotId.ToString(),
+                    MisplacedSlotCode = misplacedSlotCode.Trim(),
+                    LicensePlate = licensePlate.Trim()
+                },
+                cancellationToken: cancellationToken);
+
+            return new AssignPenaltySlotResult(
+                response.Success,
+                response.Message,
+                Guid.TryParse(response.MisplacedSlotId, out var misplacedId) ? misplacedId : null,
+                string.IsNullOrWhiteSpace(response.MisplacedSlotCode) ? null : response.MisplacedSlotCode,
+                Guid.TryParse(response.TargetPenaltySlotId, out var penaltyId) ? penaltyId : null,
+                string.IsNullOrWhiteSpace(response.TargetPenaltySlotCode) ? null : response.TargetPenaltySlotCode);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ParkingLotGrpc.AssignPenaltySlot failed for Lot={LotId}, Slot={SlotCode}.", parkingLotId, misplacedSlotCode);
+            return new AssignPenaltySlotResult(false, "Không thể kết nối Parking Service để chỉ định ô phạt.");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<CompleteRelocationResult> CompleteRelocationAsync(
+        Guid parkingLotId,
+        Guid originalSlotId,
+        Guid targetPenaltySlotId,
+        Guid misplacedSlotId,
+        string licensePlate,
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.CompleteRelocationAsync(
+                new CompleteRelocationRequest
+                {
+                    ParkingLotId = parkingLotId.ToString(),
+                    OriginalSlotId = originalSlotId.ToString(),
+                    TargetPenaltySlotId = targetPenaltySlotId.ToString(),
+                    MisplacedSlotId = misplacedSlotId.ToString(),
+                    LicensePlate = licensePlate.Trim(),
+                    SessionId = sessionId.ToString()
+                },
+                cancellationToken: cancellationToken);
+
+            return new CompleteRelocationResult(response.Success, response.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ParkingLotGrpc.CompleteRelocation failed for Session={SessionId}.", sessionId);
+            return new CompleteRelocationResult(false, "Không thể kết nối Parking Service để hoàn tất di dời.");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ReleasePenaltyHoldResult> ReleasePenaltyHoldAsync(
+        Guid parkingLotId,
+        Guid targetPenaltySlotId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _client.ReleasePenaltyHoldAsync(
+                new ReleasePenaltyHoldRequest
+                {
+                    ParkingLotId = parkingLotId.ToString(),
+                    TargetPenaltySlotId = targetPenaltySlotId.ToString()
+                },
+                deadline: DateTime.UtcNow.AddSeconds(3),
+                cancellationToken: cancellationToken);
+
+            return new ReleasePenaltyHoldResult(response.Success, response.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ParkingLotGrpc.ReleasePenaltyHold failed for Slot={SlotId}.", targetPenaltySlotId);
+            return new ReleasePenaltyHoldResult(false, "Không thể giải phóng tạm giữ ô phạt.");
+        }
+    }
 }
 
 public class VehicleGrpcGateway : IVehicleGrpcGateway
