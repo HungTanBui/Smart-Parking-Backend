@@ -217,16 +217,18 @@ public class WorkforceDeepBranchCoverageTests
 
         enrollment.Approve(reviewerId, now);
         enrollment.Status.Should().Be(FaceEnrollmentStatus.Approved);
-        enrollment.EncryptedPhotos.Should().BeNull();
+        enrollment.EncryptedPhotos.Should().Be("photos");
 
-        var enrollment2 = FaceEnrollment.Create(staffId, "template2", null, now, now);
+        var enrollment2 = FaceEnrollment.Create(staffId, "template2", "photos2", now, now);
         enrollment2.Reject(reviewerId, now, "Photo is blurry");
         enrollment2.Status.Should().Be(FaceEnrollmentStatus.Rejected);
         enrollment2.RejectReason.Should().Be("Photo is blurry");
+        enrollment2.EncryptedPhotos.Should().BeNull();
 
         enrollment.Revoke(now);
         enrollment.Status.Should().Be(FaceEnrollmentStatus.Revoked);
         enrollment.EncryptedTemplate.Should().BeNull();
+        enrollment.EncryptedPhotos.Should().BeNull();
     }
 
     [Fact]

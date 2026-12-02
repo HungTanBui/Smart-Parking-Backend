@@ -498,10 +498,8 @@ public class AdminUsersHandlerTests
 
         var staffWithoutRoleObj = User.CreateByAdmin("s2@gmail.com", "hash", "Staff 2", null, Roles.StaffId);
 
-        var nonStaffWithoutRoleObj = User.CreateByAdmin("u1@gmail.com", "hash", "User 1", null, Roles.UserId);
-
-        _userRepoMock.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<User> { staffWithRoleObj, staffWithoutRoleObj, nonStaffWithoutRoleObj });
+        _userRepoMock.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<User> { staffWithRoleObj, staffWithoutRoleObj });
 
         var handler = new GetStaffUsersHandler(_userRepoMock.Object);
         var result = await handler.Handle(new GetStaffUsersQuery(), CancellationToken.None);
@@ -515,6 +513,8 @@ public class AdminUsersHandlerTests
     public void User_SoftDelete_ShouldSetPropertiesCorrectly()
     {
         var user = User.CreateByAdmin("softdelete@example.com", "hash", "Soft Delete User", null, Roles.UserId, true);
+        user.LinkGoogle("google-sub-soft");
+        user.LinkVneid("vneid-sub-soft");
         user.IsDeleted.Should().BeFalse();
         user.DeletedAt.Should().BeNull();
         user.Status.Should().BeTrue();
@@ -524,5 +524,8 @@ public class AdminUsersHandlerTests
         user.IsDeleted.Should().BeTrue();
         user.DeletedAt.Should().NotBeNull();
         user.Status.Should().BeFalse();
+        user.GoogleSubject.Should().BeNull();
+        user.VneidSubject.Should().BeNull();
+        user.VneidVerifiedAt.Should().BeNull();
     }
 }

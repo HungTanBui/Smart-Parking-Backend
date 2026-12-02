@@ -133,4 +133,41 @@ public sealed class LostTicketDocumentRepositoryTests : IAsyncLifetime
         Assert.Equal(new[] { oldest.Id, middle.Id, newest.Id }, rows.Select(x => x.Id));
         Assert.Contains(rows, x => x.DeletedAtUtc != null);
     }
+
+    /// <summary>
+    /// Verifies that <see cref="LostTicketDocumentRepository.GetValidIdsAsync"/> returns only unexpired, undeleted
+    /// documents belonging to the session, rejecting both past-expired and exact-boundary expired documents.
+    /// </summary>
+    /// <returns>The asynchronous assertion task.</returns>
+    [Fact]
+    public async Task GetValidIdsAsync_IgnoresExpiredExactlyExpiredDeletedAndOtherSessionDocuments()
+    {
+        var now = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var session = Session("51A11111", "A01");
+        var other = Session("51A22222", "A02");
+
+        var valid = Document(session, now.AddHours(-2), now.AddSeconds(1));
+        var exactlyExpired = Document(session, now.AddHours(-2), now);
+        var pastExpired = Document(session, now.AddHours(-3), now.AddSeconds(-1));
+        var deleted = Document(session, now.AddHours(-2), now.AddDays(5), deleted: true);
+        var otherSession = Document(other, now.AddHours(-1), now.AddDays(5));
+
+        await using var db = Context();
+        db.ParkingSessions.AddRange(session, other);
+        db.LostTicketDocuments.AddRange(valid, exactlyExpired, pastExpired, deleted, otherSession);
+        await db.SaveChangesAsync();
+
+        var repo = new LostTicketDocumentRepository(db);
+        var validIds = await repo.GetValidIdsAsync(
+            session.Id,
+            [valid.Id, exactlyExpired.Id, pastExpired.Id, deleted.Id, otherSession.Id, Guid.NewGuid()],
+            now);
+
+        Assert.Single(validIds);
+        Assert.Contains(valid.Id, validIds);
+        Assert.DoesNotContain(exactlyExpired.Id, validIds);
+        Assert.DoesNotContain(pastExpired.Id, validIds);
+        Assert.DoesNotContain(deleted.Id, validIds);
+        Assert.DoesNotContain(otherSession.Id, validIds);
+    }
 }

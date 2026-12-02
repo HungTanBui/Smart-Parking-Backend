@@ -1,6 +1,8 @@
 using Grpc.Core;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SmartParking.Parking.API.Grpc;
 using SmartParking.Parking.API.Hubs;
@@ -8,11 +10,14 @@ using SmartParking.Parking.Application.Common.Constants;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.Grpc;
 using SmartParking.Parking.Application.Features.Slots.Commands.UpdateSlotStatus;
+using SmartParking.Parking.Application.Interfaces;
 using SmartParking.Parking.Domain.Entities;
 using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 using SmartParking.Parking.Domain.ValueObjects;
+using SmartParking.Shared.Contracts.Seed;
 using SmartParking.Shared.Grpc.ParkingLot;
+using SmartParking.Shared.Grpc.Security;
 
 namespace SmartParking.Parking.Tests.API;
 
@@ -885,6 +890,113 @@ public class ParkingLotGrpcServiceTests
         Assert.Equal(SlotStatus.Available, slot.Status);
         _slotRepoMock.Verify(r => r.UpdateAsync(slot, It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    #endregion
+
+    #region Demo Shift Bypass Tests
+
+    [Fact]
+    public async Task CheckStaffLotAssignmentHandler_WhenOffShiftAndSkipShiftCheck_AllowsAssignedStaff()
+    {
+        var staffId = Guid.NewGuid();
+        var lot = ParkingLot.Create("LOT-DEMO", "Bãi Demo", "123 Đường A", 50);
+        var assignment = StaffAssignment.Create(staffId, lot.Id);
+
+        _lotRepoMock.Setup(r => r.GetByIdAsync(lot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(lot);
+        _staffAssignmentRepoMock.Setup(r => r.GetActiveAssignmentsByStaffIdAsync(staffId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<StaffAssignment> { assignment });
+
+        var workforceMock = new Mock<IWorkforceGateway>();
+        workforceMock.Setup(w => w.IsStaffOnShiftAsync(staffId, lot.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var handler = new CheckStaffLotAssignmentForGrpcHandler(_lotRepoMock.Object, _staffAssignmentRepoMock.Object, workforceMock.Object);
+
+        var normalResult = await handler.Handle(new CheckStaffLotAssignmentForGrpcQuery(staffId, lot.Id.ToString(), SkipShiftCheck: false), CancellationToken.None);
+        var demoResult = await handler.Handle(new CheckStaffLotAssignmentForGrpcQuery(staffId, lot.Id.ToString(), SkipShiftCheck: true), CancellationToken.None);
+
+        Assert.False(normalResult.IsAssigned);
+        Assert.True(demoResult.IsAssigned);
+        workforceMock.Verify(w => w.IsStaffOnShiftAsync(staffId, lot.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CheckStaffLotAssignmentHandler_WhenNotAssignedToLotAndSkipShiftCheck_StillDenies()
+    {
+        var staffId = Guid.NewGuid();
+        var lot = ParkingLot.Create("LOT-OTHER", "Bãi Khác", "456 Đường B", 50);
+
+        _lotRepoMock.Setup(r => r.GetByIdAsync(lot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(lot);
+        _staffAssignmentRepoMock.Setup(r => r.GetActiveAssignmentsByStaffIdAsync(staffId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<StaffAssignment>());
+
+        var workforceMock = new Mock<IWorkforceGateway>();
+        var handler = new CheckStaffLotAssignmentForGrpcHandler(_lotRepoMock.Object, _staffAssignmentRepoMock.Object, workforceMock.Object);
+
+        var result = await handler.Handle(new CheckStaffLotAssignmentForGrpcQuery(staffId, lot.Id.ToString(), SkipShiftCheck: true), CancellationToken.None);
+
+        Assert.False(result.IsAssigned);
+    }
+
+    [Fact]
+    public async Task CheckStaffLotAssignment_WhenDemoMetadataInDevelopment_ForwardsSkipShiftCheckTrue()
+    {
+        var staffId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var configMock = new Mock<IConfiguration>();
+        configMock.Setup(c => c[DemoAccounts.EnabledKey]).Returns((string?)null);
+        var envMock = new Mock<IHostEnvironment>();
+        envMock.SetupGet(e => e.EnvironmentName).Returns(Environments.Development);
+
+        var senderMock = new Mock<ISender>();
+        senderMock.Setup(s => s.Send(It.IsAny<CheckStaffLotAssignmentForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CheckStaffLotAssignmentGrpcResult(true, "OK", "Bãi Demo"));
+
+        var service = new ParkingLotGrpcService(senderMock.Object, _loggerMock.Object, null, configMock.Object, envMock.Object);
+        var context = new TestServerCallContext();
+        context.RequestHeaders.Add(DemoShiftBypassContext.GrpcMetadataKey, "true");
+
+        var response = await service.CheckStaffLotAssignment(
+            new CheckStaffLotAssignmentRequest { StaffUserId = staffId.ToString(), ParkingLotId = lotId.ToString() },
+            context);
+
+        Assert.True(response.IsAssigned);
+        senderMock.Verify(
+            s => s.Send(
+                It.Is<CheckStaffLotAssignmentForGrpcQuery>(q => q.StaffUserId == staffId && q.SkipShiftCheck),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task CheckStaffLotAssignment_WhenDemoMetadataInProductionDisabled_IgnoresSkipShiftCheck()
+    {
+        var staffId = Guid.NewGuid();
+        var lotId = Guid.NewGuid();
+        var configMock = new Mock<IConfiguration>();
+        configMock.Setup(c => c[DemoAccounts.EnabledKey]).Returns((string?)null);
+        var envMock = new Mock<IHostEnvironment>();
+        envMock.SetupGet(e => e.EnvironmentName).Returns(Environments.Production);
+
+        var senderMock = new Mock<ISender>();
+        senderMock.Setup(s => s.Send(It.IsAny<CheckStaffLotAssignmentForGrpcQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CheckStaffLotAssignmentGrpcResult(false, "Off shift", "Bãi Prod"));
+
+        var service = new ParkingLotGrpcService(senderMock.Object, _loggerMock.Object, null, configMock.Object, envMock.Object);
+        var context = new TestServerCallContext();
+        context.RequestHeaders.Add(DemoShiftBypassContext.GrpcMetadataKey, "true");
+
+        var response = await service.CheckStaffLotAssignment(
+            new CheckStaffLotAssignmentRequest { StaffUserId = staffId.ToString(), ParkingLotId = lotId.ToString() },
+            context);
+
+        Assert.False(response.IsAssigned);
+        senderMock.Verify(
+            s => s.Send(
+                It.Is<CheckStaffLotAssignmentForGrpcQuery>(q => q.StaffUserId == staffId && !q.SkipShiftCheck),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     #endregion

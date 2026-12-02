@@ -40,6 +40,13 @@ public interface IShiftAssignmentRepository
     /// <returns>The matching assignments.</returns>
     Task<IReadOnlyList<ShiftAssignment>> GetByStaffAndDateRangeAsync(Guid staffUserId, DateOnly from, DateOnly to, CancellationToken ct = default);
 
+    /// <summary>Gets all shift assignments for a staff member at a specific parking lot, newest first.</summary>
+    /// <param name="parkingLotId">The parking lot identifier.</param>
+    /// <param name="staffUserId">The staff user identifier.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The matching shift assignments ordered by start time descending.</returns>
+    Task<IReadOnlyList<ShiftAssignment>> GetByLotAndStaffAsync(Guid parkingLotId, Guid staffUserId, CancellationToken ct = default);
+
     /// <summary>Adds an assignment to the current unit of work.</summary>
     /// <param name="assignment">The assignment to add.</param>
     /// <param name="ct">The cancellation token.</param>

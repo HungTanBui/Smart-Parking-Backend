@@ -17,8 +17,7 @@ public record GetPendingCashRefundsQuery(Guid LotId, Guid UserId, bool IsAdmin, 
 /// One cash refund due at the counter.
 /// </summary>
 /// <param name="Id">Cash refund id; use it to mark it paid out.</param>
-/// <param name="TransactionReference">Ledger reference of the refund.</param>
 /// <param name="ReservationId">Booking the deposit belonged to.</param>
 /// <param name="Amount">Cash to hand back in VND.</param>
 /// <param name="CreatedAt">UTC time the refund became due.</param>
-public record CashRefundDto(Guid Id, string TransactionReference, string? ReservationId, decimal Amount, DateTime CreatedAt);
+public record CashRefundDto(Guid Id, string? ReservationId, decimal Amount, DateTime CreatedAt);

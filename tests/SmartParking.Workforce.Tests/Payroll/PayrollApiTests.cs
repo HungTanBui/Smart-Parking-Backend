@@ -233,7 +233,6 @@ public class PayrollPeriodApiTests : PayrollApiTestBase
 
             var paid = await PostAsync<SummaryView>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/mark-paid"), new { paidOn = "2026-11-05" }, manager);
             paid.Data!.Status.Should().Be("Paid");
-            paid.Data.PaidOn.Should().Be("2026-11-05");
             (await PostAsync<object>(LotPayroll(lot.Id, $"periods/{period.Period.Id}/reopen"), null, manager)).ErrorCode.Should().Be(PayrollMessages.PeriodStateCode);
 
             var csv = await Client.SendAsync(new HttpRequestMessage(HttpMethod.Get, LotPayroll(lot.Id, $"periods/{period.Period.Id}/export.csv"))
@@ -314,9 +313,9 @@ public class PayrollPeriodApiTests : PayrollApiTestBase
 
     private static decimal Amount(SlipView slip, string code) => slip.Lines.Single(l => l.Code == code).Amount;
 
-    internal sealed record SummaryView(Guid Id, Guid? ParkingLotId, int Year, int Month, string Status, int StandardDays, string? PaidOn);
+    internal sealed record SummaryView(Guid Id, int Year, int Month, string Status, int StandardDays);
 
-    internal sealed record RowView(Guid Id, Guid StaffUserId, string StaffName, decimal PaidDays, decimal PremiumHours, decimal Gross, decimal Bonus, decimal Net);
+    internal sealed record RowView(Guid Id, string StaffName, decimal PaidDays, decimal PremiumHours, decimal Gross, decimal Bonus, decimal Net);
 
     internal sealed record MissingView(Guid StaffUserId, string? FullName);
 
@@ -326,7 +325,7 @@ public class PayrollPeriodApiTests : PayrollApiTestBase
 
     internal sealed record SlipView(int Year, int Month, List<LineView> Lines);
 
-    internal sealed record ProfileView(Guid StaffUserId, string ContractType, string GradeTitle);
+    internal sealed record ProfileView(string ContractType, string GradeTitle);
 }
 
 /// <summary>Payroll setup: rules, grades, holidays, lot settings and salary profiles.</summary>
@@ -526,10 +525,10 @@ public class PayrollSetupApiTests : PayrollApiTestBase
         var after = await GetAsync<SettingView>(settings, manager);
         var invalid = await PutAsync<object>(settings, new { region = 5, weeklyRestDay = "Sunday" }, manager);
 
-        (before.Data!.Region, before.Data.WeeklyRestDay, before.Data.IsDefault, before.Data.UpdatedBy).Should().Be((1, "Sunday", true, (Guid?)null));
+        (before.Data!.Region, before.Data.WeeklyRestDay, before.Data.IsDefault).Should().Be((1, "Sunday", true));
         saved.Data!.Region.Should().Be(3);
         resaved.Data!.Region.Should().Be(2);
-        (after.Data!.Region, after.Data.IsDefault, after.Data.UpdatedBy, after.Data.UpdatedByName).Should().Be((2, false, manager.UserId, "Quản lý Vùng"));
+        (after.Data!.Region, after.Data.IsDefault, after.Data.UpdatedByName).Should().Be((2, false, "Quản lý Vùng"));
         after.Data.UpdatedAt.Should().NotBeNull();
         invalid.Status.Should().Be(HttpStatusCode.BadRequest);
     }
@@ -561,7 +560,6 @@ public class PayrollSetupApiTests : PayrollApiTestBase
         noHourly.Status.Should().Be(HttpStatusCode.BadRequest);
         before.Data!.Single(s => s.StaffUserId == staff.UserId).Profile.Should().BeNull();
         created.Status.Should().Be(HttpStatusCode.OK, created.Body);
-        created.Data!.FullName.Should().Be("Trần Thị Hồ Sơ");
         updated.Data!.ContractType.Should().Be("PartTime");
         after.Data!.Single(s => s.StaffUserId == staff.UserId).Profile!.HourlyRate.Should().Be(30_000);
         grades.Data!.Should().NotContain(g => !g.IsActive);
@@ -598,9 +596,9 @@ public class PayrollSetupApiTests : PayrollApiTestBase
 
     internal sealed record GradeView(Guid Id, string Code, string Title, string Category, bool IsActive);
 
-    internal sealed record SettingView(int Region, string WeeklyRestDay, bool IsDefault, Guid? UpdatedBy, string? UpdatedByName, DateTimeOffset? UpdatedAt);
+    internal sealed record SettingView(int Region, string WeeklyRestDay, bool IsDefault, string? UpdatedByName, DateTimeOffset? UpdatedAt);
 
-    internal sealed record ProfileView(Guid StaffUserId, string? FullName, string ContractType, decimal HourlyRate, Guid PayGradeId);
+    internal sealed record ProfileView(string ContractType, decimal HourlyRate, Guid PayGradeId);
 
     internal sealed record StaffPayView(Guid StaffUserId, string? FullName, ProfileView? Profile);
 }

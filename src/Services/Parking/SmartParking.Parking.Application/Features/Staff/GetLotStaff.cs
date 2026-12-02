@@ -26,7 +26,9 @@ public sealed record LotStaffMemberDto(
     string? PhoneNumber,
     bool IsActive,
     DateTime AssignedFrom,
-    string? Note);
+    string? Note,
+    DateTime? AccountCreatedAt = null,
+    string? AvatarUrl = null);
 
 public class GetLotStaffHandler : IRequestHandler<GetLotStaffQuery, LotStaffDto>
 {
@@ -39,7 +41,12 @@ public class GetLotStaffHandler : IRequestHandler<GetLotStaffQuery, LotStaffDto>
         _directory = directory;
     }
 
-    /// <summary>Lists the active assignments of the lot, named and sorted by name (unknown names last).</summary>
+    /// <summary>
+    /// Lists the active staff assignments of the lot, enriched with Identity profile info and sorted by name (unknown names last).
+    /// </summary>
+    /// <param name="request">The query containing the parking lot identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The lot staff directory result.</returns>
     public async Task<LotStaffDto> Handle(GetLotStaffQuery request, CancellationToken cancellationToken)
     {
         var assignments = await _assignments.GetActiveAssignmentsByLotIdAsync(request.LotId, cancellationToken);
@@ -60,7 +67,9 @@ public class GetLotStaffHandler : IRequestHandler<GetLotStaffQuery, LotStaffDto>
                     info?.PhoneNumber,
                     info?.IsActive ?? true,
                     a.AssignedFrom.UtcDateTime,
-                    a.Note);
+                    a.Note,
+                    info?.CreatedAt,
+                    info?.AvatarUrl);
             })
             .OrderBy(s => s.FullName == null)
             .ThenBy(s => s.FullName, StringComparer.CurrentCultureIgnoreCase)

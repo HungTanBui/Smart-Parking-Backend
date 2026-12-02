@@ -13,6 +13,13 @@ namespace SmartParking.Parking.Application.Features.Grpc;
 
 internal static class ParkingLotGrpcHelpers
 {
+    /// <summary>
+    /// Resolves a parking lot by ID, code, or the oldest active lot when no identifier is supplied.
+    /// </summary>
+    /// <param name="lotRepository">Parking lot repository.</param>
+    /// <param name="lotIdOrCode">Optional lot GUID or code.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The resolved parking lot, or <c>null</c> if none matches.</returns>
     public static async Task<ParkingLot?> ResolveLotAsync(
         IParkingLotRepository lotRepository,
         string? lotIdOrCode,
@@ -30,7 +37,7 @@ internal static class ParkingLotGrpcHelpers
         }
 
         var allLots = await lotRepository.GetAllAsync(cancellationToken);
-        return allLots.FirstOrDefault();
+        return allLots.FirstOrDefault(l => l.IsActive);
     }
 
     public static async Task<PricingTerms> GetEffectivePricingAsync(
@@ -346,9 +353,16 @@ public sealed class GetLotPricingForGrpcHandler : IRequestHandler<GetLotPricingF
 
 public sealed record CheckStaffLotAssignmentGrpcResult(bool IsAssigned, string Message, string LotName);
 
+/// <summary>
+/// Query checking whether a staff member is assigned and allowed to operate at a parking lot.
+/// </summary>
+/// <param name="StaffUserId">The staff user identifier.</param>
+/// <param name="ParkingLotIdOrCode">Target parking lot ID, code, or empty for single-lot default.</param>
+/// <param name="SkipShiftCheck">True only in authorized Demo mode to bypass scheduled shift timing while preserving lot assignment verification.</param>
 public sealed record CheckStaffLotAssignmentForGrpcQuery(
     Guid StaffUserId,
-    string ParkingLotIdOrCode) : IRequest<CheckStaffLotAssignmentGrpcResult>;
+    string ParkingLotIdOrCode,
+    bool SkipShiftCheck = false) : IRequest<CheckStaffLotAssignmentGrpcResult>;
 
 public sealed class CheckStaffLotAssignmentForGrpcHandler
     : IRequestHandler<CheckStaffLotAssignmentForGrpcQuery, CheckStaffLotAssignmentGrpcResult>
@@ -386,7 +400,7 @@ public sealed class CheckStaffLotAssignmentForGrpcHandler
 
         var assignments = await _staffAssignmentRepository.GetActiveAssignmentsByStaffIdAsync(request.StaffUserId, cancellationToken);
         var match = assignments.FirstOrDefault(a => a.ParkingLotId == lot.Id);
-        if (match != null && !await IsWithinScheduledShiftAsync(request.StaffUserId, lot.Id, cancellationToken))
+        if (match != null && !request.SkipShiftCheck && !await IsWithinScheduledShiftAsync(request.StaffUserId, lot.Id, cancellationToken))
         {
             // Being assigned to the lot is not enough: outside their shift staff must not read bookings or check cars in (row 18).
             return new CheckStaffLotAssignmentGrpcResult(false, string.Format(ParkingLotMessages.StaffOffShift, lot.Name), lot.Name);

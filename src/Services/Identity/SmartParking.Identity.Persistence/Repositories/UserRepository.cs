@@ -30,24 +30,30 @@ public class UserRepository : IUserRepository
             .FirstOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
     }
 
+    /// <summary>
+    /// Finds the active (non-deleted) user linked to a Google identity.
+    /// </summary>
+    /// <param name="googleSubject">Google OAuth subject identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The user with its role, or null when none is linked or the owner was soft-deleted.</returns>
     public async Task<User?> GetByGoogleSubjectAsync(string googleSubject, CancellationToken cancellationToken = default)
     {
         return await _context.Users
             .Include(u => u.Role)
-            .FirstOrDefaultAsync(u => u.GoogleSubject == googleSubject, cancellationToken);
+            .FirstOrDefaultAsync(u => !u.IsDeleted && u.GoogleSubject == googleSubject, cancellationToken);
     }
 
     /// <summary>
-    /// Finds the user linked to a VNeID identity.
+    /// Finds the active (non-deleted) user linked to a VNeID identity.
     /// </summary>
     /// <param name="vneidSubject">Pseudonymous VNeID subject identifier.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>The user with its role, or null when none is linked.</returns>
+    /// <returns>The user with its role, or null when none is linked or the owner was soft-deleted.</returns>
     public async Task<User?> GetByVneidSubjectAsync(string vneidSubject, CancellationToken cancellationToken = default)
     {
         return await _context.Users
             .Include(u => u.Role)
-            .FirstOrDefaultAsync(u => u.VneidSubject == vneidSubject, cancellationToken);
+            .FirstOrDefaultAsync(u => !u.IsDeleted && u.VneidSubject == vneidSubject, cancellationToken);
     }
 
     /// <summary>
@@ -68,6 +74,22 @@ public class UserRepository : IUserRepository
         return await _context.Users
             .Include(u => u.Role)
             .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Loads all non-deleted users assigned the Staff role, filtered in SQL.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Users with the Staff role.</returns>
+    public async Task<IReadOnlyList<User>> GetStaffUsersAsync(CancellationToken cancellationToken = default)
+    {
+        return await _context.Users
+            .Include(u => u.Role)
+            .AsNoTracking()
+            .Where(u => u.RoleId == Roles.StaffId || u.Role.RoleName == Roles.Staff)
+            .OrderBy(u => u.FullName)
+            .ThenBy(u => u.Email)
             .ToListAsync(cancellationToken);
     }
 

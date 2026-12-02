@@ -9,6 +9,8 @@ namespace SmartParking.Payment.Persistence.Configurations;
 /// </summary>
 public class WalletConfiguration : IEntityTypeConfiguration<Wallet>
 {
+    /// <summary>Configures the Wallet table and its indexes.</summary>
+    /// <param name="builder">The entity type builder.</param>
     public void Configure(EntityTypeBuilder<Wallet> builder)
     {
         builder.ToTable("Wallets");
@@ -74,7 +76,7 @@ public class WalletConfiguration : IEntityTypeConfiguration<Wallet>
         builder.HasMany(x => x.Transactions)
             .WithOne(x => x.Wallet)
             .HasForeignKey(x => x.WalletId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 

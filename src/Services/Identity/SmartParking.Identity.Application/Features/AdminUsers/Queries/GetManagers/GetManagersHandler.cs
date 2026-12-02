@@ -24,8 +24,12 @@ public class GetManagersHandler : IRequestHandler<GetManagersQuery, IReadOnlyLis
     /// <summary>
     /// Thực thi lấy tất cả người dùng có vai trò Manager và chuyển sang DTO.
     /// </summary>
+    /// <param name="request">Query lấy danh sách Manager với bộ lọc trạng thái hoạt động.</param>
+    /// <param name="cancellationToken">Cancellation token cho thao tác bất đồng bộ.</param>
+    /// <returns>Danh sách tài khoản Manager.</returns>
     public async Task<IReadOnlyList<ManagerOptionDto>> Handle(GetManagersQuery request, CancellationToken cancellationToken)
     {
+        // TODO: Add pagination so this endpoint does not return an unbounded list as the number of managers grows.
         var users = await _userRepository.GetByRoleNameAsync(Roles.Manager, request.IsActiveOnly, cancellationToken);
 
         return users.Select(u => new ManagerOptionDto(

@@ -1,5 +1,4 @@
 using MediatR;
-using SmartParking.Notification.Application.DTOs;
 using SmartParking.Notification.Domain.Interfaces;
 
 namespace SmartParking.Notification.Application.Features.Notifications.Commands.MarkAllNotificationsRead;
@@ -7,12 +6,12 @@ namespace SmartParking.Notification.Application.Features.Notifications.Commands.
 /// <summary>
 /// Marks all of the caller's notifications read.
 /// </summary>
-public record MarkAllNotificationsReadCommand(Guid UserId) : IRequest<MarkAllReadResultDto>;
+public record MarkAllNotificationsReadCommand(Guid UserId) : IRequest;
 
 /// <summary>
 /// Handles <see cref="MarkAllNotificationsReadCommand"/>.
 /// </summary>
-public class MarkAllNotificationsReadCommandHandler : IRequestHandler<MarkAllNotificationsReadCommand, MarkAllReadResultDto>
+public class MarkAllNotificationsReadCommandHandler : IRequestHandler<MarkAllNotificationsReadCommand>
 {
     private readonly INotificationRepository _repository;
     private readonly TimeProvider _clock;
@@ -33,7 +32,8 @@ public class MarkAllNotificationsReadCommandHandler : IRequestHandler<MarkAllNot
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>How many rows changed.</returns>
-    public async Task<MarkAllReadResultDto> Handle(MarkAllNotificationsReadCommand request, CancellationToken cancellationToken) =>
-        new(await _repository.MarkAllReadAsync(request.UserId, _clock.GetUtcNow().UtcDateTime, cancellationToken));
+    public async Task Handle(MarkAllNotificationsReadCommand request, CancellationToken cancellationToken)
+    {
+        await _repository.MarkAllReadAsync(request.UserId, _clock.GetUtcNow().UtcDateTime, cancellationToken);
+    }
 }

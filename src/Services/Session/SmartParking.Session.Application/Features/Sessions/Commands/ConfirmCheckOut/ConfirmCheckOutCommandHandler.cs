@@ -137,7 +137,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             if (lostDocumentIds.Count == 0) throw new BadRequestException(SessionMessages.LostTicketDocumentIdsRequired);
             var validIds = _lostTicketDocuments == null
                 ? Array.Empty<Guid>()
-                : await _lostTicketDocuments.GetValidIdsAsync(session.Id, lostDocumentIds, cancellationToken);
+                : await _lostTicketDocuments.GetValidIdsAsync(session.Id, lostDocumentIds, checkOutNowUtc, cancellationToken);
             if (validIds.Count != lostDocumentIds.Distinct().Count() || validIds.Count != lostDocumentIds.Count)
                 throw new BadRequestException(SessionMessages.LostTicketDocumentIdsInvalid);
         }

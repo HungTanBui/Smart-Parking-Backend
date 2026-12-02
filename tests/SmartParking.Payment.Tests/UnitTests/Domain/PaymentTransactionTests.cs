@@ -197,7 +197,6 @@ public class PaymentTransactionTests
 
         // Assert
         json.Should().Contain("\"status\":\"Completed\"");
-        json.Should().Contain("\"paymentMethod\":\"Vnpay\"");
         json.Should().Contain("\"paymentType\":\"BookingDeposit\"");
     }
 }

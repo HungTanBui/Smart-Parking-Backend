@@ -46,7 +46,8 @@ public class LoyaltyVoucherConfiguration : IEntityTypeConfiguration<LoyaltyVouch
 
         builder.Property(x => x.Status)
             .IsRequired()
-            .HasConversion<byte>();
+            .HasConversion<byte>()
+            .IsConcurrencyToken();
 
         builder.Property(x => x.ExpiresAt).IsRequired();
         builder.Property(x => x.UsedAt);

@@ -17,11 +17,11 @@ namespace SmartParking.Parking.Application.Features.Dashboard;
 public record GetLotDashboardQuery(Guid LotId, DateOnly? From, DateOnly? To) : IRequest<LotDashboardDto>;
 
 /// <summary>
-/// Validates <see cref="GetLotDashboardQuery"/> date ordering and maximum 92-day span.
+/// Validates <see cref="GetLotDashboardQuery"/> date ordering and maximum 366-day span.
 /// </summary>
 public class GetLotDashboardQueryValidator : AbstractValidator<GetLotDashboardQuery>
 {
-    public const int MaxDays = 92;
+    public const int MaxDays = 366;
 
     /// <summary>
     /// Initializes validation rules for <see cref="GetLotDashboardQuery"/>.
@@ -102,17 +102,18 @@ public class GetLotDashboardHandler : IRequestHandler<GetLotDashboardQuery, LotD
         var fromUtc = DateTime.SpecifyKind(from.ToDateTime(TimeOnly.MinValue) - VietnamOffset, DateTimeKind.Utc);
         var toUtc = DateTime.SpecifyKind(to.AddDays(1).ToDateTime(TimeOnly.MinValue) - VietnamOffset, DateTimeKind.Utc);
 
-        var slots = (await _slots.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
-        var floors = await _floors.GetByLotAsync(lot.Id, cancellationToken);
-        var history = await _slots.GetStatusHistoryOfLotAsync(lot.Id, fromUtc, toUtc, cancellationToken);
-        var policy = await _pricing.GetEffectiveAsync(lot.Id, nowUtc, cancellationToken);
-
+        // Start cross-service gRPC calls concurrently while Parking SQL queries execute sequentially on DbContext.
         var bookingsTask = _bookingSnapshots != null
             ? _bookingSnapshots.GetLiveSlotBookingsAsync(lot.Id, nowUtc, cancellationToken)
             : Task.FromResult<IReadOnlyList<LiveSlotBookingSnapshot>>([]);
         var revenueTask = _revenueGateway != null
             ? _revenueGateway.GetLotRevenueAsync(lot.Id, fromUtc, toUtc, 200, cancellationToken)
             : Task.FromResult<DashboardRevenueDto?>(null);
+
+        var slots = (await _slots.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
+        var floors = await _floors.GetByLotAsync(lot.Id, cancellationToken);
+        var history = await _slots.GetStatusHistoryOfLotAsync(lot.Id, fromUtc, toUtc, cancellationToken);
+        var policy = await _pricing.GetEffectiveAsync(lot.Id, nowUtc, cancellationToken);
 
         await Task.WhenAll(bookingsTask, revenueTask);
 

@@ -45,7 +45,7 @@ public class GoogleLoginHandlerTests
         _userRepoMock.Setup(r => r.GetByEmailAsync("new@gmail.com", It.IsAny<CancellationToken>()))
                      .ReturnsAsync((User?)null);
 
-        var expectedResult = new LoginResult("acc", "ref", "Bearer", 900, new UserDto(Guid.NewGuid(), "new@gmail.com", "New User", Roles.User));
+        var expectedResult = new LoginResult("acc", "ref", new UserDto(Guid.NewGuid(), "new@gmail.com", "New User", Roles.User));
         _tokenIssuerMock.Setup(t => t.IssueAsync(It.IsAny<User>(), null, null, It.IsAny<CancellationToken>()))
                         .ReturnsAsync(expectedResult);
 
@@ -70,7 +70,7 @@ public class GoogleLoginHandlerTests
         _userRepoMock.Setup(r => r.GetByEmailAsync("link@gmail.com", It.IsAny<CancellationToken>()))
                      .ReturnsAsync(existingUser);
 
-        var expectedResult = new LoginResult("acc", "ref", "Bearer", 900, new UserDto(existingUser.UserId, existingUser.Email, existingUser.FullName, Roles.User));
+        var expectedResult = new LoginResult("acc", "ref", new UserDto(existingUser.UserId, existingUser.Email, existingUser.FullName, Roles.User));
         _tokenIssuerMock.Setup(t => t.IssueAsync(existingUser, null, null, It.IsAny<CancellationToken>()))
                         .ReturnsAsync(expectedResult);
 

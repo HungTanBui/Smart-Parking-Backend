@@ -11,6 +11,9 @@ namespace SmartParking.Booking.Application.Features.Subscriptions.Commands.Expir
 /// </summary>
 public class ExpirePendingSubscriptionsCommandHandler : IRequestHandler<ExpirePendingSubscriptionsCommand, int>
 {
+    /// <summary>Maximum number of expired orders or subscriptions processed per database batch.</summary>
+    public const int BatchSize = 100;
+
     private readonly IMonthlySubscriptionRepository _subscriptionRepository;
     private readonly IParkingSlotGateway _parkingSlotGateway;
     private readonly IUnitOfWork _unitOfWork;
@@ -40,8 +43,8 @@ public class ExpirePendingSubscriptionsCommandHandler : IRequestHandler<ExpirePe
     }
 
     /// <summary>
-    /// Expires pending orders past their hold window and active subscriptions past their end date,
-    /// and dispatches refund settlement for any expired pending orders.
+    /// Expires pending orders past their hold window and active subscriptions past their end date
+    /// in bounded batches, and dispatches refund settlement for any expired pending orders.
     /// </summary>
     /// <param name="request">The command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -50,59 +53,84 @@ public class ExpirePendingSubscriptionsCommandHandler : IRequestHandler<ExpirePe
     {
         var now = DateTime.UtcNow;
         var count = 0;
-        var expiredToSettle = new List<(Guid OrderId, string Reason)>();
 
-        var expiredOrders = await _subscriptionRepository.GetExpiredPendingOrdersAsync(now, cancellationToken);
-        foreach (var order in expiredOrders)
+        while (true)
         {
-            order.MarkAsExpired(now);
-            _subscriptionRepository.UpdateOrder(order);
-
-            if (order.OrderType == SubscriptionOrderType.Registration &&
-                order.MonthlySubscription.Status == SubscriptionStatus.Pending)
+            var expiredOrders = await _subscriptionRepository.GetExpiredPendingOrdersAsync(now, BatchSize, cancellationToken);
+            if (expiredOrders.Count == 0)
             {
-                order.MonthlySubscription.MarkHoldExpired(now);
-                _subscriptionRepository.Update(order.MonthlySubscription);
+                break;
+            }
 
-                if (order.MonthlySubscription.PlanType == SubscriptionPlanType.Fixed &&
-                    order.MonthlySubscription.SlotId.HasValue)
+            var batchToSettle = new List<(Guid OrderId, string Reason)>(expiredOrders.Count);
+            foreach (var order in expiredOrders)
+            {
+                order.MarkAsExpired(now);
+                _subscriptionRepository.UpdateOrder(order);
+
+                if (order.OrderType == SubscriptionOrderType.Registration &&
+                    order.MonthlySubscription.Status == SubscriptionStatus.Pending)
                 {
-                    await _parkingSlotGateway.ReleaseSlotHoldAsync(
-                        order.MonthlySubscription.SlotId.Value,
-                        order.MonthlySubscription.Id,
-                        cancellationToken);
+                    order.MonthlySubscription.MarkHoldExpired(now);
+                    _subscriptionRepository.Update(order.MonthlySubscription);
+
+                    if (order.MonthlySubscription.PlanType == SubscriptionPlanType.Fixed &&
+                        order.MonthlySubscription.SlotId.HasValue)
+                    {
+                        await _parkingSlotGateway.ReleaseSlotHoldAsync(
+                            order.MonthlySubscription.SlotId.Value,
+                            order.MonthlySubscription.Id,
+                            cancellationToken);
+                    }
+                }
+
+                var reason = $"đơn vé tháng {order.OrderCode} đã hết hạn";
+                batchToSettle.Add((order.Id, reason));
+
+                if (_events != null)
+                {
+                    await _events.RequestRefundAsync(order.Id, 100, reason, cancellationToken);
+                }
+
+                count++;
+            }
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            if (_paymentClient != null && batchToSettle.Count > 0)
+            {
+                foreach (var (orderId, reason) in batchToSettle)
+                {
+                    await _paymentClient.SettleReservationDepositsAsync(orderId, 100, reason, cancellationToken);
                 }
             }
 
-            var reason = $"đơn vé tháng {order.OrderCode} đã hết hạn";
-            expiredToSettle.Add((order.Id, reason));
-
-            if (_events != null)
+            if (expiredOrders.Count < BatchSize)
             {
-                await _events.RequestRefundAsync(order.Id, 100, reason, cancellationToken);
+                break;
+            }
+        }
+
+        while (true)
+        {
+            var endedSubscriptions = await _subscriptionRepository.GetExpiredActiveSubscriptionsAsync(now, BatchSize, cancellationToken);
+            if (endedSubscriptions.Count == 0)
+            {
+                break;
             }
 
-            count++;
-        }
-
-        var endedSubscriptions = await _subscriptionRepository.GetExpiredActiveSubscriptionsAsync(now, cancellationToken);
-        foreach (var sub in endedSubscriptions)
-        {
-            sub.MarkPeriodExpired(now);
-            _subscriptionRepository.Update(sub);
-            count++;
-        }
-
-        if (count > 0)
-        {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-
-        if (_paymentClient != null && expiredToSettle.Count > 0)
-        {
-            foreach (var (orderId, reason) in expiredToSettle)
+            foreach (var sub in endedSubscriptions)
             {
-                await _paymentClient.SettleReservationDepositsAsync(orderId, 100, reason, cancellationToken);
+                sub.MarkPeriodExpired(now);
+                _subscriptionRepository.Update(sub);
+                count++;
+            }
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            if (endedSubscriptions.Count < BatchSize)
+            {
+                break;
             }
         }
 

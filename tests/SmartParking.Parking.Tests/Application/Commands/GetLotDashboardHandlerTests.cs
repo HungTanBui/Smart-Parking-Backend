@@ -126,4 +126,25 @@ public class GetLotDashboardHandlerTests
         heatmap.Zones.Should().Contain(z => z.ZoneId == zoneFallbackId && z.ZoneCode == "Z" && z.ZoneName == "Khu Z" && z.CheckIns == 0);
         heatmap.Slots.Should().Contain(s => s.SlotId == slotWithZone.Id && s.CheckIns == 2 && s.IsNearElevator && s.Row == 0 && s.Col == 1);
     }
+
+    /// <summary>
+    /// Verifies <see cref="GetLotDashboardQueryValidator"/> accepts single-day, quarter, and full leap-year spans up to 366 days,
+    /// while rejecting spans exceeding 366 days or inverted bounds.
+    /// </summary>
+    [Fact]
+    public void GetLotDashboardQueryValidator_SupportsUpToFullYearAndRejectsExcessiveOrInvertedRanges()
+    {
+        var validator = new GetLotDashboardQueryValidator();
+        var lotId = Guid.NewGuid();
+
+        validator.Validate(new GetLotDashboardQuery(lotId, new DateOnly(2026, 11, 20), new DateOnly(2026, 11, 20))).IsValid.Should().BeTrue();
+        validator.Validate(new GetLotDashboardQuery(lotId, new DateOnly(2026, 10, 1), new DateOnly(2026, 12, 31))).IsValid.Should().BeTrue();
+        validator.Validate(new GetLotDashboardQuery(lotId, new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31))).IsValid.Should().BeTrue();
+
+        var tooLong = validator.Validate(new GetLotDashboardQuery(lotId, new DateOnly(2024, 1, 1), new DateOnly(2025, 1, 1)));
+        tooLong.IsValid.Should().BeFalse();
+
+        var inverted = validator.Validate(new GetLotDashboardQuery(lotId, new DateOnly(2026, 11, 21), new DateOnly(2026, 11, 20)));
+        inverted.IsValid.Should().BeFalse();
+    }
 }

@@ -31,7 +31,7 @@ public class RefreshTokenHandlerTests
         _userRepoMock.Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
                      .ReturnsAsync(user);
 
-        var expectedResult = new LoginResult("new_acc", "new_ref", "Bearer", 900, new UserDto(user.UserId, user.Email, user.FullName, Roles.User));
+        var expectedResult = new LoginResult("new_acc", "new_ref", new UserDto(user.UserId, user.Email, user.FullName, Roles.User));
         _tokenIssuerMock.Setup(t => t.IssueAsync(user, null, null, It.IsAny<CancellationToken>()))
                         .ReturnsAsync(expectedResult);
 

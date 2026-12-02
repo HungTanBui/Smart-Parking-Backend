@@ -127,7 +127,7 @@ public class ResendVatInvoiceEmailTests
             new ResendVatInvoiceEmailCommand(payment.Id, ActorId: null, ActorEmail: "user@example.com", IpAddress: "127.0.0.1", UserAgent: "UnitTest"),
             CancellationToken.None);
 
-        result.PaymentId.Should().Be(payment.Id);
+        result.Id.Should().Be(invoice.Id);
         result.InvoiceNumber.Should().Be(invoice.InvoiceNumber);
         _emailService.Verify(e => e.SendVatInvoiceEmailAsync(invoice, "<html>VAT</html>", It.IsAny<CancellationToken>()), Times.Once);
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);

@@ -23,9 +23,9 @@ public sealed class LostTicketDocumentRepository(SessionDbContext context) : ILo
         await context.Set<LostTicketDocument>().AddAsync(document, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyCollection<Guid>> GetValidIdsAsync(Guid sessionId, IReadOnlyCollection<Guid> documentIds, CancellationToken cancellationToken = default) =>
+    public async Task<IReadOnlyCollection<Guid>> GetValidIdsAsync(Guid sessionId, IReadOnlyCollection<Guid> documentIds, DateTime nowUtc, CancellationToken cancellationToken = default) =>
         await context.Set<LostTicketDocument>().AsNoTracking()
-            .Where(x => x.SessionId == sessionId && x.DeletedAtUtc == null && documentIds.Contains(x.Id))
+            .Where(x => x.SessionId == sessionId && x.DeletedAtUtc == null && x.ExpiresAtUtc > nowUtc && documentIds.Contains(x.Id))
             .Select(x => x.Id).ToListAsync(cancellationToken);
 
     /// <inheritdoc />

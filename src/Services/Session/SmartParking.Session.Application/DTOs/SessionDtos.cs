@@ -337,7 +337,7 @@ public sealed record SessionHistoryItemDto(
             SlotReleased: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.SlotReleased : null,
             BookingCompleted: session.Status == Domain.Enums.ParkingSessionStatus.Completed ? session.BookingCompleted : null,
             PeakSurchargeVnd: session.PeakSurchargeVnd,
-            HasLostTicket: hasLostTicket);
+            HasLostTicket: hasLostTicket || (!string.IsNullOrWhiteSpace(session.Notes) && session.Notes.Contains("Khách mất vé:", StringComparison.OrdinalIgnoreCase)));
     }
 
     public long TotalFeeVnd => TotalFee;
@@ -378,20 +378,20 @@ public sealed record ParkingSessionDetailDto(
     string EntryTime,
     string? EntryFullImageUrl,
     string? EntryCroppedPlateUrl,
-    Guid? CheckInStaffId,
-    string? CheckInStaffName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CheckInStaffId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckInStaffName,
     string? ExitLicensePlate,
     double? ExitConfidence,
     string? ExitDate,
     string? ExitTime,
     string? ExitFullImageUrl,
     string? ExitCroppedPlateUrl,
-    Guid? CheckOutStaffId,
-    string? CheckOutStaffName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CheckOutStaffId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CheckOutStaffName,
     bool? IsPlateMatched,
     string TotalDuration,
     long TotalFeeVnd,
-    string? Notes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Notes,
     DateTime? EntryTimeUtc = null,
     DateTime? ExitTimeUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReservationId = null,
@@ -472,4 +472,19 @@ public sealed record ParkingSessionDetailDto(
     public string CheckInTime => EntryTime;
     public string? CheckOutDate => ExitDate;
     public string? CheckOutTime => ExitTime;
+
+    /// <summary>
+    /// Returns a copy without the staff identifiers, staff names and operator notes,
+    /// for the customer who owns the session.
+    /// </summary>
+    /// <returns>The session detail as a customer may see it.</returns>
+    public ParkingSessionDetailDto ForCustomer() =>
+        this with
+        {
+            CheckInStaffId = null,
+            CheckInStaffName = null,
+            CheckOutStaffId = null,
+            CheckOutStaffName = null,
+            Notes = null
+        };
 }
