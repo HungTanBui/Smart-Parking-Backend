@@ -1,4 +1,6 @@
 using MediatR;
+using SmartParking.Identity.Application.Common.Constants;
+using SmartParking.Identity.Application.Common.Exceptions;
 using SmartParking.Identity.Application.Common.Interfaces;
 using SmartParking.Identity.Domain.Constants;
 using SmartParking.Identity.Domain.Interfaces;
@@ -6,7 +8,7 @@ using SmartParking.Identity.Domain.Interfaces;
 namespace SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers;
 
 /// <summary>
-/// Handler retrieving all active users assigned the Staff role with pagination, filters, and current lot assignments.
+/// Handler retrieving users assigned the Staff role with pagination, filters, and caller lot scoping.
 /// </summary>
 public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedStaffResultDto>
 {
@@ -46,32 +48,39 @@ public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedSta
     }
 
     /// <summary>
-    /// Handles the query to retrieve all active users belonging to the Staff role with pagination, filters, and current lot assignment.
+    /// Handles the query to retrieve users belonging to the Staff role with pagination, filters, and Manager lot scoping.
     /// </summary>
-    /// <param name="request">The get staff users query containing pagination parameters and filters.</param>
+    /// <param name="request">The get staff users query containing pagination parameters, filters, and caller context.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
     /// <returns>A paged staff result DTO containing staff user records and pagination metadata.</returns>
     public async Task<PagedStaffResultDto> Handle(GetStaffUsersQuery request, CancellationToken cancellationToken)
     {
+        var isManager = string.Equals(request.CallerRole, Roles.Manager, StringComparison.OrdinalIgnoreCase);
+        if (isManager && !request.CallerUserId.HasValue)
+        {
+            throw new UnauthorizedException(ErrorCodes.Unauthorized, ErrorCodes.MSG_UNAUTHORIZED_ACCESS);
+        }
+
         var safePage = request.Page < 1 ? 1 : request.Page;
         var safePageSize = Math.Clamp(request.PageSize < 1 ? 6 : request.PageSize, 1, 50);
 
-        var allUsers = await _userRepository.GetAllAsync(cancellationToken);
-
-        // Filter role staff
-        var staffUsers = allUsers
-            .Where(u => u.RoleId == Roles.StaffId || string.Equals(u.Role?.RoleName, Roles.Staff, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        var staffUsers = await _userRepository.GetStaffUsersAsync(cancellationToken);
 
         // Fetch active assignments for staff members
         var staffIds = staffUsers.Select(u => u.UserId).ToList();
         var assignmentMap = await _staffAssignmentGateway.GetActiveAssignmentsAsync(staffIds, cancellationToken);
 
-        // Apply filters
+        // Apply filters and caller lot scope
         var filtered = staffUsers.Where(u =>
         {
             assignmentMap.TryGetValue(u.UserId, out var assignment);
             var isAssigned = assignment != null;
+
+            // Managers only see unassigned staff or staff assigned to a lot they manage
+            if (isManager && assignment != null && assignment.LotManagerUserId != request.CallerUserId!.Value)
+            {
+                return false;
+            }
 
             // Filter isAssigned
             if (request.IsAssigned.HasValue)
@@ -85,7 +94,7 @@ public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedSta
             // Filter parkingLotId
             if (!string.IsNullOrWhiteSpace(request.ParkingLotId))
             {
-                if (assignment == null || !string.Equals(assignment.ParkingLotId.ToString(), request.ParkingLotId, StringComparison.OrdinalIgnoreCase))
+                if (assignment == null || !string.Equals(assignment.ParkingLotId.ToString(), request.ParkingLotId.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
                     return false;
                 }
@@ -118,30 +127,14 @@ public class GetStaffUsersHandler : IRequestHandler<GetStaffUsersQuery, PagedSta
             .ThenBy(u => u.Email)
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
-            .Select(u =>
-            {
-                assignmentMap.TryGetValue(u.UserId, out var a);
-                CurrentAssignmentDto? currentAssignment = a != null
-                    ? new CurrentAssignmentDto(
-                        a.AssignmentId,
-                        a.ParkingLotId,
-                        a.LotName,
-                        a.LotCode,
-                        a.AssignedFrom)
-                    : null;
-
-                return new StaffUserResult(
-                    u.UserId,
-                    u.Email,
-                    u.FullName,
-                    u.PhoneNumber,
-                    u.AvatarUrl,
-                    u.Status,
-                    u.Role?.RoleName ?? Roles.Staff,
-                    u.CreatedAt,
-                    currentAssignment
-                );
-            })
+            .Select(u => new StaffUserResult(
+                u.UserId,
+                u.Email,
+                u.FullName,
+                u.PhoneNumber,
+                u.AvatarUrl,
+                u.CreatedAt
+            ))
             .ToList();
 
         return new PagedStaffResultDto(pagedItems, safePage, safePageSize, totalCount, totalPages);

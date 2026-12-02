@@ -57,6 +57,12 @@ public class NotificationDbContext : DbContext
             b.Property(x => x.DedupKey).HasMaxLength(200).IsRequired();
             b.HasIndex(x => new { x.UserId, x.DedupKey }).IsUnique();
             b.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt });
+            b.HasIndex(x => new { x.UserId, x.CreatedAt, x.Id });
+            b.HasIndex(x => x.CreatedAt);
+            b.HasIndex(x => x.CreatedAt, "IX_Notifications_PendingEmail_CreatedAt")
+                .HasFilter("[EmailStatus] = 'Pending'");
+            b.HasIndex(x => x.CreatedAt, "IX_Notifications_PendingPush_CreatedAt")
+                .HasFilter("[PushStatus] = 'Pending'");
         });
 
         modelBuilder.Entity<NotificationPreference>(b =>

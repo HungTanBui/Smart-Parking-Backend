@@ -428,8 +428,7 @@ public class ManagerAttendanceGapTests : AttendanceGapTestBase
         var result = await PostAsync<CorrectionRow>(Url(w, $"/corrections/{correction.Id}/reject"), new { note = "Không hợp lệ" }, w.Manager);
 
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
-        result.Data!.Status.Should().Be("Rejected");
-        result.Data.StaffName.Should().BeNull();
+        result.Data!.StaffName.Should().BeNull();
     }
 
     // ---- Edit attendance ----
@@ -550,28 +549,30 @@ public class ManagerAttendanceGapTests : AttendanceGapTestBase
     public async Task Corrections_ShowTheStaffName_OrNoneWhenIdentityDoesNotKnowThePerson()
     {
         var w = await ArrangeAsync();
-        await AddCorrectionAsync(w.Assignment, w.Assignment.StartsAt, null);
+        var known = await AddCorrectionAsync(w.Assignment, w.Assignment.StartsAt, null);
         var stranger = Guid.NewGuid();
-        await Factory.WithDbAsync(async db =>
+        var strangerCorrectionId = await Factory.WithDbAsync(async db =>
         {
             // One pending correction per shift: the stranger's is on their own shift of the same lot
             var shift = await db.Shifts.SingleAsync(x => x.Id == w.Assignment.ShiftId);
             var theirs = ShiftAssignment.Create(shift, stranger, WorkDate.AddDays(1), ShiftTestData.Position(shift), null,
                 w.Manager.UserId, DateTimeOffset.UtcNow);
+            var corr = AttendanceCorrection.Create(theirs.Id, stranger, w.LotId, null,
+                theirs.EndsAt, "Quên giờ ra", DateTimeOffset.UtcNow);
             db.ShiftAssignments.Add(theirs);
-            db.AttendanceCorrections.Add(AttendanceCorrection.Create(theirs.Id, stranger, w.LotId, null,
-                theirs.EndsAt, "Quên giờ ra", DateTimeOffset.UtcNow));
-            return await db.SaveChangesAsync();
+            db.AttendanceCorrections.Add(corr);
+            await db.SaveChangesAsync();
+            return corr.Id;
         });
 
         var result = await GetAsync<PagedData<CorrectionRow>>(Url(w, "/corrections"), w.Manager);
 
         result.Status.Should().Be(HttpStatusCode.OK, result.Body);
-        result.Data!.Items.Single(x => x.StaffUserId == w.Staff.UserId).StaffName.Should().NotBeNullOrEmpty();
-        result.Data.Items.Single(x => x.StaffUserId == stranger).StaffName.Should().BeNull();
+        result.Data!.Items.Single(x => x.Id == known.Id).StaffName.Should().NotBeNullOrEmpty();
+        result.Data.Items.Single(x => x.Id == strangerCorrectionId).StaffName.Should().BeNull();
     }
 
-    private sealed record CorrectionRow(Guid Id, Guid StaffUserId, string? StaffName, string Status);
+    private sealed record CorrectionRow(Guid Id, string? StaffName);
 
     private sealed record ApproveResult(int Approved, int Skipped);
 }

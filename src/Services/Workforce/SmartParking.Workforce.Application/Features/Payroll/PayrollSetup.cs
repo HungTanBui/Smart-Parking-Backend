@@ -14,8 +14,7 @@ namespace SmartParking.Workforce.Application.Features.Payroll;
 /// <summary>A statutory rule set.</summary>
 /// <param name="Id">Identifier.</param>
 /// <param name="Values">The figures.</param>
-/// <param name="CreatedAt">When it was added.</param>
-public sealed record RuleSetDto(Guid Id, PayrollRuleValues Values, DateTimeOffset CreatedAt)
+public sealed record RuleSetDto(Guid Id, PayrollRuleValues Values)
 {
     /// <summary>
     /// Maps a rule set.
@@ -30,7 +29,7 @@ public sealed record RuleSetDto(Guid Id, PayrollRuleValues Values, DateTimeOffse
         r.PersonalDeduction, r.DependentDeduction, r.TaxBracketLimit1, r.TaxBracketLimit2, r.TaxBracketLimit3,
         r.TaxBracketLimit4, r.TaxRate1, r.TaxRate2, r.TaxRate3, r.TaxRate4, r.TaxRate5, r.FlatTaxRate, r.FlatTaxThreshold,
         r.OvertimeNormalRate, r.OvertimeRestDayRate, r.OvertimeHolidayRate, r.NightPremiumRate, r.NightOvertimeExtraRate,
-        r.ProbationRate, r.MealTaxExemptCap), r.CreatedAt);
+        r.ProbationRate, r.MealTaxExemptCap));
 }
 
 /// <summary>A pay grade.</summary>
@@ -79,16 +78,14 @@ public sealed record HolidayDto(Guid Id, string Date, string Name, bool IsLotDay
 }
 
 /// <summary>Pay settings of a lot.</summary>
-/// <param name="ParkingLotId">The lot.</param>
 /// <param name="Region">Minimum-wage region 1 to 4.</param>
 /// <param name="WeeklyRestDay">Weekly rest day.</param>
 /// <param name="IsDefault">True when nobody set them yet (region I, Sunday).</param>
-/// <param name="UpdatedBy">Who last changed them; null when set by the system.</param>
 /// <param name="UpdatedByName">Their name, when Identity knows it.</param>
 /// <param name="UpdatedAt">When they last changed.</param>
 public sealed record LotPayrollSettingDto(
-    Guid ParkingLotId, int Region, string WeeklyRestDay, bool IsDefault,
-    Guid? UpdatedBy = null, string? UpdatedByName = null, DateTimeOffset? UpdatedAt = null)
+    int Region, string WeeklyRestDay, bool IsDefault,
+    string? UpdatedByName = null, DateTimeOffset? UpdatedAt = null)
 {
     /// <summary>
     /// Maps settings with the name of who last changed them.
@@ -101,13 +98,11 @@ public sealed record LotPayrollSettingDto(
     public static async Task<LotPayrollSettingDto> FromAsync(LotPayrollSetting s, bool isDefault, IStaffDirectory directory, CancellationToken ct)
     {
         var name = s.UpdatedBy is { } by ? (await directory.FindAsync(by, ct))?.FullName : null;
-        return new(s.ParkingLotId, s.Region, s.WeeklyRestDay.ToString(), isDefault, s.UpdatedBy, name, s.UpdatedAt);
+        return new(s.Region, s.WeeklyRestDay.ToString(), isDefault, name, s.UpdatedAt);
     }
 }
 
 /// <summary>A salary profile.</summary>
-/// <param name="StaffUserId">The person.</param>
-/// <param name="FullName">The person's name, when Identity knows it.</param>
 /// <param name="ContractType">Contract type.</param>
 /// <param name="PayGradeId">Grade.</param>
 /// <param name="GradeTitle">Grade title.</param>
@@ -118,10 +113,7 @@ public sealed record LotPayrollSettingDto(
 /// <param name="Dependents">Dependants.</param>
 /// <param name="LongTermContract">Contract of 3+ months.</param>
 /// <param name="EmploymentStartDate">First day of work (yyyy-MM-dd).</param>
-/// <param name="UpdatedAt">Last change.</param>
 public sealed record SalaryProfileDto(
-    Guid StaffUserId,
-    string? FullName,
     string ContractType,
     Guid PayGradeId,
     string GradeTitle,
@@ -131,18 +123,16 @@ public sealed record SalaryProfileDto(
     decimal MealAllowance,
     int Dependents,
     bool LongTermContract,
-    string EmploymentStartDate,
-    DateTimeOffset UpdatedAt)
+    string EmploymentStartDate)
 {
     /// <summary>
     /// Maps a profile (with its grade loaded).
     /// </summary>
     /// <param name="p">The profile.</param>
-    /// <param name="fullName">The person's name.</param>
     /// <returns>The DTO.</returns>
-    public static SalaryProfileDto From(SalaryProfile p, string? fullName) => new(
-        p.StaffUserId, fullName, p.ContractType.ToString(), p.PayGradeId, p.PayGrade.Title, p.PayGrade.MonthlySalary, p.HourlyRate,
-        p.ResponsibilityAllowance, p.MealAllowance, p.Dependents, p.LongTermContract, p.EmploymentStartDate.ToString("yyyy-MM-dd"), p.UpdatedAt);
+    public static SalaryProfileDto From(SalaryProfile p) => new(
+        p.ContractType.ToString(), p.PayGradeId, p.PayGrade.Title, p.PayGrade.MonthlySalary, p.HourlyRate,
+        p.ResponsibilityAllowance, p.MealAllowance, p.Dependents, p.LongTermContract, p.EmploymentStartDate.ToString("yyyy-MM-dd"));
 }
 
 /// <summary>A staff member of a lot and their salary profile, if any.</summary>
@@ -612,7 +602,7 @@ public sealed class GetLotStaffPayHandler(IPayrollRepository payroll, IParkingLo
             .Select(id =>
             {
                 var name = names.TryGetValue(id, out var info) ? info.FullName : null;
-                return new LotStaffPayDto(id, name, profiles.TryGetValue(id, out var p) ? SalaryProfileDto.From(p, name) : null);
+                return new LotStaffPayDto(id, name, profiles.TryGetValue(id, out var p) ? SalaryProfileDto.From(p) : null);
             })
             .OrderBy(x => x.FullName == null).ThenBy(x => x.FullName, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.StaffUserId)
             .ToList();
@@ -653,13 +643,11 @@ public sealed class SaveSalaryProfileValidator : AbstractValidator<SaveSalaryPro
 /// <summary>Handles <see cref="SaveSalaryProfileCommand"/>.</summary>
 /// <param name="payroll">Payroll storage.</param>
 /// <param name="lots">Parking service (who is on duty).</param>
-/// <param name="directory">Names.</param>
 /// <param name="unitOfWork">Unit of work.</param>
 /// <param name="time">Server clock.</param>
 public sealed class SaveSalaryProfileHandler(
     IPayrollRepository payroll,
     IParkingLotGateway lots,
-    IStaffDirectory directory,
     IUnitOfWork unitOfWork,
     TimeProvider time) : IRequestHandler<SaveSalaryProfileCommand, SalaryProfileDto>
 {
@@ -711,7 +699,6 @@ public sealed class SaveSalaryProfileHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         // The grade loaded above is tracked, so EF Core has already linked it to the profile
-        var name = (await directory.FindAsync(request.StaffUserId, cancellationToken))?.FullName;
-        return SalaryProfileDto.From(profile, name);
+        return SalaryProfileDto.From(profile);
     }
 }

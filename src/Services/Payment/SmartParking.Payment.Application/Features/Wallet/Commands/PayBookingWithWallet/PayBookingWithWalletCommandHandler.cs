@@ -144,32 +144,22 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
 
                 return new PayBookingWithWalletResponseDto(
                     PaymentId: pendingReconcile.Id,
-                    BookingId: request.BookingId,
                     BookingCode: booking.Code,
                     AmountPaid: pendingReconcile.Amount,
                     RemainingBalance: wallet.Balance,
                     Status: "Completed",
-                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt,
-                    IsLowBalance: wallet.IsLowBalance,
-                    LowBalanceAlert: wallet.IsLowBalance
-                        ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
-                        : null);
+                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt);
             }
 
             if (booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
             {
                 return new PayBookingWithWalletResponseDto(
                     PaymentId: pendingReconcile.Id,
-                    BookingId: request.BookingId,
                     BookingCode: booking.Code,
                     AmountPaid: pendingReconcile.Amount,
                     RemainingBalance: wallet.Balance,
                     Status: "Confirming",
-                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt,
-                    IsLowBalance: wallet.IsLowBalance,
-                    LowBalanceAlert: wallet.IsLowBalance
-                        ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
-                        : null);
+                    PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt);
             }
         }
 
@@ -306,11 +296,6 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             outcome = new BookingConfirmationResult(BookingConfirmationStatus.Uncertain, ex.Message);
         }
 
-        var isLowBalance = wallet.IsLowBalance;
-        var lowBalanceAlert = isLowBalance
-            ? string.Format(PaymentMessages.LowBalanceAlertFormat, wallet.Balance, wallet.LowBalanceAlertThreshold)
-            : null;
-
         if (outcome.Status == BookingConfirmationStatus.Rejected)
         {
             _logger.LogWarning("Xác nhận đặt chỗ {BookingId} bị từ chối ({Reason}). Thực hiện hoàn tiền bù trừ {Amount} VND cho ví {WalletId}.",
@@ -348,14 +333,11 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
 
             return new PayBookingWithWalletResponseDto(
                 PaymentId: paymentTx.Id,
-                BookingId: request.BookingId,
                 BookingCode: booking.Code,
                 AmountPaid: totalAmount,
                 RemainingBalance: wallet.Balance,
                 Status: "Confirming",
-                PaidAt: now,
-                IsLowBalance: isLowBalance,
-                LowBalanceAlert: lowBalanceAlert);
+                PaidAt: now);
         }
 
         if (_loyaltyAwardService != null)
@@ -397,13 +379,10 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
 
         return new PayBookingWithWalletResponseDto(
             PaymentId: paymentTx.Id,
-            BookingId: request.BookingId,
             BookingCode: booking.Code,
             AmountPaid: totalAmount,
             RemainingBalance: wallet.Balance,
             Status: "Completed",
-            PaidAt: now,
-            IsLowBalance: isLowBalance,
-            LowBalanceAlert: lowBalanceAlert);
+            PaidAt: now);
     }
 }

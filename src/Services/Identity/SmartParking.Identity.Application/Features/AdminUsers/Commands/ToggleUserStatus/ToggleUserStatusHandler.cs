@@ -89,7 +89,6 @@ public class ToggleUserStatusHandler : IRequestHandler<ToggleUserStatusCommand, 
             user.PhoneNumber,
             roleName.ToLowerInvariant(),
             user.Status,
-            user.AvatarUrl,
             user.CreatedAt
         );
     }

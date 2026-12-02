@@ -37,13 +37,12 @@ public class AuthTokenIssuerTests
         // Assert
         result.AccessToken.Should().Be("access_token");
         result.RefreshToken.Should().Be("refresh_token");
-        result.ExpiresIn.Should().Be(3600);
         _sessionServiceMock.Verify(s => s.CreateSessionAsync(user.UserId, "127.0.0.1", "Chrome", "refresh_token",
             TimeSpan.FromMinutes(60), TimeSpan.FromDays(7), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task IssueAsync_WhenConfigurationChanges_ExpiresInFollowsIt()
+    public async Task IssueAsync_WhenConfigurationChanges_SessionLifetimesFollowIt()
     {
         // Arrange
         var user = User.Create("short@gmail.com", "hashed", "Short User", null, Roles.UserId);
@@ -57,10 +56,9 @@ public class AuthTokenIssuerTests
             .ReturnsAsync(Guid.NewGuid());
 
         // Act
-        var result = await _issuer.IssueAsync(user, null, null);
+        await _issuer.IssueAsync(user, null, null);
 
         // Assert
-        result.ExpiresIn.Should().Be(900);
         _sessionServiceMock.Verify(s => s.CreateSessionAsync(user.UserId, null, null, "refresh_token",
             TimeSpan.FromMinutes(15), TimeSpan.FromDays(1), It.IsAny<CancellationToken>()), Times.Once);
     }

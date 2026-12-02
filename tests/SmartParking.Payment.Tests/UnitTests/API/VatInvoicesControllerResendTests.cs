@@ -24,14 +24,14 @@ public class VatInvoicesControllerResendTests
         var userId = Guid.NewGuid();
         var paymentId = Guid.NewGuid();
         var paymentDto = new PaymentTransactionDto(
-            paymentId, "REF_1", null, userId, 55000m,
-            PaymentMethod.Vnpay, PaymentType.SessionFee, PaymentStatus.Completed,
-            "Do xe", null, null, null, null, null, DateTime.UtcNow, null, DateTime.UtcNow, null);
+            paymentId, "REF_1", null, 55000m,
+            PaymentType.SessionFee, PaymentStatus.Completed,
+            "Do xe", null, null, null, DateTime.UtcNow);
         var invoiceDto = new VatInvoiceDto(
-            Guid.NewGuid(), "0000001", "1C26TMM", InvoiceType.Corporate, paymentId, null, userId,
+            Guid.NewGuid(), "0000001", "1C26TMM", InvoiceType.Corporate,
             "Seller", "0318999888", "Addr", "1900", "Buyer Co", "0312345678", "Buyer Addr", "buyer@example.com",
             "Nguyen A", null, null, 50000m, 0.10m, 5000m, 55000m, "Nam muoi lam nghin dong",
-            VatInvoiceStatus.Issued, DateTime.UtcNow, $"/api/v1/payments/{paymentId}/vat-invoice/html");
+            VatInvoiceStatus.Issued, DateTime.UtcNow);
 
         sender.Setup(s => s.Send(It.Is<GetPaymentByIdQuery>(q => q.PaymentId == paymentId && q.RequesterId == userId), It.IsAny<CancellationToken>()))
             .ReturnsAsync(paymentDto);
@@ -46,7 +46,7 @@ public class VatInvoicesControllerResendTests
         var envelope = ok.Value.As<ApiResponse<VatInvoiceDto>>();
         envelope.Success.Should().BeTrue();
         envelope.Message.Should().Be(PaymentMessages.VatInvoiceResentSuccess);
-        envelope.Data!.PaymentId.Should().Be(paymentId);
+        envelope.Data!.Id.Should().Be(invoiceDto.Id);
     }
 
     [Fact]

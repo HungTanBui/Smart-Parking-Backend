@@ -386,20 +386,71 @@ public class SessionsControllerAccessTests
     }
 
     [Fact]
-    public async Task SessionDetail_AsUserOwner_ReturnsOk()
+    public async Task SessionDetail_AsUserOwner_ReturnsOk_AndOmitsStaffFieldsAndNotes()
     {
         SignIn("User");
+        var checkInStaffId = Guid.NewGuid();
+        var checkOutStaffId = Guid.NewGuid();
         var session = ParkingSession.CreateCheckIn(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "G-A01", "51K-882.99", "img.jpg", null, 95.0, true,
-            SessionPricingSnapshot.Default, ownerUserId: _userId);
+            SessionPricingSnapshot.Default, checkInStaffId: checkInStaffId, checkInStaffName: "Entry Staff", ownerUserId: _userId);
+        session.CompleteCheckOut("51K-882.99", null, null, 95.0, checkOutStaffId, "Exit Staff", notes: "Lý do chỉnh phí: VIP");
         _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SessionAccessInfo(session.ParkingLotId, _userId));
+        // The handler strips staff fields when it receives the customer role from the controller.
+        _senderMock.Setup(s => s.Send(It.Is<GetSessionDetailByIdQuery>(q => q.CallerRole == "User"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ParkingSessionDetailDto.From(session).ForCustomer());
+
+        var result = await _controller.GetSessionDetail(session.Id);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<ApiResponse<ParkingSessionDetailDto>>(okResult.Value);
+        response.Data!.CheckInStaffId.Should().BeNull();
+        response.Data.CheckInStaffName.Should().BeNull();
+        response.Data.CheckOutStaffId.Should().BeNull();
+        response.Data.CheckOutStaffName.Should().BeNull();
+        response.Data.Notes.Should().BeNull();
+
+        using var json = System.Text.Json.JsonDocument.Parse(
+            System.Text.Json.JsonSerializer.Serialize(response.Data, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+        foreach (var key in new[] { "checkInStaffId", "checkInStaffName", "checkOutStaffId", "checkOutStaffName", "notes" })
+        {
+            json.RootElement.TryGetProperty(key, out _).Should().BeFalse(key);
+        }
+    }
+
+    [Theory]
+    [InlineData("Staff")]
+    [InlineData("Manager")]
+    [InlineData("Admin")]
+    public async Task SessionDetail_AsOperatorOrAdmin_KeepsStaffFieldsAndNotes(string role)
+    {
+        SignIn(role);
+        var lotId = Guid.NewGuid();
+        var checkInStaffId = Guid.NewGuid();
+        var checkOutStaffId = Guid.NewGuid();
+        var session = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), lotId, Guid.NewGuid(), "G-A01", "51K-882.99", "img.jpg", null, 95.0, true,
+            SessionPricingSnapshot.Default, checkInStaffId: checkInStaffId, checkInStaffName: "Entry Staff");
+        session.CompleteCheckOut("51K-882.99", null, null, 95.0, checkOutStaffId, "Exit Staff", notes: "Lý do chỉnh phí: VIP");
+        _senderMock.Setup(s => s.Send(It.IsAny<GetSessionAccessInfoQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionAccessInfo(lotId, null));
+        _gatewayMock.Setup(g => g.CheckStaffLotAssignmentAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StaffAssignmentCheckResult(true, string.Empty, "Lot A"));
+        _gatewayMock.Setup(g => g.CheckLotManagerAsync(_userId, lotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LotManagerCheckResult(true, null));
         _senderMock.Setup(s => s.Send(It.IsAny<GetSessionDetailByIdQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ParkingSessionDetailDto.From(session));
 
         var result = await _controller.GetSessionDetail(session.Id);
 
-        Assert.IsType<OkObjectResult>(result);
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<ApiResponse<ParkingSessionDetailDto>>(okResult.Value);
+        response.Data!.CheckInStaffId.Should().Be(checkInStaffId);
+        response.Data.CheckInStaffName.Should().Be("Entry Staff");
+        response.Data.CheckOutStaffId.Should().Be(checkOutStaffId);
+        response.Data.CheckOutStaffName.Should().Be("Exit Staff");
+        response.Data.Notes.Should().Be("Lý do chỉnh phí: VIP");
     }
 
     [Fact]

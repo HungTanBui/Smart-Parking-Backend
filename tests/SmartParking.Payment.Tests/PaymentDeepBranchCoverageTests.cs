@@ -207,13 +207,13 @@ public class PaymentDeepBranchCoverageTests
 
         // Topup
         mockSender.Setup(s => s.Send(It.IsAny<TopupWalletCommand>(), ct))
-            .ReturnsAsync(new TopupWalletResponseDto(Guid.NewGuid(), "Direct", 10000m, 50000m, "https://pay.vn", "Success"));
+            .ReturnsAsync(new TopupWalletResponseDto(Guid.NewGuid(), "https://pay.vn"));
         var topupResult = await controller.TopupWallet(new TopupWalletRequest { Amount = 10000, PaymentMethod = "Direct", Description = "Desc", ReturnUrl = "https://return", CancelUrl = "https://cancel" }, ct);
         Assert.IsType<ObjectResult>(topupResult);
 
         // ForgotWalletPin
         mockSender.Setup(s => s.Send(It.IsAny<ForgotWalletPinCommand>(), ct))
-            .ReturnsAsync(new ForgotWalletPinResponseDto("Email", "u***@test.com", 600, null));
+            .ReturnsAsync(new ForgotWalletPinResponseDto("u***@test.com"));
         var forgotResult = await controller.ForgotWalletPin(new ForgotWalletPinRequest { Channel = "Email" }, ct);
         Assert.IsType<ObjectResult>(forgotResult);
 
@@ -225,25 +225,25 @@ public class PaymentDeepBranchCoverageTests
 
         // Withdraw
         mockSender.Setup(s => s.Send(It.IsAny<WithdrawWalletCommand>(), ct))
-            .ReturnsAsync(new WithdrawWalletResponseDto(Guid.NewGuid(), 50000, 10000, "VCB", "123", "HOLDER", "Completed", DateTime.UtcNow));
+            .ReturnsAsync(new WithdrawWalletResponseDto(Guid.NewGuid(), 50000, 10000, "VCB", "****", "HOLDER", "Completed", DateTime.UtcNow));
         var withdrawResult = await controller.WithdrawWallet(new WithdrawWalletRequest { Amount = 50000, BankName = "VCB", BankAccountNumber = "123", BankAccountHolder = "HOLDER", Pin = "123456", Note = "note" }, ct);
         Assert.IsType<ObjectResult>(withdrawResult);
 
         // Transfer
         mockSender.Setup(s => s.Send(It.IsAny<TransferWalletCommand>(), ct))
-            .ReturnsAsync(new TransferWalletResponseDto(Guid.NewGuid(), Guid.NewGuid(), 50000, 10000, "Completed", DateTime.UtcNow));
+            .ReturnsAsync(new TransferWalletResponseDto(Guid.NewGuid(), 50000, 10000, DateTime.UtcNow));
         var transferResult = await controller.TransferWallet(new TransferWalletRequest { Amount = 50000, Pin = "123456", ReceiverPhone = "0987654321", Note = "note" }, ct);
         Assert.IsType<ObjectResult>(transferResult);
 
         // GetWalletQr
         mockSender.Setup(s => s.Send(It.IsAny<GetWalletQrQuery>(), ct))
-            .ReturnsAsync(new WalletQrDto(Guid.NewGuid(), userId, "Nguyen A", "CARD123", "SPACEIN:123", "https://qr.png"));
+            .ReturnsAsync(new WalletQrDto("SPACEIN:123"));
         var qrResult = await controller.GetWalletQr(ct);
         Assert.IsType<OkObjectResult>(qrResult);
 
         // LookupRecipientByPhone
         mockSender.Setup(s => s.Send(It.IsAny<LookupWalletRecipientQuery>(), ct))
-            .ReturnsAsync(new WalletRecipientDto(Guid.NewGuid(), "Nguyen ***", "091***678", true));
+            .ReturnsAsync(new WalletRecipientDto(Guid.NewGuid(), "Nguyen ***", true));
         var recipientResult = await controller.LookupRecipientByPhone("0912345678", ct);
         Assert.IsType<OkObjectResult>(recipientResult);
 
@@ -253,7 +253,7 @@ public class PaymentDeepBranchCoverageTests
 
         // ToggleWalletLock
         mockSender.Setup(s => s.Send(It.IsAny<ToggleWalletLockCommand>(), ct))
-            .ReturnsAsync(new WalletDto(Guid.NewGuid(), 50000m, "VND", "Locked", false, 50000m, 1000000m, 5000000m, 0m, false, DateTime.UtcNow));
+            .ReturnsAsync(new WalletDto(Guid.NewGuid(), 50000m, "Locked", false, 50000m, 1000000m, 5000000m));
         var lockResult = await controller.ToggleWalletLock(new ToggleWalletLockRequest { Lock = true, Reason = "test lock" }, ct);
         Assert.IsType<OkObjectResult>(lockResult);
     }
@@ -331,7 +331,7 @@ public class PaymentDeepBranchCoverageTests
         // CreateVnpayPaymentUrl with X-Forwarded-For
         controller.ControllerContext.HttpContext.Request.Headers["X-Forwarded-For"] = "203.0.113.195, 70.41.3.18";
         mockSender.Setup(s => s.Send(It.IsAny<CreateVnpayPaymentUrlCommand>(), ct))
-            .ReturnsAsync(new CreatePaymentUrlResponseDto(Guid.NewGuid(), "TXN1", "https://vnpay.vn", 10000m, "info"));
+            .ReturnsAsync(new CreatePaymentUrlResponseDto(Guid.NewGuid(), "https://vnpay.vn"));
         var vnpUrlRes = await controller.CreateVnpayPaymentUrl(new CreateVnpayPaymentRequest { Amount = 10000, OrderInfo = "info" }, ct);
         Assert.IsType<OkObjectResult>(vnpUrlRes);
 
@@ -439,15 +439,11 @@ public class PaymentDeepBranchCoverageTests
         Assert.Equal("Nguyen A", LookupWalletRecipientHandler.MaskFullName("Nguyen An"));
         Assert.Equal("Nguyen V*** A", LookupWalletRecipientHandler.MaskFullName("Nguyen Van An"));
 
-        // MaskPhoneNumber tests via reflection
-        var maskPhoneMethod = typeof(LookupWalletRecipientHandler).GetMethod("MaskPhoneNumber",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-
-        Assert.NotNull(maskPhoneMethod);
-        Assert.Equal(string.Empty, maskPhoneMethod.Invoke(null, [null]));
-        Assert.Equal(string.Empty, maskPhoneMethod.Invoke(null, ["   "]));
-        Assert.Equal("*****", maskPhoneMethod.Invoke(null, ["12345"]));
-        Assert.Equal("091****678", maskPhoneMethod.Invoke(null, ["0912345678"]));
+        // Phone masking now lives in the shared PII masker
+        Assert.Equal(string.Empty, PiiMasker.MaskPhoneNumber(null));
+        Assert.Equal(string.Empty, PiiMasker.MaskPhoneNumber("   "));
+        Assert.Equal("*****", PiiMasker.MaskPhoneNumber("12345"));
+        Assert.Equal("091****678", PiiMasker.MaskPhoneNumber("0912345678"));
     }
 
     [Fact]
@@ -1061,7 +1057,7 @@ public class PaymentDeepBranchCoverageTests
         var httpContext1 = new DefaultHttpContext();
         paymentsController.ControllerContext = new ControllerContext { HttpContext = httpContext1 };
         mockSender.Setup(s => s.Send(It.IsAny<CreateVnpayPaymentUrlCommand>(), ct))
-            .ReturnsAsync(new CreatePaymentUrlResponseDto(Guid.NewGuid(), "TXN1", "https://vnpay.vn", 10000m, "info"));
+            .ReturnsAsync(new CreatePaymentUrlResponseDto(Guid.NewGuid(), "https://vnpay.vn"));
         await paymentsController.CreateVnpayPaymentUrl(new CreateVnpayPaymentRequest { Amount = 10000, OrderInfo = "info" }, ct);
 
         // PaymentsController: X-Forwarded-For whitespace falls through to RemoteIpAddress
@@ -1074,7 +1070,7 @@ public class PaymentDeepBranchCoverageTests
         httpContext2.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())], "TestAuth"));
         walletController.ControllerContext = new ControllerContext { HttpContext = httpContext2 };
         mockSender.Setup(s => s.Send(It.IsAny<TopupWalletCommand>(), ct))
-            .ReturnsAsync(new TopupWalletResponseDto(Guid.NewGuid(), "Vnpay", 10000m, 50000m, "https://pay.vn", "Success"));
+            .ReturnsAsync(new TopupWalletResponseDto(Guid.NewGuid(), "https://pay.vn"));
         await walletController.TopupWallet(new TopupWalletRequest { Amount = 10000, PaymentMethod = "Vnpay" }, ct);
 
         // WalletController: X-Forwarded-For whitespace
@@ -1084,7 +1080,7 @@ public class PaymentDeepBranchCoverageTests
 
         // WalletController: ToggleWalletLock with null request
         mockSender.Setup(s => s.Send(It.IsAny<ToggleWalletLockCommand>(), ct))
-            .ReturnsAsync(new WalletDto(Guid.NewGuid(), 50000m, "VND", "Active", false, 50000m, 1000000m, 5000000m, 0m, false, DateTime.UtcNow));
+            .ReturnsAsync(new WalletDto(Guid.NewGuid(), 50000m, "Active", false, 50000m, 1000000m, 5000000m));
         var toggleNullRes = await walletController.ToggleWalletLock(null, ct);
         Assert.IsType<OkObjectResult>(toggleNullRes);
 
@@ -1093,7 +1089,7 @@ public class PaymentDeepBranchCoverageTests
         httpContextNoEmail.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())], "TestAuth"));
         walletController.ControllerContext = new ControllerContext { HttpContext = httpContextNoEmail };
         mockSender.Setup(s => s.Send(It.IsAny<ForgotWalletPinCommand>(), ct))
-            .ReturnsAsync(new ForgotWalletPinResponseDto("Email", "empty", 600, null));
+            .ReturnsAsync(new ForgotWalletPinResponseDto("empty"));
         await walletController.ForgotWalletPin(new ForgotWalletPinRequest { Channel = "Email" }, ct);
 
         // ErrorExceptionHandler: DbUpdateException & DbUpdateConcurrencyException

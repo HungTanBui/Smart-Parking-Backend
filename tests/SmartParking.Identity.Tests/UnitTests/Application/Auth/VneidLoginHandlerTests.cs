@@ -28,7 +28,7 @@ public class VneidLoginHandlerTests
     private readonly Mock<IVehicleSyncGateway> _vehicleSyncMock = new();
     private readonly ManualTime _time = new();
     private readonly VneidLoginHandler _handler;
-    private readonly LoginResult _issued = new("acc", "ref", "Bearer", 3600, new UserDto(Guid.NewGuid(), "x@gmail.com", "X", Roles.User));
+    private readonly LoginResult _issued = new("acc", "ref", new UserDto(Guid.NewGuid(), "x@gmail.com", "X", Roles.User));
     private VneidPendingLogin? _savedPending;
 
     private static readonly VneidLoginCommand CodeCommand = new("code-1", "verifier", "http://app/cb", "nonce-1");

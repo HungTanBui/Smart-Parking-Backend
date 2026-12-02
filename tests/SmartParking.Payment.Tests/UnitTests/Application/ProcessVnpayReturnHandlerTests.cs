@@ -90,7 +90,7 @@ public class ProcessVnpayReturnHandlerTests
         // Assert
         result.Should().NotBeNull();
         result!.Status.Should().Be(PaymentStatus.Completed);
-        result.VnpayTransactionNo.Should().Be("12345");
+        result.TransactionReference.Should().Be("TXN_RETURN_SUCCESS");
 
         _paymentRepoMock.Verify(x => x.Update(transaction), Times.Once);
         _unitOfWorkMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);

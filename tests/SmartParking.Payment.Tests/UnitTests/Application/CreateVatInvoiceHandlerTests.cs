@@ -346,13 +346,14 @@ public class CreateVatInvoiceHandlerTests
         result.BuyerTaxCode.Should().BeNull();
         result.BuyerAddress.Should().BeNull();
         result.BuyerPhone.Should().Be("0901234567");
-        result.BuyerCitizenId.Should().Be(rawCccd);
+        result.BuyerCitizenId.Should().Be("********1234");
         result.VatRate.Should().Be(0.10m);
         result.PreTaxAmount.Should().Be(45455m);
         result.VatAmount.Should().Be(4545m);
         (result.PreTaxAmount + result.VatAmount).Should().Be(50000m);
 
         savedInvoice.Should().NotBeNull();
+        savedInvoice!.BuyerCitizenId.Should().Be(rawCccd);
         savedAudit.Should().NotBeNull();
         savedAudit!.Details.Should().NotContain(rawCccd);
         savedAudit.Details.Should().Contain("********1234");

@@ -387,6 +387,10 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.HasIndex("Status", "BookedEndTimeUtc")
                         .HasDatabaseName("IX_ParkingSessions_Status_BookedEndTimeUtc");
 
+                    b.HasIndex("OwnerUserId", "Status", "EntryTimeUtc");
+
+                    b.HasIndex("Status", "ExitTimeUtc", "Id");
+
                     b.ToTable("ParkingSessions", (string)null);
                 });
 
@@ -487,6 +491,24 @@ namespace SmartParking.Session.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_AuditLogs_Changes", "[Changes] IS NULL OR ISJSON([Changes]) = 1");
                         });
+                });
+
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.CheckoutSyncTask", b =>
+                {
+                    b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.LostTicketDocument", b =>
+                {
+                    b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }
