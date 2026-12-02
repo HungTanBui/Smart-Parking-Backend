@@ -44,7 +44,8 @@ public record BookingDetails(
     string OrderKind = "Reservation",
     Guid? ConfirmedPaymentTransactionId = null,
     bool IsExtensionOrder = false,
-    decimal ExtensionAmount = 0m);
+    decimal ExtensionAmount = 0m,
+    IReadOnlyList<Guid>? ExtensionIds = null);
 
 /// <summary>
 /// Booking or subscription reference metadata owned by a parking lot for payment attribution and display.

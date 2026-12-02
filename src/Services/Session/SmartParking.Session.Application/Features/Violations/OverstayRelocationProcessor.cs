@@ -23,6 +23,7 @@ public sealed class OverstayRelocationProcessor
     private readonly TimeProvider _time;
     private readonly OverstayMonitorOptions _options;
     private readonly IAuditTrail? _auditTrail;
+    private readonly IPrepaidBookingLookup? _bookingLookup;
 
     /// <summary>
     /// Initializes a new instance of <see cref="OverstayRelocationProcessor"/>.
@@ -45,7 +46,8 @@ public sealed class OverstayRelocationProcessor
         ILogger<OverstayRelocationProcessor> logger,
         TimeProvider? timeProvider = null,
         OverstayMonitorOptions? options = null,
-        IAuditTrail? auditTrail = null)
+        IAuditTrail? auditTrail = null,
+        IPrepaidBookingLookup? bookingLookup = null)
     {
         _sessionRepository = sessionRepository;
         _violationRepository = violationRepository;
@@ -56,6 +58,7 @@ public sealed class OverstayRelocationProcessor
         _time = timeProvider ?? TimeProvider.System;
         _options = options ?? new OverstayMonitorOptions();
         _auditTrail = auditTrail;
+        _bookingLookup = bookingLookup;
     }
 
     /// <summary>
@@ -95,6 +98,11 @@ public sealed class OverstayRelocationProcessor
 
                 // Re-check inside the loop so concurrent sweeps or manual reports never create duplicate orders.
                 if (await _violationRepository.HasActiveOrRelocatedViolationAsync(session.Id, cancellationToken))
+                {
+                    continue;
+                }
+
+                if (!await IsStillOverstayingAsync(session, bookedEnd, nowUtc, cancellationToken))
                 {
                     continue;
                 }
@@ -194,6 +202,50 @@ public sealed class OverstayRelocationProcessor
         }
 
         return createdCount;
+    }
+
+    /// <summary>
+    /// Asks Booking for the reservation's current end before relocating: the end-time push from an extension is
+    /// best effort, so a missed push must not relocate and double-charge a driver who already extended.
+    /// </summary>
+    /// <returns>False when the booking now ends later (session end synced) or Booking cannot be reached.</returns>
+    private async Task<bool> IsStillOverstayingAsync(
+        ParkingSession session,
+        DateTime bookedEnd,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        if (_bookingLookup == null || session.ReservationId is not { } reservationId || reservationId == Guid.Empty)
+        {
+            return true;
+        }
+
+        var current = await _bookingLookup.LookupByReservationIdAsync(reservationId, cancellationToken);
+        if (current?.Status == PrepaidLookupStatus.ServiceUnavailable)
+        {
+            _logger.LogWarning(
+                "Booking unreachable while checking overstay Session={SessionId}; relocation postponed to the next sweep.",
+                session.Id);
+            return false;
+        }
+
+        if (current?.Booking?.EndTimeUtc is not { } latestEnd || latestEnd <= bookedEnd)
+        {
+            return true;
+        }
+
+        var tracked = await _sessionRepository.GetActiveByReservationIdAsync(reservationId, cancellationToken);
+        if (tracked != null && tracked.BookedEndTimeUtc is { } trackedEnd && latestEnd > trackedEnd)
+        {
+            tracked.ExtendBookedEnd(latestEnd);
+            await _sessionRepository.UpdateAsync(tracked, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            _logger.LogInformation(
+                "Synced missed booking extension for Session={SessionId}: booked end {OldEnd:o} -> {NewEnd:o}.",
+                session.Id, bookedEnd, latestEnd);
+        }
+
+        return latestEnd <= nowUtc;
     }
 
     private async Task<string?> GetLotNameAsync(

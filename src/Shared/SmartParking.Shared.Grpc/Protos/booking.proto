@@ -60,6 +60,8 @@ message GetBookingResponse {
   // End of the window the customer has actually paid for; empty = same as end_time. An unpaid (pay-at-exit)
   // extension moves end_time but not this, so the gate still bills the extended time.
   string paid_end_time = 23;
+  // IDs of every extension order of this reservation so Payment refunds their completed payments alongside it.
+  repeated string extension_ids = 24;
 }
 
 message ConfirmBookingRequest {

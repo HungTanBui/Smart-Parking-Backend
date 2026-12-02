@@ -49,6 +49,37 @@ public class ReservationExtensionRepository : IReservationExtensionRepository
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<ReservationExtension>> GetAwaitingPaymentAsync(Guid reservationId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ReservationExtensions
+            .AsNoTracking()
+            .Where(e => e.ReservationId == reservationId && e.Status == ReservationExtensionStatus.AwaitingPayment)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> TrySwitchToPayAtExitAsync(Guid extensionId, CancellationToken cancellationToken = default)
+    {
+        var changed = await _context.ReservationExtensions
+            .Where(e => e.Id == extensionId && e.Status == ReservationExtensionStatus.AwaitingPayment)
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, ReservationExtensionStatus.PayAtExit), cancellationToken);
+        return changed > 0;
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> TryMarkPaidAsync(Guid extensionId, Guid? paymentTransactionId, DateTime paidAtUtc, CancellationToken cancellationToken = default)
+    {
+        var paidAt = DateTime.SpecifyKind(paidAtUtc, DateTimeKind.Utc);
+        var changed = await _context.ReservationExtensions
+            .Where(e => e.Id == extensionId && e.Status == ReservationExtensionStatus.AwaitingPayment)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(e => e.Status, ReservationExtensionStatus.Paid)
+                .SetProperty(e => e.PaymentTransactionId, paymentTransactionId)
+                .SetProperty(e => e.PaidAt, (DateTime?)paidAt), cancellationToken);
+        return changed > 0;
+    }
+
+    /// <inheritdoc/>
     public async Task<long> GetPaidAmountSumAsync(Guid reservationId, CancellationToken cancellationToken = default)
     {
         return await _context.ReservationExtensions
@@ -64,6 +95,17 @@ public class ReservationExtensionRepository : IReservationExtensionRepository
             .AsNoTracking()
             .Where(e => e.ReservationId == reservationId && e.Status != ReservationExtensionStatus.Paid)
             .MinAsync(e => (DateTime?)e.OldEndTime, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Guid>> GetIdsByReservationAsync(Guid reservationId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ReservationExtensions
+            .AsNoTracking()
+            .Where(e => e.ReservationId == reservationId)
+            .OrderBy(e => e.CreatedAt)
+            .Select(e => e.Id)
+            .ToListAsync(cancellationToken);
     }
 
     /// <inheritdoc/>

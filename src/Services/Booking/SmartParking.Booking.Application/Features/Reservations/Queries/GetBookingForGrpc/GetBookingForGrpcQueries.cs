@@ -26,7 +26,8 @@ public sealed record BookingForGrpcDto(
     string BookingType = "Hourly",
     bool IsExtensionOrder = false,
     long ExtensionAmount = 0,
-    DateTime? PaidEndTime = null);
+    DateTime? PaidEndTime = null,
+    IReadOnlyList<Guid>? ExtensionIds = null);
 
 /// <summary>The booking a plate can enter a lot with now.</summary>
 /// <param name="ReservationId">Booking id.</param>
@@ -103,6 +104,9 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
             var paidWindowEnd = _extensionRepository != null
                 ? await _extensionRepository.GetPaidWindowEndAsync(entity.Id, cancellationToken)
                 : null;
+            var extensionIds = _extensionRepository != null
+                ? await _extensionRepository.GetIdsByReservationAsync(entity.Id, cancellationToken)
+                : null;
 
             return new BookingForGrpcDto(
                 entity.Id,
@@ -123,13 +127,16 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
                 "Reservation",
                 entity.ConfirmedPaymentTransactionId,
                 entity.BookingType.ToString(),
-                PaidEndTime: paidWindowEnd);
+                PaidEndTime: paidWindowEnd,
+                ExtensionIds: extensionIds);
         }
 
         if (_extensionRepository != null)
         {
             var extension = await _extensionRepository.GetByIdWithReservationAsync(request.ReservationId, cancellationToken);
-            if (extension != null && extension.Status == ReservationExtensionStatus.AwaitingPayment && extension.Reservation != null)
+            // Only payable while the stay is live: after check-out, cancel or expiry the gate or refund already settled it.
+            if (extension != null && extension.Status == ReservationExtensionStatus.AwaitingPayment && extension.Reservation != null &&
+                extension.Reservation.Status == ReservationStatus.Confirmed)
             {
                 return new BookingForGrpcDto(
                     extension.Id,

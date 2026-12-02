@@ -6,6 +6,7 @@ using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Application.Common.Time;
 using SmartParking.Booking.Application.DTOs;
+using SmartParking.Booking.Application.Features.Reservations.Common;
 using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
@@ -66,6 +67,7 @@ public class ExtendReservationCommandHandler : IRequestHandler<ExtendReservation
     private readonly ILogger<ExtendReservationCommandHandler> _logger;
     private readonly IMonthlySubscriptionRepository? _subscriptionRepository;
     private readonly TimeProvider _timeProvider;
+    private readonly IPaymentStatusClient? _payments;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ExtendReservationCommandHandler"/>.
@@ -88,7 +90,8 @@ public class ExtendReservationCommandHandler : IRequestHandler<ExtendReservation
         IUnitOfWork unitOfWork,
         ILogger<ExtendReservationCommandHandler> logger,
         IMonthlySubscriptionRepository? subscriptionRepository = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IPaymentStatusClient? payments = null)
     {
         _reservationRepository = reservationRepository;
         _extensionRepository = extensionRepository;
@@ -99,6 +102,7 @@ public class ExtendReservationCommandHandler : IRequestHandler<ExtendReservation
         _logger = logger;
         _subscriptionRepository = subscriptionRepository;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _payments = payments;
     }
 
     /// <summary>
@@ -150,10 +154,9 @@ public class ExtendReservationCommandHandler : IRequestHandler<ExtendReservation
             throw new BusinessRuleException(ErrorCodes.MSG_EXTENSION_MAX_DURATION_EXCEEDED, ErrorCodes.CODE_EXTENSION_MAX_DURATION_EXCEEDED);
         }
 
-        if (await _extensionRepository.HasAwaitingPaymentAsync(reservation.Id, cancellationToken))
-        {
-            throw new ConflictException(ErrorCodes.MSG_EXTENSION_AWAITING_PAYMENT_EXISTS, ErrorCodes.CODE_EXTENSION_AWAITING_PAYMENT_EXISTS);
-        }
+        // An abandoned pay-now extension would otherwise block every later extension.
+        await UnpaidExtensionSettler.SettleAsync(
+            _extensionRepository, _payments, reservation.Id, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
 
         var hasSlotOverlap = await _reservationRepository.HasOverlappingReservationAsync(
             reservation.SlotId,

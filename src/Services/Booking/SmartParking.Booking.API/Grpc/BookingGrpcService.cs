@@ -52,7 +52,7 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new GetBookingResponse { Exists = false };
         }
 
-        return new GetBookingResponse
+        var response = new GetBookingResponse
         {
             Exists = true,
             ReservationId = entity.ReservationId.ToString(),
@@ -78,6 +78,16 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             ExtensionAmount = entity.ExtensionAmount,
             PaidEndTime = entity.PaidEndTime?.ToString("o") ?? string.Empty
         };
+
+        if (entity.ExtensionIds != null)
+        {
+            foreach (var extensionId in entity.ExtensionIds)
+            {
+                response.ExtensionIds.Add(extensionId.ToString());
+            }
+        }
+
+        return response;
     }
 
     /// <summary>

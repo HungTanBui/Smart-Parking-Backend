@@ -7,6 +7,8 @@ using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
 using SmartParking.Shared.Contracts.Auditing;
+using SmartParking.Booking.Application.Features.Reservations.Common;
+using Microsoft.Extensions.Logging;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Commands.CancelReservation;
 
@@ -37,6 +39,8 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
     private readonly IBookingEventPublisher _events;
     private readonly IPaymentStatusClient? _paymentClient;
     private readonly IAuditTrail? _auditTrail;
+    private readonly IReservationExtensionRepository? _extensionRepository;
+    private readonly ILogger<CancelReservationCommandHandler>? _logger;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CancelReservationCommandHandler"/>.
@@ -57,7 +61,9 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         LotAccess lotAccess,
         IBookingEventPublisher events,
         IPaymentStatusClient? paymentClient = null,
-        IAuditTrail? auditTrail = null)
+        IAuditTrail? auditTrail = null,
+        IReservationExtensionRepository? extensionRepository = null,
+        ILogger<CancelReservationCommandHandler>? logger = null)
     {
         _reservationRepository = reservationRepository;
         _parkingSlotGateway = parkingSlotGateway;
@@ -67,6 +73,8 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         _events = events;
         _paymentClient = paymentClient;
         _auditTrail = auditTrail;
+        _extensionRepository = extensionRepository;
+        _logger = logger;
     }
 
     /// <summary>
@@ -110,6 +118,10 @@ public class CancelReservationCommandHandler : IRequestHandler<CancelReservation
         var cancelReason = $"lượt đặt {reservation.ReservationCode} đã bị huỷ";
         reservation.MarkAsCancelled(refundPercent);
         _reservationRepository.Update(reservation);
+
+        // A paid-but-unconfirmed extension becomes Paid here so the refund includes it; unpaid ones stop being payable.
+        await UnpaidExtensionSettler.TrySettleAsync(
+            _extensionRepository, _paymentClient, reservation.Id, now, _logger, cancellationToken);
 
         // Release slot in Parking service
         await _parkingSlotGateway.ReleaseSlotHoldAsync(reservation.SlotId, reservation.Id, cancellationToken);

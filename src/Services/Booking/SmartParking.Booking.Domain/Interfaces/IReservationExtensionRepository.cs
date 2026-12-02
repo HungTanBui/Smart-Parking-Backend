@@ -31,6 +31,29 @@ public interface IReservationExtensionRepository
     /// <returns><c>true</c> if an AwaitingPayment extension exists; otherwise <c>false</c>.</returns>
     Task<bool> HasAwaitingPaymentAsync(Guid reservationId, CancellationToken cancellationToken = default);
 
+    /// <summary>Lists the reservation's awaiting-payment extensions (read-only).</summary>
+    /// <param name="reservationId">Parent reservation identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Awaiting-payment extensions.</returns>
+    Task<IReadOnlyList<ReservationExtension>> GetAwaitingPaymentAsync(Guid reservationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically switches an extension to pay at exit only while it is still AwaitingPayment, so a wallet
+    /// confirmation committed in between is never overwritten.
+    /// </summary>
+    /// <param name="extensionId">Extension identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the row changed.</returns>
+    Task<bool> TrySwitchToPayAtExitAsync(Guid extensionId, CancellationToken cancellationToken = default);
+
+    /// <summary>Atomically marks an extension Paid only while it is still AwaitingPayment.</summary>
+    /// <param name="extensionId">Extension identifier.</param>
+    /// <param name="paymentTransactionId">Verified payment transaction.</param>
+    /// <param name="paidAtUtc">Payment time (UTC).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the row changed.</returns>
+    Task<bool> TryMarkPaidAsync(Guid extensionId, Guid? paymentTransactionId, DateTime paidAtUtc, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Sums the VND amount of all paid extensions for a reservation.
     /// </summary>
@@ -44,6 +67,14 @@ public interface IReservationExtensionRepository
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>End of the paid window, or null.</returns>
     Task<DateTime?> GetPaidWindowEndAsync(Guid reservationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the identifiers of every extension order associated with a reservation across all statuses.
+    /// </summary>
+    /// <param name="reservationId">Parent reservation identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>All extension identifiers for the reservation.</returns>
+    Task<IReadOnlyList<Guid>> GetIdsByReservationAsync(Guid reservationId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Adds a new reservation extension record.

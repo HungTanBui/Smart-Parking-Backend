@@ -50,6 +50,19 @@ public class BookingServiceGateway : IBookingServiceGateway
                 : null;
             var orderKind = string.IsNullOrWhiteSpace(response.OrderKind) ? "Reservation" : response.OrderKind;
 
+            List<Guid>? extensionIds = null;
+            if (response.ExtensionIds is { Count: > 0 })
+            {
+                extensionIds = new List<Guid>(response.ExtensionIds.Count);
+                foreach (var rawExtensionId in response.ExtensionIds)
+                {
+                    if (Guid.TryParse(rawExtensionId, out var parsedExtensionId))
+                    {
+                        extensionIds.Add(parsedExtensionId);
+                    }
+                }
+            }
+
             return new BookingDetails(
                 Id: Guid.Parse(response.ReservationId),
                 Code: response.ReservationCode,
@@ -67,7 +80,8 @@ public class BookingServiceGateway : IBookingServiceGateway
                 OrderKind: orderKind,
                 ConfirmedPaymentTransactionId: confirmedTxId,
                 IsExtensionOrder: response.IsExtensionOrder,
-                ExtensionAmount: response.ExtensionAmount);
+                ExtensionAmount: response.ExtensionAmount,
+                ExtensionIds: extensionIds);
         }
         catch (Exception ex)
         {

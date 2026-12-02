@@ -41,6 +41,9 @@ public class ExtendReservationTests
         _extensionRepo
             .Setup(r => r.HasAwaitingPaymentAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
+        _extensionRepo
+            .Setup(r => r.GetAwaitingPaymentAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<ReservationExtension>());
 
         _reservationRepo
             .Setup(r => r.HasOverlappingReservationAsync(
@@ -213,22 +216,24 @@ public class ExtendReservationTests
     }
 
     [Fact]
-    public async Task Extend_SecondAwaitingPayment_IsRejected()
+    public async Task Extend_AbandonedAwaitingPayment_IsSwitchedToPayAtExit_AndNewExtensionProceeds()
     {
         var reservation = CreateConfirmedHourlyReservation();
         _reservationRepo.Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(reservation);
+        var abandoned = ReservationExtension.Create(
+            reservation.Id, reservation.UserId, BaseEndUtc.AddMinutes(-30), BaseEndUtc, 10_000L, payNow: true, nowUtc: NowBeforeEndUtc);
         _extensionRepo
-            .Setup(r => r.HasAwaitingPaymentAsync(reservation.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Setup(r => r.GetAwaitingPaymentAsync(reservation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([abandoned]);
 
         var handler = CreateExtendHandler(NowBeforeEndUtc);
 
-        var act = () => handler.Handle(
+        var result = await handler.Handle(
             new ExtendReservationCommand(reservation.Id, reservation.UserId, BaseEndUtc.AddHours(1), PayNow: false),
             CancellationToken.None);
 
-        var ex = await act.Should().ThrowAsync<ConflictException>();
-        ex.Which.ErrorCode.Should().Be(ErrorCodes.CODE_EXTENSION_AWAITING_PAYMENT_EXISTS);
+        _extensionRepo.Verify(r => r.TrySwitchToPayAtExitAsync(abandoned.Id, It.IsAny<CancellationToken>()), Times.Once);
+        result.Status.Should().Be("PayAtExit");
     }
 
     [Fact]
@@ -439,5 +444,50 @@ public class ExtendReservationTests
         bookingDto!.EndTime.Should().Be(BaseEndUtc.AddHours(2));
         bookingDto.PaidEndTime.Should().Be(BaseEndUtc);
         checkInDto!.PaidEndTime.Should().Be(BaseEndUtc);
+    }
+
+    [Fact]
+    public async Task GetBookingForGrpc_ReturnsAllExtensionIdsForReservation()
+    {
+        var reservation = CreateConfirmedHourlyReservation();
+        var extId1 = Guid.NewGuid();
+        var extId2 = Guid.NewGuid();
+
+        _reservationRepo
+            .Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reservation);
+        _extensionRepo
+            .Setup(r => r.GetIdsByReservationAsync(reservation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([extId1, extId2]);
+
+        var withExtensions = await new GetBookingForGrpcHandler(_reservationRepo.Object, null, _extensionRepo.Object)
+            .Handle(new GetBookingForGrpcQuery(reservation.Id), CancellationToken.None);
+
+        withExtensions.Should().NotBeNull();
+        withExtensions!.ExtensionIds.Should().Equal(extId1, extId2);
+
+        var withoutExtensionRepo = await new GetBookingForGrpcHandler(_reservationRepo.Object, null, null)
+            .Handle(new GetBookingForGrpcQuery(reservation.Id), CancellationToken.None);
+
+        withoutExtensionRepo.Should().NotBeNull();
+        withoutExtensionRepo!.ExtensionIds.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GrpcExtensionOrder_AfterReservationCompleted_IsNotPayable()
+    {
+        var reservation = CreateConfirmedHourlyReservation();
+        var awaiting = ReservationExtension.Create(
+            reservation.Id, reservation.UserId, BaseEndUtc, BaseEndUtc.AddHours(1), 10_000L, payNow: true, nowUtc: NowBeforeEndUtc);
+        typeof(ReservationExtension)
+            .GetProperty(nameof(ReservationExtension.Reservation))!
+            .SetValue(awaiting, reservation);
+        reservation.MarkAsCompleted();
+        _extensionRepo.Setup(r => r.GetByIdWithReservationAsync(awaiting.Id, It.IsAny<CancellationToken>())).ReturnsAsync(awaiting);
+
+        var dto = await new GetBookingForGrpcHandler(_reservationRepo.Object, null, _extensionRepo.Object)
+            .Handle(new GetBookingForGrpcQuery(awaiting.Id), CancellationToken.None);
+
+        dto.Should().BeNull();
     }
 }
