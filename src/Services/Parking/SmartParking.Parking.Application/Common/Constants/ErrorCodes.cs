@@ -28,6 +28,7 @@ public static class ErrorCodes
     public const string CODE_NO_SLOT_AVAILABLE = "NO_SLOT_AVAILABLE";
     public const string CODE_PAYMENT_NOT_COMPLETED = "PAYMENT_NOT_COMPLETED";
     public const string CODE_PAYMENT_AMOUNT_MISMATCH = "PAYMENT_AMOUNT_MISMATCH";
+    public const string CODE_LOT_PENALTY_SLOT_REQUIRED = "LOT_PENALTY_SLOT_REQUIRED";
 
     // ==========================================
     // 2. IMPORT THÔNG ĐIỆP THÀNH CÔNG (SUCCESS MESSAGES - UPPER_SNAKE_CASE)
@@ -51,6 +52,8 @@ public static class ErrorCodes
     public const string MSG_CODE_EXISTS = ParkingLotMessages.CodeExists;
     public const string MSG_NAME_ADDRESS_EXISTS = ParkingLotMessages.NameAddressExists;
     public const string MSG_STATUS_UNCHANGED = ParkingLotMessages.StatusUnchanged;
+    public const string MSG_LOT_PENALTY_SLOT_REQUIRED_TO_OPEN = ParkingLotMessages.PenaltySlotRequiredToOpen;
+    public const string MSG_CANNOT_REMOVE_LAST_PENALTY_SLOT = ParkingLotMessages.CannotRemoveLastPenaltySlot;
     public const string MSG_ALREADY_INACTIVE = ParkingLotMessages.AlreadyInactive;
     public const string MSG_ALREADY_ACTIVE = ParkingLotMessages.AlreadyActive;
     public const string MSG_STAFF_ALREADY_ASSIGNED = ParkingLotMessages.StaffAssignedToLot;

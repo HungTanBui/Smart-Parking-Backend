@@ -15,6 +15,8 @@ namespace SmartParking.Session.Application.Common.Interfaces;
 /// <param name="EndTimeUtc">End of the prepaid window, if Booking supplied it.</param>
 /// <param name="SegmentedPricing">Whether Booking priced it with time-segmented peak pricing; false (also from an older
 /// Booking) = booked before that rule, so the stay is billed with the old whole-stay rule.</param>
+/// <param name="PaidEndTimeUtc">End of the window actually paid for; earlier than <paramref name="EndTimeUtc"/> while an
+/// extension is still unpaid (pay at exit). Null = the whole window is paid.</param>
 public sealed record PrepaidBookingInfo(
     Guid ReservationId,
     string ReservationCode,
@@ -24,7 +26,8 @@ public sealed record PrepaidBookingInfo(
     string BookingType = "Hourly",
     DateTime? StartTimeUtc = null,
     DateTime? EndTimeUtc = null,
-    bool SegmentedPricing = false)
+    bool SegmentedPricing = false,
+    DateTime? PaidEndTimeUtc = null)
 {
     /// <summary>Whether this booking covers repeated stays as a monthly pass.</summary>
     public bool IsMonthly => string.Equals(BookingType, "Monthly", StringComparison.OrdinalIgnoreCase);
@@ -374,26 +377,33 @@ internal static class PrepaidBookingLookupExtensions
 public static class PrepaidBookingFee
 {
     /// <summary>
-    /// Returns zero for a paid stay within its reservation window, otherwise applies the prepaid amount as credit.
+    /// Returns zero (plus any penalty surcharge) for a paid stay within its reservation window,
+    /// otherwise applies the prepaid amount as credit.
     /// </summary>
-    /// <param name="computedFeeVnd">Fee of the stay.</param>
+    /// <param name="computedFeeVnd">Fee of the stay (including any penalty surcharge).</param>
     /// <param name="booking">Prepaid booking, if any.</param>
     /// <param name="entryTimeUtc">When the stay began, if known.</param>
     /// <param name="exitTimeUtc">When the stay ended, if known.</param>
+    /// <param name="penaltySurchargeVnd">Penalty surcharge already included in <paramref name="computedFeeVnd"/>.</param>
     /// <returns>The amount to collect.</returns>
     public static long Remaining(
-        long computedFeeVnd, PrepaidBookingInfo? booking, DateTime? entryTimeUtc = null, DateTime? exitTimeUtc = null)
+        long computedFeeVnd,
+        PrepaidBookingInfo? booking,
+        DateTime? entryTimeUtc = null,
+        DateTime? exitTimeUtc = null,
+        long penaltySurchargeVnd = 0)
     {
         if (booking is not { PrepaidAmountVnd: > 0 })
         {
             return computedFeeVnd;
         }
 
-        if (booking.StartTimeUtc is { } startsAt && booking.EndTimeUtc is { } endsAt &&
+        // An unpaid extension must not make the extended time free: only the paid window counts as covered.
+        if (booking.StartTimeUtc is { } startsAt && (booking.PaidEndTimeUtc ?? booking.EndTimeUtc) is { } endsAt &&
             entryTimeUtc is { } entry && exitTimeUtc is { } exit &&
             startsAt <= entry && entry <= exit && exit <= endsAt)
         {
-            return 0;
+            return Math.Max(0, penaltySurchargeVnd);
         }
 
         return Math.Max(0, computedFeeVnd - booking.PrepaidAmountVnd);

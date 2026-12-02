@@ -24,6 +24,11 @@ public class BookingDbContext : DbContext
     public DbSet<Reservation> Reservations => Set<Reservation>();
 
     /// <summary>
+    /// Gets the ReservationExtensions DbSet.
+    /// </summary>
+    public DbSet<ReservationExtension> ReservationExtensions => Set<ReservationExtension>();
+
+    /// <summary>
     /// Gets the MonthlySubscriptions DbSet.
     /// </summary>
     public DbSet<MonthlySubscription> MonthlySubscriptions => Set<MonthlySubscription>();

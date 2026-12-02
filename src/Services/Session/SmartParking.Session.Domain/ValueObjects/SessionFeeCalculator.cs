@@ -323,7 +323,8 @@ public static class SessionFeeCalculator
 /// <summary>
 /// Parts of a parking fee computed by <see cref="SessionFeeCalculator.CalculateDetailed"/> (money in whole VND).
 /// <see cref="BaseFeeVnd"/> = first block + hours + extended blocks before dynamic pricing; <see cref="TimeFeeVnd"/> is
-/// that amount plus the peak surcharge (<see cref="PeakSurchargeVnd"/>); <see cref="FeeVnd"/> = time fee + overnight fee.
+/// that amount plus the peak surcharge (<see cref="PeakSurchargeVnd"/>); <see cref="FeeVnd"/> = time fee + overnight fee
+/// plus any <see cref="PenaltySurchargeVnd"/> (already included in <see cref="FeeVnd"/> when penalty applies).
 /// <see cref="PeakLines"/> and <see cref="Blocks"/> are only set by time-segmented pricing.
 /// </summary>
 public sealed record SessionFeeBreakdown(
@@ -345,7 +346,9 @@ public sealed record SessionFeeBreakdown(
     long PeakSurchargeVnd = 0,
     int PeakMinutes = 0,
     IReadOnlyList<PeakLine>? PeakLines = null,
-    IReadOnlyList<FeeBlock>? Blocks = null)
+    IReadOnlyList<FeeBlock>? Blocks = null,
+    long PenaltySurchargeVnd = 0,
+    DateTime? PenaltyStartUtc = null)
 {
     /// <summary>A stay within the grace period: nothing is charged.</summary>
     /// <param name="totalMinutes">Parked minutes.</param>

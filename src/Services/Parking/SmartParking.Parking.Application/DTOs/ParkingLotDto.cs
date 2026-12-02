@@ -44,8 +44,21 @@ public sealed record ParkingLotDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? DistanceMeters = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DistanceText = null,
     bool HasEvCharging = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ManagerId = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ManagerId = null,
+    int PenaltySlotCount = 0,
+    int AvailablePenaltySlotCount = 0)
 {
+    /// <summary>
+    /// Maps a <see cref="ParkingLot"/> entity and aggregated slot counts to a <see cref="ParkingLotDto"/>.
+    /// </summary>
+    /// <param name="lot">The parking lot entity.</param>
+    /// <param name="counts">Aggregated slot counts, or <c>null</c> when unavailable.</param>
+    /// <param name="includeAudit">Whether audit fields and <c>ManagerId</c> are populated.</param>
+    /// <param name="hourlyPrice">Effective hourly price in VND, when computed.</param>
+    /// <param name="distanceMeters">Distance from the user in meters, when computed.</param>
+    /// <param name="distanceText">Formatted distance text, when computed.</param>
+    /// <param name="hasEvCharging">Optional EV charging availability override.</param>
+    /// <returns>The mapped <see cref="ParkingLotDto"/>.</returns>
     public static ParkingLotDto From(
         ParkingLot lot,
         LotSlotCounts? counts,
@@ -56,7 +69,8 @@ public sealed record ParkingLotDto(
         bool? hasEvCharging = null)
     {
         var slotCounts = counts ?? LotSlotCounts.Empty;
-        var totalCapacity = slotCounts.Total > 0 ? slotCounts.Total : lot.TotalCapacity;
+        var hasSlotsInCounts = slotCounts.Total > 0 || slotCounts.PenaltySlotCount > 0;
+        var totalCapacity = hasSlotsInCounts ? slotCounts.Total : lot.TotalCapacity;
         var isEv = hasEvCharging ?? lot.Amenities.HasFlag(SmartParking.Parking.Domain.Enums.LotAmenities.EvCharging);
 
         return new(
@@ -92,7 +106,9 @@ public sealed record ParkingLotDto(
             distanceMeters,
             distanceText,
             isEv,
-            includeAudit ? lot.ManagerId : null);
+            includeAudit ? lot.ManagerId : null,
+            slotCounts.PenaltySlotCount,
+            slotCounts.AvailablePenaltySlotCount);
     }
 
     // SQL Server datetime2 comes back as Unspecified; the values are stored in UTC

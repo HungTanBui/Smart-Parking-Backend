@@ -207,6 +207,28 @@ public interface IParkingSessionRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves active sessions whose booked end time has elapsed and that do not yet have a pending or relocated violation record.
+    /// </summary>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>A read-only list of overstay sessions needing relocation.</returns>
+    Task<IReadOnlyList<ParkingSession>> GetOverstaySessionsWithoutRelocationAsync(
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ParkingSession>>(Array.Empty<ParkingSession>());
+
+    /// <summary>
+    /// Retrieves the active parking session linked to the specified reservation identifier.
+    /// </summary>
+    /// <param name="reservationId">Reservation identifier.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>The active <see cref="ParkingSession"/> if found; otherwise <c>null</c>.</returns>
+    Task<ParkingSession?> GetActiveByReservationIdAsync(
+        Guid reservationId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<ParkingSession?>(null);
+
+    /// <summary>
     /// Atomically claims the right to send a pre-expiry reminder for an active session and booked end milestone.
     /// Returns <c>false</c> when already sent for this <paramref name="expectedBookedEndUtc"/> and
     /// <paramref name="warningMinutes"/>, or when the session checked out, cancelled, or changed end time concurrently.

@@ -37,6 +37,11 @@ public enum PaymentType
     CashRefund = 6,
 
     /// <summary>
+    /// Payment for extending an hourly parking reservation's end time.
+    /// </summary>
+    BookingExtension = 7,
+
+    /// <summary>
     /// General or miscellaneous fee payment.
     /// </summary>
     Other = 99

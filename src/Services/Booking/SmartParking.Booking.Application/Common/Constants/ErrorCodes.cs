@@ -34,6 +34,13 @@ public static class ErrorCodes
     public const string CODE_PAYMENT_AMOUNT_MISMATCH = "PAYMENT_AMOUNT_MISMATCH";
     public const string CODE_RESERVATION_EXPIRED_PAID = "RESERVATION_EXPIRED_PAID";
     public const string CODE_POLICY_NOT_ACCEPTED = "POLICY_NOT_ACCEPTED";
+    public const string CODE_EXTENSION_NOT_FOUND = "RESERVATION_EXTENSION_NOT_FOUND";
+    public const string CODE_EXTENSION_NOT_ALLOWED = "RESERVATION_EXTENSION_NOT_ALLOWED";
+    public const string CODE_EXTENSION_RESERVATION_ENDED = "RESERVATION_EXTENSION_ENDED";
+    public const string CODE_EXTENSION_INVALID_TIME = "RESERVATION_EXTENSION_INVALID_TIME";
+    public const string CODE_EXTENSION_MAX_DURATION_EXCEEDED = "RESERVATION_EXTENSION_MAX_DURATION_EXCEEDED";
+    public const string CODE_EXTENSION_AWAITING_PAYMENT_EXISTS = "RESERVATION_EXTENSION_AWAITING_PAYMENT_EXISTS";
+    public const string CODE_EXTENSION_NOT_AWAITING_PAYMENT = "RESERVATION_EXTENSION_NOT_AWAITING_PAYMENT";
 
     public const string CODE_SUBSCRIPTION_NOT_FOUND = "SUBSCRIPTION_NOT_FOUND";
     public const string CODE_SUBSCRIPTION_ORDER_NOT_FOUND = "SUBSCRIPTION_ORDER_NOT_FOUND";
@@ -77,6 +84,17 @@ public static class ErrorCodes
     public const string MSG_PAYMENT_AMOUNT_MISMATCH = "Số tiền đã thanh toán không khớp với tiền đặt chỗ. Vui lòng liên hệ hỗ trợ.";
     public const string MSG_RESERVATION_EXPIRED_PAID = "Lượt giữ chỗ đã hết hạn trước khi nhận được tiền. Chúng tôi sẽ hoàn tiền cho bạn; vui lòng liên hệ hỗ trợ nếu cần.";
     public const string MSG_POLICY_NOT_ACCEPTED = "Vui lòng đọc và đồng ý chính sách bãi đỗ trước khi đặt chỗ.";
+    public const string MSG_EXTENSION_CREATED = "Gia hạn đặt chỗ thành công.";
+    public const string MSG_EXTENSION_PAYMENT_CONFIRMED = "Xác nhận thanh toán gia hạn đặt chỗ thành công.";
+    public const string MSG_EXTENSION_NOT_FOUND = "Không tìm thấy yêu cầu gia hạn đặt chỗ.";
+    public const string MSG_EXTENSION_HOURLY_ONLY = "Chỉ hỗ trợ gia hạn lượt đặt chỗ theo giờ.";
+    public const string MSG_EXTENSION_NOT_CONFIRMED = "Chỉ có thể gia hạn lượt đặt chỗ đã xác nhận.";
+    public const string MSG_EXTENSION_RESERVATION_ENDED = "Đơn đã hết giờ, không gia hạn được – xe đang được chuyển sang khu vực phạt";
+    public const string MSG_EXTENSION_NEW_END_NOT_LATER = "Thời gian kết thúc mới phải lớn hơn thời gian kết thúc hiện tại.";
+    public const string MSG_EXTENSION_MIN_DURATION = "Thời gian gia hạn tối thiểu là 15 phút.";
+    public const string MSG_EXTENSION_MAX_DURATION_EXCEEDED = "Tổng thời lượng đặt chỗ theo giờ tối đa 7 ngày; đặt dài hơn hãy chọn gói tháng.";
+    public const string MSG_EXTENSION_AWAITING_PAYMENT_EXISTS = "Bạn đang có một yêu cầu gia hạn chờ thanh toán cho lượt đặt chỗ này. Vui lòng hoàn tất thanh toán trước khi gia hạn thêm.";
+    public const string MSG_EXTENSION_NOT_AWAITING_PAYMENT = "Yêu cầu gia hạn này không ở trạng thái chờ thanh toán.";
 
     public const string MSG_SUBSCRIPTION_PENDING_CREATED = "Đăng ký vé tháng thành công. Vui lòng thanh toán trong vòng 15 phút để kích hoạt.";
     public const string MSG_SUBSCRIPTION_RENEWAL_CREATED = "Tạo yêu cầu gia hạn vé tháng thành công. Vui lòng thanh toán trong vòng 15 phút.";

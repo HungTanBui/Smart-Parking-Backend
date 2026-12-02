@@ -97,9 +97,14 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             throw new ForbiddenException("Bạn không có quyền thanh toán cho lượt đặt chỗ này.", ErrorCodes.CODE_FORBIDDEN);
         }
 
-        var isSubscriptionOrder = string.Equals(booking.OrderKind, "SubscriptionOrder", StringComparison.OrdinalIgnoreCase)
-            || booking.Code.StartsWith("SUBORD-", StringComparison.OrdinalIgnoreCase);
-        var paymentType = isSubscriptionOrder ? PaymentType.MonthlySubscription : PaymentType.BookingDeposit;
+        var isExtensionOrder = booking.IsExtensionOrder
+            || string.Equals(booking.OrderKind, "ReservationExtension", StringComparison.OrdinalIgnoreCase);
+        var isSubscriptionOrder = !isExtensionOrder && (
+            string.Equals(booking.OrderKind, "SubscriptionOrder", StringComparison.OrdinalIgnoreCase)
+            || booking.Code.StartsWith("SUBORD-", StringComparison.OrdinalIgnoreCase));
+        var paymentType = isExtensionOrder
+            ? PaymentType.BookingExtension
+            : (isSubscriptionOrder ? PaymentType.MonthlySubscription : PaymentType.BookingDeposit);
         var bookingRef = request.BookingId.ToString();
 
         var existingCompleted = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
@@ -151,7 +156,8 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
                     PaidAt: pendingReconcile.PayDate ?? pendingReconcile.CreatedAt);
             }
 
-            if (booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+            if (booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase) ||
+                (isExtensionOrder && booking.Status.Equals("AwaitingPayment", StringComparison.OrdinalIgnoreCase)))
             {
                 return new PayBookingWithWalletResponseDto(
                     PaymentId: pendingReconcile.Id,
@@ -163,7 +169,12 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
             }
         }
 
-        if (!booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+        var isPayableStatus = isExtensionOrder
+            ? booking.Status.Equals("AwaitingPayment", StringComparison.OrdinalIgnoreCase)
+              || booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase)
+            : booking.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase);
+
+        if (!isPayableStatus)
         {
             throw new BadRequestException(
                 $"Lượt đặt chỗ không ở trạng thái chờ thanh toán (hiện tại: {booking.Status}).",
@@ -171,24 +182,40 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         }
 
         var now = DateTime.UtcNow;
-        if (booking.IsHoldExpired || booking.HoldExpiresAt <= now)
+        if (!isExtensionOrder && (booking.IsHoldExpired || booking.HoldExpiresAt <= now))
         {
             throw new BadRequestException(PaymentMessages.BookingExpired, ErrorCodes.CODE_BOOKING_EXPIRED);
         }
 
         // A gateway or earlier payment may already have completed while Booking still shows Pending (F3).
-        var alternatePaymentType = paymentType == PaymentType.BookingDeposit
-            ? PaymentType.MonthlySubscription
-            : PaymentType.BookingDeposit;
-        var existingOtherType = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
-            bookingRef, alternatePaymentType, cancellationToken);
-        if ((existingCompleted is { Count: > 0 }) || (existingOtherType is { Count: > 0 }))
+        if (isExtensionOrder)
         {
-            throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
+            if (existingCompleted is { Count: > 0 })
+            {
+                throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
+            }
+        }
+        else
+        {
+            var alternatePaymentType = paymentType == PaymentType.BookingDeposit
+                ? PaymentType.MonthlySubscription
+                : PaymentType.BookingDeposit;
+            var existingOtherType = await _paymentRepository.GetCompletedByOrderReferenceIdAsync(
+                bookingRef, alternatePaymentType, cancellationToken);
+            if ((existingCompleted is { Count: > 0 }) || (existingOtherType is { Count: > 0 }))
+            {
+                throw new ConflictException(PaymentMessages.BookingAlreadyPaid, ErrorCodes.CODE_BOOKING_ALREADY_PAID);
+            }
         }
 
         // 3. Kiểm tra hạn mức chi tiêu trong ngày
-        var totalAmount = booking.TotalAmount;
+        var totalAmount = isExtensionOrder && booking.ExtensionAmount > 0m
+            ? booking.ExtensionAmount
+            : booking.TotalAmount;
+        if (totalAmount <= 0m)
+        {
+            throw new BadRequestException(PaymentMessages.PaymentAmountMustBePositive, ErrorCodes.CODE_PAYMENT_AMOUNT_INVALID);
+        }
         var todaySpent = await _walletRepository.GetDailySpentAmountAsync(wallet.Id, DateTime.UtcNow.Date, cancellationToken);
         if (wallet.DailySpendingLimit > 0 && todaySpent + totalAmount > wallet.DailySpendingLimit)
         {
@@ -234,7 +261,9 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         var balanceBefore = wallet.Balance;
         var slotInfo = !string.IsNullOrWhiteSpace(booking.SlotCode) ? $" - Ô {booking.SlotCode}" : "";
         var codeInfo = !string.IsNullOrWhiteSpace(booking.Code) ? $" ({booking.Code})" : "";
-        var baseDesc = $"Thanh toán đỗ xe{slotInfo}{codeInfo}";
+        var baseDesc = isExtensionOrder
+            ? $"Thanh toán gia hạn đỗ xe{slotInfo}{codeInfo}"
+            : $"Thanh toán đỗ xe{slotInfo}{codeInfo}";
 
         var description = string.IsNullOrWhiteSpace(request.Note) || request.Note.Trim().StartsWith("Thanh toán")
             ? baseDesc
@@ -244,7 +273,8 @@ public class PayBookingWithWalletCommandHandler : IRequestHandler<PayBookingWith
         await _walletRepository.UpdateAsync(wallet, cancellationToken);
 
         // 7. Ghi nhận giao dịch ví (WalletTransaction)
-        var txnRef = "PAY_RES_" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "_" + Random.Shared.Next(1000, 9999);
+        var txnRefPrefix = isExtensionOrder ? "PAY_EXT_" : "PAY_RES_";
+        var txnRef = txnRefPrefix + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "_" + Random.Shared.Next(1000, 9999);
         var walletTx = WalletTransaction.CreatePayment(
             walletId: wallet.Id,
             userId: request.UserId,

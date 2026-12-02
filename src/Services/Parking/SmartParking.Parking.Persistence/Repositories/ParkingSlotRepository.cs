@@ -7,6 +7,27 @@ using SmartParking.Parking.Infrastructure.Persistence.Context;
 namespace SmartParking.Parking.Infrastructure.Persistence.Repositories;
 
 /// <summary>
+/// Intermediate grouped slot projection used to compute driver and penalty slot counts.
+/// </summary>
+/// <param name="ParkingLotId">Owning parking lot identifier.</param>
+/// <param name="FloorId">Owning floor identifier (or <see cref="Guid.Empty"/> for lot-level aggregation).</param>
+/// <param name="Status">Persisted slot status.</param>
+/// <param name="FloorStatus">Parent floor status.</param>
+/// <param name="IsExpiredHold">Whether the slot has an expired reservation hold.</param>
+/// <param name="IsPenaltySlot">Whether the slot itself is flagged as a penalty slot.</param>
+/// <param name="IsPenaltyZone">Whether the slot's zone is flagged as a penalty zone.</param>
+/// <param name="Count">Number of slots in this group.</param>
+public readonly record struct SlotStatusGroupRow(
+    Guid ParkingLotId,
+    Guid FloorId,
+    SlotStatus Status,
+    FloorStatus FloorStatus,
+    bool IsExpiredHold,
+    bool IsPenaltySlot,
+    bool IsPenaltyZone,
+    int Count);
+
+/// <summary>
 /// Triển khai truy xuất và cập nhật dữ liệu các ô đỗ xe qua Entity Framework Core.
 /// </summary>
 public class ParkingSlotRepository : IParkingSlotRepository
@@ -101,7 +122,8 @@ public class ParkingSlotRepository : IParkingSlotRepository
     }
 
     /// <summary>
-    /// Computes aggregated slot status counts grouped by parking lot ID, adjusting for floor maintenance and expired holds.
+    /// Computes aggregated slot status counts grouped by parking lot ID, adjusting for floor maintenance and expired holds,
+    /// while separating effective penalty slots from driver-facing capacity and availability.
     /// </summary>
     /// <param name="lotIds">Collection of parking lot IDs to summarize.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -123,39 +145,38 @@ public class ParkingSlotRepository : IParkingSlotRepository
                 x.ParkingLotId,
                 x.Status,
                 FloorStatus = x.Floor.Status,
-                IsExpiredHold = x.Status == SlotStatus.Reserved && x.ReservedUntil != null && x.ReservedUntil <= nowUtc
+                IsExpiredHold = x.Status == SlotStatus.Reserved && x.ReservedUntil != null && x.ReservedUntil <= nowUtc,
+                x.IsPenaltySlot,
+                IsPenaltyZone = x.Zone.IsPenaltyZone
             })
-            .Select(g => new { g.Key.ParkingLotId, g.Key.Status, g.Key.FloorStatus, g.Key.IsExpiredHold, Count = g.Count() })
+            .Select(g => new
+            {
+                g.Key.ParkingLotId,
+                g.Key.Status,
+                g.Key.FloorStatus,
+                g.Key.IsExpiredHold,
+                g.Key.IsPenaltySlot,
+                g.Key.IsPenaltyZone,
+                Count = g.Count()
+            })
             .ToListAsync(cancellationToken);
 
-        // Free slots of a floor under maintenance count as Maintenance (same status as the maps show);
-        // expired holds revert to Available so lot cards stay accurate.
-        var rows = grouped.Select(r => new
-        {
+        var rows = grouped.Select(r => new SlotStatusGroupRow(
             r.ParkingLotId,
-            Status = ParkingSlot.EffectiveStatus(r.Status, r.FloorStatus, r.IsExpiredHold ? nowUtc : null, nowUtc),
-            r.Count
-        });
+            Guid.Empty,
+            r.Status,
+            r.FloorStatus,
+            r.IsExpiredHold,
+            r.IsPenaltySlot,
+            r.IsPenaltyZone,
+            r.Count));
 
-        return rows
-            .GroupBy(r => r.ParkingLotId)
-            .ToDictionary(
-                g => g.Key,
-                g =>
-                {
-                    int Count(SlotStatus status) => g.Where(r => r.Status == status).Sum(r => r.Count);
-                    return new LotSlotCounts(
-                        Total: g.Sum(r => r.Count),
-                        Available: Count(SlotStatus.Available),
-                        Reserved: Count(SlotStatus.Reserved),
-                        Occupied: Count(SlotStatus.Occupied),
-                        Maintenance: Count(SlotStatus.Maintenance),
-                        Unavailable: Count(SlotStatus.Unavailable));
-                });
+        return AggregateLotCounts(rows, nowUtc);
     }
 
     /// <summary>
-    /// Computes aggregated slot status counts grouped by parking lot and floor, adjusting for floor maintenance and expired holds.
+    /// Computes aggregated slot status counts grouped by parking lot and floor, adjusting for floor maintenance and expired holds,
+    /// while separating effective penalty slots from driver-facing capacity and availability.
     /// </summary>
     /// <param name="lotIds">Collection of parking lot IDs to summarize.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -178,7 +199,9 @@ public class ParkingSlotRepository : IParkingSlotRepository
                 x.FloorId,
                 x.Status,
                 FloorStatus = x.Floor.Status,
-                IsExpiredHold = x.Status == SlotStatus.Reserved && x.ReservedUntil != null && x.ReservedUntil <= nowUtc
+                IsExpiredHold = x.Status == SlotStatus.Reserved && x.ReservedUntil != null && x.ReservedUntil <= nowUtc,
+                x.IsPenaltySlot,
+                IsPenaltyZone = x.Zone.IsPenaltyZone
             })
             .Select(g => new
             {
@@ -187,34 +210,102 @@ public class ParkingSlotRepository : IParkingSlotRepository
                 g.Key.Status,
                 g.Key.FloorStatus,
                 g.Key.IsExpiredHold,
+                g.Key.IsPenaltySlot,
+                g.Key.IsPenaltyZone,
                 Count = g.Count()
             })
             .ToListAsync(cancellationToken);
 
-        var rows = grouped.Select(r => new
-        {
+        var rows = grouped.Select(r => new SlotStatusGroupRow(
             r.ParkingLotId,
             r.FloorId,
-            Status = ParkingSlot.EffectiveStatus(r.Status, r.FloorStatus, r.IsExpiredHold ? nowUtc : null, nowUtc),
-            r.Count
-        });
+            r.Status,
+            r.FloorStatus,
+            r.IsExpiredHold,
+            r.IsPenaltySlot,
+            r.IsPenaltyZone,
+            r.Count));
 
-        return rows
+        return AggregateFloorCounts(rows, nowUtc);
+    }
+
+    /// <summary>
+    /// Aggregates grouped slot rows into per-lot driver and penalty counts.
+    /// </summary>
+    /// <param name="grouped">Grouped slot rows.</param>
+    /// <param name="nowUtc">Reference UTC timestamp for expired holds.</param>
+    /// <returns>Dictionary mapping each parking lot ID to its <see cref="LotSlotCounts"/>.</returns>
+    public static IReadOnlyDictionary<Guid, LotSlotCounts> AggregateLotCounts(
+        IEnumerable<SlotStatusGroupRow> grouped,
+        DateTime nowUtc)
+    {
+        // Free slots of a floor under maintenance count as Maintenance (same status as the maps show);
+        // expired holds revert to Available; penalty slots are counted separately so they never inflate driver availability.
+        return ResolveEffectiveRows(grouped, nowUtc)
+            .GroupBy(r => r.ParkingLotId)
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                {
+                    var regularRows = g.Where(r => !r.IsPenalty).ToList();
+                    var penaltyRows = g.Where(r => r.IsPenalty).ToList();
+                    int Count(SlotStatus status) => regularRows.Where(r => r.Status == status).Sum(r => r.Count);
+
+                    return new LotSlotCounts(
+                        Total: regularRows.Sum(r => r.Count),
+                        Available: Count(SlotStatus.Available),
+                        Reserved: Count(SlotStatus.Reserved),
+                        Occupied: Count(SlotStatus.Occupied),
+                        Maintenance: Count(SlotStatus.Maintenance),
+                        Unavailable: Count(SlotStatus.Unavailable),
+                        PenaltySlotCount: penaltyRows.Sum(r => r.Count),
+                        AvailablePenaltySlotCount: penaltyRows.Where(r => r.Status == SlotStatus.Available).Sum(r => r.Count));
+                });
+    }
+
+    /// <summary>
+    /// Aggregates grouped slot rows into per-floor driver and penalty counts.
+    /// </summary>
+    /// <param name="grouped">Grouped slot rows.</param>
+    /// <param name="nowUtc">Reference UTC timestamp for expired holds.</param>
+    /// <returns>List of <see cref="FloorSlotCounts"/>.</returns>
+    public static IReadOnlyList<FloorSlotCounts> AggregateFloorCounts(
+        IEnumerable<SlotStatusGroupRow> grouped,
+        DateTime nowUtc)
+    {
+        return ResolveEffectiveRows(grouped, nowUtc)
             .GroupBy(r => new { r.ParkingLotId, r.FloorId })
             .Select(g =>
             {
-                int Count(SlotStatus status) => g.Where(r => r.Status == status).Sum(r => r.Count);
+                var regularRows = g.Where(r => !r.IsPenalty).ToList();
+                var penaltyRows = g.Where(r => r.IsPenalty).ToList();
+                int Count(SlotStatus status) => regularRows.Where(r => r.Status == status).Sum(r => r.Count);
+
                 return new FloorSlotCounts(
                     ParkingLotId: g.Key.ParkingLotId,
                     FloorId: g.Key.FloorId,
-                    Total: g.Sum(r => r.Count),
+                    Total: regularRows.Sum(r => r.Count),
                     Available: Count(SlotStatus.Available),
                     Reserved: Count(SlotStatus.Reserved),
                     Occupied: Count(SlotStatus.Occupied),
                     Maintenance: Count(SlotStatus.Maintenance),
-                    Unavailable: Count(SlotStatus.Unavailable));
+                    Unavailable: Count(SlotStatus.Unavailable),
+                    PenaltySlotCount: penaltyRows.Sum(r => r.Count),
+                    AvailablePenaltySlotCount: penaltyRows.Where(r => r.Status == SlotStatus.Available).Sum(r => r.Count));
             })
             .ToList();
+    }
+
+    private static IEnumerable<(Guid ParkingLotId, Guid FloorId, SlotStatus Status, bool IsPenalty, int Count)> ResolveEffectiveRows(
+        IEnumerable<SlotStatusGroupRow> grouped,
+        DateTime nowUtc)
+    {
+        return grouped.Select(r => (
+            r.ParkingLotId,
+            r.FloorId,
+            Status: ParkingSlot.EffectiveStatus(r.Status, r.FloorStatus, r.IsExpiredHold ? nowUtc : null, nowUtc),
+            IsPenalty: r.IsPenaltySlot || r.IsPenaltyZone,
+            r.Count));
     }
 
     public async Task<IEnumerable<ParkingSlot>> GetSlotsOfLotAsync(Guid lotId, int? floorNumber, CancellationToken cancellationToken = default)
@@ -347,6 +438,43 @@ public class ParkingSlotRepository : IParkingSlotRepository
 
     public Task<int> CountByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default) =>
         _context.ParkingSlots.CountAsync(x => x.ZoneId == zoneId, cancellationToken);
+
+    /// <summary>
+    /// Counts active effective penalty slots in a lot, optionally excluding one slot or treating one zone as non-penalty.
+    /// </summary>
+    /// <param name="lotId">Parking lot identifier.</param>
+    /// <param name="excludeSlotId">Optional slot identifier to exclude.</param>
+    /// <param name="unflaggedZoneId">Optional zone identifier to treat as non-penalty.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Number of matching effective penalty slots.</returns>
+    public async Task<int> CountEffectivePenaltySlotsAsync(
+        Guid lotId,
+        Guid? excludeSlotId = null,
+        Guid? unflaggedZoneId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.ParkingSlots
+            .AsNoTracking()
+            .Where(s => s.ParkingLotId == lotId);
+
+        if (excludeSlotId.HasValue)
+        {
+            var excludedId = excludeSlotId.Value;
+            query = query.Where(s => s.Id != excludedId);
+        }
+
+        if (unflaggedZoneId.HasValue)
+        {
+            var unflaggedId = unflaggedZoneId.Value;
+            return await query.CountAsync(
+                s => s.IsPenaltySlot || (s.ZoneId != unflaggedId && s.Zone.IsPenaltyZone),
+                cancellationToken);
+        }
+
+        return await query.CountAsync(
+            s => s.IsPenaltySlot || s.Zone.IsPenaltyZone,
+            cancellationToken);
+    }
 
     public async Task<IReadOnlyDictionary<Guid, int>> CountByZoneOfLotAsync(Guid lotId, CancellationToken cancellationToken = default)
     {
