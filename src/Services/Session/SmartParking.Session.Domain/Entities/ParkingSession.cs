@@ -470,7 +470,71 @@ public class ParkingSession
     }
 
     /// <summary>
+    /// Extends the booked end time (UTC) for an active parking session that is prepaid under a reservation.
+    /// </summary>
+    /// <param name="newBookedEndTimeUtc">The updated scheduled end timestamp in UTC.</param>
+    public void ExtendBookedEndTime(DateTime newBookedEndTimeUtc)
+    {
+        if (Status != ParkingSessionStatus.Active)
+        {
+            throw new InvalidOperationException("Chỉ có thể gia hạn phiên đỗ xe đang hoạt động.");
+        }
+
+        var normalizedNewEnd = DateTime.SpecifyKind(newBookedEndTimeUtc, DateTimeKind.Utc);
+        var baseline = DateTime.SpecifyKind(BookedEndTimeUtc ?? EntryTimeUtc, DateTimeKind.Utc);
+        if (normalizedNewEnd <= baseline)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(newBookedEndTimeUtc),
+                "Thời điểm kết thúc mới phải lớn hơn thời điểm kết thúc hiện tại.");
+        }
+
+        BookedEndTimeUtc = normalizedNewEnd;
+    }
+
+    /// <summary>
+    /// Marks an active parking session as cancelled (e.g., administrative voiding before check-out).
+    /// </summary>
+    /// <param name="reason">Optional cancellation reason recorded in notes.</param>
+    public void MarkAsCancelled(string? reason = null)
+    {
+        if (Status != ParkingSessionStatus.Active)
+        {
+            throw new InvalidOperationException("Chỉ có thể hủy phiên đỗ xe đang hoạt động.");
+        }
+
+        Status = ParkingSessionStatus.Cancelled;
+        if (!string.IsNullOrWhiteSpace(reason))
+        {
+            Notes = reason.Trim();
+        }
+    }
+
+    /// <summary>
+    /// Determines whether this session qualifies for a pre-expiry warning at <paramref name="nowUtc"/>.
+    /// Only open (<see cref="ParkingSessionStatus.Active"/>) sessions with an owner and a booked end time qualify.
+    /// </summary>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="warningMinutes">Reminder lead time in minutes (must be positive).</param>
+    /// <returns><c>true</c> if the session is inside the pre-expiry window and before <see cref="BookedEndTimeUtc"/>.</returns>
+    public bool ShouldTriggerPreExpiryReminder(DateTime nowUtc, int warningMinutes)
+    {
+        if (Status != ParkingSessionStatus.Active ||
+            !OwnerUserId.HasValue ||
+            BookedEndTimeUtc is not { } bookedEnd ||
+            warningMinutes <= 0)
+        {
+            return false;
+        }
+
+        var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
+        var end = DateTime.SpecifyKind(bookedEnd, DateTimeKind.Utc);
+        return now < end && (end - now) <= TimeSpan.FromMinutes(warningMinutes);
+    }
+
+    /// <summary>
     /// Relocates an active parking session to an assigned penalty-zone slot after staff confirms physical relocation.
+    /// </summary>
     /// </summary>
     /// <param name="penaltySlotId">The target penalty-zone slot identifier.</param>
     /// <param name="penaltySlotCode">The target penalty-zone slot code.</param>

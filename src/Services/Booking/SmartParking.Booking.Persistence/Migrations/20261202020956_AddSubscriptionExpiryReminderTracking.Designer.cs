@@ -12,8 +12,8 @@ using SmartParking.Booking.Persistence.Context;
 namespace SmartParking.Booking.Persistence.Migrations
 {
     [DbContext(typeof(BookingDbContext))]
-    [Migration("20261202061423_AddReservationExtensions")]
-    partial class AddReservationExtensions
+    [Migration("20261202020956_AddSubscriptionExpiryReminderTracking")]
+    partial class AddSubscriptionExpiryReminderTracking
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -226,6 +226,15 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.Property<DateTime>("HoldExpiresAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("LastExpiryReminderDays")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("LastExpiryReminderPeriodEndUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("LastExpiryReminderSentAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<long>("MonthlyFee")
                         .HasColumnType("bigint");
 
@@ -299,6 +308,9 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.HasIndex("SlotId", "Status")
                         .HasDatabaseName("IX_MonthlySubscriptions_SlotId_Status");
 
+                    b.HasIndex("Status", "EndDate")
+                        .HasDatabaseName("IX_MonthlySubscriptions_Status_EndDate");
+
                     b.HasIndex("UserId", "Status")
                         .HasDatabaseName("IX_MonthlySubscriptions_UserId_Status");
 
@@ -307,8 +319,6 @@ namespace SmartParking.Booking.Persistence.Migrations
 
                     b.HasIndex("PlateNumber", "ParkingLotId", "Status")
                         .HasDatabaseName("IX_MonthlySubscriptions_Plate_Lot_Status");
-
-                    b.HasIndex("Status", "EndDate", "Id");
 
                     b.ToTable("MonthlySubscriptions", (string)null);
                 });
@@ -471,61 +481,7 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.HasIndex("ParkingLotId", "NormalizedPlateNumber", "Status")
                         .HasDatabaseName("IX_Reservations_ParkingLotId_NormalizedPlateNumber_Status");
 
-                    b.HasIndex("Status", "StartTime", "Id");
-
                     b.ToTable("Reservations", (string)null);
-                });
-
-            modelBuilder.Entity("SmartParking.Booking.Domain.Entities.ReservationExtension", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<long>("AmountVnd")
-                        .HasColumnType("bigint");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime>("NewEndTime")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime>("OldEndTime")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("PaidAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<bool>("PayNow")
-                        .HasColumnType("bit");
-
-                    b.Property<Guid?>("PaymentTransactionId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("ReservationId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<byte>("Status")
-                        .HasColumnType("tinyint");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ReservationId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_ReservationExtensions_Reservation_AwaitingPayment")
-                        .HasFilter("[Status] = 1");
-
-                    b.HasIndex("UserId")
-                        .HasDatabaseName("IX_ReservationExtensions_UserId");
-
-                    b.HasIndex("ReservationId", "Status")
-                        .HasDatabaseName("IX_ReservationExtensions_ReservationId_Status");
-
-                    b.ToTable("ReservationExtensions", (string)null);
                 });
 
             modelBuilder.Entity("SmartParking.Booking.Domain.Entities.SubscriptionOrder", b =>
@@ -712,23 +668,12 @@ namespace SmartParking.Booking.Persistence.Migrations
                         .HasPrincipalKey("MessageId", "ConsumerId");
                 });
 
-            modelBuilder.Entity("SmartParking.Booking.Domain.Entities.ReservationExtension", b =>
-                {
-                    b.HasOne("SmartParking.Booking.Domain.Entities.Reservation", "Reservation")
-                        .WithMany()
-                        .HasForeignKey("ReservationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Reservation");
-                });
-
             modelBuilder.Entity("SmartParking.Booking.Domain.Entities.SubscriptionOrder", b =>
                 {
                     b.HasOne("SmartParking.Booking.Domain.Entities.MonthlySubscription", "MonthlySubscription")
                         .WithMany("Orders")
                         .HasForeignKey("MonthlySubscriptionId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("MonthlySubscription");

@@ -49,6 +49,7 @@ public static class ErrorCodes
     public const string CODE_SUBSCRIPTION_NOT_RENEWABLE = "SUBSCRIPTION_NOT_RENEWABLE";
     public const string CODE_SUBSCRIPTION_CANNOT_BE_CANCELLED = "SUBSCRIPTION_CANNOT_BE_CANCELLED";
     public const string CODE_RANDOM_QUOTA_EXCEEDED = "RANDOM_QUOTA_EXCEEDED";
+    public const string CODE_LOT_CAPACITY_INVALID = "LOT_CAPACITY_INVALID";
     public const string CODE_FIXED_SLOT_REQUIRED = "FIXED_SLOT_REQUIRED";
     public const string CODE_SUBSCRIPTION_FIXED_PLAN_DISABLED = "SUBSCRIPTION_FIXED_PLAN_DISABLED";
     public const string CODE_VEHICLE_SLOT_TYPE_MISMATCH = "VEHICLE_SLOT_TYPE_MISMATCH";
@@ -107,7 +108,8 @@ public static class ErrorCodes
     public const string MSG_SUBSCRIPTION_CANNOT_BE_CANCELLED = "Chỉ có thể hủy vé tháng đang chờ thanh toán hoặc chưa đến ngày hiệu lực.";
     public const string MSG_SUBSCRIPTION_ALREADY_STARTED = "Vé tháng đã đến thời gian hiệu lực nên không thể huỷ.";
     public const string MSG_SUBSCRIPTION_IN_CHECKIN_WINDOW = "Vé tháng sắp đến thời gian hiệu lực (còn dưới 15 phút) nên không thể huỷ.";
-    public const string MSG_RANDOM_QUOTA_EXCEEDED = "Bãi đỗ đã hết hạn mức vé tháng ngẫu nhiên trong khoảng thời gian này.";
+    public const string MSG_RANDOM_QUOTA_EXCEEDED = "Bãi đỗ đã đạt giới hạn vé tháng (nhỏ hơn 30% sức chứa của bãi) trong khoảng thời gian này.";
+    public const string MSG_LOT_CAPACITY_INVALID = "Bãi đỗ xe chưa cấu hình sức chứa hợp lệ hoặc hiện không có ô đỗ khả dụng cho vé tháng.";
     public const string MSG_FIXED_SLOT_REQUIRED = "Gói vé tháng chỗ cố định bắt buộc phải chọn ô đỗ (SlotId).";
     public const string MSG_SUBSCRIPTION_FIXED_PLAN_DISABLED = "Hiện tại vé tháng chỉ hỗ trợ gói chỗ ngẫu nhiên (Random).";
     public const string MSG_EV_SLOT_REQUIRES_EV_OR_HYBRID = "Ô đỗ sạc điện (EV) chỉ dành cho xe điện (EV) hoặc xe Hybrid. Vui lòng chọn xe phù hợp hoặc đổi sang ô tiêu chuẩn.";

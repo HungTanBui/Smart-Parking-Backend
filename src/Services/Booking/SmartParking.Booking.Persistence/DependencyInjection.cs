@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SmartParking.Booking.Application.Interfaces;
 using SmartParking.Booking.Domain.Interfaces;
+using SmartParking.Booking.Persistence.Concurrency;
 using SmartParking.Booking.Persistence.Context;
 using SmartParking.Booking.Persistence.Repositories;
 using SmartParking.Booking.Domain.Entities;
@@ -47,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<IReservationRepository, ReservationRepository>();
         services.AddScoped<IReservationExtensionRepository, ReservationExtensionRepository>();
         services.AddScoped<IMonthlySubscriptionRepository, MonthlySubscriptionRepository>();
+        services.AddScoped<ISubscriptionQuotaLock, SqlSubscriptionQuotaLock>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         return services;

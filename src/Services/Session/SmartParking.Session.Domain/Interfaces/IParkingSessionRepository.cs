@@ -227,6 +227,38 @@ public interface IParkingSessionRepository
         Guid reservationId,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<ParkingSession?>(null);
+
+    /// <summary>
+    /// Atomically claims the right to send a pre-expiry reminder for an active session and booked end milestone.
+    /// Returns <c>false</c> when already sent for this <paramref name="expectedBookedEndUtc"/> and
+    /// <paramref name="warningMinutes"/>, or when the session checked out, cancelled, or changed end time concurrently.
+    /// </summary>
+    /// <param name="sessionId">Parking session identifier.</param>
+    /// <param name="expectedBookedEndUtc">Expected booked end time (UTC) evaluated by the sweep.</param>
+    /// <param name="warningMinutes">Lead time threshold in minutes.</param>
+    /// <param name="claimedAtUtc">Claim timestamp (UTC).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if the claim succeeded; otherwise <c>false</c>.</returns>
+    Task<bool> TryClaimPreExpiryReminderAsync(
+        Guid sessionId,
+        DateTime expectedBookedEndUtc,
+        int warningMinutes,
+        DateTime claimedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Releases a previously acquired pre-expiry reminder claim matching the exact timestamp and booked end time
+    /// so a failed notification delivery can retry on the next sweep.
+    /// </summary>
+    /// <param name="sessionId">Parking session identifier.</param>
+    /// <param name="expectedBookedEndUtc">Booked end time (UTC) that was claimed.</param>
+    /// <param name="claimedAtUtc">Timestamp (UTC) returned when the claim was acquired.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task ReleasePreExpiryReminderClaimAsync(
+        Guid sessionId,
+        DateTime expectedBookedEndUtc,
+        DateTime claimedAtUtc,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IUnitOfWork

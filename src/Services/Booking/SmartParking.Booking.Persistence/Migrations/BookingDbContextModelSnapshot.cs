@@ -223,6 +223,15 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.Property<DateTime>("HoldExpiresAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("LastExpiryReminderDays")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("LastExpiryReminderPeriodEndUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("LastExpiryReminderSentAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<long>("MonthlyFee")
                         .HasColumnType("bigint");
 
@@ -295,6 +304,9 @@ namespace SmartParking.Booking.Persistence.Migrations
 
                     b.HasIndex("SlotId", "Status")
                         .HasDatabaseName("IX_MonthlySubscriptions_SlotId_Status");
+
+                    b.HasIndex("Status", "EndDate")
+                        .HasDatabaseName("IX_MonthlySubscriptions_Status_EndDate");
 
                     b.HasIndex("UserId", "Status")
                         .HasDatabaseName("IX_MonthlySubscriptions_UserId_Status");

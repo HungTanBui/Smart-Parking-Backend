@@ -18,6 +18,9 @@ public class SessionDbContext : DbContext
     /// <summary>Gets the outbox table storing pending check-out synchronization tasks.</summary>
     public DbSet<CheckoutSyncTask> CheckoutSyncTasks => Set<CheckoutSyncTask>();
 
+    /// <summary>Gets idempotent tracking records for active session pre-expiry notifications.</summary>
+    public DbSet<SessionPreExpiryReminder> SessionPreExpiryReminders => Set<SessionPreExpiryReminder>();
+
     /// <summary>Gets wrong-slot parking violation and relocation records.</summary>
     public DbSet<SlotViolationRecord> SlotViolationRecords => Set<SlotViolationRecord>();
 

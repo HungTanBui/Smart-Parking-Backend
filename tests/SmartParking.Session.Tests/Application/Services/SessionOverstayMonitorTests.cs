@@ -16,6 +16,18 @@ public class SessionOverstayMonitorTests
 {
     private readonly Mock<IParkingSessionRepository> _repoMock = new();
     private readonly Mock<INotificationSender> _notificationsMock = new();
+    private readonly Mock<IParkingLotGrpcGateway> _parkingLotsMock = new();
+
+    public SessionOverstayMonitorTests()
+    {
+        _repoMock.Setup(r => r.TryClaimPreExpiryReminderAsync(
+                It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _notificationsMock.Setup(n => n.TrySendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _parkingLotsMock.Setup(p => p.GetParkingLotNameAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Bãi Trung Tâm");
+    }
 
     private static ParkingSession CreateSession(
         DateTime entryTimeUtc,
@@ -44,7 +56,8 @@ public class SessionOverstayMonitorTests
             _notificationsMock.Object,
             NullLogger<SessionOverstayMonitorProcessor>.Instance,
             new FixedTimeProvider(nowUtc),
-            options);
+            options,
+            _parkingLotsMock.Object);
 
     /// <summary>
     /// Verifies that when the monitor is disabled, no repository query or notifications occur.
@@ -76,13 +89,14 @@ public class SessionOverstayMonitorTests
     }
 
     /// <summary>
-    /// Verifies pre-expiry push notification is sent within 15 minutes before booked end time.
+    /// Verifies pre-expiry notification is sent within 15 minutes before booked end time,
+    /// containing vehicle plate, lot name, local (UTC+7) expiry timestamp, guidance, and milestone dedup key.
     /// </summary>
     [Fact]
-    public async Task ProcessAsync_BookedWithinPreExpiryWindow_SendsExpiringSoonPushOnly()
+    public async Task ProcessAsync_BookedWithinPreExpiryWindow_SendsExpiringSoonWithFullContent()
     {
-        var nowUtc = FixedTimeProvider.DaytimeUtc;
-        var bookedEnd = nowUtc.AddMinutes(10);
+        var nowUtc = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc); // 17:00 +07:00
+        var bookedEnd = nowUtc.AddMinutes(10); // 17:10 02/12/2026 +07:00
         var ownerId = Guid.NewGuid();
         var session = CreateSession(nowUtc.AddHours(-1), ownerId, bookedEnd, Guid.NewGuid());
         _repoMock.Setup(r => r.GetActiveSessionsWithOwnerAsync(It.IsAny<CancellationToken>()))
@@ -91,12 +105,19 @@ public class SessionOverstayMonitorTests
         var count = await CreateProcessor(nowUtc).ProcessAsync();
 
         count.Should().Be(1);
-        _notificationsMock.Verify(n => n.SendAsync(
+        _notificationsMock.Verify(n => n.TrySendAsync(
             It.Is<NotificationMessage>(m =>
                 m.UserId == ownerId &&
-                m.Title == "Sắp hết giờ đặt chỗ" &&
-                m.DedupKey == $"session:{session.Id}:expiring-15m" &&
-                !m.SendEmail &&
+                m.Category == "Session" &&
+                m.Title == "Phiên đỗ xe sắp hết hạn" &&
+                m.Body.Contains("51K-882.99") &&
+                m.Body.Contains("Bãi Trung Tâm") &&
+                m.Body.Contains("A-01") &&
+                m.Body.Contains("17:10 02/12/2026") &&
+                m.Body.Contains("checkout") &&
+                m.LinkUrl == "/vehicles" &&
+                m.DedupKey == $"session:{session.Id}:expiring:15m:{bookedEnd:yyyyMMddHHmmss}" &&
+                m.SendEmail &&
                 m.SendPush &&
                 m.Priority == "Normal"),
             It.IsAny<CancellationToken>()), Times.Once);
@@ -219,5 +240,84 @@ public class SessionOverstayMonitorTests
         var count = await processor.ProcessAsync();
 
         count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_CheckedOutOrCancelledOrExtendedBeyondWindow_SkipsPreExpiryReminder()
+    {
+        var nowUtc = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        var ownerId = Guid.NewGuid();
+
+        var completed = CreateSession(nowUtc.AddHours(-2), ownerId, nowUtc.AddMinutes(10), Guid.NewGuid());
+        completed.CompleteCheckOut("51K-882.99", null, null, 98, exitTimeUtc: nowUtc.AddMinutes(-1));
+
+        var cancelled = CreateSession(nowUtc.AddHours(-2), ownerId, nowUtc.AddMinutes(10), Guid.NewGuid());
+        cancelled.MarkAsCancelled("User cancelled");
+
+        var extended = CreateSession(nowUtc.AddHours(-2), ownerId, nowUtc.AddMinutes(10), Guid.NewGuid());
+        extended.ExtendBookedEndTime(nowUtc.AddMinutes(70));
+
+        _repoMock.Setup(r => r.GetActiveSessionsWithOwnerAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([completed, cancelled, extended]);
+
+        var count = await CreateProcessor(nowUtc).ProcessAsync();
+
+        count.Should().Be(0);
+        _notificationsMock.Verify(n => n.TrySendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        // Moving close to the new extended deadline triggers reminder with the NEW milestone DedupKey.
+        var nearNewEnd = extended.BookedEndTimeUtc!.Value.AddMinutes(-10);
+        var countAtNewMilestone = await CreateProcessor(nearNewEnd).ProcessAsync();
+        countAtNewMilestone.Should().Be(1);
+        _notificationsMock.Verify(n => n.TrySendAsync(
+            It.Is<NotificationMessage>(m =>
+                m.DedupKey == $"session:{extended.Id}:expiring:15m:{extended.BookedEndTimeUtc.Value:yyyyMMddHHmmss}"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_CustomLeadTime_UsesConfiguredPreExpiryMinutes()
+    {
+        var nowUtc = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        var ownerId = Guid.NewGuid();
+        var session = CreateSession(nowUtc.AddHours(-2), ownerId, nowUtc.AddMinutes(25), Guid.NewGuid());
+        _repoMock.Setup(r => r.GetActiveSessionsWithOwnerAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([session]);
+
+        var customOptions = new OverstayMonitorOptions { PreExpiryWarningMinutes = 30 };
+        var count = await CreateProcessor(nowUtc, customOptions).ProcessAsync();
+
+        count.Should().Be(1);
+        _notificationsMock.Verify(n => n.TrySendAsync(
+            It.Is<NotificationMessage>(m =>
+                m.DedupKey == $"session:{session.Id}:expiring:30m:{session.BookedEndTimeUtc!.Value:yyyyMMddHHmmss}"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_WhenClaimRejectedByRaceOrDeliveryFails_DoesNotSendOrReleasesClaimForRetry()
+    {
+        var nowUtc = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        var ownerId = Guid.NewGuid();
+        var bookedEnd = nowUtc.AddMinutes(10);
+        var session = CreateSession(nowUtc.AddHours(-1), ownerId, bookedEnd, Guid.NewGuid());
+        _repoMock.Setup(r => r.GetActiveSessionsWithOwnerAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([session]);
+
+        // 1. Concurrent checkout/extension caused TryClaim to return false -> nothing sent
+        _repoMock.Setup(r => r.TryClaimPreExpiryReminderAsync(session.Id, bookedEnd, 15, nowUtc, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        (await CreateProcessor(nowUtc).ProcessAsync()).Should().Be(0);
+        _notificationsMock.Verify(n => n.TrySendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        // 2. Claim succeeds but Notification Service fails transiently -> claim is released cleanly for retry
+        _repoMock.Setup(r => r.TryClaimPreExpiryReminderAsync(session.Id, bookedEnd, 15, nowUtc, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _notificationsMock.Setup(n => n.TrySendAsync(It.IsAny<NotificationMessage>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        (await CreateProcessor(nowUtc).ProcessAsync()).Should().Be(0);
+        _repoMock.Verify(r => r.ReleasePreExpiryReminderClaimAsync(session.Id, bookedEnd, nowUtc, It.IsAny<CancellationToken>()), Times.Once);
     }
 }
