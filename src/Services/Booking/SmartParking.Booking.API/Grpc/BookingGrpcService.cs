@@ -75,7 +75,8 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             ConfirmedPaymentTransactionId = entity.ConfirmedPaymentTransactionId?.ToString() ?? string.Empty,
             BookingType = entity.BookingType ?? "Hourly",
             IsExtensionOrder = entity.IsExtensionOrder,
-            ExtensionAmount = entity.ExtensionAmount
+            ExtensionAmount = entity.ExtensionAmount,
+            PaidEndTime = entity.PaidEndTime?.ToString("o") ?? string.Empty
         };
     }
 
@@ -241,7 +242,8 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             TotalAmount = booking.TotalAmount,
             ReservationCode = booking.ReservationCode ?? string.Empty,
             BookingType = booking.BookingType,
-            SegmentedPricing = booking.SegmentedPricing
+            SegmentedPricing = booking.SegmentedPricing,
+            PaidEndTime = booking.PaidEndTime?.ToString("o") ?? string.Empty
         };
     }
 

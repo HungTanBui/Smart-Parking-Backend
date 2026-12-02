@@ -39,6 +39,12 @@ public interface IReservationExtensionRepository
     /// <returns>Total paid extension amount in VND.</returns>
     Task<long> GetPaidAmountSumAsync(Guid reservationId, CancellationToken cancellationToken = default);
 
+    /// <summary>Returns where the earliest not-yet-paid extension starts (its old end time), or null when every extension is paid.</summary>
+    /// <param name="reservationId">Parent reservation identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>End of the paid window, or null.</returns>
+    Task<DateTime?> GetPaidWindowEndAsync(Guid reservationId, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Adds a new reservation extension record.
     /// </summary>

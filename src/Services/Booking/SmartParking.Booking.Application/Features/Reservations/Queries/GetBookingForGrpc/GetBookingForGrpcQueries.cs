@@ -25,7 +25,8 @@ public sealed record BookingForGrpcDto(
     Guid? ConfirmedPaymentTransactionId = null,
     string BookingType = "Hourly",
     bool IsExtensionOrder = false,
-    long ExtensionAmount = 0);
+    long ExtensionAmount = 0,
+    DateTime? PaidEndTime = null);
 
 /// <summary>The booking a plate can enter a lot with now.</summary>
 /// <param name="ReservationId">Booking id.</param>
@@ -49,7 +50,8 @@ public sealed record ActiveBookingForCheckInDto(
     long TotalAmount = 0,
     string ReservationCode = "",
     string BookingType = "Hourly",
-    bool SegmentedPricing = false);
+    bool SegmentedPricing = false,
+    DateTime? PaidEndTime = null);
 
 public sealed record GetBookingForGrpcQuery(Guid ReservationId) : IRequest<BookingForGrpcDto?>;
 
@@ -98,6 +100,9 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
             var paidExtensionsSum = _extensionRepository != null
                 ? await _extensionRepository.GetPaidAmountSumAsync(entity.Id, cancellationToken)
                 : 0L;
+            var paidWindowEnd = _extensionRepository != null
+                ? await _extensionRepository.GetPaidWindowEndAsync(entity.Id, cancellationToken)
+                : null;
 
             return new BookingForGrpcDto(
                 entity.Id,
@@ -117,7 +122,8 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
                 entity.CancellationRefundPercent,
                 "Reservation",
                 entity.ConfirmedPaymentTransactionId,
-                entity.BookingType.ToString());
+                entity.BookingType.ToString(),
+                PaidEndTime: paidWindowEnd);
         }
 
         if (_extensionRepository != null)
@@ -330,6 +336,9 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
         var paidExtensionsSum = _extensionRepository != null
             ? await _extensionRepository.GetPaidAmountSumAsync(booking.Id, cancellationToken)
             : 0L;
+        var paidWindowEnd = _extensionRepository != null
+            ? await _extensionRepository.GetPaidWindowEndAsync(booking.Id, cancellationToken)
+            : null;
 
         return new ActiveBookingForCheckInDto(
             booking.Id,
@@ -341,7 +350,8 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
             (booking.OriginalAmount ?? booking.TotalAmount) + paidExtensionsSum,
             booking.ReservationCode,
             booking.BookingType.ToString(),
-            booking.IsSegmentedPriced);
+            booking.IsSegmentedPriced,
+            paidWindowEnd);
     }
 }
 

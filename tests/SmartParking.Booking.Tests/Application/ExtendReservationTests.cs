@@ -365,6 +365,7 @@ public class ExtendReservationTests
         bookingDto.Should().NotBeNull();
         bookingDto!.TotalAmount.Should().Be(50_000L);
         bookingDto.EndTime.Should().Be(extendedEnd);
+        bookingDto.PaidEndTime.Should().BeNull();
         bookingDto.IsExtensionOrder.Should().BeFalse();
 
         var checkInHandler = new CheckActiveBookingForCheckInHandler(_reservationRepo.Object, null, _extensionRepo.Object);
@@ -418,5 +419,25 @@ public class ExtendReservationTests
     private sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public async Task GrpcLookups_UnpaidExtension_ReportPaidWindowEndBeforeExtendedEnd()
+    {
+        var reservation = CreateConfirmedHourlyReservation();
+        reservation.ExtendEndTime(BaseEndUtc.AddHours(2));
+        _reservationRepo.Setup(r => r.GetByIdAsync(reservation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(reservation);
+        _reservationRepo.Setup(r => r.GetActiveConfirmedForPlateAsync(reservation.PlateNumber, reservation.ParkingLotId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reservation);
+        _extensionRepo.Setup(r => r.GetPaidWindowEndAsync(reservation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(BaseEndUtc);
+
+        var bookingDto = await new GetBookingForGrpcHandler(_reservationRepo.Object, null, _extensionRepo.Object)
+            .Handle(new GetBookingForGrpcQuery(reservation.Id), CancellationToken.None);
+        var checkInDto = await new CheckActiveBookingForCheckInHandler(_reservationRepo.Object, null, _extensionRepo.Object)
+            .Handle(new CheckActiveBookingForCheckInQuery(reservation.PlateNumber, reservation.ParkingLotId, NowBeforeEndUtc), CancellationToken.None);
+
+        bookingDto!.EndTime.Should().Be(BaseEndUtc.AddHours(2));
+        bookingDto.PaidEndTime.Should().Be(BaseEndUtc);
+        checkInDto!.PaidEndTime.Should().Be(BaseEndUtc);
     }
 }

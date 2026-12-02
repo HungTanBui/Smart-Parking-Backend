@@ -57,6 +57,9 @@ message GetBookingResponse {
   string booking_type = 20;
   bool is_extension_order = 21;
   int64 extension_amount = 22;
+  // End of the window the customer has actually paid for; empty = same as end_time. An unpaid (pay-at-exit)
+  // extension moves end_time but not this, so the gate still bills the extended time.
+  string paid_end_time = 23;
 }
 
 message ConfirmBookingRequest {
@@ -108,6 +111,8 @@ message CheckActiveBookingResponse {
   // surcharge of the booked time). False (also when an older Booking omits it) = booked before that rule: Session
   // bills the stay with the old whole-stay rule.
   bool segmented_pricing = 11;
+  // See GetBookingResponse.paid_end_time.
+  string paid_end_time = 12;
 }
 
 message ExplainNoBookingResponse {

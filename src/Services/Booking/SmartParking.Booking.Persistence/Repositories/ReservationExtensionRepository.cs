@@ -58,6 +58,15 @@ public class ReservationExtensionRepository : IReservationExtensionRepository
     }
 
     /// <inheritdoc/>
+    public async Task<DateTime?> GetPaidWindowEndAsync(Guid reservationId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ReservationExtensions
+            .AsNoTracking()
+            .Where(e => e.ReservationId == reservationId && e.Status != ReservationExtensionStatus.Paid)
+            .MinAsync(e => (DateTime?)e.OldEndTime, cancellationToken);
+    }
+
+    /// <inheritdoc/>
     public async Task AddAsync(ReservationExtension extension, CancellationToken cancellationToken = default)
     {
         await _context.ReservationExtensions.AddAsync(extension, cancellationToken);
