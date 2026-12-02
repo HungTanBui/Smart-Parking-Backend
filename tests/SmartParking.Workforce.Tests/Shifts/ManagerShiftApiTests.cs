@@ -29,8 +29,7 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
 
         var created = await CreateShiftAsync(lot.Id, manager, "Night", "22:00", "06:00", 60);
         created.Status.Should().Be(HttpStatusCode.Created, created.Body);
-        created.Data!.IsOvernight.Should().BeTrue();
-        created.Data.PaidMinutes.Should().Be(420);
+        created.Data!.PaidMinutes.Should().Be(420);
 
         var updated = await PutAsync<ShiftData>(
             $"{ShiftUrl(lot.Id)}/{created.Data.Id}",
@@ -125,9 +124,7 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
                 $"{ScheduleUrl(lot.Id)}?from=2026-11-10&to=2026-11-11",
                 manager);
             schedule.Status.Should().Be(HttpStatusCode.OK, schedule.Body);
-            schedule.Data!.From.Should().Be("2026-11-10");
-            schedule.Data.To.Should().Be("2026-11-11");
-            schedule.Data.Staff.Should().ContainSingle(x => x.StaffUserId == staffId && x.FullName == "Nguyen Van A");
+            schedule.Data!.Staff.Should().ContainSingle(x => x.StaffUserId == staffId && x.FullName == "Nguyen Van A");
             schedule.Data.Assignments.Should().HaveCount(2);
 
             using var json = JsonDocument.Parse(schedule.Body);
@@ -470,7 +467,6 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
         string StartTime,
         string EndTime,
         int BreakMinutes,
-        bool IsOvernight,
         int PaidMinutes,
         bool IsActive);
 
@@ -489,8 +485,6 @@ public sealed class ManagerShiftApiTests : WorkforceApiTestBase
     private sealed record ScheduleStaffData(Guid StaffUserId, string? FullName);
 
     private sealed record ScheduleData(
-        string From,
-        string To,
         List<ScheduleStaffData> Staff,
         List<AssignmentData> Assignments);
 

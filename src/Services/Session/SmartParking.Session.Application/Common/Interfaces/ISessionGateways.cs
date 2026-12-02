@@ -91,8 +91,13 @@ public interface ILostTicketDocumentRepository
     Task<bool?> IsSessionActiveAsync(Guid sessionId, CancellationToken cancellationToken = default);
     /// <summary>Adds a document.</summary><param name="document">Document entity.</param><param name="cancellationToken">Cancellation token.</param><returns>Asynchronous add operation.</returns>
     Task AddAsync(SmartParking.Session.Domain.Entities.LostTicketDocument document, CancellationToken cancellationToken = default);
-    /// <summary>Gets valid document ids belonging to a session.</summary><param name="sessionId">Session identifier.</param><param name="documentIds">Requested document identifiers.</param><param name="cancellationToken">Cancellation token.</param><returns>Ids belonging to that session and not deleted.</returns>
-    Task<IReadOnlyCollection<Guid>> GetValidIdsAsync(Guid sessionId, IReadOnlyCollection<Guid> documentIds, CancellationToken cancellationToken = default);
+    /// <summary>Gets valid, unexpired, undeleted document ids belonging to a session.</summary>
+    /// <param name="sessionId">Session identifier.</param>
+    /// <param name="documentIds">Requested document identifiers.</param>
+    /// <param name="nowUtc">Current UTC timestamp used to reject expired documents.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Ids belonging to that session that are not deleted and not expired.</returns>
+    Task<IReadOnlyCollection<Guid>> GetValidIdsAsync(Guid sessionId, IReadOnlyCollection<Guid> documentIds, DateTime nowUtc, CancellationToken cancellationToken = default);
     /// <summary>Gets a document for viewing under the specified session.</summary><param name="sessionId">Session identifier.</param><param name="documentId">Document identifier.</param><param name="nowUtc">Current time.</param><param name="cancellationToken">Cancellation token.</param><returns>Eligible document or null.</returns>
     Task<SmartParking.Session.Domain.Entities.LostTicketDocument?> GetViewableAsync(Guid sessionId, Guid documentId, DateTime nowUtc, CancellationToken cancellationToken = default);
     /// <summary>Gets expired, undeleted documents.</summary><param name="nowUtc">Current time.</param><param name="cancellationToken">Cancellation token.</param><returns>Expired documents.</returns>

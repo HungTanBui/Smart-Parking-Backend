@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using SmartParking.Payment.Application.Common.Exceptions;
+using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Interfaces;
 using SmartParking.Payment.Persistence.Context;
 
@@ -26,7 +29,14 @@ public class UnitOfWork : IUnitOfWork
     /// <returns>Number of affected rows.</returns>
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        return await _context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            return await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is LoyaltyVoucher))
+        {
+            throw new BadRequestException("Voucher này đã được sử dụng.", "VOUCHER_ALREADY_USED");
+        }
     }
 }
 

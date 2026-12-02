@@ -52,13 +52,15 @@ public class AuthControllerTests
         var data = DataJson(objectResult.Value);
         data.TryGetProperty("role", out _).Should().BeFalse();
         data.TryGetProperty("isEmailVerified", out _).Should().BeFalse();
-        data.GetProperty("email").GetString().Should().Be(request.Email);
+        data.TryGetProperty("email", out _).Should().BeFalse();
+        data.TryGetProperty("fullName", out _).Should().BeFalse();
+        data.GetProperty("userId").GetGuid().Should().Be(resultDto.UserId);
     }
 
     [Fact]
     public async Task VneidLogin_WhenSignedIn_ShouldOmitTicketFields()
     {
-        var login = new LoginResult("acc_token", "ref_token", "Bearer", 900, new UserDto(Guid.NewGuid(), "test@gmail.com", "Test User", "User"));
+        var login = new LoginResult("acc_token", "ref_token", new UserDto(Guid.NewGuid(), "test@gmail.com", "Test User", "User"));
         _senderMock.Setup(s => s.Send(It.IsAny<VneidLoginCommand>(), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(new VneidLoginResult(login, null));
 
@@ -68,7 +70,11 @@ public class AuthControllerTests
         data.TryGetProperty("ticket", out _).Should().BeFalse();
         data.TryGetProperty("ticketExpiresAt", out _).Should().BeFalse();
         data.TryGetProperty("emailCodeSent", out _).Should().BeFalse();
-        data.GetProperty("login").GetProperty("accessToken").GetString().Should().Be("acc_token");
+        var loginJson = data.GetProperty("login");
+        loginJson.GetProperty("accessToken").GetString().Should().Be("acc_token");
+        loginJson.TryGetProperty("tokenType", out _).Should().BeFalse();
+        loginJson.TryGetProperty("expiresIn", out _).Should().BeFalse();
+        loginJson.GetProperty("user").TryGetProperty("avatarUrl", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -91,7 +97,7 @@ public class AuthControllerTests
     public async Task Login_WhenValid_ShouldReturn200Ok()
     {
         var request = new LoginRequest("test@gmail.com", "Pass123!");
-        var loginResult = new LoginResult("acc_token", "ref_token", "Bearer", 900, new UserDto(Guid.NewGuid(), "test@gmail.com", "Test User", "User"));
+        var loginResult = new LoginResult("acc_token", "ref_token", new UserDto(Guid.NewGuid(), "test@gmail.com", "Test User", "User"));
 
         _senderMock.Setup(s => s.Send(It.IsAny<LoginCommand>(), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(loginResult);
@@ -101,13 +107,17 @@ public class AuthControllerTests
         var okResult = response as OkObjectResult;
         okResult.Should().NotBeNull();
         okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+        var data = DataJson(okResult.Value);
+        data.TryGetProperty("tokenType", out _).Should().BeFalse();
+        data.TryGetProperty("expiresIn", out _).Should().BeFalse();
+        data.GetProperty("user").TryGetProperty("avatarUrl", out _).Should().BeFalse();
     }
 
     [Fact]
     public async Task GoogleLogin_WhenValid_ShouldReturn200Ok()
     {
         var request = new GoogleLoginRequest("id_token_123");
-        var loginResult = new LoginResult("acc_token", "ref_token", "Bearer", 900, new UserDto(Guid.NewGuid(), "test@gmail.com", "Test User", "User"));
+        var loginResult = new LoginResult("acc_token", "ref_token", new UserDto(Guid.NewGuid(), "test@gmail.com", "Test User", "User"));
 
         _senderMock.Setup(s => s.Send(It.IsAny<GoogleLoginCommand>(), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(loginResult);
@@ -123,7 +133,7 @@ public class AuthControllerTests
     public async Task RefreshToken_WhenValid_ShouldReturn200Ok()
     {
         var request = new RefreshTokenRequest("ref_token_123");
-        var loginResult = new LoginResult("acc_new", "ref_new", "Bearer", 900, new UserDto(Guid.NewGuid(), "test@gmail.com", "Test User", "User"));
+        var loginResult = new LoginResult("acc_new", "ref_new", new UserDto(Guid.NewGuid(), "test@gmail.com", "Test User", "User"));
 
         _senderMock.Setup(s => s.Send(It.IsAny<RefreshTokenCommand>(), It.IsAny<CancellationToken>()))
                    .ReturnsAsync(loginResult);

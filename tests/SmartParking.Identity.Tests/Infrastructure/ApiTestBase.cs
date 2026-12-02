@@ -10,7 +10,7 @@ namespace SmartParking.Identity.Tests.Infrastructure;
 
 public record UserData(Guid UserId, string Email, string FullName, string Role);
 
-public record LoginData(string AccessToken, string RefreshToken, string TokenType, int ExpiresIn, UserData User);
+public record LoginData(string AccessToken, string RefreshToken, UserData User);
 
 public record ProfileData(string Email, string FullName, string? PhoneNumber, string RoleName, string? AvatarUrl);
 

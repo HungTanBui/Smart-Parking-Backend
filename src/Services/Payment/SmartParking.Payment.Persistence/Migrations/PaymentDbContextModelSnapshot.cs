@@ -556,6 +556,9 @@ namespace SmartParking.Payment.Persistence.Migrations
 
                     b.HasIndex("UserId");
 
+                    b.HasIndex("CreatedAt", "Id")
+                        .HasFilter("[Status] = 'Pending'");
+
                     b.HasIndex("OrderReferenceId", "PaymentType")
                         .IsUnique()
                         .HasDatabaseName("UX_PaymentTransactions_Cash_Order_Type")
@@ -848,6 +851,8 @@ namespace SmartParking.Payment.Persistence.Migrations
                         .HasDatabaseName("UX_WalletTransactions_Refund_Reference")
                         .HasFilter("[TransactionType] = 'Refund' AND [ReferenceId] IS NOT NULL");
 
+                    b.HasIndex("WalletId", "CreatedAt", "Id");
+
                     b.ToTable("WalletTransactions", (string)null);
                 });
 
@@ -1018,7 +1023,7 @@ namespace SmartParking.Payment.Persistence.Migrations
                     b.HasOne("SmartParking.Payment.Domain.Entities.Wallet", "Wallet")
                         .WithMany("Transactions")
                         .HasForeignKey("WalletId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Wallet");

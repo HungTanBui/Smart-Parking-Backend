@@ -182,7 +182,7 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.CurrentBalance.Should().Be(50000m);
+        result.TransactionId.Should().NotBeEmpty();
         wallet.Balance.Should().Be(50000m);
         _walletRepoMock.Verify(r => r.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
@@ -430,7 +430,6 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.BookingId.Should().Be(bookingId);
         result.AmountPaid.Should().Be(50000m);
         result.RemainingBalance.Should().Be(50000m);
         wallet.Balance.Should().Be(50000m);
@@ -861,7 +860,6 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.ReceiverUserId.Should().Be(receiverUserId);
         result.Amount.Should().Be(50000m);
         result.RemainingBalance.Should().Be(150000m);
         senderWallet.Balance.Should().Be(150000m);
@@ -997,9 +995,7 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Channel.Should().Be("Email");
         result.SentTo.Should().Be("n***a@gmail.com");
-        result.ExpiresInSeconds.Should().Be(600);
 
         _walletOtpServiceMock.Verify(s => s.SaveOtpAsync(userId, It.IsAny<string>(), TimeSpan.FromMinutes(10), It.IsAny<CancellationToken>()), Times.Once);
         _walletEmailServiceMock.Verify(s => s.SendPinResetOtpEmailAsync("nguyenvana@gmail.com", "Nguyen Van A", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -1033,7 +1029,6 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Channel.Should().Be("Sms");
         result.SentTo.Should().Be("09****5678");
 
         _walletOtpServiceMock.Verify(s => s.SaveOtpAsync(userId, It.IsAny<string>(), TimeSpan.FromMinutes(10), It.IsAny<CancellationToken>()), Times.Once);
@@ -1230,7 +1225,6 @@ public class WalletHandlerTests
         result.LowBalanceAlertThreshold.Should().Be(30000m);
         result.PinFreePaymentLimit.Should().Be(500000m);
         result.DailySpendingLimit.Should().Be(2000000m);
-        result.TodaySpent.Should().Be(50000m);
 
         _walletRepoMock.Verify(r => r.UpdateAsync(wallet, It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
@@ -1502,9 +1496,7 @@ public class WalletHandlerTests
         // Assert
         result.Should().NotBeNull();
         result.RemainingBalance.Should().Be(40000m);
-        result.IsLowBalance.Should().BeTrue();
-        result.LowBalanceAlert.Should().NotBeNull();
-        result.LowBalanceAlert.Should().Contain("40,000 VND");
+        wallet.IsLowBalance.Should().BeTrue();
     }
 
     // -------------------------------------------------------------
@@ -1585,7 +1577,6 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.ReceiverUserId.Should().Be(receiverUserId);
         result.Amount.Should().Be(100000m);
         result.RemainingBalance.Should().Be(400000m);
     }
@@ -1604,10 +1595,6 @@ public class WalletHandlerTests
             .ReturnsAsync(wallet);
         _walletQrServiceMock.Setup(q => q.GenerateStaticQrPayload(userId, wallet.Id))
             .Returns($"SPACEIN:WALLET:{userId}:{wallet.Id}:abcd1234efgh5678");
-        _walletQrServiceMock.Setup(q => q.BuildQrImageUrl(It.IsAny<string>(), It.IsAny<int>()))
-            .Returns("https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=test");
-        _userContactGatewayMock.Setup(g => g.GetUserContactAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserContactInfo(userId, "u@example.com", "0912345678", "Nguyen Van A"));
 
         var handler = new GetWalletQrHandler(
             _walletRepoMock.Object,
@@ -1623,9 +1610,6 @@ public class WalletHandlerTests
 
         // Assert
         result.Should().NotBeNull();
-        result.UserId.Should().Be(userId);
-        result.WalletId.Should().Be(wallet.Id);
-        result.UserName.Should().Be("Nguyen Van A");
         result.QrData.Should().Contain("SPACEIN:WALLET");
     }
 
@@ -1671,7 +1655,6 @@ public class WalletHandlerTests
         result.Should().NotBeNull();
         result.UserId.Should().Be(recipientUserId);
         result.FullName.Should().Be(expectedName);
-        result.MaskedPhone.Should().Be("098****321");
         result.IsWalletActive.Should().Be(isWalletActive);
     }
 
@@ -1704,6 +1687,7 @@ public class WalletHandlerTests
         result.Should().NotBeNull();
         result.UserId.Should().Be(recipientUserId);
         result.FullName.Should().Be("Le V*** C");
+        result.IsWalletActive.Should().BeTrue("a recipient without a wallet yet can still receive transfers");
     }
 
     [Fact]

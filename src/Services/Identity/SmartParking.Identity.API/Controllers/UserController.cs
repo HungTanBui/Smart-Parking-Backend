@@ -162,10 +162,19 @@ public class UserController : ApiControllerBase
     /// <summary>
     /// Retrieves a paginated list of users with the 'Staff' role for personnel administration and lot assignment.
     /// Supports pagination (default pageSize: 6), search, and filtering by assignment status or parking lot.
+    /// When called by a Manager, results are scoped to unassigned staff and staff assigned to lots the manager runs.
     /// </summary>
+    /// <param name="page">The 1-based page number to retrieve.</param>
+    /// <param name="pageSize">The number of staff records per page.</param>
+    /// <param name="search">Optional search term matching name, email, phone, lot name, or lot code.</param>
+    /// <param name="parkingLotId">Optional parking lot identifier filter.</param>
+    /// <param name="isAssigned">Optional assignment status filter.</param>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>An action result containing an ApiResponse with the paginated staff users.</returns>
     [HttpGet("staff")]
     [Authorize(Roles = "Admin,Manager")]
     [ProducesResponseType(typeof(ApiResponse<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.PagedStaffResultDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetStaffUsers(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 6,
@@ -174,13 +183,30 @@ public class UserController : ApiControllerBase
         [FromQuery] bool? isAssigned = null,
         CancellationToken cancellationToken = default)
     {
+        var callerUserId = User.GetUserId();
+        string? callerRole = null;
+        if (User.IsInRole(Roles.Admin))
+        {
+            callerRole = Roles.Admin;
+        }
+        else if (User.IsInRole(Roles.Manager))
+        {
+            callerRole = Roles.Manager;
+            if (!callerUserId.HasValue)
+            {
+                throw new UnauthorizedException(ErrorCodes.Unauthorized, ErrorCodes.MSG_UNAUTHORIZED_ACCESS);
+            }
+        }
+
         var result = await _sender.Send(
             new SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.GetStaffUsersQuery(
                 page,
                 pageSize,
                 search,
                 parkingLotId,
-                isAssigned),
+                isAssigned,
+                callerUserId,
+                callerRole),
             cancellationToken);
 
         return Ok(ApiResponse<SmartParking.Identity.Application.Features.Users.Queries.GetStaffUsers.PagedStaffResultDto>.Ok(
@@ -196,10 +222,10 @@ public class UserController : ApiControllerBase
     /// <param name="userId">The unique identifier of the staff member to update.</param>
     /// <param name="request">The update profile request containing modified staff details.</param>
     /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
-    /// <returns>An action result containing an ApiResponse with the updated user profile.</returns>
+    /// <returns>An action result containing an ApiResponse with the updated staff identifier.</returns>
     [HttpPatch("staff/{userId:guid}")]
     [Authorize(Roles = "Admin,Manager")]
-    [ProducesResponseType(typeof(ApiResponse<UserProfileResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<StaffProfileResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status403Forbidden)]
@@ -229,15 +255,8 @@ public class UserController : ApiControllerBase
 
         var result = await _sender.Send(command, cancellationToken);
 
-        var response = new UserProfileResponse(
-            result.Email,
-            result.FullName,
-            result.PhoneNumber,
-            result.RoleName,
-            result.AvatarUrl,
-            result.PasswordLastChanged
-        );
+        var response = new StaffProfileResponse(result.UserId);
 
-        return Ok(ApiResponse<UserProfileResponse>.Ok(response, ErrorCodes.MSG_STAFF_PROFILE_UPDATED_SUCCESS));
+        return Ok(ApiResponse<StaffProfileResponse>.Ok(response, ErrorCodes.MSG_STAFF_PROFILE_UPDATED_SUCCESS));
     }
 }

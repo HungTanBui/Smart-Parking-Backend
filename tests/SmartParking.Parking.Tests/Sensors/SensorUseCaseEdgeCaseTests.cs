@@ -49,4 +49,26 @@ public class SensorUseCaseEdgeCaseTests
         (await new RunAutoSimulationTickHandler(lots.Object, slots.Object, publisher.Object, sender.Object, TimeProvider.System).Handle(new(), default)).Should().BeFalse();
         publisher.VerifyNoOtherCalls(); sender.VerifyNoOtherCalls();
     }
+
+    /// <summary>
+    /// Verifies that default lot resolution for sensor simulation ignores inactive lots.
+    /// </summary>
+    /// <returns>The tick assertion task.</returns>
+    [Fact]
+    public async Task AutoTick_WhenOnlyInactiveLotsExist_ReturnsFalseWithoutSelectingInactiveLot()
+    {
+        var inactiveLot = ParkingLot.Create("lot-off", "Inactive Lot", "Address");
+        inactiveLot.Deactivate(Guid.NewGuid());
+        var lots = new Mock<IParkingLotRepository>();
+        lots.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<ParkingLot> { inactiveLot });
+        var slots = new Mock<IParkingSlotRepository>();
+        var publisher = new Mock<IMqttSensorPublisher>();
+        var sender = new Mock<ISender>();
+
+        var result = await new RunAutoSimulationTickHandler(lots.Object, slots.Object, publisher.Object, sender.Object, TimeProvider.System)
+            .Handle(new RunAutoSimulationTickCommand(), default);
+
+        result.Should().BeFalse();
+        slots.Verify(s => s.GetSlotsOfLotAsync(It.IsAny<Guid>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

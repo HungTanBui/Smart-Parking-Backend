@@ -18,7 +18,7 @@ public class GetStaffUsersEdgeCaseTests
     {
         var user = User.Create("staff@example.test", "hash", "Staff", "0900000000", Roles.StaffId);
         var repo = new Mock<IUserRepository>();
-        repo.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<User> { user });
+        repo.Setup(r => r.GetStaffUsersAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<User> { user });
         var result = await new GetStaffUsersHandler(repo.Object).Handle(new(-2, size, IsAssigned: false), default);
         result.Page.Should().Be(1); result.PageSize.Should().Be(expected); result.TotalCount.Should().Be(1); result.Items.Should().ContainSingle();
         var empty = await new GetStaffUsersHandler(repo.Object).Handle(new(1, 6, IsAssigned: true), default);

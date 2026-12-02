@@ -19,5 +19,10 @@ public sealed class LostTicketDocumentConfiguration : IEntityTypeConfiguration<L
         builder.Property(x => x.KeyId).HasMaxLength(100).IsRequired();
         builder.HasIndex(x => new { x.SessionId, x.DeletedAtUtc });
         builder.HasIndex(x => new { x.ExpiresAtUtc, x.DeletedAtUtc });
+
+        builder.HasOne<ParkingSession>()
+            .WithMany()
+            .HasForeignKey(x => x.SessionId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

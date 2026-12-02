@@ -28,6 +28,10 @@ public class AttendanceCorrectionRepository : IAttendanceCorrectionRepository
             ct);
 
     /// <inheritdoc />
+    public Task<bool> ExistsForAssignmentAsync(Guid shiftAssignmentId, CancellationToken ct = default) =>
+        _context.AttendanceCorrections.AsNoTracking().AnyAsync(x => x.ShiftAssignmentId == shiftAssignmentId, ct);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<AttendanceCorrection>> GetByLotAndStatusAsync(
         Guid parkingLotId,
         CorrectionStatus status,

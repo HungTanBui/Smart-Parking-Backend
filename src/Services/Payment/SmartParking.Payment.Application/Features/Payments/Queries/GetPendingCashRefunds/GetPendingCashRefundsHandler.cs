@@ -22,7 +22,8 @@ public class GetPendingCashRefundsHandler(IPaymentRepository payments, IParkingL
         await LotAccess.EnsureCanActAtLotAsync(
             parkingLots, request.LotId, request.UserId, request.IsAdmin, request.IsManager, request.IsStaff, cancellationToken);
 
+        // TODO: Add pagination or a cap to GetPendingCashRefundsByLotAsync so unbounded pending refunds are not returned in a single response.
         var items = await payments.GetPendingCashRefundsByLotAsync(request.LotId, cancellationToken);
-        return items.Select(x => new CashRefundDto(x.Id, x.TransactionReference, x.OrderReferenceId, x.Amount, x.CreatedAt)).ToList();
+        return items.Select(x => new CashRefundDto(x.Id, x.OrderReferenceId, x.Amount, x.CreatedAt)).ToList();
     }
 }

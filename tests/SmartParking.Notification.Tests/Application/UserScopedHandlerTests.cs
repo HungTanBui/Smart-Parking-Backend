@@ -65,11 +65,11 @@ public class UserScopedHandlerTests
         var bobs = Add(_bob, "k1");
 
         // Act
-        var result = await new MarkAllNotificationsReadCommandHandler(_repo, TimeProvider.System)
+        await new MarkAllNotificationsReadCommandHandler(_repo, TimeProvider.System)
             .Handle(new MarkAllNotificationsReadCommand(_alice), CancellationToken.None);
 
         // Assert
-        result.Updated.Should().Be(2);
+        (await new GetUnreadCountQueryHandler(_repo).Handle(new GetUnreadCountQuery(_alice), CancellationToken.None)).Count.Should().Be(0);
         bobs.IsRead.Should().BeFalse();
         (await new GetUnreadCountQueryHandler(_repo).Handle(new GetUnreadCountQuery(_bob), CancellationToken.None)).Count.Should().Be(1);
     }

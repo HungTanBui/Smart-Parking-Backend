@@ -30,6 +30,7 @@ public sealed class RemoveShiftAssignmentHandler : IRequestHandler<RemoveShiftAs
     private readonly IShiftVacancyRepository _vacancies;
     private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
+    private readonly IAttendanceCorrectionRepository? _corrections;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RemoveShiftAssignmentHandler"/> class.
@@ -39,22 +40,25 @@ public sealed class RemoveShiftAssignmentHandler : IRequestHandler<RemoveShiftAs
     /// <param name="vacancies">The shift-vacancy repository.</param>
     /// <param name="unitOfWork">The parking unit of work.</param>
     /// <param name="timeProvider">The application clock.</param>
+    /// <param name="corrections">Optional attendance correction repository.</param>
     public RemoveShiftAssignmentHandler(
         IShiftAssignmentRepository assignments,
         IAttendanceRepository attendance,
         IShiftVacancyRepository vacancies,
         IUnitOfWork unitOfWork,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IAttendanceCorrectionRepository? corrections = null)
     {
         _assignments = assignments;
         _attendance = attendance;
         _vacancies = vacancies;
         _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
+        _corrections = corrections;
     }
 
     /// <summary>
-    /// Removes the lot-scoped assignment unless its attendance has a clock-in timestamp.
+    /// Removes the lot-scoped assignment unless its attendance has a clock-in timestamp or an attendance correction exists.
     /// </summary>
     /// <param name="request">The removal command.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -76,6 +80,13 @@ public sealed class RemoveShiftAssignmentHandler : IRequestHandler<RemoveShiftAs
             throw new BusinessRuleException(
                 ShiftMessages.ShiftAssignmentStarted,
                 ShiftMessages.ShiftAssignmentStartedCode);
+        }
+
+        if (_corrections != null && await _corrections.ExistsForAssignmentAsync(request.AssignmentId, cancellationToken))
+        {
+            throw new BusinessRuleException(
+                ShiftMessages.ShiftAssignmentHasCorrection,
+                ShiftMessages.ShiftAssignmentHasCorrectionCode);
         }
 
         if (request.KeepVacancy)

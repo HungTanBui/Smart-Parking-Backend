@@ -18,6 +18,7 @@ public class MonthlySubscriptionConfiguration : IEntityTypeConfiguration<Monthly
         builder.ToTable("MonthlySubscriptions");
 
         builder.HasKey(x => x.Id);
+        builder.HasIndex(x => new { x.Status, x.EndDate, x.Id });
 
         builder.Property(x => x.SubscriptionCode)
             .IsRequired()
@@ -64,7 +65,7 @@ public class MonthlySubscriptionConfiguration : IEntityTypeConfiguration<Monthly
         builder.HasMany(x => x.Orders)
             .WithOne(o => o.MonthlySubscription)
             .HasForeignKey(o => o.MonthlySubscriptionId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(x => new { x.UserId, x.Status })
             .HasDatabaseName("IX_MonthlySubscriptions_UserId_Status");

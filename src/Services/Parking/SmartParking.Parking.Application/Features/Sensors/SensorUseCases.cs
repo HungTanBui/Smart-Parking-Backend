@@ -93,7 +93,7 @@ internal static class SensorUseCaseHelpers
         }
 
         var lots = await lotRepository.GetAllAsync(cancellationToken);
-        return lots.FirstOrDefault(l => l.IsActive) ?? lots.FirstOrDefault();
+        return lots.FirstOrDefault(l => l.IsActive);
     }
 
     /// <summary>
@@ -506,7 +506,7 @@ public sealed class GetSensorSystemStatusHandler : IRequestHandler<GetSensorSyst
             }
         }
 
-        return _publisher.GetStatus();
+        return _publisher.GetStatus().ForCaller(request.Caller.IsAdmin);
     }
 }
 
@@ -1028,7 +1028,8 @@ public sealed class ConfigureSensorAutoSimulationHandler : IRequestHandler<Confi
             resolvedLotCode = lot.Code;
         }
 
-        return _publisher.ConfigureAutoSimulation(request.Enabled, request.IntervalSeconds, resolvedLotCode);
+        return _publisher.ConfigureAutoSimulation(request.Enabled, request.IntervalSeconds, resolvedLotCode)
+            .ForCaller(request.Caller.IsAdmin);
     }
 }
 

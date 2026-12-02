@@ -19,11 +19,8 @@ public sealed record ScheduleStaffDto(Guid StaffUserId, string? FullName);
 /// <param name="WorkDate">The Vietnam work date formatted as yyyy-MM-dd.</param>
 /// <param name="StartsAt">The shift start timestamp.</param>
 /// <param name="EndsAt">The shift end timestamp.</param>
-/// <param name="PositionId">The duty position identifier.</param>
 /// <param name="PositionName">The snapshotted duty position name.</param>
-/// <param name="FormerStaffUserId">The staff member who previously held the shift.</param>
 /// <param name="FormerStaffName">The former staff member's display name, if known.</param>
-/// <param name="Reason">The enum name (<c>Leave</c> or <c>Removed</c>).</param>
 /// <param name="ReasonText">Vietnamese description (<c>nghỉ phép</c> or <c>bị gỡ khỏi ca</c>).</param>
 public sealed record VacancyDto(
     Guid Id,
@@ -32,11 +29,8 @@ public sealed record VacancyDto(
     string WorkDate,
     DateTimeOffset StartsAt,
     DateTimeOffset EndsAt,
-    Guid PositionId,
     string PositionName,
-    Guid FormerStaffUserId,
     string? FormerStaffName,
-    string Reason,
     string ReasonText)
 {
     /// <summary>
@@ -52,26 +46,19 @@ public sealed record VacancyDto(
         ShiftFormat.Date(vacancy.WorkDate),
         vacancy.StartsAt,
         vacancy.EndsAt,
-        vacancy.PositionId,
         vacancy.PositionName,
-        vacancy.FormerStaffUserId,
         formerStaffName,
-        vacancy.Reason.ToString(),
         vacancy.Reason == VacancyReason.Leave ? "nghỉ phép" : "bị gỡ khỏi ca");
 }
 
 /// <summary>
 /// Schedule view of a parking lot for a work date range.
 /// </summary>
-/// <param name="From">The start work date formatted as yyyy-MM-dd.</param>
-/// <param name="To">The end work date formatted as yyyy-MM-dd.</param>
 /// <param name="Staff">Staff members currently active on duty at the lot.</param>
 /// <param name="Assignments">Assignments in the date range with evaluated attendance phase.</param>
 /// <param name="Warnings">Working-time rules the schedule breaks (rest between shifts, weekly rest, 48 h a week).</param>
 /// <param name="Vacancies">Open vacancies of the lot whose work dates fall in the range.</param>
 public sealed record ScheduleDto(
-    string From,
-    string To,
     IReadOnlyList<ScheduleStaffDto> Staff,
     IReadOnlyList<AssignmentDto> Assignments,
     IReadOnlyList<ScheduleWarningDto> Warnings,

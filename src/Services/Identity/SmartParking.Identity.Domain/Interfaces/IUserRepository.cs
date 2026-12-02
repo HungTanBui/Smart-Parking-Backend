@@ -23,6 +23,12 @@ public interface IUserRepository
     /// <returns>The user with its role, or null when none matches.</returns>
     Task<User?> GetByPhoneNumberAsync(string phoneNumber, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<User>> GetAllAsync(CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Loads all non-deleted users assigned the Staff role, filtered in SQL.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+    /// <returns>Users with the Staff role.</returns>
+    Task<IReadOnlyList<User>> GetStaffUsersAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<User>> GetByRoleNameAsync(string roleName, bool? isActiveOnly = null, CancellationToken cancellationToken = default);
     Task<(IReadOnlyList<User> Items, int TotalCount)> GetPagedAsync(
         int page,

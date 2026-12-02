@@ -86,9 +86,6 @@ public class CreateVnpayPaymentUrlHandler : IRequestHandler<CreateVnpayPaymentUr
 
         return new CreatePaymentUrlResponseDto(
             PaymentId: transaction.Id,
-            TransactionReference: txnRef,
-            PaymentUrl: paymentUrl,
-            Amount: request.Amount,
-            OrderInfo: request.OrderInfo);
+            PaymentUrl: paymentUrl);
     }
 }

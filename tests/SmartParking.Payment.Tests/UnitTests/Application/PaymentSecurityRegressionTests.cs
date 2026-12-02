@@ -18,11 +18,15 @@ using SmartParking.Payment.Application.Features.Payments.Commands.ProcessPayosWe
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentById;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPaymentByReference;
 using SmartParking.Payment.Application.Features.Payments.Queries.GetPayosPaymentByOrderCode;
+using SmartParking.Payment.Application.Features.VatInvoices.Commands.ResendVatInvoiceEmail;
+using SmartParking.Payment.Application.Features.VatInvoices.Queries.GetVatInvoiceByPaymentId;
 using SmartParking.Payment.Application.Features.Wallet.Commands.ForgotWalletPin;
 using SmartParking.Payment.Application.Features.Wallet.Commands.ToggleWalletLock;
 using SmartParking.Payment.Application.Features.Wallet.Commands.TopupWallet;
 using SmartParking.Payment.Application.Features.Wallet.Commands.TransferWallet;
+using SmartParking.Payment.Application.Features.Wallet.Commands.WithdrawWallet;
 using SmartParking.Payment.Application.Features.Wallet.Queries.LookupWalletRecipient;
+using SmartParking.Payment.Domain.Common;
 using SmartParking.Payment.Domain.Entities;
 using SmartParking.Payment.Domain.Enums;
 using SmartParking.Payment.Domain.Interfaces;
@@ -297,24 +301,255 @@ public class PaymentSecurityRegressionTests
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public void PaymentTransactionDto_ForWithdrawal_ShouldMaskBankAccountNumber()
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("1", "*")]
+    [InlineData("123", "***")]
+    [InlineData("12345", "*2345")]
+    [InlineData("079099001234", "********1234")]
+    [InlineData(" 079099001234 ", "********1234")]
+    public void PiiMasker_MaskCitizenId_ShouldHandleNullShortAndFullValues(string? raw, string? expected)
     {
-        var transaction = PaymentTransaction.Create("WD_1", 50000m, "Rut tien", PaymentMethod.Wallet, PaymentType.Other, userId: Guid.NewGuid());
-        transaction.MarkAsCompleted("WD_1", "VCB", "0123456789012", PaymentTransactionDto.BankTransferCardType, "00", DateTime.UtcNow);
+        PiiMasker.MaskCitizenId(raw).Should().Be(expected);
+    }
 
-        var dto = PaymentTransactionDto.FromEntity(transaction);
+    [Theory]
+    [InlineData("079099001234", "********1234")]
+    [InlineData(null, null)]
+    public void VatInvoiceDto_FromEntity_ShouldMaskCitizenId_WhileEntityRemainsFull(string? rawCitizenId, string? expectedMasked)
+    {
+        var invoice = VatInvoice.Create(
+            "0000001", "1C26TML", Guid.NewGuid(), null, Guid.NewGuid(),
+            "Seller", "0318999888", "HCM", "19008888",
+            null, null, null, "buyer@example.com", "Nguyen Van A",
+            55000m, 0.10m, "Nam muoi lam nghin dong",
+            InvoiceType.Individual, buyerPhone: "0901234567", buyerCitizenId: rawCitizenId);
 
-        dto.BankTranNo.Should().Be("****9012");
+        var dto = VatInvoiceDto.FromEntity(invoice);
+
+        dto.BuyerCitizenId.Should().Be(expectedMasked);
+        invoice.BuyerCitizenId.Should().Be(rawCitizenId);
     }
 
     [Fact]
-    public void PaymentTransactionDto_ForGatewayPayment_ShouldKeepBankTranNo()
+    public async Task VatInvoice_GetAndResendEndpoints_ShouldReturnMaskedCitizenId_WhileHtmlReceivesFullValue()
     {
-        var transaction = PaymentTransaction.Create("TXN_1", 50000m, "Phi", userId: Guid.NewGuid());
-        transaction.MarkAsCompleted("VNP1", "NCB", "VNP14123456", "ATM", "00", DateTime.UtcNow);
+        const string rawCitizenId = "079099001234";
+        var payment = PaymentTransaction.Create("REF_VAT_MASK", 55000m, "Do xe", PaymentMethod.Vnpay, PaymentType.SessionFee, userId: Guid.NewGuid());
+        payment.MarkAsCompleted("VNP_1", "NCB", "1", "ATM", "00", DateTime.UtcNow);
+        var invoice = VatInvoice.Create(
+            "0000002", "1C26TML", payment.Id, null, payment.UserId,
+            "Seller", "0318999888", "HCM", "19008888",
+            null, null, null, "buyer@example.com", "Nguyen Van A",
+            55000m, 0.10m, "Nam muoi lam nghin dong",
+            InvoiceType.Individual, buyerPhone: "0901234567", buyerCitizenId: rawCitizenId);
 
-        PaymentTransactionDto.FromEntity(transaction).BankTranNo.Should().Be("VNP14123456");
+        var vatRepo = new Mock<IVatInvoiceRepository>();
+        vatRepo.Setup(r => r.GetByPaymentIdAsync(payment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(invoice);
+        _paymentRepoMock.Setup(r => r.GetByIdAsync(payment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(payment);
+
+        var getHandler = new GetVatInvoiceByPaymentIdHandler(vatRepo.Object);
+        var getDto = await getHandler.Handle(new GetVatInvoiceByPaymentIdQuery(payment.Id), CancellationToken.None);
+        getDto!.BuyerCitizenId.Should().Be("********1234");
+
+        var htmlRenderer = new Mock<IVatInvoiceHtmlRenderer>();
+        htmlRenderer.Setup(r => r.RenderVatInvoiceHtml(It.Is<VatInvoice>(v => v.BuyerCitizenId == rawCitizenId), payment))
+            .Returns("<html>Full CCCD</html>");
+        var limiter = new Mock<IVatInvoiceResendLimiter>();
+        limiter.Setup(l => l.TryAcquire(payment.Id)).Returns((true, 0));
+        var resendHandler = new ResendVatInvoiceEmailHandler(
+            _paymentRepoMock.Object,
+            vatRepo.Object,
+            new Mock<IInvoiceAuditLogRepository>().Object,
+            htmlRenderer.Object,
+            new Mock<IVatInvoiceEmailService>().Object,
+            limiter.Object,
+            _unitOfWorkMock.Object,
+            NullLogger<ResendVatInvoiceEmailHandler>.Instance);
+
+        var resendDto = await resendHandler.Handle(new ResendVatInvoiceEmailCommand(payment.Id), CancellationToken.None);
+
+        resendDto.BuyerCitizenId.Should().Be("********1234");
+        htmlRenderer.Verify(r => r.RenderVatInvoiceHtml(It.Is<VatInvoice>(v => v.BuyerCitizenId == rawCitizenId), payment), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("1", "*")]
+    [InlineData("12345", "****2345")]
+    [InlineData("0123456789012", "****9012")]
+    [InlineData(" 0123456789012 ", "****9012")]
+    public void PiiMasker_MaskBankAccountNumber_ShouldMaskAllButLastFour(string? raw, string? expected)
+    {
+        PiiMasker.MaskBankAccountNumber(raw).Should().Be(expected);
+    }
+
+    [Fact]
+    public void WalletTransactionDto_ForWithdrawal_ShouldMaskBankAccountNumber_WithoutMutatingExistingDescription()
+    {
+        var walletId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        const string legacyDesc = "Rút tiền về tài khoản ngân hàng VCB (0123456789012 - NGUYEN VAN A)";
+        var withdrawTx = WalletTransaction.CreateWithdraw(
+            walletId, userId, 100000m, 200000m, "VCB", "0123456789012", "NGUYEN VAN A", legacyDesc, "WD_1");
+        var shortAccountTx = WalletTransaction.CreateWithdraw(
+            walletId, userId, 50000m, 100000m, "VCB", "1234", "NGUYEN VAN A", "Custom note", "WD_2");
+        var topupTx = WalletTransaction.CreateTopup(walletId, userId, 50000m, 0m, "Nap vi", "TOP_1");
+
+        var withdrawDto = WalletTransactionDto.FromEntity(withdrawTx);
+        var shortDto = WalletTransactionDto.FromEntity(shortAccountTx);
+        var topupDto = WalletTransactionDto.FromEntity(topupTx);
+
+        withdrawDto.BankAccountNumber.Should().Be("****9012");
+        withdrawDto.Description.Should().Be(legacyDesc);
+        shortDto.BankAccountNumber.Should().Be("****");
+        topupDto.BankAccountNumber.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("123456789", "****6789")]
+    public async Task WithdrawWalletHandler_ShouldMaskBankAccountNumberInResponseAndNewDescription(
+        string rawAccount, string expectedMasked)
+    {
+        var userId = Guid.NewGuid();
+        var wallet = Wallet.Create(userId, 500000m);
+        wallet.SetPin("pin-hash");
+        _walletRepoMock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(wallet);
+        _pinHasherMock.Setup(h => h.VerifyPin("123456", "pin-hash")).Returns(true);
+
+        WalletTransaction? addedWalletTx = null;
+        PaymentTransaction? addedPaymentTx = null;
+        _walletRepoMock.Setup(r => r.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()))
+            .Callback<WalletTransaction, CancellationToken>((tx, _) => addedWalletTx = tx)
+            .Returns(Task.CompletedTask);
+        _paymentRepoMock.Setup(r => r.AddAsync(It.IsAny<PaymentTransaction>(), It.IsAny<CancellationToken>()))
+            .Callback<PaymentTransaction, CancellationToken>((tx, _) => addedPaymentTx = tx)
+            .Returns(Task.CompletedTask);
+
+        var handler = new WithdrawWalletCommandHandler(
+            _walletRepoMock.Object,
+            _paymentRepoMock.Object,
+            _unitOfWorkMock.Object,
+            _pinHasherMock.Object,
+            NullLogger<WithdrawWalletCommandHandler>.Instance);
+
+        var result = await handler.Handle(
+            new WithdrawWalletCommand(userId, 100000m, "Vietcombank", rawAccount, "NGUYEN VAN A", "123456"),
+            CancellationToken.None);
+
+        result.BankAccountNumber.Should().Be(expectedMasked);
+        addedWalletTx.Should().NotBeNull();
+        addedWalletTx!.Description.Should().Be($"Rút tiền về tài khoản ngân hàng Vietcombank ({expectedMasked} - NGUYEN VAN A)");
+        addedPaymentTx.Should().NotBeNull();
+        addedPaymentTx!.OrderInfo.Should().Be(addedWalletTx.Description);
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("", "")]
+    [InlineData("   ", "")]
+    [InlineData("123456", "******")]
+    [InlineData("1234567", "123*567")]
+    [InlineData("0912345678", "091****678")]
+    [InlineData(" 0987654321 ", "098****321")]
+    public void PiiMasker_MaskPhoneNumber_ShouldMaskMiddleDigits(string? raw, string expected)
+    {
+        PiiMasker.MaskPhoneNumber(raw).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task TransferWalletHandler_WhenCounterpartyHasNoFullName_ShouldUseMaskedPhoneInDescriptions()
+    {
+        var senderId = Guid.NewGuid();
+        var receiverId = Guid.NewGuid();
+        var senderWallet = Wallet.Create(senderId, 500000m);
+        senderWallet.SetPin("pin-hash");
+        var receiverWallet = Wallet.Create(receiverId, 0m);
+
+        _walletRepoMock.Setup(r => r.GetByUserIdAsync(senderId, It.IsAny<CancellationToken>())).ReturnsAsync(senderWallet);
+        _walletRepoMock.Setup(r => r.GetByUserIdAsync(receiverId, It.IsAny<CancellationToken>())).ReturnsAsync(receiverWallet);
+        _pinHasherMock.Setup(h => h.VerifyPin("123456", "pin-hash")).Returns(true);
+
+        var contacts = new Mock<IUserContactGateway>();
+        contacts.Setup(g => g.GetUserContactAsync(receiverId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserContactInfo(receiverId, "r@example.com", "0987654321", ""));
+        contacts.Setup(g => g.GetUserContactAsync(senderId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserContactInfo(senderId, "s@example.com", "0912345678", null));
+
+        var addedTransactions = new List<WalletTransaction>();
+        _walletRepoMock.Setup(r => r.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()))
+            .Callback<WalletTransaction, CancellationToken>((tx, _) => addedTransactions.Add(tx))
+            .Returns(Task.CompletedTask);
+
+        var handler = new TransferWalletCommandHandler(
+            _walletRepoMock.Object,
+            _unitOfWorkMock.Object,
+            _pinHasherMock.Object,
+            NullLogger<TransferWalletCommandHandler>.Instance,
+            contacts.Object);
+
+        await handler.Handle(new TransferWalletCommand(senderId, receiverId, 50000m, "123456"), CancellationToken.None);
+
+        var outTx = addedTransactions.Single(t => t.TransactionType == WalletTransactionType.TransferOut);
+        var inTx = addedTransactions.Single(t => t.TransactionType == WalletTransactionType.TransferIn);
+        outTx.Description.Should().Be("Chuyển tiền đến 098****321");
+        outTx.Description.Should().NotContain("0987654321");
+        inTx.Description.Should().Be("Nhận tiền từ 091****678");
+        inTx.Description.Should().NotContain("0912345678");
+    }
+
+    [Fact]
+    public async Task TransferWalletHandler_WhenReceiverLookupFallsBackToRequestPhone_ShouldMaskPhone()
+    {
+        var senderId = Guid.NewGuid();
+        var receiverId = Guid.NewGuid();
+        var senderWallet = Wallet.Create(senderId, 500000m);
+        senderWallet.SetPin("pin-hash");
+        var receiverWallet = Wallet.Create(receiverId, 0m);
+
+        _walletRepoMock.Setup(r => r.GetByUserIdAsync(senderId, It.IsAny<CancellationToken>())).ReturnsAsync(senderWallet);
+        _walletRepoMock.Setup(r => r.GetByUserIdAsync(receiverId, It.IsAny<CancellationToken>())).ReturnsAsync(receiverWallet);
+        _pinHasherMock.Setup(h => h.VerifyPin("123456", "pin-hash")).Returns(true);
+
+        var contacts = new Mock<IUserContactGateway>();
+        contacts.Setup(g => g.GetUserByPhoneAsync("0987654321", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserContactInfo(receiverId, "r@example.com", "0987654321", null));
+        contacts.Setup(g => g.GetUserContactAsync(receiverId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Contact service unavailable"));
+        contacts.Setup(g => g.GetUserContactAsync(senderId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserContactInfo(senderId, "s@example.com", "0912345678", "Nguyen Van Gui"));
+
+        var addedTransactions = new List<WalletTransaction>();
+        _walletRepoMock.Setup(r => r.AddTransactionAsync(It.IsAny<WalletTransaction>(), It.IsAny<CancellationToken>()))
+            .Callback<WalletTransaction, CancellationToken>((tx, _) => addedTransactions.Add(tx))
+            .Returns(Task.CompletedTask);
+
+        var handler = new TransferWalletCommandHandler(
+            _walletRepoMock.Object,
+            _unitOfWorkMock.Object,
+            _pinHasherMock.Object,
+            NullLogger<TransferWalletCommandHandler>.Instance,
+            contacts.Object);
+
+        await handler.Handle(
+            new TransferWalletCommand(senderId, null, 50000m, "123456", ReceiverPhone: "0987654321"),
+            CancellationToken.None);
+
+        var outTx = addedTransactions.Single(t => t.TransactionType == WalletTransactionType.TransferOut);
+        var inTx = addedTransactions.Single(t => t.TransactionType == WalletTransactionType.TransferIn);
+        outTx.Description.Should().Be("Chuyển tiền đến 098****321");
+        outTx.Description.Should().NotContain("0987654321");
+        inTx.Description.Should().Be("Nhận tiền từ Nguyen Van Gui");
+    }
+
+    [Fact]
+    public void ForgotWalletPinResponseDto_ShouldNotExposeDevOtp()
+    {
+        typeof(ForgotWalletPinResponseDto).GetProperty("DevOtp").Should().BeNull();
     }
 
     // ---------------------------------------------------------------

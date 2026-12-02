@@ -305,6 +305,8 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.HasIndex("PlateNumber", "ParkingLotId", "Status")
                         .HasDatabaseName("IX_MonthlySubscriptions_Plate_Lot_Status");
 
+                    b.HasIndex("Status", "EndDate", "Id");
+
                     b.ToTable("MonthlySubscriptions", (string)null);
                 });
 
@@ -465,6 +467,8 @@ namespace SmartParking.Booking.Persistence.Migrations
 
                     b.HasIndex("ParkingLotId", "NormalizedPlateNumber", "Status")
                         .HasDatabaseName("IX_Reservations_ParkingLotId_NormalizedPlateNumber_Status");
+
+                    b.HasIndex("Status", "StartTime", "Id");
 
                     b.ToTable("Reservations", (string)null);
                 });
@@ -658,7 +662,7 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.HasOne("SmartParking.Booking.Domain.Entities.MonthlySubscription", "MonthlySubscription")
                         .WithMany("Orders")
                         .HasForeignKey("MonthlySubscriptionId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("MonthlySubscription");

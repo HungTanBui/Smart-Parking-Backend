@@ -224,7 +224,6 @@ public class SessionQueriesHandlerTests
         result.Items.Should().HaveCount(1);
         result.TotalCount.Should().Be(25);
         result.Page.Should().Be(1);
-        result.PageNumber.Should().Be(1);
         result.PageSize.Should().Be(10);
         result.TotalPages.Should().Be(3);
     }
@@ -449,10 +448,78 @@ public class SessionQueriesHandlerTests
         result.HasActiveBooking.Should().BeFalse();
         result.IsParkedInOtherLot.Should().BeTrue();
         result.ActiveLotName.Should().Be("Bãi xe ngoài trời D");
-        result.ActiveSlotCode.Should().Be("C-08");
+        result.ActiveSlotCode.Should().BeNull();
         prepaidMock.Verify(
             p => p.FindAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    /// <summary>
+    /// Verifies that LookupBookingForCheckIn keeps ActiveSlotCode when the active session is in the same lot.
+    /// </summary>
+    [Fact]
+    public async Task LookupBookingForCheckIn_WhenActiveSessionInSameLot_KeepsActiveSlotCode()
+    {
+        var currentLotId = Guid.NewGuid();
+        var activeInSameLot = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), currentLotId, Guid.NewGuid(), "C-08", "51K-882.99",
+            "sessions/entry-full.jpg", null, 95.0, true, SessionPricingSnapshot.Default);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByNormalizedPlateAsync("51K88299", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(activeInSameLot);
+
+        var prepaidMock = new Mock<IPrepaidBookingLookup>();
+        var handler = new LookupBookingForCheckInQueryHandler(
+            prepaidMock.Object,
+            _sessionRepositoryMock.Object,
+            new Mock<IParkingLotGrpcGateway>().Object);
+
+        var result = await handler.Handle(
+            new LookupBookingForCheckInQuery("51K-882.99", currentLotId),
+            CancellationToken.None);
+
+        result.IsParkedInOtherLot.Should().BeFalse();
+        result.ActiveLotName.Should().BeNull();
+        result.ActiveSlotCode.Should().Be("C-08");
+    }
+
+    /// <summary>
+    /// Verifies that GetSessionDetailByIdQueryHandler omits staff identifiers, staff names, and notes for customer callers,
+    /// while keeping them for Staff, Manager, and Admin callers.
+    /// </summary>
+    [Fact]
+    public async Task GetSessionDetailById_AsUserRole_OmitsStaffFieldsAndNotes_WhileStaffKeepsThem()
+    {
+        var checkInStaffId = Guid.NewGuid();
+        var checkOutStaffId = Guid.NewGuid();
+        var session = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "G-A01", "51K-882.99", "entry.jpg", null,
+            95.0, true, SessionPricingSnapshot.Default, checkInStaffId: checkInStaffId, checkInStaffName: "Entry Staff");
+        session.CompleteCheckOut("51K-882.99", null, null, 95.0, checkOutStaffId, "Exit Staff", notes: "Lý do chỉnh phí: VIP");
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var handler = new GetSessionDetailByIdQueryHandler(_sessionRepositoryMock.Object);
+
+        var userDto = await handler.Handle(new GetSessionDetailByIdQuery(session.Id, "User"), CancellationToken.None);
+        userDto.CheckInStaffId.Should().BeNull();
+        userDto.CheckInStaffName.Should().BeNull();
+        userDto.CheckOutStaffId.Should().BeNull();
+        userDto.CheckOutStaffName.Should().BeNull();
+        userDto.Notes.Should().BeNull();
+
+        foreach (var role in new[] { "Staff", "Manager", "Admin" })
+        {
+            var operatorDto = await handler.Handle(new GetSessionDetailByIdQuery(session.Id, role), CancellationToken.None);
+            operatorDto.CheckInStaffId.Should().Be(checkInStaffId);
+            operatorDto.CheckInStaffName.Should().Be("Entry Staff");
+            operatorDto.CheckOutStaffId.Should().Be(checkOutStaffId);
+            operatorDto.CheckOutStaffName.Should().Be("Exit Staff");
+            operatorDto.Notes.Should().Be("Lý do chỉnh phí: VIP");
+        }
     }
     [Fact]
     public async Task LookupBooking_NoMatch_ReturnsReason()

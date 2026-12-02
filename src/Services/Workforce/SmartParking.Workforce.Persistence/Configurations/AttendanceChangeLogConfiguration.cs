@@ -4,6 +4,7 @@ using SmartParking.Workforce.Domain.Entities;
 
 namespace SmartParking.Workforce.Persistence.Configurations;
 
+/// <summary>Maps AttendanceChangeLog storage and indexes.</summary>
 public class AttendanceChangeLogConfiguration : IEntityTypeConfiguration<AttendanceChangeLog>
 {
     /// <summary>Configures persistence for immutable attendance change history.</summary>
@@ -17,6 +18,7 @@ public class AttendanceChangeLogConfiguration : IEntityTypeConfiguration<Attenda
         builder.Property(x => x.ChangedAt).IsRequired();
 
         builder.HasIndex(x => new { x.ShiftAssignmentId, x.ChangedAt });
+        builder.HasIndex(x => new { x.ShiftAssignmentId, x.ChangedAt, x.Id });
         builder.HasOne(x => x.ShiftAssignment)
             .WithMany()
             .HasForeignKey(x => x.ShiftAssignmentId)

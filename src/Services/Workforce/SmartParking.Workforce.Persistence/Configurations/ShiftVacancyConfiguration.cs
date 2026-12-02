@@ -23,5 +23,17 @@ public class ShiftVacancyConfiguration : IEntityTypeConfiguration<ShiftVacancy>
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
 
         builder.HasIndex(x => new { x.ParkingLotId, x.Status, x.WorkDate });
+        builder.HasOne<Shift>()
+            .WithMany()
+            .HasForeignKey(x => x.ShiftId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<LotPosition>()
+            .WithMany()
+            .HasForeignKey(x => x.PositionId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<LeaveRequest>()
+            .WithMany()
+            .HasForeignKey(x => x.LeaveRequestId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
