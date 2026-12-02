@@ -153,7 +153,7 @@ public class CheckoutSecurityAlertTests
             .ReturnsAsync(new PrepaidBookingLookupResult(lookupStatus));
 
         // A walk-in lost ticket needs at least one stored ID document photo of this session.
-        _documents.Setup(d => d.GetValidIdsAsync(session.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+        _documents.Setup(d => d.GetValidIdsAsync(session.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { _documentId });
 
         var handler = new ConfirmCheckOutCommandHandler(

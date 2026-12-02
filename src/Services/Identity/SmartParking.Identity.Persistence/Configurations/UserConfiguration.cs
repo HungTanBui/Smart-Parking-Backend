@@ -4,8 +4,11 @@ using SmartParking.Identity.Domain.Entities;
 
 namespace SmartParking.Identity.Persistence.Configurations;
 
+/// <summary>Maps User storage and indexes.</summary>
 public class UserConfiguration : IEntityTypeConfiguration<User>
 {
+    /// <summary>Configures the User table and its indexes.</summary>
+    /// <param name="builder">The entity type builder.</param>
     public void Configure(EntityTypeBuilder<User> builder)
     {
         builder.HasKey(x => x.UserId);
@@ -28,6 +31,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.DeletedAt);
 
         builder.HasQueryFilter(x => !x.IsDeleted);
+        builder.HasIndex(x => x.PhoneNumber).HasFilter("[IsDeleted] = 0 AND [PhoneNumber] IS NOT NULL");
+        builder.HasIndex(x => new { x.CreatedAt, x.UserId }).HasFilter("[IsDeleted] = 0");
 
         builder.Property(x => x.Password)
             .HasMaxLength(512);

@@ -166,4 +166,45 @@ public class AuditingTests
         var missingResult = await controller.Get(999, CancellationToken.None);
         missingResult.Should().BeOfType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>();
     }
+
+    /// <summary>
+    /// Verifies that Summary returns OK with the reader result and remains restricted to the Admin role at controller level.
+    /// </summary>
+    [Fact]
+    public async Task AuditLogsController_Summary_ReturnsOkAndRequiresAdminRole()
+    {
+        // Arrange
+        var reader = new Mock<IAuditLogReader>();
+        var summary = new AuditLogSummary(
+            DateTime.UtcNow.AddDays(-7),
+            DateTime.UtcNow,
+            1,
+            [new AuditActionCount(AuditActions.UserDeactivate, "Success", 1)]);
+        var filter = new AuditLogFilter();
+        reader.Setup(r => r.SummarizeAsync(It.IsAny<AuditLogFilter>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(summary);
+        var controller = new SmartParking.Identity.API.Controllers.AuditLogsController(reader.Object);
+        var controllerType = typeof(SmartParking.Identity.API.Controllers.AuditLogsController);
+        var summaryMethod = controllerType.GetMethod(nameof(SmartParking.Identity.API.Controllers.AuditLogsController.Summary))!;
+
+        // Act
+        var result = await controller.Summary(filter, CancellationToken.None);
+        var authorizeAttributes = controllerType
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), inherit: true)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .ToArray();
+        var allowAnonymousOnSummary = summaryMethod
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute), inherit: true);
+
+        // Assert
+        result.Should().BeOfType<Microsoft.AspNetCore.Mvc.OkObjectResult>()
+            .Which.Value.Should().BeOfType<ApiResponse<AuditLogSummary>>()
+            .Which.Data.Should().Be(summary);
+        reader.Verify(r => r.SummarizeAsync(filter, It.IsAny<CancellationToken>()), Times.Once);
+
+        // Identity restricts both List and Summary to Admin at the controller level via [Authorize(Roles = Roles.Admin)]
+        // rather than an in-method check, so non-Admin callers are rejected before SummarizeAsync runs.
+        authorizeAttributes.Should().ContainSingle().Which.Roles.Should().Be(Roles.Admin);
+        allowAnonymousOnSummary.Should().BeEmpty();
+    }
 }

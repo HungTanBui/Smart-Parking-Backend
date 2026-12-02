@@ -163,6 +163,18 @@ public interface IMonthlySubscriptionRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves a bounded batch of pending subscription orders whose hold has expired on or before <paramref name="cutoffUtc"/>.
+    /// </summary>
+    /// <param name="cutoffUtc">Cutoff timestamp (UTC).</param>
+    /// <param name="limit">Maximum number of rows to load in this batch.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Ordered batch of expired pending orders with their parent subscriptions.</returns>
+    Task<IReadOnlyList<SubscriptionOrder>> GetExpiredPendingOrdersAsync(
+        DateTime cutoffUtc,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Retrieves active subscriptions whose <see cref="MonthlySubscription.EndDate"/> is on or before <paramref name="nowUtc"/>.
     /// </summary>
     /// <param name="nowUtc">Current UTC timestamp.</param>
@@ -170,6 +182,18 @@ public interface IMonthlySubscriptionRepository
     /// <returns>List of ended active subscriptions.</returns>
     Task<IReadOnlyList<MonthlySubscription>> GetExpiredActiveSubscriptionsAsync(
         DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves a bounded batch of active subscriptions whose <see cref="MonthlySubscription.EndDate"/> is on or before <paramref name="nowUtc"/>.
+    /// </summary>
+    /// <param name="nowUtc">Current UTC timestamp.</param>
+    /// <param name="limit">Maximum number of rows to load in this batch.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Ordered batch of ended active subscriptions.</returns>
+    Task<IReadOnlyList<MonthlySubscription>> GetExpiredActiveSubscriptionsAsync(
+        DateTime nowUtc,
+        int limit,
         CancellationToken cancellationToken = default);
 
     /// <summary>

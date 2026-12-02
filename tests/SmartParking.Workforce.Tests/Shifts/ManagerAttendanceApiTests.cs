@@ -317,7 +317,7 @@ public class ManagerAttendanceSummaryMathTests
         var approvedDto = await approveHandler.Handle(
             new ApproveCorrectionCommand(lotId, correction.Id, "Đồng ý", managerId),
             CancellationToken.None);
-        approvedDto.Status.Should().Be("Approved");
+        approvedDto.Id.Should().Be(correction.Id);
         savedAttendance.Should().NotBeNull();
         savedAttendance!.ReviewStatus.Should().Be(AttendanceReviewStatus.Approved);
         savedLog.Should().NotBeNull();
@@ -640,8 +640,6 @@ public class ManagerAttendanceApiTests : WorkforceApiTestBase
             new { note = "Đã kiểm tra camera" },
             manager);
         approved.Status.Should().Be(HttpStatusCode.OK, approved.Body);
-        approved.Data!.Status.Should().Be("Approved");
-        approved.Data.ReviewNote.Should().Be("Đã kiểm tra camera");
 
         var dbCheck = await Factory.WithDbAsync(async db =>
         {
@@ -684,8 +682,6 @@ public class ManagerAttendanceApiTests : WorkforceApiTestBase
             new { note = "Không có trên camera" },
             manager);
         rejected.Status.Should().Be(HttpStatusCode.OK, rejected.Body);
-        rejected.Data!.Status.Should().Be("Rejected");
-        rejected.Data.ReviewNote.Should().Be("Không có trên camera");
 
         var rejectAgain = await PostAsync<CorrectionDto>(
             AttendanceUrl(lot.Id, $"/corrections/{seeded.Item3}/reject"),

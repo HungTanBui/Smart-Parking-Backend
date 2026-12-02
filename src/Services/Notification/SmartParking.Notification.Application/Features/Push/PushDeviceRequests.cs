@@ -282,6 +282,7 @@ public class PushDeviceHandlers :
     /// <param name="request">Query containing the caller user id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Active push devices.</returns>
+    // TODO: Add paging or a per-user active device limit instead of returning an unbounded list.
     public async Task<IReadOnlyList<PushDeviceDto>> Handle(GetPushDevicesQuery request, CancellationToken cancellationToken)
     {
         var devices = await _repository.GetActivePushDevicesAsync(request.UserId, cancellationToken);

@@ -194,6 +194,34 @@ public static class SessionNotifications
             Priority: "High");
 
     /// <summary>
+    /// High-priority notification sent when a wrong-slot vehicle is relocated by staff to a penalty-zone slot;
+    /// null when the session has no registered owner. Never includes the full license plate.
+    /// </summary>
+    /// <param name="s">The relocated parking session.</param>
+    /// <param name="originalSlotCode">The original slot code assigned to the session.</param>
+    /// <param name="misplacedSlotCode">The slot code where the vehicle was wrongly parked.</param>
+    /// <param name="targetPenaltySlotCode">The penalty-zone slot code where the vehicle was moved.</param>
+    /// <param name="violationId">The violation record identifier used for deduplication.</param>
+    /// <returns>The relocation notification, or null.</returns>
+    public static NotificationMessage? VehicleRelocatedToPenaltySlot(
+        ParkingSession s,
+        string originalSlotCode,
+        string misplacedSlotCode,
+        string targetPenaltySlotCode,
+        Guid violationId) =>
+        s.OwnerUserId is not { } owner ? null : new(
+            UserId: owner,
+            Category: "Session",
+            Title: "Xe của bạn đã được di dời sang khu vực phạt",
+            Body: $"Phiên {Bold(s.SessionCode)} (ô chỉ định {Bold(originalSlotCode)}) đỗ sai tại ô {Bold(misplacedSlotCode)} đã được nhân viên di dời sang khu vực phạt tại ô {Bold(targetPenaltySlotCode)}.",
+            LinkUrl: null,
+            ReferenceId: s.Id.ToString(),
+            DedupKey: $"session:{s.Id}:relocated:{violationId}",
+            SendEmail: true,
+            SendPush: true,
+            Priority: "High");
+
+    /// <summary>
     /// Staff screen notification when the entry barrier auto-opens (US-5.2).
     /// </summary>
     /// <param name="staffUserId">Authenticated staff user receiving the SignalR alert.</param>

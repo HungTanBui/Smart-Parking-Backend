@@ -31,7 +31,7 @@ public class LoginHandlerTests
                      .ReturnsAsync(user);
         _hasherMock.Setup(h => h.Verify("ValidPass1!", "hashed_pwd")).Returns(true);
 
-        var expectedResult = new LoginResult("access_token", "refresh_token", "Bearer", 900, new UserDto(user.UserId, user.Email, user.FullName, Roles.User));
+        var expectedResult = new LoginResult("access_token", "refresh_token", new UserDto(user.UserId, user.Email, user.FullName, Roles.User));
         _tokenIssuerMock.Setup(t => t.IssueAsync(user, "127.0.0.1", "Chrome", It.IsAny<CancellationToken>()))
                          .ReturnsAsync(expectedResult);
 
@@ -228,7 +228,7 @@ public class LoginHandlerTests
                      .ReturnsAsync(user);
         _hasherMock.Setup(h => h.Verify("ValidPass1!", "hashed_pwd")).Returns(true);
 
-        var expectedResult = new LoginResult("access_token", "refresh_token", "Bearer", 900, new UserDto(user.UserId, user.Email, user.FullName, Roles.User));
+        var expectedResult = new LoginResult("access_token", "refresh_token", new UserDto(user.UserId, user.Email, user.FullName, Roles.User));
         _tokenIssuerMock.Setup(t => t.IssueAsync(user, "127.0.0.1", "Chrome", It.IsAny<CancellationToken>()))
                          .ReturnsAsync(expectedResult);
 

@@ -434,6 +434,11 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.Property<bool>("IsNearElevator")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsPenaltySlot")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime>("LastStatusChangedAt")
                         .HasColumnType("datetime2");
 
@@ -506,6 +511,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
                     b.HasIndex("ReservedByReservationId")
                         .HasDatabaseName("IX_ParkingSlots_ReservedByReservationId");
 
+                    b.HasIndex("SlotCode")
+                        .HasFilter("[IsActive] = 1");
+
                     b.HasIndex("ZoneId")
                         .HasDatabaseName("IX_ParkingSlots_ZoneId");
 
@@ -518,6 +526,9 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
                     b.HasIndex("ParkingLotId", "Status")
                         .HasDatabaseName("IX_ParkingSlots_ParkingLotId_Status");
+
+                    b.HasIndex("ReservedUntil", "Id")
+                        .HasFilter("[IsActive] = 1 AND [Status] = 1");
 
                     b.ToTable("ParkingSlots", (string)null);
                 });
@@ -537,6 +548,11 @@ namespace SmartParking.Parking.Infrastructure.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("IsPenaltyZone")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("ParkingLotId")
                         .HasColumnType("uniqueidentifier");

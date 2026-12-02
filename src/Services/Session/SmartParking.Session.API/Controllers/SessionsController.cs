@@ -23,6 +23,8 @@ using SmartParking.Session.Application.Features.Sessions.Commands.UploadLostTick
 using SmartParking.Session.Application.Features.Sessions.Queries.GetLostTicketDocument;
 using SmartParking.Session.Application.Features.Sessions.Queries.ListLostTicketDocuments;
 using SmartParking.Session.Application.Features.Sessions.Queries.LookupBookingForCheckIn;
+using SmartParking.Session.Application.Features.Violations;
+using SmartParking.Session.Domain.Enums;
 using SmartParking.Shared.Contracts.Errors;
 
 namespace SmartParking.Session.API.Controllers;
@@ -438,7 +440,7 @@ public class SessionsController : ApiControllerBase
             cancellationToken);
 
         var result = await Sender.Send(
-            new GetSessionDetailByIdQuery(sessionId),
+            new GetSessionDetailByIdQuery(sessionId, GetUserRole()),
             cancellationToken);
 
         return Ok(ApiResponse<ParkingSessionDetailDto>.Ok(result));
@@ -469,5 +471,155 @@ public class SessionsController : ApiControllerBase
             cancellationToken);
 
         return File(storedImage.Bytes, storedImage.ContentType);
+    }
+
+    /// <summary>
+    /// Reports a vehicle parked in the wrong slot and assigns an available penalty-zone slot (Step 1).
+    /// </summary>
+    /// <param name="request">Lot ID, misplaced slot code, license plate, and optional notes.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created <see cref="SlotViolationDto"/> in pending relocation status.</returns>
+    [HttpPost("violations/wrong-slot")]
+    [Authorize(Roles = SessionRoles.LotOperators)]
+    [ProducesResponseType(typeof(ApiResponse<SlotViolationDto>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ReportWrongSlot(
+        [FromBody] ReportWrongSlotRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(
+            new EnsureLotAccessCommand(GetUserId(), GetUserRole(), request.ParkingLotId, LotIdRequired: true),
+            cancellationToken);
+
+        var result = await Sender.Send(
+            new ReportWrongSlotCommand(
+                request.ParkingLotId,
+                request.MisplacedSlotCode,
+                request.LicensePlate,
+                GetUserId() ?? Guid.Empty,
+                GetUserName(),
+                request.Notes),
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, ApiResponse<SlotViolationDto>.Ok(result, "Đã ghi nhận xe đậu sai vị trí và chỉ định ô phạt."));
+    }
+
+    /// <summary>
+    /// Confirms that staff has physically relocated the wrong-slot vehicle into its assigned penalty-zone slot (Step 2).
+    /// </summary>
+    /// <param name="violationId">Violation record identifier.</param>
+    /// <param name="lotId">Optional parking lot identifier for operator access check.</param>
+    /// <param name="request">Optional confirmation notes.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated <see cref="SlotViolationDto"/>.</returns>
+    [HttpPost("violations/{violationId:guid}/confirm-relocation")]
+    [Authorize(Roles = SessionRoles.LotOperators)]
+    [ProducesResponseType(typeof(ApiResponse<SlotViolationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ConfirmRelocation(
+        Guid violationId,
+        [FromQuery] Guid? lotId = null,
+        [FromBody] ConfirmRelocationRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (lotId.HasValue)
+        {
+            await Sender.Send(
+                new EnsureLotAccessCommand(GetUserId(), GetUserRole(), lotId, LotIdRequired: true),
+                cancellationToken);
+        }
+
+        var result = await Sender.Send(
+            new ConfirmRelocationCommand(
+                violationId,
+                GetUserId() ?? Guid.Empty,
+                GetUserName(),
+                request?.Notes),
+            cancellationToken);
+
+        return Ok(ApiResponse<SlotViolationDto>.Ok(result, "Đã xác nhận di dời xe vào khu vực phạt."));
+    }
+
+    /// <summary>
+    /// Cancels a pending wrong-slot report and releases the held penalty-zone slot.
+    /// </summary>
+    /// <param name="violationId">Violation record identifier.</param>
+    /// <param name="lotId">Optional parking lot identifier for operator access check.</param>
+    /// <param name="request">Optional cancellation reason.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated <see cref="SlotViolationDto"/>.</returns>
+    [HttpPost("violations/{violationId:guid}/cancel")]
+    [Authorize(Roles = SessionRoles.LotOperators)]
+    [ProducesResponseType(typeof(ApiResponse<SlotViolationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CancelWrongSlotReport(
+        Guid violationId,
+        [FromQuery] Guid? lotId = null,
+        [FromBody] CancelWrongSlotReportRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (lotId.HasValue)
+        {
+            await Sender.Send(
+                new EnsureLotAccessCommand(GetUserId(), GetUserRole(), lotId, LotIdRequired: true),
+                cancellationToken);
+        }
+
+        var result = await Sender.Send(
+            new CancelWrongSlotReportCommand(
+                violationId,
+                GetUserId() ?? Guid.Empty,
+                GetUserName(),
+                request?.Reason),
+            cancellationToken);
+
+        return Ok(ApiResponse<SlotViolationDto>.Ok(result, "Đã hủy báo cáo đậu sai vị trí và giải phóng ô phạt."));
+    }
+
+    /// <summary>
+    /// Lists wrong-slot violation and relocation records for a parking lot.
+    /// </summary>
+    /// <param name="lotId">Parking lot identifier.</param>
+    /// <param name="status">Optional relocation status filter.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of <see cref="SlotViolationDto"/>.</returns>
+    [HttpGet("violations")]
+    [Authorize(Roles = SessionRoles.LotOperators)]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<SlotViolationDto>>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetSlotViolations(
+        [FromQuery] Guid lotId,
+        [FromQuery] ViolationRelocationStatus? status = null,
+        CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(
+            new EnsureLotAccessCommand(GetUserId(), GetUserRole(), lotId, LotIdRequired: true),
+            cancellationToken);
+
+        var result = await Sender.Send(new GetSlotViolationsQuery(lotId, status), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<SlotViolationDto>>.Ok(result));
+    }
+
+    /// <summary>
+    /// Lists wrong-slot violation and relocation records for a specific parking session.
+    /// </summary>
+    /// <param name="sessionId">Parking session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of <see cref="SlotViolationDto"/>.</returns>
+    [HttpGet("{sessionId:guid}/violations")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<SlotViolationDto>>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetSessionViolations(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        await Sender.Send(
+            new EnsureSessionAccessCommand(GetUserId(), GetUserRole(), sessionId),
+            cancellationToken);
+
+        var result = await Sender.Send(new GetSessionViolationsQuery(sessionId), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<SlotViolationDto>>.Ok(result));
     }
 }

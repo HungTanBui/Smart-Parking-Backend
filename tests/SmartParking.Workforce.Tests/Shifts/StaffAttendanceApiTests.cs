@@ -342,7 +342,7 @@ public sealed class StaffAttendanceApiTests : WorkforceApiTestBase
         {
             var first = await PostAsync<CorrectionData>(CorrectionUrl(scenario.Assignment.Id), body, scenario.Staff);
             first.Status.Should().Be(HttpStatusCode.Created, first.Body);
-            first.Data!.Status.Should().Be("Pending");
+            first.Data!.Id.Should().NotBeEmpty();
 
             var second = await PostAsync<object>(CorrectionUrl(scenario.Assignment.Id), body, scenario.Staff);
             second.Status.Should().Be(HttpStatusCode.BadRequest, second.Body);
@@ -554,6 +554,6 @@ public sealed class StaffAttendanceApiTests : WorkforceApiTestBase
 
     private sealed class CorrectionData
     {
-        public string? Status { get; init; }
+        public Guid Id { get; init; }
     }
 }

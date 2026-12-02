@@ -98,7 +98,7 @@ public class PaymentSecurityApiTests
     {
         var sender = new Mock<ISender>();
         sender.Setup(s => s.Send(It.IsAny<TopupWalletCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TopupWalletResponseDto(Guid.NewGuid(), "Vnpay", 50000m, null, "https://pay", "Pending"));
+            .ReturnsAsync(new TopupWalletResponseDto(Guid.NewGuid(), "https://pay"));
         var controller = CreateWalletController(sender, Guid.NewGuid(), role);
 
         await controller.TopupWallet(new TopupWalletRequest { Amount = 50000m, PaymentMethod = "Vnpay" }, CancellationToken.None);
@@ -150,6 +150,6 @@ public class PaymentSecurityApiTests
     }
 
     private static PaymentTransactionDto SampleDto() => new(
-        Guid.NewGuid(), "REF", null, Guid.NewGuid(), 50000m, PaymentMethod.Vnpay, PaymentType.SessionFee,
-        PaymentStatus.Pending, "info", null, null, null, null, null, null, null, DateTime.UtcNow, null);
+        Guid.NewGuid(), "REF", null, 50000m, PaymentType.SessionFee,
+        PaymentStatus.Pending, "info", null, null, null, DateTime.UtcNow);
 }

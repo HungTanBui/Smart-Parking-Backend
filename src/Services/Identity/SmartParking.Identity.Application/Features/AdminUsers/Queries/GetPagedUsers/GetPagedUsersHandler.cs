@@ -48,7 +48,6 @@ public class GetPagedUsersHandler : IRequestHandler<GetPagedUsersQuery, PagedUse
             u.PhoneNumber,
             u.Role?.RoleName?.ToLowerInvariant() ?? "user",
             u.Status,
-            u.AvatarUrl,
             u.CreatedAt
         )).ToList();
 

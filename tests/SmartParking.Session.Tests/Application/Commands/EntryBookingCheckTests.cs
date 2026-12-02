@@ -99,7 +99,7 @@ public class EntryBookingCheckTests
 
         result.AssignedSlot.Should().Be("B-07");
         result.Status.Should().Be("valid");
-        result.Booking.Should().Be(new EntryBookingDto("RES-PASS", "Monthly", "B-07", until));
+        result.TicketType.Should().Be("Vé tháng");
         result.BookingMessage.Should().BeNull();
         _bookings.Verify(b => b.ExplainNoBookingAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -114,7 +114,7 @@ public class EntryBookingCheckTests
         var result = await Recognizer().Handle(new RecognizeVehicleCommand(Image, "image/jpeg", "checkin", _lotId, null), default);
 
         result.AssignedSlot.Should().Be("G-A01");
-        result.Booking!.BookingType.Should().Be("Hourly");
+        result.TicketType.Should().Be("Đặt trước");
     }
 
     /// <summary>Checks that check-in suppresses expired booking notices while preserving relevant warnings.</summary>
@@ -136,7 +136,6 @@ public class EntryBookingCheckTests
 
         var result = await Recognizer().Handle(new RecognizeVehicleCommand(Image, "image/jpeg", "checkin", _lotId, null), default);
 
-        result.Booking.Should().BeNull();
         result.BookingMessage.Should().Be(expected);
         result.BookingWarningCode.Should().BeNull();
         result.AssignedSlot.Should().Be("G-A01");
@@ -181,8 +180,6 @@ public class EntryBookingCheckTests
         result.TicketType.Should().Be("Đặt trước");
         result.AssignedSlot.Should().Be("B-03");
         result.ReservationId.Should().Be(earlyResId);
-        result.Booking.Should().NotBeNull();
-        result.Booking!.ReservedSlot.Should().Be("B-03");
         result.Status.Should().Be("needs_review");
         result.BarrierOpened.Should().BeFalse();
         result.SessionId.Should().BeNull();

@@ -9,7 +9,7 @@ namespace SmartParking.Workforce.Tests.Shifts;
 
 public record FaceInfoData(Guid Id, string Status, DateTime CreatedAt, DateTime? ReviewedAt, string? RejectReason, bool HasApprovedTemplate);
 
-public record ManagerFaceData(Guid Id, Guid StaffUserId, string? StaffName, string Status, List<string> Photos);
+public record ManagerFaceData(Guid Id, Guid StaffUserId, string? StaffName, List<string> Photos);
 
 public record FacePoseData(bool FaceFound, string? Issue, double? Yaw, bool Frontal, int ImageWidth, int ImageHeight);
 

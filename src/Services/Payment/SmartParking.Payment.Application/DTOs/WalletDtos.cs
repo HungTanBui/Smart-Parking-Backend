@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using SmartParking.Payment.Domain.Common;
 using SmartParking.Payment.Domain.Entities;
 
 namespace SmartParking.Payment.Application.DTOs;
@@ -9,32 +10,29 @@ namespace SmartParking.Payment.Application.DTOs;
 public record WalletDto(
     Guid Id,
     decimal Balance,
-    string Currency,
     string Status,
     bool HasPin,
     decimal LowBalanceAlertThreshold,
     decimal PinFreePaymentLimit,
     decimal DailySpendingLimit,
-    decimal TodaySpent,
-    bool IsLowBalance,
-    DateTime CreatedAt,
     int LoyaltyPoints = 0,
     int LifetimeLoyaltyPoints = 0,
     string LoyaltyTier = "Standard")
 {
-    public static WalletDto FromEntity(Wallet wallet, decimal todaySpent = 0m) =>
+    /// <summary>
+    /// Maps a <see cref="Wallet"/> domain entity to a <see cref="WalletDto"/>.
+    /// </summary>
+    /// <param name="wallet">Wallet domain entity.</param>
+    /// <returns>Mapped wallet DTO.</returns>
+    public static WalletDto FromEntity(Wallet wallet) =>
         new(
             wallet.Id,
             wallet.Balance,
-            wallet.Currency,
             wallet.Status.ToString(),
             wallet.HasPin,
             wallet.LowBalanceAlertThreshold,
             wallet.PinFreePaymentLimit,
             wallet.DailySpendingLimit,
-            todaySpent,
-            wallet.IsLowBalance,
-            wallet.CreatedAt,
             wallet.LoyaltyPoints,
             wallet.LifetimeLoyaltyPoints,
             wallet.LoyaltyTier.ToString());
@@ -57,8 +55,6 @@ public record WalletTransactionDto(
     string? BankName,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? BankAccountNumber,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? BankAccountHolder,
     DateTime CreatedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     Guid? PaymentId = null)
@@ -88,8 +84,7 @@ public record WalletTransactionDto(
             tx.Description,
             tx.ReferenceId,
             tx.BankName,
-            tx.BankAccountNumber,
-            tx.BankAccountHolder,
+            PiiMasker.MaskBankAccountNumber(tx.BankAccountNumber),
             tx.CreatedAt,
             paymentId);
 }
@@ -141,13 +136,8 @@ public class TopupWalletRequest
 public record TopupWalletResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     Guid? TransactionId,
-    string PaymentMethod,
-    decimal Amount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    decimal? CurrentBalance,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? PaymentUrl,
-    string Status);
+    string? PaymentUrl);
 
 /// <summary>
 /// Request rút tiền từ ví về tài khoản ngân hàng.
@@ -224,15 +214,11 @@ public class PayBookingWithWalletRequest
 /// </summary>
 public record PayBookingWithWalletResponseDto(
     Guid PaymentId,
-    Guid BookingId,
     string BookingCode,
     decimal AmountPaid,
     decimal RemainingBalance,
     string Status,
-    DateTime PaidAt,
-    bool IsLowBalance = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? LowBalanceAlert = null);
+    DateTime PaidAt);
 
 /// <summary>
 /// Request thiết lập mã PIN bảo mật cho ví lần đầu.
@@ -307,14 +293,9 @@ public class TransferWalletRequest
 /// </summary>
 public record TransferWalletResponseDto(
     Guid TransactionId,
-    Guid ReceiverUserId,
     decimal Amount,
     decimal RemainingBalance,
-    string Status,
-    DateTime CreatedAt,
-    bool IsLowBalance = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? LowBalanceAlert = null);
+    DateTime CreatedAt);
 
 /// <summary>
 /// Request yêu cầu gửi mã OTP khi quên mã PIN ví.
@@ -331,11 +312,7 @@ public class ForgotWalletPinRequest
 /// Response sau khi gửi mã OTP đặt lại mã PIN (tinh gọn, chuẩn REST).
 /// </summary>
 public record ForgotWalletPinResponseDto(
-    string Channel,
-    string SentTo,
-    int ExpiresInSeconds,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? DevOtp = null);
+    string SentTo);
 
 /// <summary>
 /// Request đặt lại mã PIN mới bằng mã OTP xác thực đã nhận qua Email hoặc SMS.
@@ -404,12 +381,7 @@ public class ToggleWalletLockRequest
 /// DTO chứa thông tin mã Static QR riêng của ví người dùng để nhận tiền nội bộ SPACEIN.
 /// </summary>
 public record WalletQrDto(
-    Guid WalletId,
-    Guid UserId,
-    string UserName,
-    string CardNumber,
-    string QrData,
-    string QrUrl);
+    string QrData);
 
 /// <summary>
 /// DTO thông tin người thụ hưởng khi tra cứu qua Số điện thoại hoặc quét mã QR.
@@ -418,7 +390,6 @@ public record WalletQrDto(
 public record WalletRecipientDto(
     Guid UserId,
     string FullName,
-    string MaskedPhone,
     bool IsWalletActive);
 
 /// <summary>

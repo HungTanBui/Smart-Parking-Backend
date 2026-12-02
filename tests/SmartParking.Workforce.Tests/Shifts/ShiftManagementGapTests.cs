@@ -152,6 +152,41 @@ public class ShiftManagementGapTests : WorkforceApiTestBase
         (await Factory.WithDbAsync(db => db.ShiftAssignments.AnyAsync(x => x.Id == assignment.Id))).Should().BeTrue();
     }
 
+    /// <summary>
+    /// Verifies that deleting an unstarted assignment that has an attendance correction returns HTTP 400
+    /// with <see cref="ShiftMessages.ShiftAssignmentHasCorrectionCode"/> and preserves the assignment.
+    /// </summary>
+    /// <returns>The asynchronous test task.</returns>
+    [Fact]
+    public async Task RemoveAssignment_WithAttendanceCorrection_Is400()
+    {
+        var l = await ArrangeAsync();
+        var assignResponse = await PostAsync<object>(Url(l, "schedule"), Assign(l), l.Manager);
+        assignResponse.Status.Should().Be(HttpStatusCode.Created, assignResponse.Body);
+
+        var assignmentId = await Factory.WithDbAsync(async db =>
+        {
+            var assignment = await db.ShiftAssignments.SingleAsync(x => x.ParkingLotId == l.LotId && x.StaffUserId == l.StaffId);
+            var correction = AttendanceCorrection.Create(
+                assignment.Id,
+                l.StaffId,
+                l.LotId,
+                assignment.StartsAt.AddMinutes(5),
+                null,
+                "Quên chấm công vào ca",
+                DateTimeOffset.UtcNow);
+            db.AttendanceCorrections.Add(correction);
+            await db.SaveChangesAsync();
+            return assignment.Id;
+        });
+
+        var result = await DeleteAsync<object>(Url(l, $"schedule/{assignmentId}"), l.Manager);
+
+        result.Status.Should().Be(HttpStatusCode.BadRequest, result.Body);
+        result.ErrorCode.Should().Be(ShiftMessages.ShiftAssignmentHasCorrectionCode);
+        (await Factory.WithDbAsync(db => db.ShiftAssignments.AnyAsync(x => x.Id == assignmentId))).Should().BeTrue();
+    }
+
     // ---- Shift templates ----
 
     [Fact]

@@ -53,7 +53,7 @@ public class WalletControllerTests
     public async Task GetWallet_ShouldReturn200OkWithWalletDto()
     {
         // Arrange
-        var walletDto = new WalletDto(Guid.NewGuid(), 100000m, "VND", "Active", false, 50000m, 1000000m, 5000000m, 0m, false, DateTime.UtcNow);
+        var walletDto = new WalletDto(Guid.NewGuid(), 100000m, "Active", false, 50000m, 1000000m, 5000000m);
         _senderMock.Setup(s => s.Send(It.Is<GetWalletByUserIdQuery>(q => q.UserId == _userId), It.IsAny<CancellationToken>()))
             .ReturnsAsync(walletDto);
 
@@ -78,7 +78,7 @@ public class WalletControllerTests
         var pagedResult = new PagedWalletTransactionsDto(
             Items: new List<WalletTransactionDto>
             {
-                new(Guid.NewGuid(), "Topup", 50000m, 0m, 50000m, "Completed", "Topup via VNPay", null, null, null, null, DateTime.UtcNow)
+                new(Guid.NewGuid(), "Topup", 50000m, 0m, 50000m, "Completed", "Topup via VNPay", null, null, null, DateTime.UtcNow)
             },
             TotalCount: 1,
             Page: 1,
@@ -111,7 +111,7 @@ public class WalletControllerTests
             PaymentMethod = "Vnpay",
             ReturnUrl = "http://localhost/return"
         };
-        var topupResponse = new TopupWalletResponseDto(Guid.NewGuid(), "Vnpay", 100000m, null, "https://vnpay.vn/pay", "Pending");
+        var topupResponse = new TopupWalletResponseDto(Guid.NewGuid(), "https://vnpay.vn/pay");
 
         _senderMock.Setup(s => s.Send(It.IsAny<TopupWalletCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(topupResponse);
@@ -142,7 +142,7 @@ public class WalletControllerTests
             Pin = "123456",
             Note = "Rut tien"
         };
-        var withdrawResponse = new WithdrawWalletResponseDto(Guid.NewGuid(), 50000m, 50000m, "Vietcombank", "12345678", "NGUYEN VAN A", "Completed", DateTime.UtcNow);
+        var withdrawResponse = new WithdrawWalletResponseDto(Guid.NewGuid(), 50000m, 50000m, "Vietcombank", "****5678", "NGUYEN VAN A", "Completed", DateTime.UtcNow);
 
         _senderMock.Setup(s => s.Send(It.IsAny<WithdrawWalletCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(withdrawResponse);
@@ -225,7 +225,7 @@ public class WalletControllerTests
             Pin = "123456",
             Note = "Chuyen tien an trua"
         };
-        var transferResponse = new TransferWalletResponseDto(Guid.NewGuid(), receiverUserId, 50000m, 150000m, "Completed", DateTime.UtcNow);
+        var transferResponse = new TransferWalletResponseDto(Guid.NewGuid(), 50000m, 150000m, DateTime.UtcNow);
 
         _senderMock.Setup(s => s.Send(It.IsAny<TransferWalletCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(transferResponse);
@@ -240,7 +240,7 @@ public class WalletControllerTests
 
         var apiResponse = objectResult.Value as ApiResponse<TransferWalletResponseDto>;
         apiResponse.Should().NotBeNull();
-        apiResponse!.Data!.ReceiverUserId.Should().Be(receiverUserId);
+        apiResponse!.Data!.Amount.Should().Be(50000m);
         apiResponse.Data!.RemainingBalance.Should().Be(150000m);
     }
 
@@ -254,7 +254,7 @@ public class WalletControllerTests
             BookingId = bookingId,
             Note = "Thanh toan"
         };
-        var payResponse = new PayBookingWithWalletResponseDto(Guid.NewGuid(), bookingId, "BK-001", 30000m, 70000m, "Completed", DateTime.UtcNow);
+        var payResponse = new PayBookingWithWalletResponseDto(Guid.NewGuid(), "BK-001", 30000m, 70000m, "Completed", DateTime.UtcNow);
 
         _senderMock.Setup(s => s.Send(It.IsAny<PayBookingWithWalletCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(payResponse);
@@ -280,7 +280,7 @@ public class WalletControllerTests
         {
             Channel = "Email"
         };
-        var forgotResponse = new ForgotWalletPinResponseDto("Email", "u***@example.com", 600);
+        var forgotResponse = new ForgotWalletPinResponseDto("u***@example.com");
 
         _senderMock.Setup(s => s.Send(It.IsAny<ForgotWalletPinCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(forgotResponse);
@@ -336,7 +336,7 @@ public class WalletControllerTests
             PinFreePaymentLimit = 500000m,
             DailySpendingLimit = 2000000m
         };
-        var walletDto = new WalletDto(Guid.NewGuid(), 100000m, "VND", "Active", true, 30000m, 500000m, 2000000m, 0m, false, DateTime.UtcNow);
+        var walletDto = new WalletDto(Guid.NewGuid(), 100000m, "Active", true, 30000m, 500000m, 2000000m);
 
         _senderMock.Setup(s => s.Send(It.IsAny<UpdateWalletSettingsCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(walletDto);
@@ -366,7 +366,7 @@ public class WalletControllerTests
             Lock = true,
             Reason = "Tạm khóa theo yêu cầu"
         };
-        var walletDto = new WalletDto(Guid.NewGuid(), 100000m, "VND", "Locked", true, 50000m, 1000000m, 5000000m, 0m, false, DateTime.UtcNow);
+        var walletDto = new WalletDto(Guid.NewGuid(), 100000m, "Locked", true, 50000m, 1000000m, 5000000m);
 
         _senderMock.Setup(s => s.Send(It.IsAny<ToggleWalletLockCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(walletDto);
@@ -389,7 +389,7 @@ public class WalletControllerTests
     public async Task GetWalletQr_ShouldReturn200OkWithWalletQrDto()
     {
         // Arrange
-        var qrDto = new WalletQrDto(Guid.NewGuid(), _userId, "Nguyen Van A", "1234 5678 9012 3456", "SPACEIN:WALLET:test", "https://api.qrserver.com/test");
+        var qrDto = new WalletQrDto("SPACEIN:WALLET:test");
 
         _senderMock.Setup(s => s.Send(It.Is<GetWalletQrQuery>(q => q.UserId == _userId), It.IsAny<CancellationToken>()))
             .ReturnsAsync(qrDto);
@@ -412,7 +412,7 @@ public class WalletControllerTests
     public async Task LookupRecipientByPhone_ShouldReturn200OkWithRecipientDto()
     {
         // Arrange
-        var recipientDto = new WalletRecipientDto(Guid.NewGuid(), "Tran Thi B", "098****321", true);
+        var recipientDto = new WalletRecipientDto(Guid.NewGuid(), "Tran Thi B", true);
 
         _senderMock.Setup(s => s.Send(It.IsAny<LookupWalletRecipientQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(recipientDto);
@@ -436,7 +436,7 @@ public class WalletControllerTests
     {
         // Arrange
         var request = new ResolveQrRequest { QrData = "SPACEIN:WALLET:sample" };
-        var recipientDto = new WalletRecipientDto(Guid.NewGuid(), "Le Van C", "093****333", true);
+        var recipientDto = new WalletRecipientDto(Guid.NewGuid(), "Le Van C", true);
 
         _senderMock.Setup(s => s.Send(It.IsAny<LookupWalletRecipientQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(recipientDto);
@@ -466,8 +466,7 @@ public class WalletControllerTests
             Pin = "123456",
             Note = "Chuyen tien qua so dien thoai"
         };
-        var receiverUserId = Guid.NewGuid();
-        var transferResponse = new TransferWalletResponseDto(Guid.NewGuid(), receiverUserId, 50000m, 150000m, "Completed", DateTime.UtcNow);
+        var transferResponse = new TransferWalletResponseDto(Guid.NewGuid(), 50000m, 150000m, DateTime.UtcNow);
 
         _senderMock.Setup(s => s.Send(It.IsAny<TransferWalletCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(transferResponse);
@@ -483,6 +482,6 @@ public class WalletControllerTests
         var apiResponse = objectResult.Value as ApiResponse<TransferWalletResponseDto>;
         apiResponse.Should().NotBeNull();
         apiResponse!.Success.Should().BeTrue();
-        apiResponse.Data!.ReceiverUserId.Should().Be(receiverUserId);
+        apiResponse.Data!.RemainingBalance.Should().Be(150000m);
     }
 }

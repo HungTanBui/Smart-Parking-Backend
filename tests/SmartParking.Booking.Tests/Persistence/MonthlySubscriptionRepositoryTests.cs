@@ -268,4 +268,37 @@ public class MonthlySubscriptionRepositoryTests : IAsyncLifetime
         (await repo.HasContinuationSubscriptionAsync(oldPass.Id, oldPass.PlateNumber, lot, oldPass.EndDate, nowUtc)).Should().BeTrue();
         (await repo.HasContinuationSubscriptionAsync(eligible.Id, eligible.PlateNumber, lot, eligible.EndDate, nowUtc)).Should().BeFalse();
     }
+
+    /// <summary>
+    /// Verifies that bounded batch queries return at most <c>limit</c> rows in deterministic expiry order.
+    /// </summary>
+    /// <returns>The repository assertion task.</returns>
+    [Fact]
+    public async Task ExpiryBatchQueries_RespectLimitAndOrdering()
+    {
+        await using var db = Context();
+        var repo = new MonthlySubscriptionRepository(db);
+        var lot = Guid.NewGuid();
+
+        var s1 = Create(Guid.NewGuid(), lot, hold: -30);
+        var s2 = Create(Guid.NewGuid(), lot, hold: -20);
+        var s3 = Create(Guid.NewGuid(), lot, hold: -10);
+        var active1 = Create(Guid.NewGuid(), lot);
+        active1.Activate(Start);
+        var active2 = Create(Guid.NewGuid(), lot);
+        active2.Activate(Start);
+
+        await repo.AddAsync(s1);
+        await repo.AddAsync(s2);
+        await repo.AddAsync(s3);
+        await repo.AddAsync(active1);
+        await repo.AddAsync(active2);
+        await db.SaveChangesAsync();
+
+        var orderBatch = await repo.GetExpiredPendingOrdersAsync(DateTime.UtcNow, limit: 2);
+        orderBatch.Should().HaveCount(2);
+
+        var subBatch = await repo.GetExpiredActiveSubscriptionsAsync(active1.EndDate, limit: 1);
+        subBatch.Should().HaveCount(1);
+    }
 }

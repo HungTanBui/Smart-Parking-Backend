@@ -41,13 +41,11 @@ public class UpdateWalletSettingsCommandHandler : IRequestHandler<UpdateWalletSe
         await _walletRepository.UpdateAsync(wallet, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var todaySpent = await _walletRepository.GetDailySpentAmountAsync(wallet.Id, DateTime.UtcNow.Date, cancellationToken);
-
         _logger.LogInformation(
             "Đã cập nhật cài đặt ví cho người dùng {UserId}: Ngưỡng số dư thấp={Threshold}, Hạn mức không PIN={PinFreeLimit}, Hạn mức ngày={DailyLimit}",
             request.UserId, wallet.LowBalanceAlertThreshold, wallet.PinFreePaymentLimit, wallet.DailySpendingLimit);
 
-        return WalletDto.FromEntity(wallet, todaySpent);
+        return WalletDto.FromEntity(wallet);
     }
 }
 

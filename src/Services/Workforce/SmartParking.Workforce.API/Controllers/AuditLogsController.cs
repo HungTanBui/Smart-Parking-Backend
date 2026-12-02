@@ -35,6 +35,23 @@ public class AuditLogsController(IAuditLogReader reader, LotAccess lotAccess) : 
         return Ok(ApiResponse<AuditLogPage>.Ok(await reader.QueryAsync(filter, cancellationToken)));
     }
 
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(ApiResponse<AuditLogSummary>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Summary([FromQuery] AuditLogFilter filter, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin)
+        {
+            if (filter.LotId is not { } lotId || lotId == Guid.Empty)
+                return BadRequest(ApiResponse<AuditLogSummary>.Fail("Vui lòng chọn bãi đỗ xe (lotId).", (IDictionary<string, string[]>?)null));
+            if (!await lotAccess.IsManagedByAsync(lotId, GetUserId(), cancellationToken))
+                return NotFound(ApiResponse<AuditLogSummary>.Fail("Không tìm thấy bãi đỗ xe.", (IDictionary<string, string[]>?)null));
+        }
+
+        return Ok(ApiResponse<AuditLogSummary>.Ok(await reader.SummarizeAsync(filter, cancellationToken)));
+    }
+
     [HttpGet("{id:long}")]
     [ProducesResponseType(typeof(ApiResponse<AuditLogDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

@@ -60,4 +60,18 @@ public class PaymentAuditLogsControllerTests
     {
         (await Controller("Admin").List(new AuditLogFilter(), default)).Should().BeOfType<OkObjectResult>();
     }
+
+    [Fact]
+    public async Task Summary_UsesTheSameLotCheckAsTheList()
+    {
+        _reader.Setup(r => r.SummarizeAsync(It.IsAny<AuditLogFilter>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AuditLogSummary(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow, 0, Array.Empty<AuditActionCount>()));
+        var manager = Controller("Manager");
+
+        (await manager.Summary(new AuditLogFilter { LotId = _ownLot }, default)).Should().BeOfType<OkObjectResult>();
+        await FluentActions.Awaiting(() => manager.Summary(new AuditLogFilter(), default)).Should().ThrowAsync<ForbiddenException>();
+        await FluentActions.Awaiting(() => manager.Summary(new AuditLogFilter { LotId = Guid.NewGuid() }, default)).Should().ThrowAsync<ForbiddenException>();
+        (await Controller("Admin").Summary(new AuditLogFilter(), default)).Should().BeOfType<OkObjectResult>();
+        _reader.Verify(r => r.SummarizeAsync(It.IsAny<AuditLogFilter>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
 }

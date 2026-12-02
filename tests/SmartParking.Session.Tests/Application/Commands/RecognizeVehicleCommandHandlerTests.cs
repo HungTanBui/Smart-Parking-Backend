@@ -80,7 +80,6 @@ public class RecognizeVehicleCommandHandlerTests
         result.LicensePlate.Should().Be("51K-882.99");
         result.AssignedSlot.Should().Be("G-A05");
         result.AutoAccepted.Should().BeTrue();
-        result.BodyType.Should().Be("Sedan");
 
         // Check-in must not echo the uploaded image or send check-out placeholders.
         using var json = ToJson(result);
@@ -543,7 +542,8 @@ public class RecognizeVehicleCommandHandlerTests
         result.Status.Should().Be("needs_review");
         result.IsParkedInOtherLot.Should().BeTrue();
         result.ActiveLotName.Should().Be("Bãi xe nhiều tầng A");
-        result.ErrorMessage.Should().Contain("bãi khác").And.Contain("Bãi xe nhiều tầng A");
+        result.ErrorMessage.Should().Be("Xe 51K-882.99 hiện đang đỗ ở bãi khác: Bãi xe nhiều tầng A.");
+        result.ErrorMessage.Should().NotContain("A-03");
         result.SessionId.Should().BeNull();
         result.AssignedSlot.Should().Be(string.Empty);
         result.BarrierOpened.Should().BeNull();
@@ -582,7 +582,8 @@ public class RecognizeVehicleCommandHandlerTests
         result.Status.Should().Be("needs_review");
         result.IsParkedInOtherLot.Should().BeTrue();
         result.ActiveLotName.Should().Be("Bãi xe nhiều tầng A");
-        result.ErrorMessage.Should().Contain("bãi khác").And.Contain("Bãi xe nhiều tầng A");
+        result.ErrorMessage.Should().Be("Xe 51K-882.99 hiện đang đỗ ở bãi khác: Bãi xe nhiều tầng A.");
+        result.ErrorMessage.Should().NotContain("B-04");
         result.SessionId.Should().BeNull();
         result.EntryFullImageUrl.Should().BeNull();
         result.EntryCroppedPlateUrl.Should().BeNull();
@@ -621,6 +622,6 @@ public class RecognizeVehicleCommandHandlerTests
         result.Status.Should().Be("needs_review");
         result.IsParkedInOtherLot.Should().BeTrue();
         result.ActiveLotName.Should().BeNull();
-        result.ErrorMessage.Should().Be("Xe 51K-882.99 hiện đang đỗ ở bãi khác (Ô B-04).");
+        result.ErrorMessage.Should().Be("Xe 51K-882.99 hiện đang đỗ ở bãi khác.");
     }
 }

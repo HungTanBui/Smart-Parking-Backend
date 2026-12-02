@@ -21,6 +21,9 @@ public class SessionDbContext : DbContext
     /// <summary>Gets idempotent tracking records for active session pre-expiry notifications.</summary>
     public DbSet<SessionPreExpiryReminder> SessionPreExpiryReminders => Set<SessionPreExpiryReminder>();
 
+    /// <summary>Gets wrong-slot parking violation and relocation records.</summary>
+    public DbSet<SlotViolationRecord> SlotViolationRecords => Set<SlotViolationRecord>();
+
     /// <summary>
     /// Configures global conventions for entity properties.
     /// </summary>

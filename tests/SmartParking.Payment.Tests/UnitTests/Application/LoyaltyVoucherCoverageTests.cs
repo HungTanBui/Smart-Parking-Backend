@@ -145,7 +145,8 @@ public class LoyaltyVoucherCoverageTests
         valid.GetEffectiveStatus(DateTime.UtcNow).Should().Be(LoyaltyVoucherStatus.Available);
         valid.MarkAsUsed(" ", DateTime.UtcNow);
         valid.UsedReferenceId.Should().BeNull();
-        valid.MarkAsUsed("REF-2"); // idempotent when already Used
+        Action secondUse = () => valid.MarkAsUsed("REF-2");
+        secondUse.Should().Throw<InvalidOperationException>();
         valid.Status.Should().Be(LoyaltyVoucherStatus.Used);
 
         LoyaltyPolicyCalculator.ResolveVoucherPackage(null, "UNKNOWN").Should().BeNull();

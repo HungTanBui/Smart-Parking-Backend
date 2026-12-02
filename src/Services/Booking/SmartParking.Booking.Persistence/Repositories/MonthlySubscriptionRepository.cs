@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartParking.Booking.Domain.Entities;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
+using SmartParking.Booking.Domain.ValueObjects;
 using SmartParking.Booking.Persistence.Context;
 
 namespace SmartParking.Booking.Persistence.Repositories;
@@ -288,6 +289,23 @@ public class MonthlySubscriptionRepository : IMonthlySubscriptionRepository
         return await _context.SubscriptionOrders
             .Include(o => o.MonthlySubscription)
             .Where(o => o.Status == SubscriptionOrderStatus.Pending && o.HoldExpiresAt <= cutoffUtc)
+            .OrderBy(o => o.HoldExpiresAt)
+            .ThenBy(o => o.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<SubscriptionOrder>> GetExpiredPendingOrdersAsync(
+        DateTime cutoffUtc,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.SubscriptionOrders
+            .Include(o => o.MonthlySubscription)
+            .Where(o => o.Status == SubscriptionOrderStatus.Pending && o.HoldExpiresAt <= cutoffUtc)
+            .OrderBy(o => o.HoldExpiresAt)
+            .ThenBy(o => o.Id)
+            .Take(limit)
             .ToListAsync(cancellationToken);
     }
 
@@ -298,6 +316,22 @@ public class MonthlySubscriptionRepository : IMonthlySubscriptionRepository
     {
         return await _context.MonthlySubscriptions
             .Where(x => x.Status == SubscriptionStatus.Active && x.EndDate <= nowUtc)
+            .OrderBy(x => x.EndDate)
+            .ThenBy(x => x.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<MonthlySubscription>> GetExpiredActiveSubscriptionsAsync(
+        DateTime nowUtc,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.MonthlySubscriptions
+            .Where(x => x.Status == SubscriptionStatus.Active && x.EndDate <= nowUtc)
+            .OrderBy(x => x.EndDate)
+            .ThenBy(x => x.Id)
+            .Take(limit)
             .ToListAsync(cancellationToken);
     }
 

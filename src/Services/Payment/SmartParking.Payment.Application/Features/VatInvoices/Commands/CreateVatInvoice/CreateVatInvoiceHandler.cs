@@ -75,7 +75,7 @@ public class CreateVatInvoiceHandler : IRequestHandler<CreateVatInvoiceCommand, 
             throw new NotFoundException(PaymentMessages.PaymentNotFound, ErrorCodes.PaymentNotFound);
         }
 
-        if (transaction.Status != PaymentStatus.Completed && transaction.Status != PaymentStatus.Success)
+        if (transaction.Status != PaymentStatus.Completed)
         {
             throw new BadRequestException(PaymentMessages.PaymentNotCompleted, ErrorCodes.PaymentNotCompleted);
         }

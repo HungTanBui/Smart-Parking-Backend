@@ -51,7 +51,6 @@ public sealed class GetLotFaceEnrollmentsHandler(
                 x.Id,
                 x.StaffUserId,
                 names.Found.TryGetValue(x.StaffUserId, out var person) ? person.FullName : null,
-                x.Status.ToString(),
                 x.CreatedAt.UtcDateTime,
                 x.ConsentAt.UtcDateTime,
                 Photos(x)))
