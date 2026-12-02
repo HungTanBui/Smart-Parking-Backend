@@ -35,11 +35,24 @@ public static class DependencyInjection
         IConfiguration configuration,
         Action<IBusRegistrationConfigurator>? configureOutbox = null)
     {
-        // Booking switches; a missing or unreadable value keeps the safe default (policy consent required)
+        // Booking switches and subscription quota/reminder settings
         var requirePolicyConsent = configuration[$"{BookingOptions.SectionName}:{nameof(BookingOptions.RequirePolicyConsent)}"];
+        var maxCapRaw = configuration[$"{BookingOptions.SectionName}:{nameof(BookingOptions.MaxLotCapacityPercent)}"];
+        var reminderDaysRaw = configuration[$"{BookingOptions.SectionName}:{nameof(BookingOptions.ExpiringReminderDaysBefore)}"];
+        var reminderIntervalRaw = configuration[$"{BookingOptions.SectionName}:{nameof(BookingOptions.ExpiringReminderIntervalMinutes)}"];
+
         services.AddSingleton(new BookingOptions
         {
-            RequirePolicyConsent = !bool.TryParse(requirePolicyConsent, out var required) || required
+            RequirePolicyConsent = !bool.TryParse(requirePolicyConsent, out var required) || required,
+            MaxLotCapacityPercent = int.TryParse(maxCapRaw, out var cap) && cap is >= 1 and <= 100
+                ? cap
+                : BookingOptions.DefaultMaxLotCapacityPercent,
+            ExpiringReminderDaysBefore = int.TryParse(reminderDaysRaw, out var days) && days > 0
+                ? days
+                : BookingOptions.DefaultExpiringReminderDaysBefore,
+            ExpiringReminderIntervalMinutes = int.TryParse(reminderIntervalRaw, out var mins) && mins > 0
+                ? mins
+                : BookingOptions.DefaultExpiringReminderIntervalMinutes
         });
 
         // Parking gRPC client (:5002 / :5102)

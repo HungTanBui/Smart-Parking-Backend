@@ -28,6 +28,12 @@ public class NotificationGrpcSender : INotificationSender
     /// <inheritdoc/>
     public async Task SendAsync(NotificationMessage message, CancellationToken cancellationToken = default)
     {
+        _ = await TrySendAsync(message, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> TrySendAsync(NotificationMessage message, CancellationToken cancellationToken = default)
+    {
         try
         {
             await _client.SendAsync(new SendNotificationRequest
@@ -39,12 +45,17 @@ public class NotificationGrpcSender : INotificationSender
                 LinkUrl = message.LinkUrl ?? string.Empty,
                 ReferenceId = message.ReferenceId ?? string.Empty,
                 DedupKey = message.DedupKey,
-                SendEmail = message.SendEmail
+                SendEmail = message.SendEmail,
+                SendPush = message.SendPush,
+                Priority = message.Priority ?? string.Empty
             }, deadline: DateTime.UtcNow.Add(CallTimeout), cancellationToken: cancellationToken);
+
+            return true;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning("Notification {DedupKey} not delivered: {ErrorType}", message.DedupKey, ex.GetType().Name);
+            _logger.LogWarning(ex, "Notification {DedupKey} not delivered: {ErrorType}", message.DedupKey, ex.GetType().Name);
+            return false;
         }
     }
 }

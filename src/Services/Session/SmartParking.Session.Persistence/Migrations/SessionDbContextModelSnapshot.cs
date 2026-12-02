@@ -394,6 +394,25 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.ToTable("ParkingSessions", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("LastBookedEndTimeUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("LastWarningMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("SentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("SessionId");
+
+                    b.ToTable("SessionPreExpiryReminders", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Session.Domain.Entities.SlotViolationRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -573,6 +592,15 @@ namespace SmartParking.Session.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_AuditLogs_Changes", "[Changes] IS NULL OR ISJSON([Changes]) = 1");
                         });
+                });
+
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", b =>
+                {
+                    b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
+                        .WithOne()
+                        .HasForeignKey("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", "SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmartParking.Session.Domain.Entities.CheckoutSyncTask", b =>

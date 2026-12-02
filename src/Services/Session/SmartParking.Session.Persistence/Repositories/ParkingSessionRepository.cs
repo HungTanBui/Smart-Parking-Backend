@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Enums;
@@ -471,5 +472,126 @@ public class ParkingSessionRepository : IParkingSessionRepository
             .OrderBy(x => x.ExitTimeUtc)
             .Take(limit)
             .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryClaimPreExpiryReminderAsync(
+        Guid sessionId,
+        DateTime expectedBookedEndUtc,
+        int warningMinutes,
+        DateTime claimedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (warningMinutes <= 0)
+        {
+            return false;
+        }
+
+        var normalizedEndUtc = DateTime.SpecifyKind(expectedBookedEndUtc, DateTimeKind.Utc);
+        var normalizedClaimedUtc = DateTime.SpecifyKind(claimedAtUtc, DateTimeKind.Utc);
+
+        await using var transaction = _context.Database.IsRelational() && _context.Database.CurrentTransaction == null
+            ? await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken)
+            : null;
+
+        if (_context.Database.IsSqlServer())
+        {
+            var lockResource = $"session-pre-expiry:{sessionId:N}";
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"EXEC sp_getapplock @Resource = {lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;",
+                cancellationToken);
+        }
+
+        // Re-verify live session state under lock so concurrent checkout, cancellation, or extension aborts the reminder.
+        var stillEligible = await _context.ParkingSessions
+            .AsNoTracking()
+            .AnyAsync(
+                x => x.Id == sessionId &&
+                     x.Status == ParkingSessionStatus.Active &&
+                     x.OwnerUserId != null &&
+                     x.BookedEndTimeUtc == normalizedEndUtc,
+                cancellationToken);
+
+        if (!stillEligible)
+        {
+            return false;
+        }
+
+        var existing = await _context.SessionPreExpiryReminders
+            .FirstOrDefaultAsync(x => x.SessionId == sessionId, cancellationToken);
+
+        if (existing != null &&
+            existing.LastBookedEndTimeUtc == normalizedEndUtc &&
+            existing.LastWarningMinutes == warningMinutes)
+        {
+            return false;
+        }
+
+        if (existing != null)
+        {
+            existing.UpdateMilestone(normalizedEndUtc, warningMinutes, normalizedClaimedUtc);
+        }
+        else
+        {
+            var staleEntry = _context.ChangeTracker.Entries<SessionPreExpiryReminder>()
+                .FirstOrDefault(e => e.Entity.SessionId == sessionId);
+            if (staleEntry != null)
+            {
+                staleEntry.State = EntityState.Detached;
+            }
+
+            await _context.SessionPreExpiryReminders.AddAsync(
+                SessionPreExpiryReminder.Create(sessionId, normalizedEndUtc, warningMinutes, normalizedClaimedUtc),
+                cancellationToken);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        if (transaction != null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task ReleasePreExpiryReminderClaimAsync(
+        Guid sessionId,
+        DateTime expectedBookedEndUtc,
+        DateTime claimedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedEndUtc = DateTime.SpecifyKind(expectedBookedEndUtc, DateTimeKind.Utc);
+        var normalizedClaimedUtc = DateTime.SpecifyKind(claimedAtUtc, DateTimeKind.Utc);
+
+        if (_context.Database.IsRelational())
+        {
+            await _context.SessionPreExpiryReminders
+                .Where(x => x.SessionId == sessionId &&
+                            x.LastBookedEndTimeUtc == normalizedEndUtc &&
+                            x.SentAtUtc == normalizedClaimedUtc)
+                .ExecuteDeleteAsync(cancellationToken);
+
+            var tracked = _context.ChangeTracker.Entries<SessionPreExpiryReminder>()
+                .FirstOrDefault(e => e.Entity.SessionId == sessionId);
+            if (tracked != null)
+            {
+                tracked.State = EntityState.Detached;
+            }
+            return;
+        }
+
+        var existing = await _context.SessionPreExpiryReminders
+            .FirstOrDefaultAsync(
+                x => x.SessionId == sessionId &&
+                     x.LastBookedEndTimeUtc == normalizedEndUtc &&
+                     x.SentAtUtc == normalizedClaimedUtc,
+                cancellationToken);
+        if (existing != null)
+        {
+            _context.SessionPreExpiryReminders.Remove(existing);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
     }
 }
