@@ -51,10 +51,12 @@ message GetBookingResponse {
   string cancelled_at = 15;
   int32 cancellation_refund_percent = 16;
   bool has_cancellation_refund_percent = 17;
-  // "Reservation" or "SubscriptionOrder".
+  // "Reservation", "ReservationExtension", or "SubscriptionOrder".
   string order_kind = 18;
   string confirmed_payment_transaction_id = 19;
   string booking_type = 20;
+  bool is_extension_order = 21;
+  int64 extension_amount = 22;
 }
 
 message ConfirmBookingRequest {

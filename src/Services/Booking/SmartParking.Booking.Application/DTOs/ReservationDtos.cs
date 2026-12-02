@@ -266,3 +266,65 @@ public sealed record SlotBookedIntervalDto(
     string SlotCode,
     DateTime StartTime,
     DateTime EndTime);
+
+/// <summary>
+/// Request payload for extending an active hourly reservation.
+/// </summary>
+/// <param name="NewEndTime">Requested new end time (UTC or offset-aware ISO-8601).</param>
+/// <param name="PayNow">True to pay immediately via wallet/gateway; false to pay at the exit gate.</param>
+public sealed record ExtendReservationRequest(
+    DateTime NewEndTime,
+    bool PayNow);
+
+/// <summary>
+/// Price quote and availability check result for extending an hourly reservation.
+/// </summary>
+/// <param name="ReservationId">Target reservation identifier.</param>
+/// <param name="CurrentEndTime">Current reservation end time (UTC).</param>
+/// <param name="NewEndTime">Requested new end time (UTC).</param>
+/// <param name="ExtraMinutes">Additional minutes requested.</param>
+/// <param name="AmountVnd">Incremental fee in VND for the extended period.</param>
+/// <param name="Available">Whether the extension can currently be applied.</param>
+/// <param name="Reason">Vietnamese reason when <paramref name="Available"/> is <c>false</c>; otherwise <c>null</c>.</param>
+public sealed record ReservationExtensionQuoteDto(
+    Guid ReservationId,
+    DateTime CurrentEndTime,
+    DateTime NewEndTime,
+    int ExtraMinutes,
+    long AmountVnd,
+    bool Available,
+    string? Reason);
+
+/// <summary>
+/// DTO representing a reservation extension record returned to clients.
+/// </summary>
+/// <param name="Id">Extension identifier.</param>
+/// <param name="ReservationId">Parent reservation identifier.</param>
+/// <param name="OldEndTime">Reservation end time before extension (UTC).</param>
+/// <param name="NewEndTime">Reservation end time after extension (UTC).</param>
+/// <param name="AmountVnd">Incremental extension fee in VND.</param>
+/// <param name="PayNow">Whether immediate payment was chosen.</param>
+/// <param name="Status">Extension status (<c>AwaitingPayment</c>, <c>Paid</c>, or <c>PayAtExit</c>).</param>
+public sealed record ReservationExtensionDto(
+    Guid Id,
+    Guid ReservationId,
+    DateTime OldEndTime,
+    DateTime NewEndTime,
+    long AmountVnd,
+    bool PayNow,
+    string Status)
+{
+    /// <summary>
+    /// Maps a <see cref="ReservationExtension"/> domain entity to <see cref="ReservationExtensionDto"/>.
+    /// </summary>
+    /// <param name="entity">The extension entity.</param>
+    /// <returns>A new <see cref="ReservationExtensionDto"/>.</returns>
+    public static ReservationExtensionDto FromEntity(ReservationExtension entity) => new(
+        entity.Id,
+        entity.ReservationId,
+        entity.OldEndTime,
+        entity.NewEndTime,
+        entity.AmountVnd,
+        entity.PayNow,
+        entity.Status.ToString());
+}

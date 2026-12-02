@@ -14,6 +14,11 @@ public partial class CreateParkingLotCommandValidator : ParkingLotInputValidator
             .Must(code => IsValidCode(code!.Trim().ToLowerInvariant()))
             .When(x => !string.IsNullOrWhiteSpace(x.Code))
             .WithMessage(ParkingLotMessages.CodeInvalid);
+
+        RuleFor(x => x.Status)
+            .Must(v => ParkingLotFieldParser.TryParseStatus(v, out _))
+            .When(x => !string.IsNullOrWhiteSpace(x.Status))
+            .WithMessage(ParkingLotMessages.StatusInvalid);
     }
 
     public static bool IsValidCode(string code) =>

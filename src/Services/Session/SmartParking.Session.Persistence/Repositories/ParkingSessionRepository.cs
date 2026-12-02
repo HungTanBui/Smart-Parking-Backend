@@ -472,4 +472,38 @@ public class ParkingSessionRepository : IParkingSessionRepository
             .Take(limit)
             .ToListAsync(cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ParkingSession>> GetOverstaySessionsWithoutRelocationAsync(
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ParkingSessions
+            .AsNoTracking()
+            .Where(s => s.Status == ParkingSessionStatus.Active &&
+                        s.BookedEndTimeUtc != null &&
+                        s.BookedEndTimeUtc <= nowUtc &&
+                        !_context.SlotViolationRecords.Any(v =>
+                            v.SessionId == s.Id &&
+                            (v.Status == ViolationRelocationStatus.PendingRelocation ||
+                             v.Status == ViolationRelocationStatus.Relocated)))
+            .OrderBy(s => s.BookedEndTimeUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ParkingSession?> GetActiveByReservationIdAsync(
+        Guid reservationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (reservationId == Guid.Empty)
+        {
+            return null;
+        }
+
+        return await _context.ParkingSessions
+            .FirstOrDefaultAsync(
+                x => x.ReservationId == reservationId && x.Status == ParkingSessionStatus.Active,
+                cancellationToken);
+    }
 }

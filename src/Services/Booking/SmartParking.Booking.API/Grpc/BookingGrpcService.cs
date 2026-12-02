@@ -3,6 +3,7 @@ using SmartParking.Booking.Application.Features.Reservations.Commands.CompleteRe
 using Grpc.Core;
 using MediatR;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservation;
+using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservationExtensionPayment;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetBookingForGrpc;
 using SmartParking.Booking.Application.Features.Subscriptions.Commands.ConfirmSubscriptionOrder;
 using SmartParking.Shared.Grpc.Booking;
@@ -72,7 +73,9 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             HasCancellationRefundPercent = entity.CancellationRefundPercent.HasValue,
             OrderKind = entity.OrderKind ?? "Reservation",
             ConfirmedPaymentTransactionId = entity.ConfirmedPaymentTransactionId?.ToString() ?? string.Empty,
-            BookingType = entity.BookingType ?? "Hourly"
+            BookingType = entity.BookingType ?? "Hourly",
+            IsExtensionOrder = entity.IsExtensionOrder,
+            ExtensionAmount = entity.ExtensionAmount
         };
     }
 
@@ -91,10 +94,11 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
             return new ConfirmBookingResponse { Success = false, Message = "Mã đặt chỗ không hợp lệ." };
         }
 
-        // Only BookingDeposit or MonthlySubscription may confirm, and handlers verify evidence and exact amount (F5).
+        // Only BookingDeposit, BookingExtension, or MonthlySubscription may confirm, and handlers verify evidence and exact amount (F5).
         var paymentType = request.PaymentType?.Trim() ?? string.Empty;
         if (!string.IsNullOrEmpty(paymentType)
             && !string.Equals(paymentType, "BookingDeposit", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(paymentType, "BookingExtension", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(paymentType, "MonthlySubscription", StringComparison.OrdinalIgnoreCase))
         {
             return new ConfirmBookingResponse { Success = false, Message = "Loại thanh toán không dùng để xác nhận đặt chỗ." };
@@ -105,6 +109,22 @@ public class BookingGrpcService : BookingGrpc.BookingGrpcBase
 
         try
         {
+            if (string.Equals(paymentType, "BookingExtension", StringComparison.OrdinalIgnoreCase))
+            {
+                await _sender.Send(
+                    new ConfirmReservationExtensionByGrpcCommand(
+                        reservationId,
+                        paidAmount,
+                        paymentTxId),
+                    context.CancellationToken);
+
+                return new ConfirmBookingResponse
+                {
+                    Success = true,
+                    Message = "Xác nhận thanh toán gia hạn đặt chỗ thành công."
+                };
+            }
+
             if (string.Equals(paymentType, "MonthlySubscription", StringComparison.OrdinalIgnoreCase))
             {
                 await _sender.Send(

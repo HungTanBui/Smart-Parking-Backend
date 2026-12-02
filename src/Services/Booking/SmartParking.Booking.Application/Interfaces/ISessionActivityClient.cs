@@ -33,4 +33,15 @@ public interface ISessionActivityClient
         IReadOnlyCollection<string> plateNumbers,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyDictionary<string, ActiveSessionPlateInfo>?>(null);
+
+    /// <summary>
+    /// Best-effort notification to Session Service that a reservation's booked end time was extended.
+    /// </summary>
+    /// <param name="reservationId">Reservation identifier.</param>
+    /// <param name="newEndTimeUtc">Updated end time in UTC.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task UpdateBookedEndTimeAsync(
+        Guid reservationId,
+        DateTime newEndTimeUtc,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

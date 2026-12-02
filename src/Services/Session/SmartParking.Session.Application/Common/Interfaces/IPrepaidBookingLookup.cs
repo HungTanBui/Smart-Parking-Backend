@@ -374,15 +374,21 @@ internal static class PrepaidBookingLookupExtensions
 public static class PrepaidBookingFee
 {
     /// <summary>
-    /// Returns zero for a paid stay within its reservation window, otherwise applies the prepaid amount as credit.
+    /// Returns zero (plus any penalty surcharge) for a paid stay within its reservation window,
+    /// otherwise applies the prepaid amount as credit.
     /// </summary>
-    /// <param name="computedFeeVnd">Fee of the stay.</param>
+    /// <param name="computedFeeVnd">Fee of the stay (including any penalty surcharge).</param>
     /// <param name="booking">Prepaid booking, if any.</param>
     /// <param name="entryTimeUtc">When the stay began, if known.</param>
     /// <param name="exitTimeUtc">When the stay ended, if known.</param>
+    /// <param name="penaltySurchargeVnd">Penalty surcharge already included in <paramref name="computedFeeVnd"/>.</param>
     /// <returns>The amount to collect.</returns>
     public static long Remaining(
-        long computedFeeVnd, PrepaidBookingInfo? booking, DateTime? entryTimeUtc = null, DateTime? exitTimeUtc = null)
+        long computedFeeVnd,
+        PrepaidBookingInfo? booking,
+        DateTime? entryTimeUtc = null,
+        DateTime? exitTimeUtc = null,
+        long penaltySurchargeVnd = 0)
     {
         if (booking is not { PrepaidAmountVnd: > 0 })
         {
@@ -393,7 +399,7 @@ public static class PrepaidBookingFee
             entryTimeUtc is { } entry && exitTimeUtc is { } exit &&
             startsAt <= entry && entry <= exit && exit <= endsAt)
         {
-            return 0;
+            return Math.Max(0, penaltySurchargeVnd);
         }
 
         return Math.Max(0, computedFeeVnd - booking.PrepaidAmountVnd);

@@ -586,6 +586,7 @@ public class SessionsController : ApiControllerBase
     /// <param name="lotId">Parking lot identifier.</param>
     /// <param name="status">Optional relocation status filter.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="type">Optional violation type filter.</param>
     /// <returns>List of <see cref="SlotViolationDto"/>.</returns>
     [HttpGet("violations")]
     [Authorize(Roles = SessionRoles.LotOperators)]
@@ -593,13 +594,14 @@ public class SessionsController : ApiControllerBase
     public async Task<IActionResult> GetSlotViolations(
         [FromQuery] Guid lotId,
         [FromQuery] ViolationRelocationStatus? status = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] ViolationType? type = null)
     {
         await Sender.Send(
             new EnsureLotAccessCommand(GetUserId(), GetUserRole(), lotId, LotIdRequired: true),
             cancellationToken);
 
-        var result = await Sender.Send(new GetSlotViolationsQuery(lotId, status), cancellationToken);
+        var result = await Sender.Send(new GetSlotViolationsQuery(lotId, status, type), cancellationToken);
         return Ok(ApiResponse<IReadOnlyList<SlotViolationDto>>.Ok(result));
     }
 

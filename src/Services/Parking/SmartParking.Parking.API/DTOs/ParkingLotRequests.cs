@@ -29,6 +29,8 @@ public class CreateParkingLotRequest : ParkingLotFieldsRequest
 {
     public string? Code { get; init; }
     public Guid? ManagerId { get; init; }
+    /// <summary>Optional initial status ("Closed" or "Maintenance"; "Open" is rejected until penalty slots exist).</summary>
+    public string? Status { get; init; }
 }
 
 /// <summary>PUT /api/v1/admin/parking-lots/{lotId}/manager: assign, change or remove (null) the lot's manager.</summary>

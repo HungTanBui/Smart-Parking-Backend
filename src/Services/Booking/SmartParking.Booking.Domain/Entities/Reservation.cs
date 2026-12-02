@@ -8,6 +8,11 @@ namespace SmartParking.Booking.Domain.Entities;
 public class Reservation
 {
     /// <summary>
+    /// Maximum allowed total length (in hours) for an hourly reservation, including extensions (7 days).
+    /// </summary>
+    public const int MaxHourlyDurationHours = 7 * 24;
+
+    /// <summary>
     /// Mã định danh duy nhất của lượt đặt chỗ (GUID).
     /// </summary>
     public Guid Id { get; private set; }
@@ -371,6 +376,43 @@ public class Reservation
         SlotCode = slotCode;
         FloorId = floorId;
         ZoneId = zoneId;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Extends the end time of a confirmed hourly reservation immediately so the slot stays protected.
+    /// </summary>
+    /// <param name="newEndUtc">Requested new end time (UTC or offset-aware).</param>
+    public void ExtendEndTime(DateTime newEndUtc)
+    {
+        if (Status != ReservationStatus.Confirmed)
+        {
+            throw new InvalidOperationException($"Chỉ có thể gia hạn lượt đặt chỗ ở trạng thái Confirmed (hiện tại: {Status}).");
+        }
+
+        if (BookingType != BookingType.Hourly)
+        {
+            throw new InvalidOperationException("Chỉ hỗ trợ gia hạn lượt đặt chỗ theo giờ.");
+        }
+
+        var normalizedNewEnd = newEndUtc.Kind switch
+        {
+            DateTimeKind.Utc => newEndUtc,
+            DateTimeKind.Local => newEndUtc.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(newEndUtc, DateTimeKind.Utc)
+        };
+
+        if (normalizedNewEnd <= EndTime)
+        {
+            throw new ArgumentException("Thời gian kết thúc mới phải lớn hơn thời gian kết thúc hiện tại.", nameof(newEndUtc));
+        }
+
+        if (normalizedNewEnd - StartTime > TimeSpan.FromHours(MaxHourlyDurationHours))
+        {
+            throw new InvalidOperationException($"Tổng thời lượng đặt chỗ theo giờ tối đa {MaxHourlyDurationHours / 24} ngày.");
+        }
+
+        EndTime = normalizedNewEnd;
         UpdatedAt = DateTime.UtcNow;
     }
 }

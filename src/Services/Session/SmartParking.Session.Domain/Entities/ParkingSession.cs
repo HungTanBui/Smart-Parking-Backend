@@ -84,6 +84,9 @@ public class ParkingSession
     /// <summary>Gets the scheduled end time (UTC) of the linked reservation, if any.</summary>
     public DateTime? BookedEndTimeUtc { get; private set; }
 
+    /// <summary>Gets the UTC timestamp when a non-cancelled wrong-slot violation was reported for this session, if any.</summary>
+    public DateTime? WrongSlotReportedAtUtc { get; private set; }
+
     /// <summary>Gets whether check-out completed with Booking unavailable and fee pending asynchronous reconciliation.</summary>
     public bool FeePendingReconciliation { get; private set; }
 
@@ -217,12 +220,111 @@ public class ParkingSession
     }
 
     /// <summary>
-    /// Fee of the stay if the vehicle left at <paramref name="checkOutTimeUtc"/>, with all its parts.
+    /// Fee of the stay if the vehicle left at <paramref name="checkOutTimeUtc"/>, including any overstay or wrong-slot
+    /// penalty surcharge (doubling the parking fee over the penalty period).
     /// </summary>
     /// <param name="checkOutTimeUtc">Exit time, UTC.</param>
-    /// <returns>The fee breakdown (peak surcharge and lines included).</returns>
+    /// <returns>The fee breakdown (peak surcharge, penalty surcharge, and lines included).</returns>
     public SessionFeeBreakdown CalculateFeeAt(DateTime checkOutTimeUtc) =>
-        SessionFeeCalculator.CalculateDetailed(EntryTimeUtc, checkOutTimeUtc, GetPricingSnapshot());
+        CalculateFeeAt(checkOutTimeUtc, GetPricingSnapshot());
+
+    /// <summary>
+    /// Fee of the stay if the vehicle left at <paramref name="checkOutTimeUtc"/> using an explicit pricing snapshot,
+    /// including any overstay or wrong-slot penalty surcharge.
+    /// </summary>
+    /// <param name="checkOutTimeUtc">Exit time, UTC.</param>
+    /// <param name="pricing">Pricing snapshot to evaluate against.</param>
+    /// <returns>The fee breakdown with penalty surcharge applied when applicable.</returns>
+    public SessionFeeBreakdown CalculateFeeAt(DateTime checkOutTimeUtc, SessionPricingSnapshot pricing)
+    {
+        var baseBreakdown = SessionFeeCalculator.CalculateDetailed(EntryTimeUtc, checkOutTimeUtc, pricing);
+        var penaltyStart = ResolvePenaltyStartUtc(checkOutTimeUtc);
+        if (!penaltyStart.HasValue)
+        {
+            return baseBreakdown;
+        }
+
+        // Subtract the fee accrued up to penalty start from the full stay fee so the penalty period is billed twice.
+        var feeBeforePenalty = penaltyStart.Value <= EntryTimeUtc
+            ? 0L
+            : SessionFeeCalculator.CalculateDetailed(EntryTimeUtc, penaltyStart.Value, pricing).FeeVnd;
+        var surcharge = Math.Max(0L, baseBreakdown.FeeVnd - feeBeforePenalty);
+
+        return baseBreakdown with
+        {
+            FeeVnd = baseBreakdown.FeeVnd + surcharge,
+            PenaltySurchargeVnd = surcharge,
+            PenaltyStartUtc = penaltyStart.Value
+        };
+    }
+
+    private DateTime? ResolvePenaltyStartUtc(DateTime checkOutTimeUtc)
+    {
+        DateTime? earliest = null;
+
+        if (BookedEndTimeUtc is { } bookedEnd && checkOutTimeUtc > bookedEnd)
+        {
+            earliest = bookedEnd;
+        }
+
+        if (WrongSlotReportedAtUtc is { } wrongSlotAt &&
+            checkOutTimeUtc > wrongSlotAt &&
+            (!earliest.HasValue || wrongSlotAt < earliest.Value))
+        {
+            earliest = wrongSlotAt;
+        }
+
+        return earliest;
+    }
+
+    /// <summary>
+    /// Records when a wrong-slot violation was reported so parking fees from that instant onward are doubled.
+    /// Keeps an earlier report timestamp if already set.
+    /// </summary>
+    /// <param name="atUtc">UTC timestamp when the wrong-slot violation was reported.</param>
+    public void MarkWrongSlotReported(DateTime atUtc)
+    {
+        var utc = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc);
+        if (!WrongSlotReportedAtUtc.HasValue || utc < WrongSlotReportedAtUtc.Value)
+        {
+            WrongSlotReportedAtUtc = utc;
+        }
+    }
+
+    /// <summary>
+    /// Clears the wrong-slot violation start timestamp when the pending wrong-slot report is cancelled.
+    /// </summary>
+    public void ClearWrongSlotReported()
+    {
+        WrongSlotReportedAtUtc = null;
+    }
+
+    /// <summary>
+    /// Extends the booked end time of an active session after a reservation extension.
+    /// </summary>
+    /// <param name="newEndUtc">New booked end time (UTC), which must be strictly later than the current end or entry time.</param>
+    /// <exception cref="InvalidOperationException">Thrown when the session is no longer active.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="newEndUtc"/> is not later than the current booked end or entry time.</exception>
+    public void ExtendBookedEnd(DateTime newEndUtc)
+    {
+        if (Status != ParkingSessionStatus.Active)
+        {
+            throw new InvalidOperationException("Phiên đỗ xe này đã kết thúc hoặc đã bị hủy.");
+        }
+
+        var normalizedEnd = DateTime.SpecifyKind(newEndUtc, DateTimeKind.Utc);
+        if (BookedEndTimeUtc.HasValue && normalizedEnd <= BookedEndTimeUtc.Value)
+        {
+            throw new ArgumentException("Thời gian kết thúc mới phải muộn hơn thời gian kết thúc đặt chỗ hiện tại.", nameof(newEndUtc));
+        }
+
+        if (!BookedEndTimeUtc.HasValue && normalizedEnd <= EntryTimeUtc)
+        {
+            throw new ArgumentException("Thời gian kết thúc mới phải muộn hơn thời điểm xe vào bãi.", nameof(newEndUtc));
+        }
+
+        BookedEndTimeUtc = normalizedEnd;
+    }
 
     /// <summary>Links an overlapping booking to a walk-in stay for prepaid credit.</summary>
     /// <param name="reservationId">Reservation to link.</param>

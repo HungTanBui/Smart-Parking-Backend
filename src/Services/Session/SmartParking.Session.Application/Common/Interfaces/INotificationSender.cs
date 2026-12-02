@@ -1,5 +1,6 @@
 using System.Globalization;
 using SmartParking.Session.Domain.Entities;
+using SmartParking.Session.Domain.Enums;
 using SmartParking.Session.Domain.ValueObjects;
 
 namespace SmartParking.Session.Application.Common.Interfaces;
@@ -162,32 +163,187 @@ public static class SessionNotifications
             Priority: "High");
 
     /// <summary>
-    /// High-priority notification sent when a wrong-slot vehicle is relocated by staff to a penalty-zone slot;
+    /// High-priority notification sent when a vehicle is relocated by staff to a penalty-zone slot;
     /// null when the session has no registered owner. Never includes the full license plate.
     /// </summary>
     /// <param name="s">The relocated parking session.</param>
     /// <param name="originalSlotCode">The original slot code assigned to the session.</param>
-    /// <param name="misplacedSlotCode">The slot code where the vehicle was wrongly parked.</param>
+    /// <param name="misplacedSlotCode">The slot code where the vehicle was wrongly parked (or original slot for overstay).</param>
     /// <param name="targetPenaltySlotCode">The penalty-zone slot code where the vehicle was moved.</param>
     /// <param name="violationId">The violation record identifier used for deduplication.</param>
+    /// <param name="parkingLotName">Optional display name of the parking lot.</param>
+    /// <param name="violationType">Cause of the relocation (<see cref="ViolationType.WrongSlot"/> or <see cref="ViolationType.Overstay"/>).</param>
     /// <returns>The relocation notification, or null.</returns>
     public static NotificationMessage? VehicleRelocatedToPenaltySlot(
         ParkingSession s,
         string originalSlotCode,
         string misplacedSlotCode,
         string targetPenaltySlotCode,
-        Guid violationId) =>
-        s.OwnerUserId is not { } owner ? null : new(
+        Guid violationId,
+        string? parkingLotName = null,
+        ViolationType violationType = ViolationType.WrongSlot)
+    {
+        if (s.OwnerUserId is not { } owner)
+        {
+            return null;
+        }
+
+        var lotSegment = string.IsNullOrWhiteSpace(parkingLotName)
+            ? string.Empty
+            : $" tại bãi {Bold(parkingLotName.Trim())}";
+
+        var intro = violationType == ViolationType.Overstay
+            ? $"Phiên {Bold(s.SessionCode)} (ô {Bold(originalSlotCode)}){lotSegment} do quá giờ đặt chỗ đã được nhân viên di dời sang khu vực phạt tại ô {Bold(targetPenaltySlotCode)}."
+            : $"Phiên {Bold(s.SessionCode)} (ô chỉ định {Bold(originalSlotCode)}) đỗ sai tại ô {Bold(misplacedSlotCode)}{lotSegment} đã được nhân viên di dời sang khu vực phạt tại ô {Bold(targetPenaltySlotCode)}.";
+
+        var pickupInstructions = "Cách nhận xe: đến cổng ra của bãi, xuất trình vé/mã phiên, thanh toán phí đỗ gồm phần phạt gấp đôi tại cổng hoặc qua ví SPACEIN.";
+
+        return new NotificationMessage(
             UserId: owner,
             Category: "Session",
             Title: "Xe của bạn đã được di dời sang khu vực phạt",
-            Body: $"Phiên {Bold(s.SessionCode)} (ô chỉ định {Bold(originalSlotCode)}) đỗ sai tại ô {Bold(misplacedSlotCode)} đã được nhân viên di dời sang khu vực phạt tại ô {Bold(targetPenaltySlotCode)}.",
-            LinkUrl: null,
+            Body: $"{intro} {pickupInstructions}",
+            LinkUrl: "/bookings",
             ReferenceId: s.Id.ToString(),
             DedupKey: $"session:{s.Id}:relocated:{violationId}",
             SendEmail: true,
             SendPush: true,
             Priority: "High");
+    }
+
+    /// <summary>
+    /// High-priority notification sent to a vehicle owner when staff reports wrong-slot parking.
+    /// Returns null when the session has no registered owner. Never includes the full license plate.
+    /// </summary>
+    /// <param name="s">The active parking session.</param>
+    /// <param name="originalSlotCode">The booked/assigned slot code.</param>
+    /// <param name="misplacedSlotCode">The wrong slot code where the vehicle was parked.</param>
+    /// <param name="reportedAtUtc">UTC timestamp when the violation was reported.</param>
+    /// <param name="violationId">Violation record identifier for deduplication.</param>
+    /// <returns>The driver notification, or null.</returns>
+    public static NotificationMessage? WrongSlotReported(
+        ParkingSession s,
+        string originalSlotCode,
+        string misplacedSlotCode,
+        DateTime reportedAtUtc,
+        Guid violationId) =>
+        s.OwnerUserId is not { } owner ? null : new(
+            UserId: owner,
+            Category: "Session",
+            Title: "Xe của bạn đỗ sai vị trí",
+            Body: $"Phiên {Bold(s.SessionCode)} (ô chỉ định {Bold(originalSlotCode)}) đang đỗ sai tại ô {Bold(misplacedSlotCode)}; xe sẽ được nhân viên dời sang khu vực phạt; từ {Bold(LocalTime(reportedAtUtc))} phí đỗ được tính gấp đôi tới khi xe ra.",
+            LinkUrl: "/bookings",
+            ReferenceId: s.Id.ToString(),
+            DedupKey: $"session:{s.Id}:wrong-slot:{violationId}",
+            SendEmail: false,
+            SendPush: true,
+            Priority: "High");
+
+    /// <summary>
+    /// High-priority notification sent to a vehicle owner when an overstay relocation order is automatically created.
+    /// Returns null when the session has no registered owner. Never includes the full license plate.
+    /// </summary>
+    /// <param name="s">The overstaying active parking session.</param>
+    /// <param name="bookedEndTimeUtc">Scheduled booked end time (UTC).</param>
+    /// <param name="violationId">Violation record identifier for deduplication.</param>
+    /// <returns>The driver notification, or null.</returns>
+    public static NotificationMessage? OverstayRelocationCreated(
+        ParkingSession s,
+        DateTime bookedEndTimeUtc,
+        Guid violationId) =>
+        s.OwnerUserId is not { } owner ? null : new(
+            UserId: owner,
+            Category: "Session",
+            Title: "Đã hết giờ đặt chỗ",
+            Body: $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} đã hết giờ đặt chỗ; xe sẽ được dời sang khu vực phạt; phí từ {Bold(LocalTime(bookedEndTimeUtc))} tính gấp đôi tới khi xe ra.",
+            LinkUrl: "/bookings",
+            ReferenceId: s.Id.ToString(),
+            DedupKey: $"session:{s.Id}:overstay-order:{violationId}",
+            SendEmail: true,
+            SendPush: true,
+            Priority: "High");
+
+    /// <summary>
+    /// High-priority red alert sent to lot staff and manager when a wrong-slot vehicle is reported.
+    /// </summary>
+    /// <param name="userId">Recipient staff or lot-manager user identifier.</param>
+    /// <param name="record">Created violation record.</param>
+    /// <param name="sessionCode">Session code.</param>
+    /// <returns>The staff alert notification.</returns>
+    public static NotificationMessage StaffWrongSlotReported(
+        Guid userId,
+        SlotViolationRecord record,
+        string sessionCode) => new(
+        UserId: userId,
+        Category: "Violation",
+        Title: "Cảnh báo xe đỗ sai vị trí",
+        Body: $"Phiên {Bold(sessionCode)} (xe {Bold(MaskPlate(record.LicensePlate))}, ô chỉ định {Bold(record.OriginalSlotCode)}) đang đỗ sai tại ô {Bold(record.MisplacedSlotCode)}. Vui lòng dời xe sang ô phạt {Bold(record.TargetPenaltySlotCode)}.",
+        LinkUrl: "/check-in-out",
+        ReferenceId: record.Id.ToString(),
+        DedupKey: $"violation:{record.Id}:wrong-slot-reported:{userId}",
+        SendEmail: false,
+        SendPush: true,
+        Priority: "High");
+
+    /// <summary>
+    /// High-priority red alert sent to lot staff and manager when an overstay relocation order is created.
+    /// </summary>
+    /// <param name="userId">Recipient staff or lot-manager user identifier.</param>
+    /// <param name="record">Created overstay violation record.</param>
+    /// <param name="session">Overstaying session.</param>
+    /// <param name="lotName">Optional parking lot display name.</param>
+    /// <returns>The staff alert notification.</returns>
+    public static NotificationMessage StaffOverstayRelocationCreated(
+        Guid userId,
+        SlotViolationRecord record,
+        ParkingSession session,
+        string? lotName)
+    {
+        var lotPart = string.IsNullOrWhiteSpace(lotName) ? string.Empty : $" tại bãi {Bold(lotName.Trim())}";
+        return new NotificationMessage(
+            UserId: userId,
+            Category: "Violation",
+            Title: "Cảnh báo xe quá giờ cần di dời",
+            Body: $"Xe {Bold(MaskPlate(record.LicensePlate))} (phiên {Bold(session.SessionCode)}, ô {Bold(record.OriginalSlotCode)}){lotPart} đã quá giờ đặt chỗ. Vui lòng dời xe sang ô phạt {Bold(record.TargetPenaltySlotCode)}.",
+            LinkUrl: "/check-in-out",
+            ReferenceId: record.Id.ToString(),
+            DedupKey: $"violation:{record.Id}:overstay-relocation:{userId}",
+            SendEmail: false,
+            SendPush: true,
+            Priority: "High");
+    }
+
+    /// <summary>
+    /// High-priority red alert sent to lot staff and manager when an overstaying vehicle cannot be assigned a penalty slot because the zone is full.
+    /// Deduplicated per session per hour per recipient.
+    /// </summary>
+    /// <param name="userId">Recipient staff or lot-manager user identifier.</param>
+    /// <param name="session">Overstaying session.</param>
+    /// <param name="lotName">Optional parking lot display name.</param>
+    /// <param name="nowUtc">Current UTC timestamp used for hourly deduplication.</param>
+    /// <returns>The staff alert notification.</returns>
+    public static NotificationMessage StaffPenaltyZoneFull(
+        Guid userId,
+        ParkingSession session,
+        string? lotName,
+        DateTime nowUtc)
+    {
+        var lotDisplay = string.IsNullOrWhiteSpace(lotName)
+            ? session.ParkingLotId.ToString()
+            : lotName.Trim();
+
+        return new NotificationMessage(
+            UserId: userId,
+            Category: "Violation",
+            Title: "Cảnh báo khu vực phạt hết chỗ",
+            Body: $"Khu phạt bãi {lotDisplay} hết chỗ – xe {MaskPlate(session.EntryLicensePlate)} quá giờ tại ô {session.SlotCode}",
+            LinkUrl: "/check-in-out",
+            ReferenceId: session.Id.ToString(),
+            DedupKey: $"violation:{session.Id}:penalty-zone-full:{nowUtc:yyyyMMddHH}:{userId}",
+            SendEmail: false,
+            SendPush: true,
+            Priority: "High");
+    }
 
     /// <summary>
     /// Staff screen notification when the entry barrier auto-opens (US-5.2).
@@ -255,7 +411,32 @@ public static class SessionNotifications
     /// </summary>
     /// <param name="utc">UTC time.</param>
     /// <returns>"HH:mm dd/MM".</returns>
-    private static string Local(DateTime utc) => utc.AddHours(7).ToString("HH:mm dd/MM", Vi);
+    private static string Local(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).AddHours(7).ToString("HH:mm dd/MM", Vi);
+
+    /// <summary>
+    /// Formats a UTC time as HH:mm in Vietnam time (UTC+7).
+    /// </summary>
+    /// <param name="utc">UTC time.</param>
+    /// <returns>"HH:mm".</returns>
+    private static string LocalTime(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).AddHours(7).ToString("HH:mm", Vi);
+
+    /// <summary>
+    /// Masks a license plate so notifications never expose the full plate, keeping at most the last 3 characters.
+    /// </summary>
+    /// <param name="plate">Raw or formatted license plate.</param>
+    /// <returns>Masked plate showing only the last 3 alphanumeric characters.</returns>
+    public static string MaskPlate(string? plate)
+    {
+        var normalized = LicensePlateNormalizer.Normalize(plate);
+        if (string.IsNullOrEmpty(normalized))
+        {
+            return "***";
+        }
+
+        return normalized.Length <= 3
+            ? new string('*', normalized.Length)
+            : $"***{normalized[^3..]}";
+    }
 
     /// <summary>
     /// Marks a fact for highlighting. Stars are removed from the value (slot codes are typed by managers) so data cannot add or break markers.

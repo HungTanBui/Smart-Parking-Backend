@@ -42,7 +42,9 @@ public record BookingDetails(
     DateTime? CancelledAt = null,
     int? CancellationRefundPercent = null,
     string OrderKind = "Reservation",
-    Guid? ConfirmedPaymentTransactionId = null);
+    Guid? ConfirmedPaymentTransactionId = null,
+    bool IsExtensionOrder = false,
+    decimal ExtensionAmount = 0m);
 
 /// <summary>
 /// Booking or subscription reference metadata owned by a parking lot for payment attribution and display.

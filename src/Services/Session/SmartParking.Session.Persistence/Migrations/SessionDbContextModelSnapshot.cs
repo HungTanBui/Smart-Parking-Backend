@@ -358,6 +358,9 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("nvarchar(24)");
 
+                    b.Property<DateTime?>("WrongSlotReportedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedEntryPlate")
@@ -466,6 +469,11 @@ namespace SmartParking.Session.Persistence.Migrations
 
                     b.Property<Guid>("TargetPenaltySlotId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Type")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.HasKey("Id");
 

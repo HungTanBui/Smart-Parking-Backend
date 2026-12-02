@@ -23,7 +23,9 @@ public sealed record BookingForGrpcDto(
     int? CancellationRefundPercent = null,
     string OrderKind = "Reservation",
     Guid? ConfirmedPaymentTransactionId = null,
-    string BookingType = "Hourly");
+    string BookingType = "Hourly",
+    bool IsExtensionOrder = false,
+    long ExtensionAmount = 0);
 
 /// <summary>The booking a plate can enter a lot with now.</summary>
 /// <param name="ReservationId">Booking id.</param>
@@ -63,32 +65,40 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
 {
     private readonly IReservationRepository _reservationRepository;
     private readonly IMonthlySubscriptionRepository? _subscriptionRepository;
+    private readonly IReservationExtensionRepository? _extensionRepository;
 
     /// <summary>
     /// Initializes a new instance of <see cref="GetBookingForGrpcHandler"/>.
     /// </summary>
     /// <param name="reservationRepository">Reservation repository.</param>
     /// <param name="subscriptionRepository">Optional monthly subscription repository.</param>
+    /// <param name="extensionRepository">Optional reservation extension repository.</param>
     public GetBookingForGrpcHandler(
         IReservationRepository reservationRepository,
-        IMonthlySubscriptionRepository? subscriptionRepository = null)
+        IMonthlySubscriptionRepository? subscriptionRepository = null,
+        IReservationExtensionRepository? extensionRepository = null)
     {
         _reservationRepository = reservationRepository;
         _subscriptionRepository = subscriptionRepository;
+        _extensionRepository = extensionRepository;
     }
 
     /// <summary>
-    /// Looks up a reservation or subscription order by ID for Payment gRPC verification.
+    /// Looks up a reservation, awaiting-payment extension order, or subscription order by ID for gRPC verification.
     /// </summary>
     /// <param name="request">Query containing the ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Booking or subscription order details, or null.</returns>
+    /// <returns>Booking, extension order, or subscription order details, or null.</returns>
     public async Task<BookingForGrpcDto?> Handle(GetBookingForGrpcQuery request, CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
         var entity = await _reservationRepository.GetByIdAsync(request.ReservationId, cancellationToken);
         if (entity != null)
         {
+            var paidExtensionsSum = _extensionRepository != null
+                ? await _extensionRepository.GetPaidAmountSumAsync(entity.Id, cancellationToken)
+                : 0L;
+
             return new BookingForGrpcDto(
                 entity.Id,
                 entity.ReservationCode,
@@ -98,7 +108,7 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
                 entity.SlotCode,
                 entity.PlateNumber,
                 entity.Status.ToString(),
-                entity.TotalAmount,
+                entity.TotalAmount + paidExtensionsSum,
                 entity.IsHoldExpired(now),
                 entity.HoldExpiresAt,
                 entity.StartTime,
@@ -108,6 +118,35 @@ public sealed class GetBookingForGrpcHandler : IRequestHandler<GetBookingForGrpc
                 "Reservation",
                 entity.ConfirmedPaymentTransactionId,
                 entity.BookingType.ToString());
+        }
+
+        if (_extensionRepository != null)
+        {
+            var extension = await _extensionRepository.GetByIdWithReservationAsync(request.ReservationId, cancellationToken);
+            if (extension != null && extension.Status == ReservationExtensionStatus.AwaitingPayment && extension.Reservation != null)
+            {
+                return new BookingForGrpcDto(
+                    extension.Id,
+                    extension.Reservation.ReservationCode,
+                    extension.UserId,
+                    extension.Reservation.ParkingLotId,
+                    extension.Reservation.SlotId,
+                    extension.Reservation.SlotCode,
+                    extension.Reservation.PlateNumber,
+                    extension.Status.ToString(),
+                    extension.AmountVnd,
+                    IsHoldExpired: false,
+                    HoldExpiresAt: extension.NewEndTime,
+                    StartTime: extension.OldEndTime,
+                    EndTime: extension.NewEndTime,
+                    CancelledAt: null,
+                    CancellationRefundPercent: null,
+                    OrderKind: "ReservationExtension",
+                    ConfirmedPaymentTransactionId: null,
+                    BookingType: "Hourly",
+                    IsExtensionOrder: true,
+                    ExtensionAmount: extension.AmountVnd);
+            }
         }
 
         if (_subscriptionRepository == null)
@@ -209,18 +248,22 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
 {
     private readonly IReservationRepository _reservationRepository;
     private readonly IMonthlySubscriptionRepository? _subscriptionRepository;
+    private readonly IReservationExtensionRepository? _extensionRepository;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CheckActiveBookingForCheckInHandler"/>.
     /// </summary>
     /// <param name="reservationRepository">Reservation repository.</param>
     /// <param name="subscriptionRepository">Optional monthly subscription repository.</param>
+    /// <param name="extensionRepository">Optional reservation extension repository.</param>
     public CheckActiveBookingForCheckInHandler(
         IReservationRepository reservationRepository,
-        IMonthlySubscriptionRepository? subscriptionRepository = null)
+        IMonthlySubscriptionRepository? subscriptionRepository = null,
+        IReservationExtensionRepository? extensionRepository = null)
     {
         _reservationRepository = reservationRepository;
         _subscriptionRepository = subscriptionRepository;
+        _extensionRepository = extensionRepository;
     }
 
     /// <summary>
@@ -240,7 +283,7 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
 
         if (booking != null)
         {
-            return ToDto(booking);
+            return await ToDtoAsync(booking, cancellationToken);
         }
 
         var subscription = _subscriptionRepository == null
@@ -258,7 +301,7 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
                 await _reservationRepository.GetConfirmedOverlappingForPlateAsync(
                     request.PlateNumber, request.ParkingLotId, atUtc, untilUtc, cancellationToken) is { } overlapping)
             {
-                return ToDto(overlapping);
+                return await ToDtoAsync(overlapping, cancellationToken);
             }
 
             return null;
@@ -278,21 +321,28 @@ public sealed class CheckActiveBookingForCheckInHandler : IRequestHandler<CheckA
             SegmentedPricing: true);
     }
 
-    /// <summary>Maps a reservation to the check-in lookup result.</summary>
+    /// <summary>Maps a reservation to the check-in lookup result including paid extension prepayments.</summary>
     /// <param name="booking">The confirmed reservation.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The lookup result.</returns>
-    private static ActiveBookingForCheckInDto ToDto(Reservation booking) =>
-        new(
+    private async Task<ActiveBookingForCheckInDto> ToDtoAsync(Reservation booking, CancellationToken cancellationToken)
+    {
+        var paidExtensionsSum = _extensionRepository != null
+            ? await _extensionRepository.GetPaidAmountSumAsync(booking.Id, cancellationToken)
+            : 0L;
+
+        return new ActiveBookingForCheckInDto(
             booking.Id,
             booking.SlotId,
             booking.SlotCode,
             booking.UserId,
             booking.StartTime,
             booking.EndTime,
-            booking.OriginalAmount ?? booking.TotalAmount,
+            (booking.OriginalAmount ?? booking.TotalAmount) + paidExtensionsSum,
             booking.ReservationCode,
             booking.BookingType.ToString(),
             booking.IsSegmentedPriced);
+    }
 }
 
 public sealed class HasActiveBookingByPlateHandler : IRequestHandler<HasActiveBookingByPlateQuery, bool>

@@ -416,14 +416,14 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
             // A booking made before time-segmented peak pricing keeps the old rule, as check-out will bill it
             var pricing = PrepaidBookingInfo.PricingFor(prepaid, activeSession.GetPricingSnapshot());
             // Whole-stay fee; its peak surcharge and lines are reported before any prepaid booking or pass is deducted
-            var stayFee = SessionFeeCalculator.CalculateDetailed(activeSession.EntryTimeUtc, nowUtc, pricing);
+            var stayFee = activeSession.CalculateFeeAt(nowUtc, pricing);
             var formattedDuration = stayFee.FormattedDuration;
             var feePendingReconciliation = lookupResult.Status == PrepaidLookupStatus.ServiceUnavailable && stayFee.FeeVnd > 0;
             long? estimatedFeeVnd = feePendingReconciliation
                 ? null
                 : (prepaid is { IsMonthly: true }
                     ? MonthlyPassFee.Owed(activeSession.EntryTimeUtc, nowUtc, prepaid, pricing)
-                    : PrepaidBookingFee.Remaining(stayFee.FeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc));
+                    : PrepaidBookingFee.Remaining(stayFee.FeeVnd, prepaid, activeSession.EntryTimeUtc, nowUtc, stayFee.PenaltySurchargeVnd));
             var reservationId = activeSession.ReservationId ?? prepaid?.ReservationId;
             var autoPayEligible = estimatedFeeVnd is > 0 && _paymentGateway != null
                 && await _paymentGateway.CanAutoPayEstimateAsync(activeSession, estimatedFeeVnd.Value, cancellationToken);

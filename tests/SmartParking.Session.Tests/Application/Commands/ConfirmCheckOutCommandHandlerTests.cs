@@ -397,5 +397,109 @@ public class ConfirmCheckOutCommandHandlerTests
         result.Should().NotBeNull();
         _imageStorageMock.Verify(s => s.UploadAsync(session.Id, "exit-plate", It.IsAny<byte[]>(), "image/png", It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    /// <summary>
+    /// Verifies that checking out a session with a pending violation cancels the violation and releases its penalty slot hold.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenPendingViolationExists_CancelsViolationAndReleasesPenaltyHold()
+    {
+        var lotId = Guid.NewGuid();
+        var penaltySlotId = Guid.NewGuid();
+        var session = CreateActiveSession(lotId);
+        var violation = SlotViolationRecord.CreateOverstayPending(session, penaltySlotId, "G-P01", FixedTimeProvider.DaytimeUtc.AddMinutes(-5));
+
+        var violationRepoMock = new Mock<ISlotViolationRepository>();
+        violationRepoMock
+            .Setup(r => r.ListPendingBySessionAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([violation]);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+        _parkingLotGatewayMock
+            .Setup(g => g.ReleasePenaltyHoldAsync(lotId, penaltySlotId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReleasePenaltyHoldResult(true, "Released"));
+
+        var handler = new ConfirmCheckOutCommandHandler(
+            _sessionRepositoryMock.Object,
+            _unitOfWorkMock.Object,
+            _imageStorageMock.Object,
+            _parkingLotGatewayMock.Object,
+            _notificationsMock.Object,
+            NullLogger<ConfirmCheckOutCommandHandler>.Instance,
+            FixedTimeProvider.Daytime,
+            violationRepository: violationRepoMock.Object);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: session.Id,
+            EntryLicensePlate: "51K-882.99",
+            ExitLicensePlate: "51K-882.99",
+            AssignedSlot: "G-A01",
+            Confidence: 95.0,
+            TotalFeeVnd: null,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: lotId,
+            StaffUserId: Guid.NewGuid(),
+            StaffName: "Staff User",
+            ExitTicketCode: session.SessionCode);
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.Status.Should().Be(ParkingSessionStatus.Completed.ToString());
+        violation.Status.Should().Be(ViolationRelocationStatus.Cancelled);
+        violation.Notes.Should().Contain("Xe đã ra trước khi di dời");
+        violationRepoMock.Verify(r => r.UpdateAsync(violation, It.IsAny<CancellationToken>()), Times.Once);
+        _parkingLotGatewayMock.Verify(g => g.ReleasePenaltyHoldAsync(lotId, penaltySlotId, It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.AtLeast(2));
+    }
+
+    /// <summary>
+    /// Verifies that failures while cancelling a pending violation or releasing its hold never fail checkout.
+    /// </summary>
+    [Fact]
+    public async Task Handle_WhenPendingViolationCleanupFails_StillCompletesCheckOut()
+    {
+        var lotId = Guid.NewGuid();
+        var session = CreateActiveSession(lotId);
+
+        var violationRepoMock = new Mock<ISlotViolationRepository>();
+        violationRepoMock
+            .Setup(r => r.ListPendingBySessionAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Transient DB glitch"));
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var handler = new ConfirmCheckOutCommandHandler(
+            _sessionRepositoryMock.Object,
+            _unitOfWorkMock.Object,
+            _imageStorageMock.Object,
+            _parkingLotGatewayMock.Object,
+            _notificationsMock.Object,
+            NullLogger<ConfirmCheckOutCommandHandler>.Instance,
+            FixedTimeProvider.Daytime,
+            violationRepository: violationRepoMock.Object);
+
+        var command = new ConfirmCheckOutCommand(
+            SessionId: session.Id,
+            EntryLicensePlate: "51K-882.99",
+            ExitLicensePlate: "51K-882.99",
+            AssignedSlot: "G-A01",
+            Confidence: 95.0,
+            TotalFeeVnd: null,
+            FullImageBytes: null,
+            FullImageContentType: null,
+            CroppedPlateDataUrl: null,
+            ParkingLotId: lotId,
+            ExitTicketCode: session.SessionCode);
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.Status.Should().Be(ParkingSessionStatus.Completed.ToString());
+    }
 }
 

@@ -18,6 +18,27 @@ public interface ISlotViolationRepository
     /// <returns><c>true</c> if a <see cref="ViolationRelocationStatus.PendingRelocation"/> record exists.</returns>
     Task<bool> HasPendingRelocationForSessionAsync(Guid sessionId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Checks whether a session already has a violation in <see cref="ViolationRelocationStatus.PendingRelocation"/>
+    /// or <see cref="ViolationRelocationStatus.Relocated"/> status.
+    /// </summary>
+    /// <param name="sessionId">Parking session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if an active or relocated violation exists; otherwise <c>false</c>.</returns>
+    Task<bool> HasActiveOrRelocatedViolationAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+        HasPendingRelocationForSessionAsync(sessionId, cancellationToken);
+
+    /// <summary>
+    /// Lists all pending relocation violation records for a session (tracked for status updates).
+    /// </summary>
+    /// <param name="sessionId">Parking session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>List of pending violation records for the session.</returns>
+    Task<IReadOnlyList<SlotViolationRecord>> ListPendingBySessionAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<SlotViolationRecord>>(Array.Empty<SlotViolationRecord>());
+
     /// <summary>Lists violation records for a parking lot, optionally filtered by relocation status.</summary>
     /// <param name="parkingLotId">Parking lot identifier.</param>
     /// <param name="status">Optional status filter.</param>
@@ -27,6 +48,19 @@ public interface ISlotViolationRepository
         Guid parkingLotId,
         ViolationRelocationStatus? status = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Lists violation records for a parking lot, optionally filtered by relocation status and violation type.</summary>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="status">Optional status filter.</param>
+    /// <param name="type">Optional violation type filter.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Ordered list of violation records (newest first).</returns>
+    Task<IReadOnlyList<SlotViolationRecord>> ListByLotAsync(
+        Guid parkingLotId,
+        ViolationRelocationStatus? status,
+        ViolationType? type,
+        CancellationToken cancellationToken = default) =>
+        ListByLotAsync(parkingLotId, status, cancellationToken);
 
     /// <summary>Lists violation records for a specific parking session.</summary>
     /// <param name="sessionId">Parking session identifier.</param>

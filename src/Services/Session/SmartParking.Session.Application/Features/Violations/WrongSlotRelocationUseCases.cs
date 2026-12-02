@@ -54,6 +54,7 @@ public sealed class ReportWrongSlotCommandHandler : IRequestHandler<ReportWrongS
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail? _auditTrail;
+    private readonly INotificationSender? _notificationSender;
 
     /// <summary>Initializes a new instance of <see cref="ReportWrongSlotCommandHandler"/>.</summary>
     public ReportWrongSlotCommandHandler(
@@ -61,13 +62,15 @@ public sealed class ReportWrongSlotCommandHandler : IRequestHandler<ReportWrongS
         ISlotViolationRepository violationRepository,
         IParkingLotGrpcGateway parkingLotGateway,
         IUnitOfWork unitOfWork,
-        IAuditTrail? auditTrail = null)
+        IAuditTrail? auditTrail = null,
+        INotificationSender? notificationSender = null)
     {
         _sessionRepository = sessionRepository;
         _violationRepository = violationRepository;
         _parkingLotGateway = parkingLotGateway;
         _unitOfWork = unitOfWork;
         _auditTrail = auditTrail;
+        _notificationSender = notificationSender;
     }
 
     /// <summary>
@@ -133,6 +136,8 @@ public sealed class ReportWrongSlotCommandHandler : IRequestHandler<ReportWrongS
 
         try
         {
+            session.MarkWrongSlotReported(record.ReportedAtUtc);
+            await _sessionRepository.UpdateAsync(session, cancellationToken);
             await _violationRepository.AddAsync(record, cancellationToken);
             _auditTrail?.Record(new AuditEntry(AuditModules.Session, AuditActions.SessionWrongSlotReport, nameof(SlotViolationRecord), record.Id.ToString())
             {
@@ -155,6 +160,27 @@ public sealed class ReportWrongSlotCommandHandler : IRequestHandler<ReportWrongS
             // Compensation: release the held penalty slot in Parking if Session persistence fails.
             await _parkingLotGateway.ReleasePenaltyHoldAsync(request.ParkingLotId, targetPenaltySlotId, CancellationToken.None);
             throw;
+        }
+
+        if (_notificationSender != null)
+        {
+            var staffUserIds = await _parkingLotGateway.ListLotStaffUserIdsAsync(request.ParkingLotId, cancellationToken);
+            foreach (var staffUserId in staffUserIds)
+            {
+                await _notificationSender.SendAsync(
+                    SessionNotifications.StaffWrongSlotReported(staffUserId, record, session.SessionCode),
+                    cancellationToken);
+            }
+
+            if (SessionNotifications.WrongSlotReported(
+                    session,
+                    record.OriginalSlotCode,
+                    record.MisplacedSlotCode,
+                    record.ReportedAtUtc,
+                    record.Id) is { } driverNotice)
+            {
+                await _notificationSender.SendAsync(driverNotice, cancellationToken);
+            }
         }
 
         return SlotViolationDto.From(record) with { SessionCode = session.SessionCode };
@@ -259,12 +285,15 @@ public sealed class ConfirmRelocationCommandHandler : IRequestHandler<ConfirmRel
         });
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+        var lotName = await _parkingLotGateway.GetParkingLotNameAsync(record.ParkingLotId, cancellationToken);
         var notification = SessionNotifications.VehicleRelocatedToPenaltySlot(
             session,
             record.OriginalSlotCode,
             record.MisplacedSlotCode,
             record.TargetPenaltySlotCode,
-            record.Id);
+            record.Id,
+            lotName,
+            record.Type);
 
         if (notification != null)
         {
@@ -295,18 +324,21 @@ public sealed class CancelWrongSlotReportCommandHandler : IRequestHandler<Cancel
     private readonly IParkingLotGrpcGateway _parkingLotGateway;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail? _auditTrail;
+    private readonly IParkingSessionRepository? _sessionRepository;
 
     /// <summary>Initializes a new instance of <see cref="CancelWrongSlotReportCommandHandler"/>.</summary>
     public CancelWrongSlotReportCommandHandler(
         ISlotViolationRepository violationRepository,
         IParkingLotGrpcGateway parkingLotGateway,
         IUnitOfWork unitOfWork,
-        IAuditTrail? auditTrail = null)
+        IAuditTrail? auditTrail = null,
+        IParkingSessionRepository? sessionRepository = null)
     {
         _violationRepository = violationRepository;
         _parkingLotGateway = parkingLotGateway;
         _unitOfWork = unitOfWork;
         _auditTrail = auditTrail;
+        _sessionRepository = sessionRepository;
     }
 
     /// <summary>
@@ -337,6 +369,23 @@ public sealed class CancelWrongSlotReportCommandHandler : IRequestHandler<Cancel
 
         record.Cancel(request.StaffUserId, request.StaffName, request.Reason);
         await _violationRepository.UpdateAsync(record, cancellationToken);
+
+        if (record.Type == ViolationType.WrongSlot)
+        {
+            var session = record.Session ?? (_sessionRepository != null
+                ? await _sessionRepository.GetByIdAsync(record.SessionId, cancellationToken)
+                : null);
+
+            if (session != null)
+            {
+                session.ClearWrongSlotReported();
+                if (_sessionRepository != null)
+                {
+                    await _sessionRepository.UpdateAsync(session, cancellationToken);
+                }
+            }
+        }
+
         _auditTrail?.Record(new AuditEntry(AuditModules.Session, AuditActions.SessionWrongSlotCancel, nameof(SlotViolationRecord), record.Id.ToString())
         {
             LotId = record.ParkingLotId,
@@ -351,12 +400,14 @@ public sealed class CancelWrongSlotReportCommandHandler : IRequestHandler<Cancel
 
 // ── Queries ──────────────────────────────────────────────────────────────
 
-/// <summary>Lists wrong-slot violation records for a parking lot, optionally filtered by status.</summary>
+/// <summary>Lists wrong-slot violation records for a parking lot, optionally filtered by status and type.</summary>
 /// <param name="ParkingLotId">Parking lot identifier.</param>
 /// <param name="Status">Optional relocation status filter.</param>
+/// <param name="Type">Optional violation type filter.</param>
 public sealed record GetSlotViolationsQuery(
     Guid ParkingLotId,
-    ViolationRelocationStatus? Status = null) : IRequest<IReadOnlyList<SlotViolationDto>>;
+    ViolationRelocationStatus? Status = null,
+    ViolationType? Type = null) : IRequest<IReadOnlyList<SlotViolationDto>>;
 
 /// <summary>Handles <see cref="GetSlotViolationsQuery"/>.</summary>
 public sealed class GetSlotViolationsQueryHandler : IRequestHandler<GetSlotViolationsQuery, IReadOnlyList<SlotViolationDto>>
@@ -375,7 +426,9 @@ public sealed class GetSlotViolationsQueryHandler : IRequestHandler<GetSlotViola
     /// <returns>List of <see cref="SlotViolationDto"/>.</returns>
     public async Task<IReadOnlyList<SlotViolationDto>> Handle(GetSlotViolationsQuery request, CancellationToken cancellationToken)
     {
-        var items = await _violationRepository.ListByLotAsync(request.ParkingLotId, request.Status, cancellationToken);
+        var items = request.Type.HasValue
+            ? await _violationRepository.ListByLotAsync(request.ParkingLotId, request.Status, request.Type, cancellationToken)
+            : await _violationRepository.ListByLotAsync(request.ParkingLotId, request.Status, cancellationToken);
         return items.Select(SlotViolationDto.From).ToList();
     }
 }

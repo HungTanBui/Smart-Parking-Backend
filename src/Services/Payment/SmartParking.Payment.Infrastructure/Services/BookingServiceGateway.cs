@@ -65,7 +65,9 @@ public class BookingServiceGateway : IBookingServiceGateway
                 CancelledAt: DateTime.TryParse(response.CancelledAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var cancelled) ? cancelled : null,
                 CancellationRefundPercent: response.HasCancellationRefundPercent ? response.CancellationRefundPercent : null,
                 OrderKind: orderKind,
-                ConfirmedPaymentTransactionId: confirmedTxId);
+                ConfirmedPaymentTransactionId: confirmedTxId,
+                IsExtensionOrder: response.IsExtensionOrder,
+                ExtensionAmount: response.ExtensionAmount);
         }
         catch (Exception ex)
         {
