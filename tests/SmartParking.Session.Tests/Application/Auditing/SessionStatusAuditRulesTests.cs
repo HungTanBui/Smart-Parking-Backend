@@ -61,10 +61,10 @@ public class SessionStatusAuditRulesTests
     }
 
     /// <summary>
-    /// Verifies the ParkingSession status audit rule captures action, entity id, lot id, details, and masked plate.
+    /// Verifies the ParkingSession status audit rule captures action, entity id, lot id, details, and the full plate.
     /// </summary>
     [Fact]
-    public void ParkingSession_rule_audits_creation_with_lot_and_masked_plate()
+    public void ParkingSession_rule_audits_creation_with_lot_and_full_plate()
     {
         // Arrange
         using var provider = BuildProvider();
@@ -96,7 +96,7 @@ public class SessionStatusAuditRulesTests
         row.EntityType.Should().Be(nameof(ParkingSession));
         row.EntityId.Should().Be(session.Id.ToString());
         row.LotId.Should().Be(lotId);
-        row.Changes.Should().NotContain(rawPlate);
+        row.Changes.Should().Contain(rawPlate);
 
         var changes = ParseChanges(row);
         changes.GetProperty("before").ValueKind.Should().Be(JsonValueKind.Null);
@@ -104,7 +104,7 @@ public class SessionStatusAuditRulesTests
         after.GetProperty("status").GetString().Should().Be(nameof(ParkingSessionStatus.Active));
         var details = after.GetProperty("details");
         details.GetProperty("sessionCode").GetString().Should().Be(session.SessionCode);
-        details.GetProperty("plate").GetString().Should().Be(PiiMask.Plate(rawPlate));
+        details.GetProperty("plate").GetString().Should().Be(rawPlate);
         details.GetProperty("slotCode").GetString().Should().Be("G-A01");
         details.GetProperty("totalFeeVnd").GetInt64().Should().Be(0L);
         details.GetProperty("checkoutPaymentStatus").ValueKind.Should().Be(JsonValueKind.Null);

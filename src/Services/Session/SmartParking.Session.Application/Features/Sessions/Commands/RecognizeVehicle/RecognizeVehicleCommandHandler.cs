@@ -546,7 +546,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
     /// Uses a separate save because the barrier has already acted and no session save may follow.
     /// </summary>
     /// <param name="request">Recognition command carrying the lot.</param>
-    /// <param name="detectedPlate">Plate read by the camera; masked before it is stored.</param>
+    /// <param name="detectedPlate">Plate read by the camera; stored in full so the trail identifies the vehicle.</param>
     /// <param name="confidencePercent">Recognition confidence in percent.</param>
     /// <param name="decision">Entry rule outcome that decided open or hold.</param>
     /// <param name="opened">Whether the barrier confirmed opening; null when it was not asked to open.</param>
@@ -573,7 +573,7 @@ public class RecognizeVehicleCommandHandler : IRequestHandler<RecognizeVehicleCo
 
         var details = new
         {
-            plate = PiiMask.Plate(detectedPlate),
+            plate = detectedPlate,
             confidence = Math.Round(confidencePercent, 1),
             trigger = decision.Reason.ToString(),
             reservationCode,
