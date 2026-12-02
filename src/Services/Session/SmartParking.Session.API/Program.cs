@@ -10,6 +10,7 @@ using SmartParking.Session.Application.Features.Sessions.Services;
 using SmartParking.Session.Infrastructure;
 using SmartParking.Session.Persistence;
 using SmartParking.Session.Persistence.Context;
+using SmartParking.Shared.Grpc.Security;
 using SmartParking.Shared.Infrastructure.Auditing;
 using SmartParking.Shared.Infrastructure.Authentication;
 using SmartParking.Shared.Infrastructure.Configuration;
@@ -152,6 +153,17 @@ app.UseExceptionHandler("/Error");
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseCors("AllowAll");
+app.Use(async (context, next) =>
+{
+    var bypass = string.Equals(
+        context.Request.Headers[DemoShiftBypassContext.HeaderName],
+        "true",
+        StringComparison.OrdinalIgnoreCase);
+    using (DemoShiftBypassContext.BeginScope(bypass))
+    {
+        await next();
+    }
+});
 app.UseAuthentication();
 app.UseAuthorization();
 

@@ -93,6 +93,39 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
     }
 
     /// <summary>
+    /// Checks active parking sessions for a batch of license plates in a single database query.
+    /// </summary>
+    /// <param name="request">The gRPC request containing multiple plate numbers.</param>
+    /// <param name="context">The gRPC server call context.</param>
+    /// <returns>A <see cref="GetActiveSessionsByPlatesResponse"/> containing active status for matched plates.</returns>
+    public override async Task<GetActiveSessionsByPlatesResponse> GetActiveSessionsByPlates(
+        GetActiveSessionsByPlatesRequest request,
+        ServerCallContext context)
+    {
+        var response = new GetActiveSessionsByPlatesResponse();
+        if (request.PlateNumbers.Count == 0)
+        {
+            return response;
+        }
+
+        var activeByPlate = await _sender.Send(
+            new GetActiveSessionsByPlatesQuery(request.PlateNumbers),
+            context.CancellationToken);
+
+        foreach (var (normalizedPlate, reservationId) in activeByPlate)
+        {
+            response.Items.Add(new ActiveSessionPlateStatus
+            {
+                PlateNumber = normalizedPlate,
+                HasActiveSession = true,
+                ReservationId = reservationId?.ToString() ?? string.Empty
+            });
+        }
+
+        return response;
+    }
+
+    /// <summary>
     /// Maps a <see cref="SessionGrpcDto"/> to its gRPC proto response.
     /// </summary>
     /// <param name="session">The parking session DTO.</param>

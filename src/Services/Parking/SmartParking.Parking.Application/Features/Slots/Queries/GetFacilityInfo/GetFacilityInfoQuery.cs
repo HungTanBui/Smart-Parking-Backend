@@ -56,29 +56,44 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
                 : ErrorCodes.MSG_LOT_NOT_FOUND);
         }
 
-        var allSlots = (useDefaultLot
-            ? await _slotRepository.GetAllSlotsAsync(cancellationToken)
-            : await _slotRepository.GetSlotsOfLotAsync(lot.Id, null, cancellationToken)).ToList();
+        var floorCounts = await _slotRepository.GetStatusCountsByFloorsAsync(new[] { lot.Id }, cancellationToken);
+        return BuildFacilityInfoDto(lot, floorCounts);
+    }
 
-        // Effective status: free slots of a floor under maintenance are not available, and expired holds revert to Available
-        var nowUtc = DateTime.UtcNow;
-        var totalCapacity = allSlots.Count > 0 ? allSlots.Count : lot.TotalCapacity;
-        var availableCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Available);
-        var occupiedCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Occupied);
-        var reservedCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Reserved);
-        var maintenanceCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Maintenance);
-        var unavailableCount = allSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Unavailable);
+    /// <summary>
+    /// Builds a <see cref="ParkingFacilityInfoDto"/> from a loaded lot entity and pre-aggregated per-floor slot counts.
+    /// </summary>
+    /// <param name="lot">Parking lot entity with its floor collection populated.</param>
+    /// <param name="floorCounts">Per-floor slot status counts (may contain rows for multiple lots).</param>
+    /// <returns>A populated <see cref="ParkingFacilityInfoDto"/> instance.</returns>
+    internal static ParkingFacilityInfoDto BuildFacilityInfoDto(
+        ParkingLot lot,
+        IReadOnlyList<FloorSlotCounts> floorCounts)
+    {
+        var lotFloorRows = floorCounts.Where(f => f.ParkingLotId == lot.Id).ToList();
+        var byFloor = lotFloorRows.ToDictionary(f => f.FloorId);
 
-        var floorSummaries = lot.Floors.OrderBy(f => f.FloorNumber).Select(f =>
-        {
-            var floorSlots = allSlots.Where(s => s.FloorId == f.Id).ToList();
-            return new ParkingFloorSummaryDto(
-                f.FloorNumber,
-                f.Name,
-                floorSlots.Count,
-                floorSlots.Count(s => s.GetEffectiveStatus(nowUtc) == SlotStatus.Available)
-            );
-        }).ToList();
+        var totalSlotsFromDb = lotFloorRows.Sum(f => f.Total);
+        var totalCapacity = totalSlotsFromDb > 0 ? totalSlotsFromDb : lot.TotalCapacity;
+        var availableCount = lotFloorRows.Sum(f => f.Available);
+        var occupiedCount = lotFloorRows.Sum(f => f.Occupied);
+        var reservedCount = lotFloorRows.Sum(f => f.Reserved);
+        var maintenanceCount = lotFloorRows.Sum(f => f.Maintenance);
+        var unavailableCount = lotFloorRows.Sum(f => f.Unavailable);
+
+        var floorSummaries = lot.Floors
+            .OrderBy(f => f.FloorNumber)
+            .Select(f =>
+            {
+                byFloor.TryGetValue(f.Id, out var counts);
+                return new ParkingFloorSummaryDto(
+                    f.FloorNumber,
+                    f.Name,
+                    counts?.Total ?? 0,
+                    counts?.Available ?? 0
+                );
+            })
+            .ToList();
 
         var hasCoordinates = lot.Latitude != 0m || lot.Longitude != 0m;
         return new ParkingFacilityInfoDto(
