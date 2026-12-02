@@ -247,7 +247,71 @@ public interface IParkingLotGrpcGateway
     Task<string?> GetParkingLotNameAsync(
         Guid parkingLotId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates a misplaced slot and places an internal penalty hold on an available penalty-zone slot via gRPC.
+    /// </summary>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="misplacedSlotCode">Slot code where the vehicle was found parked.</param>
+    /// <param name="licensePlate">License plate of the wrong-slot vehicle.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Assignment result including misplaced slot and assigned penalty slot details.</returns>
+    Task<AssignPenaltySlotResult> AssignPenaltySlotAsync(
+        Guid parkingLotId,
+        string misplacedSlotCode,
+        string licensePlate,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new AssignPenaltySlotResult(false, "Chưa cấu hình cổng kết nối Parking gRPC."));
+
+    /// <summary>
+    /// Marks the assigned penalty-zone slot as occupied and releases the original slot via gRPC.
+    /// </summary>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="originalSlotId">Original slot identifier of the session.</param>
+    /// <param name="targetPenaltySlotId">Assigned penalty-zone slot identifier.</param>
+    /// <param name="misplacedSlotId">Misplaced slot identifier.</param>
+    /// <param name="licensePlate">Vehicle license plate.</param>
+    /// <param name="sessionId">Parking session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completion result.</returns>
+    Task<CompleteRelocationResult> CompleteRelocationAsync(
+        Guid parkingLotId,
+        Guid originalSlotId,
+        Guid targetPenaltySlotId,
+        Guid misplacedSlotId,
+        string licensePlate,
+        Guid sessionId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new CompleteRelocationResult(false, "Chưa cấu hình cổng kết nối Parking gRPC."));
+
+    /// <summary>
+    /// Releases an internal penalty hold back to available when a wrong-slot report is cancelled or rolled back.
+    /// </summary>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="targetPenaltySlotId">Penalty-zone slot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Release result.</returns>
+    Task<ReleasePenaltyHoldResult> ReleasePenaltyHoldAsync(
+        Guid parkingLotId,
+        Guid targetPenaltySlotId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ReleasePenaltyHoldResult(true, "Không có thao tác giải phóng."));
 }
+
+/// <summary>Result of assigning and holding a penalty-zone slot via Parking gRPC.</summary>
+public sealed record AssignPenaltySlotResult(
+    bool Success,
+    string Message,
+    Guid? MisplacedSlotId = null,
+    string? MisplacedSlotCode = null,
+    Guid? TargetPenaltySlotId = null,
+    string? TargetPenaltySlotCode = null);
+
+/// <summary>Result of completing wrong-slot vehicle relocation via Parking gRPC.</summary>
+public sealed record CompleteRelocationResult(bool Success, string Message);
+
+/// <summary>Result of releasing a penalty-zone slot hold via Parking gRPC.</summary>
+public sealed record ReleasePenaltyHoldResult(bool Success, string Message);
 
 public sealed record RegisteredVehicleInfo(
     string VehicleId,

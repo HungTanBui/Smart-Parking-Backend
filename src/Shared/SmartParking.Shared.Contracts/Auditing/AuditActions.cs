@@ -36,6 +36,9 @@ public static class AuditActions
     // Session
     public const string SessionFeeOverride = "session.fee.override";
     public const string SessionStatusChange = "session.status.change";
+    public const string SessionWrongSlotReport = "session.wrong_slot.report";
+    public const string SessionWrongSlotRelocate = "session.wrong_slot.relocate";
+    public const string SessionWrongSlotCancel = "session.wrong_slot.cancel";
 
     // Gates (written by Session, which drives the lanes)
     public const string GateEntryOpen = "gate.entry.open";

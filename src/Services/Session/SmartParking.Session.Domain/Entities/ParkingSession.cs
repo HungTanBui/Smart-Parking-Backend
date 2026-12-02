@@ -366,4 +366,21 @@ public class ParkingSession
     {
         BookingCompleted = true;
     }
+
+    /// <summary>
+    /// Relocates an active parking session to an assigned penalty-zone slot after staff confirms physical relocation.
+    /// </summary>
+    /// <param name="penaltySlotId">The target penalty-zone slot identifier.</param>
+    /// <param name="penaltySlotCode">The target penalty-zone slot code.</param>
+    /// <exception cref="InvalidOperationException">Thrown when the session is no longer active.</exception>
+    public void RelocateToPenaltySlot(Guid penaltySlotId, string penaltySlotCode)
+    {
+        if (Status != ParkingSessionStatus.Active)
+        {
+            throw new InvalidOperationException("Chỉ có thể di dời phiên gửi xe đang hoạt động.");
+        }
+
+        SlotId = penaltySlotId;
+        SlotCode = penaltySlotCode.Trim().ToUpperInvariant();
+    }
 }
