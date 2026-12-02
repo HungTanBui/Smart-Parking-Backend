@@ -11,6 +11,20 @@ service SessionGrpc {
   rpc GetActiveSessionsByPlates (GetActiveSessionsByPlatesRequest) returns (GetActiveSessionsByPlatesResponse);
   rpc GetLotSessionIds (GetLotSessionIdsRequest) returns (GetLotSessionIdsResponse);
   rpc GetCompletedSessionsWithFee (GetCompletedSessionsWithFeeRequest) returns (GetCompletedSessionsWithFeeResponse);
+  // Booking pushes a new booked end time after an extension so overstay and penalty use it.
+  rpc UpdateBookedEndTime (UpdateBookedEndTimeRequest) returns (UpdateBookedEndTimeResponse);
+}
+
+message UpdateBookedEndTimeRequest {
+  string reservation_id = 1;
+  string new_end_time_utc = 2;   // ISO-8601 UTC
+}
+
+message UpdateBookedEndTimeResponse {
+  bool success = 1;
+  // False when no active session is linked to the reservation (vehicle not checked in yet).
+  bool session_found = 2;
+  string message = 3;
 }
 
 message GetActiveSessionsByPlatesRequest {

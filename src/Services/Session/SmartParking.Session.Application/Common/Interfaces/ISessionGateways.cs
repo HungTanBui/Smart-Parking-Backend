@@ -296,6 +296,17 @@ public interface IParkingLotGrpcGateway
         Guid targetPenaltySlotId,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(new ReleasePenaltyHoldResult(true, "Không có thao tác giải phóng."));
+
+    /// <summary>
+    /// Lists distinct staff and lot-manager user identifiers currently assigned to the specified parking lot.
+    /// </summary>
+    /// <param name="parkingLotId">Parking lot identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Distinct user identifiers for staff and manager alerts, or empty on failure.</returns>
+    Task<IReadOnlyList<Guid>> ListLotStaffUserIdsAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>>(Array.Empty<Guid>());
 }
 
 /// <summary>Result of assigning and holding a penalty-zone slot via Parking gRPC.</summary>

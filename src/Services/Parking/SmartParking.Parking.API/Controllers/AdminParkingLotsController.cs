@@ -75,7 +75,8 @@ public class AdminParkingLotsController : ApiControllerBase
             request.Amenities,
             request.SearchRadiusMeters,
             request.SupportedVehicleTypes,
-            request.ManagerId);
+            request.ManagerId,
+            request.Status);
 
         var result = await Sender.Send(command, cancellationToken);
         return Created(

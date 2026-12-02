@@ -328,6 +328,15 @@ public class ParkingSlot
         }
     }
 
+    /// <summary>
+    /// Sets whether this individual slot is designated as a penalty slot for relocated wrong-slot vehicles.
+    /// </summary>
+    /// <param name="isPenaltySlot"><c>true</c> to mark as a penalty slot; otherwise <c>false</c>.</param>
+    public void SetPenaltySlot(bool isPenaltySlot)
+    {
+        IsPenaltySlot = isPenaltySlot;
+    }
+
     public void Delete(Guid deletedBy)
     {
         IsActive = false;

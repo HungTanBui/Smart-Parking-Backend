@@ -485,6 +485,58 @@ namespace SmartParking.Booking.Persistence.Migrations
                     b.ToTable("Reservations", (string)null);
                 });
 
+            modelBuilder.Entity("SmartParking.Booking.Domain.Entities.ReservationExtension", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("AmountVnd")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("NewEndTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("OldEndTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("PayNow")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("PaymentTransactionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ReservationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReservationId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ReservationExtensions_Reservation_AwaitingPayment")
+                        .HasFilter("[Status] = 1");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_ReservationExtensions_UserId");
+
+                    b.HasIndex("ReservationId", "Status")
+                        .HasDatabaseName("IX_ReservationExtensions_ReservationId_Status");
+
+                    b.ToTable("ReservationExtensions", (string)null);
+                });
+
             modelBuilder.Entity("SmartParking.Booking.Domain.Entities.SubscriptionOrder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -667,6 +719,17 @@ namespace SmartParking.Booking.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("InboxMessageId", "InboxConsumerId")
                         .HasPrincipalKey("MessageId", "ConsumerId");
+                });
+
+            modelBuilder.Entity("SmartParking.Booking.Domain.Entities.ReservationExtension", b =>
+                {
+                    b.HasOne("SmartParking.Booking.Domain.Entities.Reservation", "Reservation")
+                        .WithMany()
+                        .HasForeignKey("ReservationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Reservation");
                 });
 
             modelBuilder.Entity("SmartParking.Booking.Domain.Entities.SubscriptionOrder", b =>

@@ -402,6 +402,53 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
             return new ReleasePenaltyHoldResult(false, "Không thể giải phóng tạm giữ ô phạt.");
         }
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> ListLotStaffUserIdsAsync(
+        Guid parkingLotId,
+        CancellationToken cancellationToken = default)
+    {
+        if (parkingLotId == Guid.Empty)
+        {
+            return Array.Empty<Guid>();
+        }
+
+        try
+        {
+            var response = await _client.ListLotStaffAssignmentsAsync(
+                new ListLotStaffAssignmentsRequest { ParkingLotId = parkingLotId.ToString() },
+                deadline: DateTime.UtcNow.AddSeconds(3),
+                cancellationToken: cancellationToken);
+
+            var userIds = new HashSet<Guid>();
+            foreach (var assignment in response.Assignments)
+            {
+                if (Guid.TryParse(assignment.StaffUserId, out var staffId) && staffId != Guid.Empty)
+                {
+                    userIds.Add(staffId);
+                }
+
+                if (!string.IsNullOrWhiteSpace(assignment.LotManagerUserId) &&
+                    Guid.TryParse(assignment.LotManagerUserId, out var managerId) &&
+                    managerId != Guid.Empty)
+                {
+                    userIds.Add(managerId);
+                }
+            }
+
+            return userIds.ToList();
+        }
+        catch (RpcException ex)
+        {
+            _logger.LogWarning(ex, "ParkingLotGrpc.ListLotStaffAssignments failed for Lot={LotId}.", parkingLotId);
+            return Array.Empty<Guid>();
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "ParkingLotGrpc.ListLotStaffAssignments threw unexpected error for Lot={LotId}.", parkingLotId);
+            return Array.Empty<Guid>();
+        }
+    }
 }
 
 public class VehicleGrpcGateway : IVehicleGrpcGateway

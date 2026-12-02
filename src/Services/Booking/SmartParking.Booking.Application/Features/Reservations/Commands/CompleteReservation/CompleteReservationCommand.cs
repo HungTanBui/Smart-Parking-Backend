@@ -4,6 +4,8 @@ using SmartParking.Booking.Application.Common.Constants;
 using SmartParking.Booking.Application.Common.Exceptions;
 using SmartParking.Booking.Domain.Enums;
 using SmartParking.Booking.Domain.Interfaces;
+using SmartParking.Booking.Application.Features.Reservations.Common;
+using Microsoft.Extensions.Logging;
 
 namespace SmartParking.Booking.Application.Features.Reservations.Commands.CompleteReservation;
 
@@ -21,7 +23,10 @@ public class CompleteReservationCommandHandler(
     IReservationRepository reservationRepository,
     IParkingSlotGateway parkingSlotGateway,
     IUnitOfWork unitOfWork,
-    IMonthlySubscriptionRepository? subscriptionRepository = null) : IRequestHandler<CompleteReservationCommand, bool>
+    IMonthlySubscriptionRepository? subscriptionRepository = null,
+    IReservationExtensionRepository? extensionRepository = null,
+    IPaymentStatusClient? payments = null,
+    ILogger<CompleteReservationCommandHandler>? logger = null) : IRequestHandler<CompleteReservationCommand, bool>
 {
     /// <summary>
     /// Completes a paid hourly reservation upon check-out and releases its hold, while leaving active monthly
@@ -62,6 +67,9 @@ public class CompleteReservationCommandHandler(
             return true;
         }
 
+        // After check-out an unpaid extension must not stay payable by wallet; the gate already billed its time.
+        await UnpaidExtensionSettler.TrySettleAsync(
+            extensionRepository, payments, reservation.Id, DateTime.UtcNow, logger, cancellationToken);
         reservation.MarkAsCompleted();
         reservationRepository.Update(reservation);
         await unitOfWork.SaveChangesAsync(cancellationToken);

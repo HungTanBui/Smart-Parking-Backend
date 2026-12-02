@@ -20,7 +20,9 @@ public record ParkingFacilityInfoDto(
     // The lot API already returns the coordinates; no client reads them here
     [property: JsonIgnore] double? Latitude = null,
     [property: JsonIgnore] double? Longitude = null,
-    int UnavailableSlots = 0
+    int UnavailableSlots = 0,
+    int PenaltySlotCount = 0,
+    int AvailablePenaltySlotCount = 0
 );
 
 public record ParkingFloorSummaryDto(

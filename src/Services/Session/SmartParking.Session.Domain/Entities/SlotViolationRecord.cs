@@ -24,6 +24,7 @@ public class SlotViolationRecord
     public string TargetPenaltySlotCode { get; private set; } = string.Empty;
 
     public ViolationRelocationStatus Status { get; private set; } = ViolationRelocationStatus.PendingRelocation;
+    public ViolationType Type { get; private set; } = ViolationType.WrongSlot;
 
     public Guid ReportedByStaffId { get; private set; }
     public string? ReportedByStaffName { get; private set; }
@@ -85,10 +86,49 @@ public class SlotViolationRecord
             TargetPenaltySlotId = targetPenaltySlotId,
             TargetPenaltySlotCode = targetPenaltySlotCode.Trim().ToUpperInvariant(),
             Status = ViolationRelocationStatus.PendingRelocation,
+            Type = ViolationType.WrongSlot,
             ReportedByStaffId = reportedByStaffId,
             ReportedByStaffName = string.IsNullOrWhiteSpace(reportedByStaffName) ? null : reportedByStaffName.Trim(),
             ReportedAtUtc = DateTime.UtcNow,
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim()
+        };
+    }
+
+    /// <summary>
+    /// Creates an overstay relocation violation record in <see cref="ViolationRelocationStatus.PendingRelocation"/> status,
+    /// using the session's own slot as both the original and misplaced slot.
+    /// </summary>
+    /// <param name="session">The overstaying active parking session.</param>
+    /// <param name="penaltySlotId">Assigned penalty-zone slot identifier.</param>
+    /// <param name="penaltySlotCode">Assigned penalty-zone slot code.</param>
+    /// <param name="nowUtc">Current UTC timestamp when the overstay relocation order is created.</param>
+    /// <returns>The created <see cref="SlotViolationRecord"/> of type <see cref="ViolationType.Overstay"/>.</returns>
+    public static SlotViolationRecord CreateOverstayPending(
+        ParkingSession session,
+        Guid penaltySlotId,
+        string penaltySlotCode,
+        DateTime nowUtc)
+    {
+        var slotCode = session.SlotCode.Trim().ToUpperInvariant();
+        return new SlotViolationRecord
+        {
+            Id = Guid.NewGuid(),
+            ParkingLotId = session.ParkingLotId,
+            SessionId = session.Id,
+            LicensePlate = session.EntryLicensePlate.Trim(),
+            NormalizedPlate = session.NormalizedEntryPlate.Trim().ToUpperInvariant(),
+            OriginalSlotId = session.SlotId,
+            OriginalSlotCode = slotCode,
+            MisplacedSlotId = session.SlotId,
+            MisplacedSlotCode = slotCode,
+            TargetPenaltySlotId = penaltySlotId,
+            TargetPenaltySlotCode = penaltySlotCode.Trim().ToUpperInvariant(),
+            Status = ViolationRelocationStatus.PendingRelocation,
+            Type = ViolationType.Overstay,
+            ReportedByStaffId = Guid.Empty,
+            ReportedByStaffName = "Hệ thống",
+            ReportedAtUtc = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc),
+            Notes = "Tự động tạo lệnh di dời do quá giờ đặt chỗ."
         };
     }
 

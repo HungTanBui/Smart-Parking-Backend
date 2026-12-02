@@ -121,6 +121,18 @@ public interface IReservationRepository
     Task<bool> HasOverlappingReservationAsync(Guid slotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether the slot already has an unexpired Pending or a Confirmed reservation overlapping [startUtc, endUtc),
+    /// optionally excluding a specific reservation (used when extending an existing reservation).
+    /// </summary>
+    /// <param name="slotId">Parking slot ID.</param>
+    /// <param name="startUtc">Window start (UTC).</param>
+    /// <param name="endUtc">Window end (UTC).</param>
+    /// <param name="excludeReservationId">Optional reservation ID to exclude from the overlap check.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if another overlapping reservation exists.</returns>
+    Task<bool> HasOverlappingReservationAsync(Guid slotId, DateTime startUtc, DateTime endUtc, Guid? excludeReservationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Ids of the lot's slots that have an unexpired Pending or a Confirmed reservation overlapping [startUtc, endUtc).
     /// </summary>
     /// <param name="lotId">ID bãi đỗ.</param>

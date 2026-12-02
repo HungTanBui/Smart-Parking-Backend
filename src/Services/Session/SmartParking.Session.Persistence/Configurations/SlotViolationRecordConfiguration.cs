@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SmartParking.Session.Domain.Entities;
+using SmartParking.Session.Domain.Enums;
 
 namespace SmartParking.Session.Persistence.Configurations;
 
@@ -43,6 +44,12 @@ public class SlotViolationRecordConfiguration : IEntityTypeConfiguration<SlotVio
 
         builder.Property(x => x.Notes)
             .HasMaxLength(500);
+
+        builder.Property(x => x.Type)
+            .HasConversion<int>()
+            .HasDefaultValue(ViolationType.WrongSlot)
+            .HasSentinel((ViolationType)0)
+            .IsRequired();
 
         builder.HasOne(x => x.Session)
             .WithMany()

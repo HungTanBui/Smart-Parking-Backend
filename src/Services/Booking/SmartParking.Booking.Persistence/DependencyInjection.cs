@@ -47,6 +47,7 @@ public static class DependencyInjection
             options.UseSqlServer(connectionString).UseStatusAudit(sp));
 
         services.AddScoped<IReservationRepository, ReservationRepository>();
+        services.AddScoped<IReservationExtensionRepository, ReservationExtensionRepository>();
         services.AddScoped<IMonthlySubscriptionRepository, MonthlySubscriptionRepository>();
         services.AddScoped<ISubscriptionQuotaLock, SqlSubscriptionQuotaLock>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

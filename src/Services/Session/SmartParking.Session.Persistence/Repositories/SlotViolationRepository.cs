@@ -34,9 +34,40 @@ public class SlotViolationRepository : ISlotViolationRepository
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<SlotViolationRecord>> ListByLotAsync(
+    public async Task<bool> HasActiveOrRelocatedViolationAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        return await _context.SlotViolationRecords
+            .AsNoTracking()
+            .AnyAsync(
+                x => x.SessionId == sessionId &&
+                     (x.Status == ViolationRelocationStatus.PendingRelocation ||
+                      x.Status == ViolationRelocationStatus.Relocated),
+                cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SlotViolationRecord>> ListPendingBySessionAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        // Omit Include(Session) so checkout handlers that already track the session do not encounter duplicate-tracking errors.
+        return await _context.SlotViolationRecords
+            .Where(x => x.SessionId == sessionId && x.Status == ViolationRelocationStatus.PendingRelocation)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SlotViolationRecord>> ListByLotAsync(
         Guid parkingLotId,
         ViolationRelocationStatus? status = null,
+        CancellationToken cancellationToken = default) =>
+        ListByLotAsync(parkingLotId, status, type: null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SlotViolationRecord>> ListByLotAsync(
+        Guid parkingLotId,
+        ViolationRelocationStatus? status,
+        ViolationType? type,
         CancellationToken cancellationToken = default)
     {
         var query = _context.SlotViolationRecords
@@ -47,6 +78,11 @@ public class SlotViolationRepository : ISlotViolationRepository
         if (status.HasValue)
         {
             query = query.Where(x => x.Status == status.Value);
+        }
+
+        if (type.HasValue)
+        {
+            query = query.Where(x => x.Type == type.Value);
         }
 
         return await query
