@@ -59,6 +59,18 @@ public class ParkingLot
 
     private ParkingLot() { }
 
+    /// <summary>
+    /// Creates a new <see cref="ParkingLot"/> instance with dimensions and initial operating status.
+    /// </summary>
+    /// <param name="code">Unique parking lot code.</param>
+    /// <param name="name">Parking lot display name.</param>
+    /// <param name="address">Parking lot street address.</param>
+    /// <param name="totalFloors">Initial floor count.</param>
+    /// <param name="width">3D model width in meters.</param>
+    /// <param name="depth">3D model depth in meters.</param>
+    /// <param name="floorHeight">3D model floor height in meters.</param>
+    /// <param name="initialStatus">Initial operating status.</param>
+    /// <returns>The created <see cref="ParkingLot"/>.</returns>
     public static ParkingLot Create(
         string code,
         string name,
@@ -66,7 +78,8 @@ public class ParkingLot
         int totalFloors = 4,
         float width = 86f,
         float depth = 42f,
-        float floorHeight = 3.8f)
+        float floorHeight = 3.8f,
+        ParkingLotStatus initialStatus = ParkingLotStatus.Open)
     {
         return new ParkingLot
         {
@@ -74,6 +87,7 @@ public class ParkingLot
             Code = code.Trim(),
             Name = name.Trim(),
             Address = address.Trim(),
+            Status = initialStatus,
             TotalFloors = totalFloors,
             Width = width,
             Depth = depth,
@@ -86,6 +100,16 @@ public class ParkingLot
     /// Creates a lot (by an admin, or by the seeder when <paramref name="createdBy"/> is null), optionally
     /// already assigned to its manager.
     /// </summary>
+    /// <param name="code">Unique parking lot code.</param>
+    /// <param name="details">Validated lot metadata.</param>
+    /// <param name="createdBy">Admin user identifier, or <c>null</c> for seeded lots.</param>
+    /// <param name="totalFloors">Initial floor count.</param>
+    /// <param name="width">3D model width in meters.</param>
+    /// <param name="depth">3D model depth in meters.</param>
+    /// <param name="floorHeight">3D model floor height in meters.</param>
+    /// <param name="managerId">Optional assigned manager identifier.</param>
+    /// <param name="initialStatus">Initial operating status.</param>
+    /// <returns>The created <see cref="ParkingLot"/>.</returns>
     public static ParkingLot Create(
         string code,
         ParkingLotDetails details,
@@ -94,9 +118,10 @@ public class ParkingLot
         float width = 86f,
         float depth = 42f,
         float floorHeight = 3.8f,
-        Guid? managerId = null)
+        Guid? managerId = null,
+        ParkingLotStatus initialStatus = ParkingLotStatus.Open)
     {
-        var lot = Create(code, details.Name, details.Address, totalFloors, width, depth, floorHeight);
+        var lot = Create(code, details.Name, details.Address, totalFloors, width, depth, floorHeight, initialStatus);
         lot.ApplyDetails(details);
         lot.CreatedBy = createdBy;
         lot.ManagerId = managerId;

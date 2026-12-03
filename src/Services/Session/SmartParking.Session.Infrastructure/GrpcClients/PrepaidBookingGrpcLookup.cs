@@ -108,7 +108,8 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
                 string.IsNullOrWhiteSpace(response.SlotCode) ? null : response.SlotCode,
                 bookingType,
                 ParseBookingTime(response.StartTime),
-                ParseBookingTime(response.EndTime));
+                ParseBookingTime(response.EndTime),
+                PaidEndTimeUtc: ParseBookingTime(response.PaidEndTime));
 
             return new PrepaidBookingLookupResult(PrepaidLookupStatus.Found, info);
         }
@@ -177,7 +178,8 @@ public class PrepaidBookingGrpcLookup : IPrepaidBookingLookup
                 string.IsNullOrWhiteSpace(response.BookingType) ? "Hourly" : response.BookingType,
                 ParseBookingTime(response.StartTime),
                 ParseBookingTime(response.EndTime),
-                response.SegmentedPricing);
+                response.SegmentedPricing,
+                ParseBookingTime(response.PaidEndTime));
 
             return new PrepaidBookingLookupResult(PrepaidLookupStatus.Found, info);
         }

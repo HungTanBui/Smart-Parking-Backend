@@ -74,6 +74,22 @@ public interface IParkingSlotRepository
     Task<int> CountByFloorAsync(Guid floorId, CancellationToken cancellationToken = default);
     Task<int> CountByZoneAsync(Guid zoneId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Counts active effective penalty slots in a lot (individual penalty slots or slots in a penalty zone),
+    /// optionally excluding one slot or simulating un-flagging one penalty zone.
+    /// </summary>
+    /// <param name="lotId">Parking lot identifier.</param>
+    /// <param name="excludeSlotId">Optional slot identifier excluded from the count.</param>
+    /// <param name="unflaggedZoneId">Optional zone identifier treated as non-penalty for the count.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Number of effective penalty slots matching the criteria.</returns>
+    Task<int> CountEffectivePenaltySlotsAsync(
+        Guid lotId,
+        Guid? excludeSlotId = null,
+        Guid? unflaggedZoneId = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
     /// <summary>Active slot count per zone of the lot.</summary>
     Task<IReadOnlyDictionary<Guid, int>> CountByZoneOfLotAsync(Guid lotId, CancellationToken cancellationToken = default);
 

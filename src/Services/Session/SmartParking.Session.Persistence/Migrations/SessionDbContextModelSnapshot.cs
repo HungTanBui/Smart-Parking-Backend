@@ -358,6 +358,9 @@ namespace SmartParking.Session.Persistence.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("nvarchar(24)");
 
+                    b.Property<DateTime?>("WrongSlotReportedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedEntryPlate")
@@ -486,6 +489,11 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.Property<Guid>("TargetPenaltySlotId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("Type")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
                     b.HasKey("Id");
 
                     b.HasIndex("SessionId");
@@ -594,15 +602,6 @@ namespace SmartParking.Session.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", b =>
-                {
-                    b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
-                        .WithOne()
-                        .HasForeignKey("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", "SessionId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("SmartParking.Session.Domain.Entities.CheckoutSyncTask", b =>
                 {
                     b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
@@ -618,6 +617,15 @@ namespace SmartParking.Session.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", b =>
+                {
+                    b.HasOne("SmartParking.Session.Domain.Entities.ParkingSession", null)
+                        .WithOne()
+                        .HasForeignKey("SmartParking.Session.Domain.Entities.SessionPreExpiryReminder", "SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

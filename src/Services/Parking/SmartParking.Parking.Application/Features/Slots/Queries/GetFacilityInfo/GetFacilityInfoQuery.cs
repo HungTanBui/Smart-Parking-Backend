@@ -74,7 +74,9 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
         var byFloor = lotFloorRows.ToDictionary(f => f.FloorId);
 
         var totalSlotsFromDb = lotFloorRows.Sum(f => f.Total);
-        var totalCapacity = totalSlotsFromDb > 0 ? totalSlotsFromDb : lot.TotalCapacity;
+        var penaltySlotCount = lotFloorRows.Sum(f => f.PenaltySlotCount);
+        var availablePenaltySlotCount = lotFloorRows.Sum(f => f.AvailablePenaltySlotCount);
+        var totalCapacity = (totalSlotsFromDb > 0 || penaltySlotCount > 0) ? totalSlotsFromDb : lot.TotalCapacity;
         var availableCount = lotFloorRows.Sum(f => f.Available);
         var occupiedCount = lotFloorRows.Sum(f => f.Occupied);
         var reservedCount = lotFloorRows.Sum(f => f.Reserved);
@@ -114,7 +116,9 @@ public class GetFacilityInfoHandler : IRequestHandler<GetFacilityInfoQuery, Park
             // Tọa độ decimal (Sprint3); (0, 0) = chưa cấu hình trên DB cũ → trả null như trước
             hasCoordinates ? (double)lot.Latitude : null,
             hasCoordinates ? (double)lot.Longitude : null,
-            unavailableCount
+            unavailableCount,
+            penaltySlotCount,
+            availablePenaltySlotCount
         );
     }
 }

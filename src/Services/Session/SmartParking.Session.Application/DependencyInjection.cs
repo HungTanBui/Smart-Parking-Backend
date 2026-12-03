@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SmartParking.Session.Application.Common.Behaviors;
 using SmartParking.Session.Application.Features.Sessions.Services;
+using SmartParking.Session.Application.Features.Violations;
 
 namespace SmartParking.Session.Application;
 
@@ -22,6 +23,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly);
         services.AddScoped<CheckoutSyncProcessor>();
         services.AddScoped<SessionOverstayMonitorProcessor>();
+        services.AddScoped<OverstayRelocationProcessor>();
         services.TryAddSingleton(TimeProvider.System);
 
         return services;

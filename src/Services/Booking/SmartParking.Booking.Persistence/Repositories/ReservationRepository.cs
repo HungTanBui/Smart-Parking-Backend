@@ -175,12 +175,23 @@ public class ReservationRepository : IReservationRepository
     }
 
     /// <inheritdoc/>
-    public async Task<bool> HasOverlappingReservationAsync(Guid slotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default)
+    public Task<bool> HasOverlappingReservationAsync(Guid slotId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken = default) =>
+        HasOverlappingReservationAsync(slotId, startUtc, endUtc, excludeReservationId: null, cancellationToken);
+
+    /// <inheritdoc/>
+    public async Task<bool> HasOverlappingReservationAsync(
+        Guid slotId,
+        DateTime startUtc,
+        DateTime endUtc,
+        Guid? excludeReservationId,
+        CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
 
         return await _context.Reservations
+            .AsNoTracking()
             .AnyAsync(r => r.SlotId == slotId &&
+                           (!excludeReservationId.HasValue || r.Id != excludeReservationId.Value) &&
                            ((r.Status == ReservationStatus.Pending && r.HoldExpiresAt > now) ||
                             r.Status == ReservationStatus.Confirmed) &&
                            r.StartTime < endUtc && r.EndTime > startUtc, cancellationToken);

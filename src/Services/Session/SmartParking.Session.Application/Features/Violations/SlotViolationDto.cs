@@ -23,7 +23,8 @@ public sealed record SlotViolationDto(
     Guid? RelocatedByStaffId,
     string? RelocatedByStaffName,
     DateTime? RelocatedAtUtc,
-    string? Notes)
+    string? Notes,
+    string Type = nameof(ViolationType.WrongSlot))
 {
     /// <summary>Maps a <see cref="SlotViolationRecord"/> entity to a <see cref="SlotViolationDto"/>.</summary>
     /// <param name="record">The domain violation record.</param>
@@ -47,5 +48,6 @@ public sealed record SlotViolationDto(
         record.RelocatedByStaffId,
         record.RelocatedByStaffName,
         record.RelocatedAtUtc.HasValue ? DateTime.SpecifyKind(record.RelocatedAtUtc.Value, DateTimeKind.Utc) : null,
-        record.Notes);
+        record.Notes,
+        record.Type.ToString());
 }

@@ -15,16 +15,22 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
 {
     private readonly ISender _sender;
     private readonly IParkingSessionRepository? _sessionRepository;
+    private readonly IUnitOfWork? _unitOfWork;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SessionGrpcService"/> class.
     /// </summary>
     /// <param name="sender">The MediatR sender.</param>
-    /// <param name="sessionRepository">Optional parking session repository for completed-session queries.</param>
-    public SessionGrpcService(ISender sender, IParkingSessionRepository? sessionRepository = null)
+    /// <param name="sessionRepository">Optional parking session repository for completed-session and extension queries.</param>
+    /// <param name="unitOfWork">Optional unit of work for persisting reservation extensions.</param>
+    public SessionGrpcService(
+        ISender sender,
+        IParkingSessionRepository? sessionRepository = null,
+        IUnitOfWork? unitOfWork = null)
     {
         _sender = sender;
         _sessionRepository = sessionRepository;
+        _unitOfWork = unitOfWork;
     }
 
     /// <summary>
@@ -215,6 +221,69 @@ public class SessionGrpcService : SessionGrpc.SessionGrpcBase
         }
 
         return response;
+    }
+
+    /// <summary>
+    /// Updates the booked end time of the active parking session linked to a reservation after an extension.
+    /// </summary>
+    /// <param name="request">The gRPC request containing reservation ID and new UTC end timestamp.</param>
+    /// <param name="context">The gRPC server call context.</param>
+    /// <returns>An <see cref="UpdateBookedEndTimeResponse"/> indicating whether the session was found and updated.</returns>
+    public override async Task<UpdateBookedEndTimeResponse> UpdateBookedEndTime(
+        UpdateBookedEndTimeRequest request,
+        ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ReservationId, out var reservationId) || reservationId == Guid.Empty)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid reservation ID."));
+        }
+
+        if (string.IsNullOrWhiteSpace(request.NewEndTimeUtc))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "NewEndTimeUtc is required."));
+        }
+
+        var newEndUtc = ParseUtcTimestamp(request.NewEndTimeUtc, DateTime.MinValue, nameof(request.NewEndTimeUtc));
+
+        if (_sessionRepository == null || _unitOfWork == null)
+        {
+            throw new RpcException(new Status(StatusCode.Internal, "Session repository or unit of work is not configured."));
+        }
+
+        var session = await _sessionRepository.GetActiveByReservationIdAsync(reservationId, context.CancellationToken);
+        if (session == null)
+        {
+            return new UpdateBookedEndTimeResponse
+            {
+                Success = true,
+                SessionFound = false,
+                Message = "No active session linked to this reservation."
+            };
+        }
+
+        try
+        {
+            session.ExtendBookedEnd(newEndUtc);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return new UpdateBookedEndTimeResponse
+            {
+                Success = false,
+                SessionFound = true,
+                Message = ex.Message
+            };
+        }
+
+        await _sessionRepository.UpdateAsync(session, context.CancellationToken);
+        await _unitOfWork.SaveChangesAsync(context.CancellationToken);
+
+        return new UpdateBookedEndTimeResponse
+        {
+            Success = true,
+            SessionFound = true,
+            Message = "Booked end time updated."
+        };
     }
 
     /// <summary>

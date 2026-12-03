@@ -149,6 +149,8 @@ services:
       - GrpcServices__IdentityUrl=http://identity-service:5101
       - GrpcServices__NotificationUrl=http://notification-service:5109
       - GrpcServices__PaymentUrl=http://payment-service:5107
+      - GrpcServices__SessionUrl=http://session-service:5104
+      - GrpcServices__BookingUrl=http://booking-service:5108
     depends_on:
       - sqlserver
       - redis
@@ -240,6 +242,7 @@ services:
       - GrpcServices__ParkingUrl=http://parking-service:5102
       - GrpcServices__IdentityUrl=http://identity-service:5101
       - GrpcServices__SessionUrl=http://session-service:5104
+      - GrpcServices__NotificationUrl=http://notification-service:5109
       # Payment publishes payment events that Booking consumes; both must share one broker or the events are lost.
       - MessageBroker__Provider=${MESSAGE_BROKER_PROVIDER:-RabbitMQ}
       - MessageBroker__Host=rabbitmq

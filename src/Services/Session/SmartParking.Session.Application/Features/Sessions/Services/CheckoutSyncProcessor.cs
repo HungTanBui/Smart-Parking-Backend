@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using SmartParking.Session.Application.Common.Interfaces;
+using SmartParking.Session.Application.Features.Violations;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Interfaces;
 
@@ -20,6 +21,7 @@ public sealed class CheckoutSyncProcessor
     private readonly IPrepaidBookingLookup? _prepaidBookings;
     private readonly TimeProvider _timeProvider;
     private readonly ISessionPaymentGateway? _paymentGateway;
+    private readonly ISlotViolationRepository? _violationRepository;
 
     /// <summary>
     /// Initializes a new instance of <see cref="CheckoutSyncProcessor"/>.
@@ -33,6 +35,7 @@ public sealed class CheckoutSyncProcessor
     /// <param name="prepaidBookings">Optional prepaid booking lookup client.</param>
     /// <param name="timeProvider">Optional clock override.</param>
     /// <param name="paymentGateway">Optional Payment gRPC gateway for retrying session fee recording.</param>
+    /// <param name="violationRepository">Optional violation repository for cancelling pending relocations on checkout sync.</param>
     public CheckoutSyncProcessor(
         ICheckoutSyncTaskRepository syncTaskRepository,
         IParkingSessionRepository sessionRepository,
@@ -42,7 +45,8 @@ public sealed class CheckoutSyncProcessor
         ILogger<CheckoutSyncProcessor> logger,
         IPrepaidBookingLookup? prepaidBookings = null,
         TimeProvider? timeProvider = null,
-        ISessionPaymentGateway? paymentGateway = null)
+        ISessionPaymentGateway? paymentGateway = null,
+        ISlotViolationRepository? violationRepository = null)
     {
         _syncTaskRepository = syncTaskRepository;
         _sessionRepository = sessionRepository;
@@ -53,6 +57,7 @@ public sealed class CheckoutSyncProcessor
         _prepaidBookings = prepaidBookings;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _paymentGateway = paymentGateway;
+        _violationRepository = violationRepository;
     }
 
     /// <summary>
@@ -118,7 +123,8 @@ public sealed class CheckoutSyncProcessor
                     else
                     {
                         var exitTimeUtc = session.ExitTimeUtc ?? task.CreatedAtUtc;
-                        var computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
+                        var computedFee = session.CalculateFeeAt(exitTimeUtc);
+                        var computedFeeVnd = computedFee.FeeVnd;
                         long finalFeeVnd = computedFeeVnd;
                         string? finalNote = null;
                         Guid? resolvedReservationId = null;
@@ -142,7 +148,8 @@ public sealed class CheckoutSyncProcessor
                                 if (prepaid is { SegmentedPricing: false } && session.PeakWindowsJson != null)
                                 {
                                     session.UseWholeStayPricing();
-                                    computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
+                                    computedFee = session.CalculateFeeAt(exitTimeUtc);
+                                    computedFeeVnd = computedFee.FeeVnd;
                                     finalFeeVnd = computedFeeVnd;
                                 }
 
@@ -158,7 +165,7 @@ public sealed class CheckoutSyncProcessor
                                 }
                                 else if (prepaid.PrepaidAmountVnd > 0)
                                 {
-                                    finalFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc);
+                                    finalFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc, computedFee.PenaltySurchargeVnd);
                                     finalNote = PrepaidBookingFee.Note(prepaid, computedFeeVnd, finalFeeVnd);
                                 }
                             }
@@ -311,6 +318,16 @@ public sealed class CheckoutSyncProcessor
 
             await _syncTaskRepository.UpdateAsync(task, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            await PendingViolationCheckoutCleanup.CancelPendingOnCheckoutAsync(
+                _violationRepository,
+                _parkingLotGateway,
+                _unitOfWork,
+                _logger,
+                session,
+                session.CheckOutStaffId,
+                session.CheckOutStaffName,
+                cancellationToken);
 
             if (reconciledNow && SessionNotifications.CheckedOut(session) is { } notification)
             {

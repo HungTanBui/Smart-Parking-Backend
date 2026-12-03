@@ -86,4 +86,43 @@ public sealed class SessionActivityGrpcClient(
             throw new ServiceUnavailableException("Không thể kiểm tra xe đang đỗ. Vui lòng thử lại sau.");
         }
     }
+
+    /// <inheritdoc />
+    public async Task UpdateBookedEndTimeAsync(
+        Guid reservationId,
+        DateTime newEndTimeUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var utc = DateTime.SpecifyKind(
+            newEndTimeUtc.Kind == DateTimeKind.Local ? newEndTimeUtc.ToUniversalTime() : newEndTimeUtc,
+            DateTimeKind.Utc);
+
+        try
+        {
+            var response = await client.UpdateBookedEndTimeAsync(
+                new UpdateBookedEndTimeRequest
+                {
+                    ReservationId = reservationId.ToString(),
+                    NewEndTimeUtc = utc.ToString("O")
+                },
+                deadline: DateTime.UtcNow.AddSeconds(3),
+                cancellationToken: cancellationToken);
+
+            if (!response.Success)
+            {
+                logger.LogWarning(
+                    "Session UpdateBookedEndTime returned Success=false for ReservationId={ReservationId}: {Message}",
+                    reservationId,
+                    response.Message);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Best-effort sync: extension is already committed in Booking; Session falls back to Booking lookup at exit.
+            logger.LogWarning(
+                ex,
+                "Best-effort Session UpdateBookedEndTime failed for ReservationId={ReservationId}.",
+                reservationId);
+        }
+    }
 }
