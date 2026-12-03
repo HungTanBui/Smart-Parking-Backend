@@ -31,19 +31,12 @@ public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, 
     /// <returns>The created parking lot DTO.</returns>
     public async Task<ParkingLotDto> Handle(CreateParkingLotCommand request, CancellationToken cancellationToken)
     {
-        var initialStatus = ParkingLotStatus.Closed;
+        var initialStatus = ParkingLotStatus.Open;
         if (!string.IsNullOrWhiteSpace(request.Status))
         {
             if (!ParkingLotFieldParser.TryParseStatus(request.Status, out var parsedStatus))
             {
                 throw new BusinessRuleException(ParkingLotMessages.StatusInvalid, ErrorCodes.CODE_VALIDATION_FAILED);
-            }
-
-            if (parsedStatus == ParkingLotStatus.Open)
-            {
-                throw new BusinessRuleException(
-                    ErrorCodes.MSG_LOT_PENALTY_SLOT_REQUIRED_TO_OPEN,
-                    ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
             }
 
             initialStatus = parsedStatus;

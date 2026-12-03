@@ -5,7 +5,6 @@ using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.ParkingLots.Common;
 using SmartParking.Parking.Application.Interfaces;
-using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Application.Features.ParkingLots.Commands.ChangeParkingLotStatus;
@@ -50,13 +49,6 @@ public class ChangeParkingLotStatusHandler : IRequestHandler<ChangeParkingLotSta
             throw new BusinessRuleException(ErrorCodes.MSG_STATUS_UNCHANGED);
         }
 
-        if (newStatus == ParkingLotStatus.Open &&
-            await _slotRepository.CountEffectivePenaltySlotsAsync(lot.Id, cancellationToken: cancellationToken) == 0)
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.MSG_LOT_PENALTY_SLOT_REQUIRED_TO_OPEN,
-                ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
-        }
 
         var oldStatus = lot.Status;
         lot.ChangeStatus(newStatus, request.Reason, request.AdminId);

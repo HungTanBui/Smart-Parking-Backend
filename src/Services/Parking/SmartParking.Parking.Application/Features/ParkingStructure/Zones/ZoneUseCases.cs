@@ -158,15 +158,6 @@ public class UpdateZoneHandler : IRequestHandler<UpdateZoneCommand, ZoneDto>
         var lot = await StructureRules.GetLotForUpdateAsync(_lots, request.LotId, cancellationToken);
         var zone = await _zones.GetAsync(lot.Id, request.ZoneId, cancellationToken) ?? throw StructureRules.ZoneNotFound();
 
-        if (lot.Status == ParkingLotStatus.Open &&
-            zone.IsPenaltyZone &&
-            request.IsPenaltyZone == false &&
-            await _slots.CountEffectivePenaltySlotsAsync(lot.Id, unflaggedZoneId: zone.Id, cancellationToken: cancellationToken) == 0)
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.MSG_CANNOT_REMOVE_LAST_PENALTY_SLOT,
-                ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
-        }
 
         zone.Update(request.ZoneName!, request.Description, request.IsPenaltyZone);
         var slotCount = await _slots.CountByLotAsync(lot.Id, cancellationToken);
