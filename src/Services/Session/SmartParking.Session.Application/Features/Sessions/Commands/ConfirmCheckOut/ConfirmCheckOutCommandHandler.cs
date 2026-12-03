@@ -6,6 +6,7 @@ using SmartParking.Session.Application.Common.Exceptions;
 using SmartParking.Session.Application.Common.Images;
 using SmartParking.Session.Application.Common.Interfaces;
 using SmartParking.Session.Application.DTOs;
+using SmartParking.Session.Application.Features.Violations;
 using SmartParking.Session.Domain.Entities;
 using SmartParking.Session.Domain.Enums;
 using SmartParking.Session.Domain.Interfaces;
@@ -30,6 +31,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     private readonly IAuditTrail? _auditTrail;
     private readonly ISessionPaymentGateway? _paymentGateway;
     private readonly ILostTicketDocumentRepository? _lostTicketDocuments;
+    private readonly ISlotViolationRepository? _violationRepository;
 
     /// <summary>
     /// Creates the handler.
@@ -46,6 +48,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
     /// <param name="auditTrail">Audit trail for fee overrides.</param>
     /// <param name="paymentGateway">Optional Payment gRPC gateway for auto-recording non-zero session fees.</param>
     /// <param name="lostTicketDocuments">Repository validating uploaded lost-ticket document ids.</param>
+    /// <param name="violationRepository">Optional violation repository for cancelling pending relocations on checkout.</param>
     public ConfirmCheckOutCommandHandler(
         IParkingSessionRepository sessionRepository,
         IUnitOfWork unitOfWork,
@@ -58,11 +61,13 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         ICheckoutSyncTaskRepository? syncTaskRepository = null,
         IAuditTrail? auditTrail = null,
         ISessionPaymentGateway? paymentGateway = null,
-        ILostTicketDocumentRepository? lostTicketDocuments = null)
+        ILostTicketDocumentRepository? lostTicketDocuments = null,
+        ISlotViolationRepository? violationRepository = null)
     {
         _auditTrail = auditTrail;
         _paymentGateway = paymentGateway;
         _lostTicketDocuments = lostTicketDocuments;
+        _violationRepository = violationRepository;
         _prepaidBookings = prepaidBookings;
         _syncTaskRepository = syncTaskRepository;
         _logger = logger;
@@ -174,7 +179,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         // 2. Complete session in Domain
         var exitTimeUtc = _time.GetUtcNow().UtcDateTime;
         // Fee of the whole stay from the snapshot (peak hours by time segment when the schedule was captured at entry)
-        var computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
+        var computedFee = session.CalculateFeeAt(exitTimeUtc);
+        var computedFeeVnd = computedFee.FeeVnd;
         var overrideFeeVnd = ResolveFeeOverride(request);
         var overrideReason = overrideFeeVnd.HasValue ? request.FeeOverrideReason!.Trim() : null;
         var notes = overrideReason != null ? $"Lý do chỉnh phí: {overrideReason}" : null;
@@ -231,6 +237,11 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                         else
                         {
                             session.LinkReservation(prepaid.ReservationId, prepaid.EndTimeUtc);
+                            if (prepaid.EndTimeUtc.HasValue)
+                            {
+                                computedFee = session.CalculateFeeAt(exitTimeUtc);
+                                computedFeeVnd = computedFee.FeeVnd;
+                            }
                         }
                     }
 
@@ -240,7 +251,8 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                         {
                             // Booked before time-segmented peak pricing: the stay keeps the old rule (decision 20/11, H2)
                             session.UseWholeStayPricing();
-                            computedFeeVnd = session.CalculateFeeAt(exitTimeUtc).FeeVnd;
+                            computedFee = session.CalculateFeeAt(exitTimeUtc);
+                            computedFeeVnd = computedFee.FeeVnd;
                         }
 
                         targetReservationId ??= prepaid.ReservationId;
@@ -254,7 +266,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                         }
                         else if (prepaid.PrepaidAmountVnd > 0)
                         {
-                            overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc);
+                            overrideFeeVnd = PrepaidBookingFee.Remaining(computedFeeVnd, prepaid, session.EntryTimeUtc, exitTimeUtc, computedFee.PenaltySurchargeVnd);
                             notes = PrepaidBookingFee.Note(prepaid, computedFeeVnd, overrideFeeVnd.Value);
                             needsBookingCompletion = true;
                         }
@@ -486,6 +498,16 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             await _syncTaskRepository.UpdateAsync(syncTask, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
+
+        await PendingViolationCheckoutCleanup.CancelPendingOnCheckoutAsync(
+            _violationRepository,
+            _parkingLotGateway,
+            _unitOfWork,
+            _logger,
+            session,
+            request.StaffUserId,
+            request.StaffName,
+            cancellationToken);
 
         // Notify last only once a final fee has been determined; pending-fee check-outs notify after reconciliation.
         if (!session.FeePendingReconciliation && SessionNotifications.CheckedOut(session) is { } notification)

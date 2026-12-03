@@ -10,11 +10,14 @@ using SmartParking.Booking.Application.Common.Security;
 using SmartParking.Booking.Application.Common.Time;
 using SmartParking.Booking.Application.DTOs;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CancelReservation;
+using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservationExtensionPayment;
 using SmartParking.Booking.Application.Features.Reservations.Commands.ConfirmReservationPayment;
 using SmartParking.Booking.Application.Features.Reservations.Commands.CreatePendingReservation;
+using SmartParking.Booking.Application.Features.Reservations.Commands.ExtendReservation;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetActiveReservationByUser;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetMyReservations;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationById;
+using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationExtensionQuote;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetReservationQuote;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotAvailability;
 using SmartParking.Booking.Application.Features.Reservations.Queries.GetSlotSchedules;
@@ -321,6 +324,76 @@ public class ReservationsController : ApiControllerBase
     {
         var result = await _sender.Send(new ConfirmReservationPaymentCommand(id, GetUserId()), cancellationToken);
         return Ok(ApiResponse<ReservationDto>.Ok(result));
+    }
+
+    /// <summary>
+    /// Calculates price quote and slot availability for extending an hourly reservation.
+    /// </summary>
+    /// <param name="id">Reservation identifier.</param>
+    /// <param name="newEndTime">Requested new end time (UTC or offset-aware ISO-8601).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Extension quote DTO.</returns>
+    [HttpGet("{id:guid}/extend-quote")]
+    [ProducesResponseType(typeof(ApiResponse<ReservationExtensionQuoteDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetExtendQuote(
+        Guid id,
+        [FromQuery] DateTime newEndTime,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new GetReservationExtensionQuoteQuery(id, GetUserId(), ReservationTime.ToUtc(newEndTime)),
+            cancellationToken);
+        return Ok(ApiResponse<ReservationExtensionQuoteDto>.Ok(result));
+    }
+
+    /// <summary>
+    /// Extends an active hourly reservation's end time immediately, choosing either immediate payment or pay-at-exit.
+    /// </summary>
+    /// <param name="id">Reservation identifier.</param>
+    /// <param name="request">Extension request payload.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Created extension DTO.</returns>
+    [HttpPost("{id:guid}/extend")]
+    [ProducesResponseType(typeof(ApiResponse<ReservationExtensionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ExtendReservation(
+        Guid id,
+        [FromBody] ExtendReservationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new ExtendReservationCommand(id, GetUserId(), ReservationTime.ToUtc(request.NewEndTime), request.PayNow),
+            cancellationToken);
+        return Ok(ApiResponse<ReservationExtensionDto>.Ok(result, ErrorCodes.MSG_EXTENSION_CREATED));
+    }
+
+    /// <summary>
+    /// Confirms payment for an awaiting-payment reservation extension after verifying Payment Service evidence.
+    /// </summary>
+    /// <param name="id">Reservation identifier.</param>
+    /// <param name="extensionId">Extension identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Confirmed extension DTO.</returns>
+    [HttpPost("{id:guid}/extensions/{extensionId:guid}/confirm-payment")]
+    [ProducesResponseType(typeof(ApiResponse<ReservationExtensionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ConfirmExtensionPayment(
+        Guid id,
+        Guid extensionId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new ConfirmReservationExtensionPaymentCommand(id, extensionId, GetUserId()),
+            cancellationToken);
+        return Ok(ApiResponse<ReservationExtensionDto>.Ok(result, ErrorCodes.MSG_EXTENSION_PAYMENT_CONFIRMED));
     }
 
     /// <summary>

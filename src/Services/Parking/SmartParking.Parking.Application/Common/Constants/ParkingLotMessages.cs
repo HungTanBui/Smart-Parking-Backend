@@ -18,6 +18,8 @@ public static class ParkingLotMessages
     public const string CodeExists = "Mã bãi đỗ đã tồn tại.";
     public const string NameAddressExists = "Đã có bãi đỗ cùng tên tại địa chỉ này.";
     public const string StatusUnchanged = "Bãi đỗ đã ở trạng thái này.";
+    public const string PenaltySlotRequiredToOpen = "Bãi phải có ít nhất 1 ô thuộc khu vực phạt trước khi mở cửa. Hãy đánh dấu một khu hoặc một dãy ô là khu vực phạt.";
+    public const string CannotRemoveLastPenaltySlot = "Không thể bỏ ô phạt cuối cùng của bãi đang mở cửa.";
     public const string AlreadyInactive = "Bãi đỗ đã ngừng hoạt động.";
     public const string AlreadyActive = "Bãi đỗ đang hoạt động.";
 

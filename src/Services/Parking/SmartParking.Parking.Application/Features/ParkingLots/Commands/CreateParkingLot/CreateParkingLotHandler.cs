@@ -5,6 +5,7 @@ using SmartParking.Parking.Application.Common.Text;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.ParkingLots.Common;
 using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Application.Features.ParkingLots.Commands.CreateParkingLot;
@@ -30,6 +31,24 @@ public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, 
     /// <returns>The created parking lot DTO.</returns>
     public async Task<ParkingLotDto> Handle(CreateParkingLotCommand request, CancellationToken cancellationToken)
     {
+        var initialStatus = ParkingLotStatus.Closed;
+        if (!string.IsNullOrWhiteSpace(request.Status))
+        {
+            if (!ParkingLotFieldParser.TryParseStatus(request.Status, out var parsedStatus))
+            {
+                throw new BusinessRuleException(ParkingLotMessages.StatusInvalid, ErrorCodes.CODE_VALIDATION_FAILED);
+            }
+
+            if (parsedStatus == ParkingLotStatus.Open)
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.MSG_LOT_PENALTY_SLOT_REQUIRED_TO_OPEN,
+                    ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
+            }
+
+            initialStatus = parsedStatus;
+        }
+
         var details = ParkingLotInputMapper.ToDetails(request);
 
         if (await _lotRepository.ActiveNameAddressExistsAsync(details.Name, details.Address, null, cancellationToken))
@@ -39,7 +58,7 @@ public class CreateParkingLotHandler : IRequestHandler<CreateParkingLotCommand, 
 
         var code = await ResolveCodeAsync(request.Code, details.Name, cancellationToken);
 
-        var lot = ParkingLot.Create(code, details, request.AdminId, managerId: request.ManagerId);
+        var lot = ParkingLot.Create(code, details, request.AdminId, managerId: request.ManagerId, initialStatus: initialStatus);
         await _lotRepository.AddAsync(lot, cancellationToken);
 
         // Every lot starts with the default tariff of SRS 3.5.1 (version 1)

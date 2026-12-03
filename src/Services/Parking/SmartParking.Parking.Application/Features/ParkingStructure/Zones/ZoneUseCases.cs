@@ -5,6 +5,7 @@ using SmartParking.Parking.Application.Common.Exceptions;
 using SmartParking.Parking.Application.DTOs;
 using SmartParking.Parking.Application.Features.ParkingStructure.Common;
 using SmartParking.Parking.Domain.Entities;
+using SmartParking.Parking.Domain.Enums;
 using SmartParking.Parking.Domain.Interfaces;
 
 namespace SmartParking.Parking.Application.Features.ParkingStructure.Zones;
@@ -145,10 +146,27 @@ public class UpdateZoneHandler : IRequestHandler<UpdateZoneCommand, ZoneDto>
         _unitOfWork = unitOfWork;
     }
 
+    /// <summary>
+    /// Updates zone metadata and penalty flag, blocking un-flagging the last penalty zone of an Open lot
+    /// when no other effective penalty slots remain.
+    /// </summary>
+    /// <param name="request">The zone update command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated <see cref="ZoneDto"/>.</returns>
     public async Task<ZoneDto> Handle(UpdateZoneCommand request, CancellationToken cancellationToken)
     {
         var lot = await StructureRules.GetLotForUpdateAsync(_lots, request.LotId, cancellationToken);
         var zone = await _zones.GetAsync(lot.Id, request.ZoneId, cancellationToken) ?? throw StructureRules.ZoneNotFound();
+
+        if (lot.Status == ParkingLotStatus.Open &&
+            zone.IsPenaltyZone &&
+            request.IsPenaltyZone == false &&
+            await _slots.CountEffectivePenaltySlotsAsync(lot.Id, unflaggedZoneId: zone.Id, cancellationToken: cancellationToken) == 0)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MSG_CANNOT_REMOVE_LAST_PENALTY_SLOT,
+                ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
+        }
 
         zone.Update(request.ZoneName!, request.Description, request.IsPenaltyZone);
         var slotCount = await _slots.CountByLotAsync(lot.Id, cancellationToken);

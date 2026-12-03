@@ -18,6 +18,7 @@ namespace SmartParking.Session.Tests.API;
 public class SessionGrpcServiceTests
 {
     private readonly Mock<IParkingSessionRepository> _sessionRepositoryMock = new();
+    private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
     private readonly Mock<ISender> _senderMock = new();
     private readonly SessionGrpcService _service;
 
@@ -44,7 +45,7 @@ public class SessionGrpcServiceTests
             .Setup(s => s.Send(It.IsAny<GetActiveSessionsByPlatesQuery>(), It.IsAny<CancellationToken>()))
             .Returns((GetActiveSessionsByPlatesQuery q, CancellationToken ct) => getActiveByPlatesHandler.Handle(q, ct));
 
-        _service = new SessionGrpcService(_senderMock.Object);
+        _service = new SessionGrpcService(_senderMock.Object, _sessionRepositoryMock.Object, _unitOfWorkMock.Object);
     }
 
     /// <summary>
@@ -251,6 +252,86 @@ public class SessionGrpcServiceTests
         response.Items.Should().HaveCount(2);
         response.Items.Should().Contain(i => i.PlateNumber == "51K88299" && i.HasActiveSession && i.ReservationId == reservationId.ToString());
         response.Items.Should().Contain(i => i.PlateNumber == "30A12345" && i.HasActiveSession && i.ReservationId == string.Empty);
+    }
+
+    [Fact]
+    public async Task UpdateBookedEndTime_WhenActiveSessionFoundAndLaterTime_ExtendsAndSaves()
+    {
+        var reservationId = Guid.NewGuid();
+        var initialEndUtc = FixedTimeProvider.DaytimeUtc.AddHours(2);
+        var extendedEndUtc = initialEndUtc.AddHours(1);
+        var session = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "G-A01", "51K-882.99", "entry.jpg", null,
+            95.0, true, SessionPricingSnapshot.Default, entryTimeUtc: FixedTimeProvider.DaytimeUtc,
+            reservationId: reservationId, bookedEndTimeUtc: initialEndUtc);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByReservationIdAsync(reservationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var response = await _service.UpdateBookedEndTime(
+            new UpdateBookedEndTimeRequest
+            {
+                ReservationId = reservationId.ToString(),
+                NewEndTimeUtc = extendedEndUtc.ToString("O")
+            },
+            new TestServerCallContext());
+
+        response.Success.Should().BeTrue();
+        response.SessionFound.Should().BeTrue();
+        session.BookedEndTimeUtc.Should().Be(extendedEndUtc);
+        _sessionRepositoryMock.Verify(r => r.UpdateAsync(session, It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateBookedEndTime_WhenNewEndTimeIsEarlierOrEqual_ReturnsFailureWithoutSaving()
+    {
+        var reservationId = Guid.NewGuid();
+        var initialEndUtc = FixedTimeProvider.DaytimeUtc.AddHours(2);
+        var earlierEndUtc = initialEndUtc.AddMinutes(-30);
+        var session = ParkingSession.CreateCheckIn(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "G-A01", "51K-882.99", "entry.jpg", null,
+            95.0, true, SessionPricingSnapshot.Default, entryTimeUtc: FixedTimeProvider.DaytimeUtc,
+            reservationId: reservationId, bookedEndTimeUtc: initialEndUtc);
+
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByReservationIdAsync(reservationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var response = await _service.UpdateBookedEndTime(
+            new UpdateBookedEndTimeRequest
+            {
+                ReservationId = reservationId.ToString(),
+                NewEndTimeUtc = earlierEndUtc.ToString("O")
+            },
+            new TestServerCallContext());
+
+        response.Success.Should().BeFalse();
+        response.SessionFound.Should().BeTrue();
+        session.BookedEndTimeUtc.Should().Be(initialEndUtc);
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateBookedEndTime_WhenNoActiveSessionFound_ReturnsSuccessWithSessionFoundFalse()
+    {
+        var reservationId = Guid.NewGuid();
+        _sessionRepositoryMock
+            .Setup(r => r.GetActiveByReservationIdAsync(reservationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ParkingSession?)null);
+
+        var response = await _service.UpdateBookedEndTime(
+            new UpdateBookedEndTimeRequest
+            {
+                ReservationId = reservationId.ToString(),
+                NewEndTimeUtc = FixedTimeProvider.DaytimeUtc.AddHours(3).ToString("O")
+            },
+            new TestServerCallContext());
+
+        response.Success.Should().BeTrue();
+        response.SessionFound.Should().BeFalse();
+        _unitOfWorkMock.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }
 

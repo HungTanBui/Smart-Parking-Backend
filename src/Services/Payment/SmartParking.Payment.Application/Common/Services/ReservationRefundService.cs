@@ -97,12 +97,18 @@ public sealed class ReservationRefundService(
             .OrderBy(d => d.PayDate ?? d.CreatedAt)
             .ToList();
         var pendingTransactions = await payments.GetPendingByOrderReferenceIdAsync(orderRef, cancellationToken) ?? Array.Empty<PaymentTransaction>();
+        BookingDetails? prefetched = null;
         if (deposits.Count == 0 && pendingTransactions.Count == 0)
         {
-            return new ReservationRefundResult(0m, 0m, 0m);
+            // A fully discounted booking has no deposit but may still have paid extensions to refund.
+            prefetched = await bookings.GetBookingDetailsAsync(reservationId, cancellationToken);
+            if (prefetched?.ExtensionIds is not { Count: > 0 })
+            {
+                return new ReservationRefundResult(0m, 0m, 0m);
+            }
         }
 
-        var booking = await bookings.GetBookingDetailsAsync(reservationId, cancellationToken);
+        var booking = prefetched ?? await bookings.GetBookingDetailsAsync(reservationId, cancellationToken);
         if (booking == null)
         {
             // Unknown state (not found or Booking unreachable): refunding blindly could pay twice, so let the retry decide.
@@ -115,10 +121,27 @@ public sealed class ReservationRefundService(
 
         if (BookingDepositRefunds.IsClosedWithoutService(booking.Status))
         {
+            var refundablePayments = new List<PaymentTransaction>(deposits);
+            if (booking.ExtensionIds is { Count: > 0 })
+            {
+                // Paid extensions store OrderReferenceId = extensionId rather than reservationId, so load them per extension order.
+                foreach (var extensionId in booking.ExtensionIds.Distinct())
+                {
+                    var extensionPayments = await payments.GetCompletedByOrderReferenceIdAsync(
+                        extensionId.ToString(),
+                        PaymentType.BookingExtension,
+                        cancellationToken);
+                    if (extensionPayments is { Count: > 0 })
+                    {
+                        refundablePayments.AddRange(extensionPayments);
+                    }
+                }
+            }
+
             // A cancel decides one percentage for money paid before it; money paid after the cancel was never
             // for a live booking and goes back in full. Using the stored value stops a later 100% request from
             // overriding a 0% cancel (review blocker 17/11).
-            foreach (var deposit in deposits)
+            foreach (var deposit in refundablePayments.DistinctBy(p => p.Id).OrderBy(p => p.PayDate ?? p.CreatedAt))
             {
                 var paidAt = deposit.PayDate ?? deposit.CreatedAt;
                 var share = booking.CancelledAt is { } cancelledAt && paidAt <= cancelledAt

@@ -25,5 +25,6 @@ public record CreateParkingLotCommand(
     IReadOnlyList<string>? Amenities,
     int? SearchRadiusMeters,
     IReadOnlyList<string>? SupportedVehicleTypes,
-    Guid? ManagerId = null
+    Guid? ManagerId = null,
+    string? Status = null
 ) : IRequest<ParkingLotDto>, IParkingLotInput;

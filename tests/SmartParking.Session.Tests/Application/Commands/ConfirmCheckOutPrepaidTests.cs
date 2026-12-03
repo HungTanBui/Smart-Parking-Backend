@@ -191,6 +191,27 @@ public class ConfirmCheckOutPrepaidTests
     [InlineData(40_000, 0, 40_000)]
     public void Remaining_IsFeeMinusPrepaidButNeverNegative(long fee, long prepaid, long expected) =>
         PrepaidBookingFee.Remaining(fee, new PrepaidBookingInfo(Guid.NewGuid(), "RSV", prepaid)).Should().Be(expected);
+
+    [Fact]
+    public void Remaining_UnpaidExtension_BillsExtendedTimeInsteadOfFree()
+    {
+        var start = new DateTime(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
+        // Booked 08-09 (paid 10k), extended to 15:00 with pay-at-exit; car leaves at 14:00 (40k by the clock).
+        var booking = new PrepaidBookingInfo(Guid.NewGuid(), "RSV", 10_000,
+            StartTimeUtc: start, EndTimeUtc: start.AddHours(7), PaidEndTimeUtc: start.AddHours(1));
+
+        PrepaidBookingFee.Remaining(40_000, booking, start, start.AddHours(6)).Should().Be(30_000);
+    }
+
+    [Fact]
+    public void Remaining_AllExtensionsPaid_StayInsideWindowIsFree()
+    {
+        var start = new DateTime(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
+        var booking = new PrepaidBookingInfo(Guid.NewGuid(), "RSV", 40_000,
+            StartTimeUtc: start, EndTimeUtc: start.AddHours(7));
+
+        PrepaidBookingFee.Remaining(45_000, booking, start, start.AddHours(6)).Should().Be(0);
+    }
     [Fact]
     public async Task OverlappingBooking_LinksCreditsAndCompletes()
     {
