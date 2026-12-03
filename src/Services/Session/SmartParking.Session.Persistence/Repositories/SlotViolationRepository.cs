@@ -34,6 +34,11 @@ public class SlotViolationRepository : ISlotViolationRepository
     }
 
     /// <inheritdoc />
+    public Task<bool> HasPendingSlotReleaseAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+        _context.SlotViolationRecords.AsNoTracking().AnyAsync(
+            x => x.SessionId == sessionId && x.Status == ViolationRelocationStatus.PendingSlotRelease, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<bool> HasActiveOrRelocatedViolationAsync(Guid sessionId, CancellationToken cancellationToken = default)
     {
         return await _context.SlotViolationRecords

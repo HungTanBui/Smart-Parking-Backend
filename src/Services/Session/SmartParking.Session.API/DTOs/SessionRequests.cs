@@ -62,7 +62,7 @@ public class LostTicketDocumentUploadRequest
     public List<IFormFile> Files { get; set; } = [];
 }
 
-/// <summary>Request body for reporting a vehicle parked in the wrong slot (Step 1).</summary>
+/// <summary>Request body for releasing the assigned slot of a vehicle parked in the wrong slot.</summary>
 public class ReportWrongSlotRequest
 {
     /// <summary>Parking lot identifier.</summary>
@@ -76,6 +76,12 @@ public class ReportWrongSlotRequest
 
     /// <summary>Optional staff notes.</summary>
     public string? Notes { get; set; }
+
+    /// <summary>Session confirmed by staff when inspecting the vehicle.</summary>
+    public Guid? ExpectedSessionId { get; set; }
+
+    /// <summary>Assigned slot code confirmed to be physically empty by staff.</summary>
+    public string? ExpectedSlotCode { get; set; }
 }
 
 /// <summary>Optional request body for confirming physical relocation into the assigned penalty slot (Step 2).</summary>

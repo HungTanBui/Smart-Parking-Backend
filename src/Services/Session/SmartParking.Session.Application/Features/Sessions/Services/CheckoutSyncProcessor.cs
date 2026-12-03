@@ -226,7 +226,7 @@ public sealed class CheckoutSyncProcessor
 
             if (task.NeedsSlotRelease && !task.SlotReleased)
             {
-                if (session.SlotReleased)
+                if (session.SlotReleased || task.SlotId == Guid.Empty || string.IsNullOrWhiteSpace(task.SlotCode))
                 {
                     task.MarkSlotReleased();
                 }

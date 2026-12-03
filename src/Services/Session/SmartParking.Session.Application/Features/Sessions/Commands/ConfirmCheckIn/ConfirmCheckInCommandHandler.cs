@@ -84,6 +84,10 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
 
         if (existingSession != null)
         {
+            var slotLabel = string.IsNullOrWhiteSpace(existingSession.SlotCode)
+                ? "chưa gán ô - bị phạt"
+                : $"Ô {existingSession.SlotCode}";
+
             if (request.ParkingLotId is { } targetLotId &&
                 targetLotId != Guid.Empty &&
                 existingSession.ParkingLotId != targetLotId)
@@ -93,14 +97,17 @@ public class ConfirmCheckInCommandHandler : IRequestHandler<ConfirmCheckInComman
                     cancellationToken);
 
                 var otherLotMessage = !string.IsNullOrWhiteSpace(otherLotName)
-                    ? $"Xe {existingSession.EntryLicensePlate} hiện đang đỗ ở bãi khác: {otherLotName} (Ô {existingSession.SlotCode})."
-                    : $"Xe {existingSession.EntryLicensePlate} hiện đang đỗ ở bãi khác (Ô {existingSession.SlotCode}).";
+                    ? $"Xe {existingSession.EntryLicensePlate} hiện đang đỗ ở bãi khác: {otherLotName} ({slotLabel})."
+                    : $"Xe {existingSession.EntryLicensePlate} hiện đang đỗ ở bãi khác ({slotLabel}).";
 
                 throw new ConflictException(otherLotMessage);
             }
 
+            var sameLotSlotText = string.IsNullOrWhiteSpace(existingSession.SlotCode)
+                ? "(chưa gán ô - bị phạt)"
+                : $"tại ô {existingSession.SlotCode}";
             throw new ConflictException(
-                $"Xe mang biển số {existingSession.EntryLicensePlate} đang có phiên gửi xe hoạt động tại ô {existingSession.SlotCode}.");
+                $"Xe mang biển số {existingSession.EntryLicensePlate} đang có phiên gửi xe hoạt động {sameLotSlotText}.");
         }
 
         if (request.ParkingLotId is { } lotId &&

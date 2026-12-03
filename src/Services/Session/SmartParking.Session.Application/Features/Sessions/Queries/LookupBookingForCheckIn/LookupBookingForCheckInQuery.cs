@@ -96,7 +96,9 @@ public sealed class LookupBookingForCheckInQueryHandler(
                             ActiveSlotCode: null);
                     }
 
-                    sameLotActiveSlotCode = activeSession.SlotCode;
+                    sameLotActiveSlotCode = string.IsNullOrWhiteSpace(activeSession.SlotCode)
+                        ? null
+                        : activeSession.SlotCode;
                 }
             }
         }

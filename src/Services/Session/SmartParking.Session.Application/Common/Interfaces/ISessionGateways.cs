@@ -248,6 +248,18 @@ public interface IParkingLotGrpcGateway
         Guid parkingLotId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Validates or commits an idempotent wrong-slot release in Parking.</summary>
+    /// <param name="lotId">Lot identifier.</param>
+    /// <param name="slotId">Assigned slot identifier.</param>
+    /// <param name="misplacedCode">Slot where staff observed the vehicle.</param>
+    /// <param name="plate">Plate of the wrong-slot vehicle.</param>
+    /// <param name="violationId">Operation identifier, or null to validate without writing.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Parking's validation or release result.</returns>
+    Task<WrongSlotRelease> ReleaseWrongSlotAsync(Guid lotId, Guid slotId, string misplacedCode,
+        string plate, Guid? violationId, CancellationToken cancellationToken) =>
+        Task.FromResult(new WrongSlotRelease(false, "Không thể xử lý gỡ ô.", null));
+
     /// <summary>
     /// Validates a misplaced slot and places an internal penalty hold on an available penalty-zone slot via gRPC.
     /// </summary>
@@ -378,3 +390,6 @@ internal static class ParkingLotGatewayExtensions
         return legacyResult ?? new ReleaseSlotResult(true, $"Đã giải phóng ô {slotCode}.");
     }
 }
+
+/// <summary>Parking's response for validating or releasing a wrong-slot vehicle's assignment.</summary>
+public sealed record WrongSlotRelease(bool Success, string Message, Guid? MisplacedSlotId);

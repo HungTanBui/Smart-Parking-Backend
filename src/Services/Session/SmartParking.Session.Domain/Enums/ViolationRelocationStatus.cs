@@ -10,5 +10,11 @@ public enum ViolationRelocationStatus
     Relocated = 2,
 
     /// <summary>Staff cancelled the report before relocation completed and the penalty hold was released.</summary>
-    Cancelled = 3
+    Cancelled = 3,
+
+    /// <summary>The release operation was recorded and can be retried with the same identifier.</summary>
+    PendingSlotRelease = 4,
+
+    /// <summary>The assigned slot was released and the parking violation was recorded.</summary>
+    Penalized = 5
 }

@@ -18,6 +18,13 @@ public interface ISlotViolationRepository
     /// <returns><c>true</c> if a <see cref="ViolationRelocationStatus.PendingRelocation"/> record exists.</returns>
     Task<bool> HasPendingRelocationForSessionAsync(Guid sessionId, CancellationToken cancellationToken = default);
 
+    /// <summary>Checks whether check-out must wait for a staged release to finish.</summary>
+    /// <param name="sessionId">Parking session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Whether the session has an unfinished slot release.</returns>
+    Task<bool> HasPendingSlotReleaseAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
     /// <summary>
     /// Checks whether a session already has a violation in <see cref="ViolationRelocationStatus.PendingRelocation"/>
     /// or <see cref="ViolationRelocationStatus.Relocated"/> status.

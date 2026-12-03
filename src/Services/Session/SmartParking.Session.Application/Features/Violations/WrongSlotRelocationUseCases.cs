@@ -10,22 +10,26 @@ using SmartParking.Shared.Contracts.Auditing;
 
 namespace SmartParking.Session.Application.Features.Violations;
 
-// ── Step 1: Report Wrong-Slot & Hold Penalty Slot ────────────────────────
+// ── Report Wrong-Slot and Release Assignment ────────────────────────
 
-/// <summary>Reports a vehicle parked in the wrong slot and assigns an available penalty-zone slot.</summary>
+/// <summary>Reports a vehicle parked in the wrong slot and releases the original assignment.</summary>
 /// <param name="ParkingLotId">Parking lot identifier.</param>
 /// <param name="MisplacedSlotCode">Slot code where the vehicle was found parked.</param>
 /// <param name="LicensePlate">License plate of the misplaced vehicle.</param>
 /// <param name="StaffUserId">Authenticated staff user identifier.</param>
 /// <param name="StaffName">Optional staff display name.</param>
 /// <param name="Notes">Optional staff notes.</param>
+/// <param name="ExpectedSessionId">Session shown to staff before confirmation.</param>
+/// <param name="ExpectedSlotCode">Assigned slot shown to staff before confirmation.</param>
 public sealed record ReportWrongSlotCommand(
     Guid ParkingLotId,
     string MisplacedSlotCode,
     string LicensePlate,
     Guid StaffUserId,
     string? StaffName,
-    string? Notes = null) : IRequest<SlotViolationDto>;
+    string? Notes = null,
+    Guid? ExpectedSessionId = null,
+    string? ExpectedSlotCode = null) : IRequest<SlotViolationDto>;
 
 /// <summary>Validates <see cref="ReportWrongSlotCommand"/>.</summary>
 public sealed class ReportWrongSlotCommandValidator : AbstractValidator<ReportWrongSlotCommand>
@@ -46,7 +50,7 @@ public sealed class ReportWrongSlotCommandValidator : AbstractValidator<ReportWr
     }
 }
 
-/// <summary>Handles <see cref="ReportWrongSlotCommand"/> with compensation on persistence failure.</summary>
+/// <summary>Handles <see cref="ReportWrongSlotCommand"/> and resumes staged releases after transient failures.</summary>
 public sealed class ReportWrongSlotCommandHandler : IRequestHandler<ReportWrongSlotCommand, SlotViolationDto>
 {
     private readonly IParkingSessionRepository _sessionRepository;
@@ -55,15 +59,24 @@ public sealed class ReportWrongSlotCommandHandler : IRequestHandler<ReportWrongS
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail? _auditTrail;
     private readonly INotificationSender? _notificationSender;
+    private readonly IPrepaidBookingLookup? _bookings;
 
     /// <summary>Initializes a new instance of <see cref="ReportWrongSlotCommandHandler"/>.</summary>
+    /// <param name="sessionRepository">Active session storage.</param>
+    /// <param name="violationRepository">Violation storage.</param>
+    /// <param name="parkingLotGateway">Parking slot validation and release.</param>
+    /// <param name="unitOfWork">Session persistence transaction boundary.</param>
+    /// <param name="auditTrail">Optional audit sink.</param>
+    /// <param name="notificationSender">Optional notification sender.</param>
+    /// <param name="bookings">Lookup for the session's fixed-slot rights.</param>
     public ReportWrongSlotCommandHandler(
         IParkingSessionRepository sessionRepository,
         ISlotViolationRepository violationRepository,
         IParkingLotGrpcGateway parkingLotGateway,
         IUnitOfWork unitOfWork,
         IAuditTrail? auditTrail = null,
-        INotificationSender? notificationSender = null)
+        INotificationSender? notificationSender = null,
+        IPrepaidBookingLookup? bookings = null)
     {
         _sessionRepository = sessionRepository;
         _violationRepository = violationRepository;
@@ -71,14 +84,15 @@ public sealed class ReportWrongSlotCommandHandler : IRequestHandler<ReportWrongS
         _unitOfWork = unitOfWork;
         _auditTrail = auditTrail;
         _notificationSender = notificationSender;
+        _bookings = bookings;
     }
 
     /// <summary>
-    /// Matches the active session by plate, requests a penalty slot hold from Parking, and persists a pending violation record.
+    /// Matches the active session by plate, stages the operation, releases the assigned slot and records the violation.
     /// </summary>
     /// <param name="request">Wrong-slot report command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The created <see cref="SlotViolationDto"/> in <c>PendingRelocation</c> status.</returns>
+    /// <returns>The recorded violation after Parking confirms the slot release.</returns>
     public async Task<SlotViolationDto> Handle(ReportWrongSlotCommand request, CancellationToken cancellationToken)
     {
         var normalizedPlate = LicensePlateNormalizer.Normalize(request.LicensePlate);
@@ -95,83 +109,84 @@ public sealed class ReportWrongSlotCommandHandler : IRequestHandler<ReportWrongS
             throw new NotFoundException($"Không tìm thấy phiên gửi xe đang hoạt động cho biển số {formattedPlate} tại bãi này.");
         }
 
+        if (request.ExpectedSessionId != session.Id || string.IsNullOrWhiteSpace(request.ExpectedSlotCode))
+            throw new ConflictException("Vui lòng tra cứu và xác nhận lại lượt gửi xe trước khi gỡ ô.");
+
+        var records = await _violationRepository.ListBySessionAsync(session.Id, cancellationToken);
+        var existing = records?.FirstOrDefault(item =>
+            item.Status is ViolationRelocationStatus.PendingSlotRelease or ViolationRelocationStatus.Penalized);
+        if (existing != null && (!existing.MisplacedSlotCode.Equals(misplacedCode, StringComparison.OrdinalIgnoreCase) ||
+            !existing.OriginalSlotCode.Equals(request.ExpectedSlotCode.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new ConflictException("Lượt gửi xe đã có yêu cầu xử lý đậu sai ô khác.");
+        if (existing?.Status == ViolationRelocationStatus.Penalized)
+            return SlotViolationDto.From(existing) with { SessionCode = session.SessionCode };
+
+        if (!session.SlotCode.Equals(request.ExpectedSlotCode.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new ConflictException("Ô đang gán đã thay đổi. Vui lòng tra cứu lại lượt gửi xe.");
         if (session.SlotCode.Equals(misplacedCode, StringComparison.OrdinalIgnoreCase))
-        {
             throw new BadRequestException($"Xe {formattedPlate} đang đỗ đúng ô được chỉ định ({session.SlotCode}).");
-        }
-
         if (await _violationRepository.HasPendingRelocationForSessionAsync(session.Id, cancellationToken))
-        {
             throw new ConflictException($"Phiên {session.SessionCode} đang có yêu cầu di dời chờ xác nhận.");
-        }
 
-        var assignResult = await _parkingLotGateway.AssignPenaltySlotAsync(
-            request.ParkingLotId,
-            misplacedCode,
-            formattedPlate,
-            cancellationToken);
-
-        if (!assignResult.Success ||
-            assignResult.MisplacedSlotId is not { } misplacedSlotId ||
-            assignResult.TargetPenaltySlotId is not { } targetPenaltySlotId ||
-            string.IsNullOrWhiteSpace(assignResult.TargetPenaltySlotCode))
+        SlotViolationRecord record;
+        if (existing == null)
         {
-            throw new BadRequestException(assignResult.Message);
-        }
+            if (session.ReservationId is { } bookingId && _bookings != null)
+            {
+                var booking = await _bookings.LookupByReservationIdAsync(bookingId, cancellationToken);
+                if (booking == null || booking.Status == PrepaidLookupStatus.ServiceUnavailable)
+                    throw new ServiceUnavailableException("Chưa thể kiểm tra quyền sử dụng ô đã đặt.");
+                if (booking.Booking is { IsMonthly: true } pass && pass.SlotId == session.SlotId)
+                    throw new ConflictException("Ô này đang được giữ theo gói tháng cố định.");
+            }
 
-        var record = SlotViolationRecord.CreatePending(
-            request.ParkingLotId,
-            session.Id,
-            formattedPlate,
-            normalizedPlate,
-            session.SlotId,
-            session.SlotCode,
-            misplacedSlotId,
-            assignResult.MisplacedSlotCode ?? misplacedCode,
-            targetPenaltySlotId,
-            assignResult.TargetPenaltySlotCode,
-            request.StaffUserId,
-            request.StaffName,
-            request.Notes);
+            var validation = await _parkingLotGateway.ReleaseWrongSlotAsync(request.ParkingLotId,
+                session.SlotId, misplacedCode, formattedPlate, null, cancellationToken);
+            if (!validation.Success || validation.MisplacedSlotId is not { } misplacedId)
+                throw new ConflictException(validation.Message);
 
-        try
-        {
-            session.MarkWrongSlotReported(record.ReportedAtUtc);
+            record = SlotViolationRecord.CreatePending(request.ParkingLotId, session.Id, formattedPlate,
+                normalizedPlate, session.SlotId, session.SlotCode, misplacedId, misplacedCode,
+                Guid.Empty, string.Empty, request.StaffUserId, request.StaffName, request.Notes);
+            record.StageSlotRelease();
+            // Updating the session advances its row version and serializes intent with check-out.
             await _sessionRepository.UpdateAsync(session, cancellationToken);
             await _violationRepository.AddAsync(record, cancellationToken);
-            _auditTrail?.Record(new AuditEntry(AuditModules.Session, AuditActions.SessionWrongSlotReport, nameof(SlotViolationRecord), record.Id.ToString())
-            {
-                LotId = request.ParkingLotId,
-                Reason = "WrongSlotReported",
-                After = new
-                {
-                    violationId = record.Id,
-                    sessionId = session.Id,
-                    plate = formattedPlate,
-                    originalSlotCode = record.OriginalSlotCode,
-                    misplacedSlotCode = record.MisplacedSlotCode,
-                    targetPenaltySlotCode = record.TargetPenaltySlotCode
-                }
-            });
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch
+        else
         {
-            // Compensation: release the held penalty slot in Parking if Session persistence fails.
-            await _parkingLotGateway.ReleasePenaltyHoldAsync(request.ParkingLotId, targetPenaltySlotId, CancellationToken.None);
-            throw;
+            record = await _violationRepository.GetByIdAsync(existing.Id, cancellationToken)
+                ?? throw new ConflictException("Không còn yêu cầu gỡ ô.");
+            if (record.Status == ViolationRelocationStatus.Penalized)
+                return SlotViolationDto.From(record) with { SessionCode = session.SessionCode };
+            if (record.Status != ViolationRelocationStatus.PendingSlotRelease)
+                throw new ConflictException("Yêu cầu gỡ ô đã kết thúc. Vui lòng tra cứu lại.");
         }
+
+        var release = await _parkingLotGateway.ReleaseWrongSlotAsync(record.ParkingLotId,
+            record.OriginalSlotId, record.MisplacedSlotCode, record.LicensePlate, record.Id, cancellationToken);
+        record.FinishSlotRelease(release.Success);
+        if (!release.Success)
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            throw new ConflictException(release.Message);
+        }
+
+        session.ReleaseWrongSlotAssignment(record.ReportedAtUtc);
+        await _sessionRepository.UpdateAsync(session, cancellationToken);
+        _auditTrail?.Record(new AuditEntry(AuditModules.Session, AuditActions.SessionWrongSlotReport,
+            nameof(SlotViolationRecord), record.Id.ToString())
+        {
+            LotId = request.ParkingLotId,
+            Reason = "WrongSlotReleased",
+            Before = new { record.OriginalSlotCode, record.MisplacedSlotCode },
+            After = new { status = record.Status.ToString(), session.Id }
+        });
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (_notificationSender != null)
         {
-            var staffUserIds = await _parkingLotGateway.ListLotStaffUserIdsAsync(request.ParkingLotId, cancellationToken);
-            foreach (var staffUserId in staffUserIds)
-            {
-                await _notificationSender.SendAsync(
-                    SessionNotifications.StaffWrongSlotReported(staffUserId, record, session.SessionCode),
-                    cancellationToken);
-            }
-
             if (SessionNotifications.WrongSlotReported(
                     session,
                     record.OriginalSlotCode,
