@@ -1,0 +1,51 @@
+## Build and Output directories
+**/[Bb]in/
+**/[Oo]bj/
+**/[Oo]ut/
+msbuild.log
+msbuild.err
+msbuild.wrn
+TestResults/
+[Tt]est[Rr]esult*/
+CoverageReport/
+coverage/
+scratch/
+
+## Visual Studio
+.vs/
+.sonarqube/
+**/.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.ide/
+
+## User Secrets & Local Configs
+secrets.json
+**/appsettings.Development.local.json
+*.local.json
+
+## Rider & JetBrains
+.idea/
+**/.idea/
+*.sln.iml
+
+## VS Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+## OS Generated
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+## Environment variables & sensitive local configs
+*.env
+*.env.*
+!.env.example

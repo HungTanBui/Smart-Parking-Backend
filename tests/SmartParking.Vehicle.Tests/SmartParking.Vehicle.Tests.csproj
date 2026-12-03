@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="NetArchTest.Rules" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Services\Vehicle\SmartParking.Vehicle.Domain\SmartParking.Vehicle.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Services\Vehicle\SmartParking.Vehicle.Application\SmartParking.Vehicle.Application.csproj" />
+    <ProjectReference Include="..\..\src\Services\Vehicle\SmartParking.Vehicle.Persistence\SmartParking.Vehicle.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\Services\Vehicle\SmartParking.Vehicle.Infrastructure\SmartParking.Vehicle.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Services\Vehicle\SmartParking.Vehicle.API\SmartParking.Vehicle.API.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="FluentAssertions" />
+    <Using Include="Moq" />
+  </ItemGroup>
+
+</Project>

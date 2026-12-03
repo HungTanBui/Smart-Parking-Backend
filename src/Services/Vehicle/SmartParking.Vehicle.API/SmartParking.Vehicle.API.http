@@ -1,0 +1,105 @@
+### Vehicle Service: http://localhost:5003 (direct) or http://localhost:5169 (through ApiGateway)
+@HostAddress = http://localhost:5169/api/vehicles
+@IdentityAddress = http://localhost:5001
+
+### 0. Login (Identity) and copy "accessToken" into @Token below
+POST {{IdentityAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@gmail.com",
+  "password": "your-admin-password"
+}
+
+###
+@Token = paste-access-token-here
+@VehicleId = paste-vehicle-guid-id-here
+
+### 1. My vehicles (newest first)
+GET {{HostAddress}}
+Authorization: Bearer {{Token}}
+
+### 2. Add a vehicle (cars only; plate validated + normalized: "51h 123.45" -> "51H12345") -> 201 + Location
+POST {{HostAddress}}
+Authorization: Bearer {{Token}}
+Content-Type: application/json
+
+{
+  "licensePlate": "51H-123.45",
+  "vehicleType": "Car",
+  "engineType": "ev",
+  "vehicleBrand": "VinFast",
+  "vehicleModel": "VF 8",
+  "customName": "Xe gia đình",
+  "vehicleColor": "Trắng",
+  "autoPayment": false
+}
+
+### 3. Add a vehicle - motorbike / invalid plate (400)
+POST {{HostAddress}}
+Authorization: Bearer {{Token}}
+Content-Type: application/json
+
+{
+  "licensePlate": "59-X1 123.45",
+  "vehicleType": "Motorbike"
+}
+
+### 4. Vehicle details (Guid id)
+GET {{HostAddress}}/{{VehicleId}}
+Authorization: Bearer {{Token}}
+
+### 5. Full update (send the complete desired state; the plate may change)
+PUT {{HostAddress}}/{{VehicleId}}
+Authorization: Bearer {{Token}}
+Content-Type: application/json
+
+{
+  "licensePlate": "51H-123.46",
+  "vehicleType": "Car",
+  "engineType": "hybrid",
+  "vehicleBrand": "VinFast",
+  "vehicleModel": "VF 8",
+  "customName": "Xe đi làm",
+  "vehicleColor": "Đen",
+  "autoPayment": true
+}
+
+### 6. Read a registration certificate (cà-vẹt) - JPG/PNG <= 5MB; 400 when unreadable; 500 when vision-service is unavailable; model is the card model code
+POST {{HostAddress}}/certificate/ocr
+Authorization: Bearer {{Token}}
+Content-Type: multipart/form-data; boundary=CertificateBoundary
+
+--CertificateBoundary
+Content-Disposition: form-data; name="file"; filename="cavet.jpg"
+Content-Type: image/jpeg
+
+< ./cavet.jpg
+--CertificateBoundary--
+
+### 7. Upload / replace the vehicle image (JPG/PNG, max 5MB) - put a real file next to this .http file
+PUT {{HostAddress}}/{{VehicleId}}/image
+Authorization: Bearer {{Token}}
+Content-Type: multipart/form-data; boundary=VehicleImageBoundary
+
+--VehicleImageBoundary
+Content-Disposition: form-data; name="file"; filename="car.jpg"
+Content-Type: image/jpeg
+
+< ./car.jpg
+--VehicleImageBoundary--
+
+### 8. Get the vehicle image (owner only, proxied from the private bucket)
+GET {{HostAddress}}/{{VehicleId}}/image
+Authorization: Bearer {{Token}}
+
+### 9. Delete the vehicle image
+DELETE {{HostAddress}}/{{VehicleId}}/image
+Authorization: Bearer {{Token}}
+
+### 10. Delete the vehicle (soft delete, image removed)
+DELETE {{HostAddress}}/{{VehicleId}}
+Authorization: Bearer {{Token}}
+
+### 11. Without token (401)
+GET {{HostAddress}}

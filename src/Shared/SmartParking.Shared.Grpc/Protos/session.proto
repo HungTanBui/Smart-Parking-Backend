@@ -1,0 +1,110 @@
+syntax = "proto3";
+
+option csharp_namespace = "SmartParking.Shared.Grpc.Session";
+
+package session;
+
+service SessionGrpc {
+  rpc GetSessionById (GetSessionByIdRequest) returns (GetSessionByIdResponse);
+  rpc GetActiveSessionByUser (GetActiveSessionByUserRequest) returns (GetSessionByIdResponse);
+  rpc HasActiveSessionByPlate (HasActiveSessionByPlateRequest) returns (HasActiveSessionByPlateResponse);
+  rpc GetActiveSessionsByPlates (GetActiveSessionsByPlatesRequest) returns (GetActiveSessionsByPlatesResponse);
+  rpc GetLotSessionIds (GetLotSessionIdsRequest) returns (GetLotSessionIdsResponse);
+  rpc GetCompletedSessionsWithFee (GetCompletedSessionsWithFeeRequest) returns (GetCompletedSessionsWithFeeResponse);
+  // Booking pushes a new booked end time after an extension so overstay and penalty use it.
+  rpc UpdateBookedEndTime (UpdateBookedEndTimeRequest) returns (UpdateBookedEndTimeResponse);
+}
+
+message UpdateBookedEndTimeRequest {
+  string reservation_id = 1;
+  string new_end_time_utc = 2;   // ISO-8601 UTC
+}
+
+message UpdateBookedEndTimeResponse {
+  bool success = 1;
+  // False when no active session is linked to the reservation (vehicle not checked in yet).
+  bool session_found = 2;
+  string message = 3;
+}
+
+message GetActiveSessionsByPlatesRequest {
+  repeated string plate_numbers = 1;
+}
+
+message ActiveSessionPlateStatus {
+  string plate_number = 1;
+  bool has_active_session = 2;
+  string reservation_id = 3;
+}
+
+message GetActiveSessionsByPlatesResponse {
+  repeated ActiveSessionPlateStatus items = 1;
+}
+
+message HasActiveSessionByPlateRequest {
+  string plate_number = 1;
+}
+
+message HasActiveSessionByPlateResponse {
+  bool has_active_session = 1;
+  // Booking the active session was checked in under; empty for a walk-in.
+  string reservation_id = 2;
+}
+
+message GetSessionByIdRequest {
+  string session_id = 1;
+}
+
+message GetActiveSessionByUserRequest {
+  string user_id = 1;
+}
+
+message GetSessionByIdResponse {
+  string session_id = 1;
+  string user_id = 2;
+  string parking_lot_id = 3;
+  string slot_id = 4;
+  string vehicle_id = 5;
+  string status = 6;
+  string check_in_time = 7;
+  string check_out_time = 8;
+  double fee = 9;
+  bool checkout_payment_pending = 10;
+}
+
+message GetLotSessionIdsRequest {
+  string parking_lot_id = 1;
+}
+
+message GetLotSessionIdsResponse {
+  repeated string session_ids = 1;
+  repeated LotSessionDetail items = 2;
+}
+
+message LotSessionDetail {
+  string session_id = 1;
+  string license_plate = 2;
+  string vehicle_type = 3;
+  string body_type = 4;
+  bool entry_auto_accepted = 5;
+  bool has_reservation = 6;
+}
+
+message GetCompletedSessionsWithFeeRequest {
+  string completed_after_utc = 1;
+  string completed_before_utc = 2;
+  int32 limit = 3;
+}
+
+message CompletedSessionWithFeeItem {
+  string session_id = 1;
+  string session_code = 2;
+  string parking_lot_id = 3;
+  string owner_user_id = 4;
+  string exit_time_utc = 5;
+  int64 total_fee_vnd = 6;
+}
+
+message GetCompletedSessionsWithFeeResponse {
+  repeated CompletedSessionWithFeeItem items = 1;
+}
