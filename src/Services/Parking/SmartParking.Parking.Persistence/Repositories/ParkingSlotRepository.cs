@@ -502,6 +502,10 @@ public class ParkingSlotRepository : IParkingSlotRepository
         await _context.SlotStatusHistories.AddAsync(history, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public Task<bool> HasStatusHistoryAsync(Guid slotId, string reason, CancellationToken cancellationToken = default) =>
+        _context.SlotStatusHistories.AnyAsync(x => x.SlotId == slotId && x.ChangedReason == reason, cancellationToken);
+
     /// <summary>Cập nhật thông tin thực thể ô đỗ xe vào DbContext.</summary>
     public Task UpdateAsync(ParkingSlot slot, CancellationToken cancellationToken = default)
     {

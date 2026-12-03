@@ -156,7 +156,7 @@ public class ParkingSessionConfiguration : IEntityTypeConfiguration<ParkingSessi
 
         builder.HasIndex(x => new { x.ParkingLotId, x.SlotCode })
             .HasDatabaseName("IX_ParkingSessions_Active_Lot_Slot")
-            .HasFilter("[Status] = 'Active'")
+            .HasFilter("[Status] = 'Active' AND [SlotCode] <> ''")
             .IsUnique();
 
         builder.HasIndex(x => new { x.Status, x.BookedEndTimeUtc })
