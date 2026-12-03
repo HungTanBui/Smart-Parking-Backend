@@ -94,6 +94,21 @@ public class SlotViolationRecord
         };
     }
 
+    /// <summary>Stages a wrong-slot release before changing the slot in Parking.</summary>
+    public void StageSlotRelease()
+    {
+        Status = ViolationRelocationStatus.PendingSlotRelease;
+    }
+
+    /// <summary>Records the final outcome of the Parking release.</summary>
+    /// <param name="released">Whether Parking committed the release.</param>
+    public void FinishSlotRelease(bool released)
+    {
+        if (Status != ViolationRelocationStatus.PendingSlotRelease)
+            throw new InvalidOperationException("Yêu cầu gỡ ô đã được xử lý.");
+        Status = released ? ViolationRelocationStatus.Penalized : ViolationRelocationStatus.Cancelled;
+    }
+
     /// <summary>
     /// Creates an overstay relocation violation record in <see cref="ViolationRelocationStatus.PendingRelocation"/> status,
     /// using the session's own slot as both the original and misplaced slot.

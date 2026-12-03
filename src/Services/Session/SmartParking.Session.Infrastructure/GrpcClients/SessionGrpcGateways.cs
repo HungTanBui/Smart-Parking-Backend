@@ -312,6 +312,23 @@ public class ParkingLotGrpcGateway : IParkingLotGrpcGateway
     }
 
     /// <inheritdoc />
+    public async Task<WrongSlotRelease> ReleaseWrongSlotAsync(Guid lotId, Guid slotId, string misplacedCode,
+        string plate, Guid? violationId, CancellationToken cancellationToken)
+    {
+        var result = await _client.ReleaseWrongSlotAsync(new ReleaseWrongSlotRequest
+        {
+            ParkingLotId = lotId.ToString(),
+            OriginalSlotId = slotId.ToString(),
+            MisplacedSlotCode = misplacedCode,
+            LicensePlate = plate,
+            ViolationId = violationId?.ToString() ?? string.Empty,
+            ValidateOnly = !violationId.HasValue
+        }, cancellationToken: cancellationToken);
+        return new WrongSlotRelease(result.Success, result.Message,
+            Guid.TryParse(result.MisplacedSlotId, out var id) ? id : null);
+    }
+
+    /// <inheritdoc />
     public async Task<AssignPenaltySlotResult> AssignPenaltySlotAsync(
         Guid parkingLotId,
         string misplacedSlotCode,

@@ -151,7 +151,12 @@ public class ParkingSlot
     /// <summary>
     /// Applies an admin status update, honoring the Safety Switch (OR-LOT-05) when the slot is currently
     /// Occupied or Reserved and the target status is Maintenance or Unavailable.
+    /// Opening a slot with Safety Switch enabled clears its pending lock and preserves any current vehicle or booking.
     /// </summary>
+    /// <param name="targetStatus">Requested operational status.</param>
+    /// <param name="applySafetySwitch">Whether to preserve existing occupancy and holds.</param>
+    /// <param name="previousStatusIfChanged">Previous status when a transition was applied.</param>
+    /// <param name="safetySwitchArmed">Whether the requested lock was deferred until the slot is released.</param>
     public void ApplyAdminStatus(
         SlotStatus targetStatus,
         bool applySafetySwitch,
@@ -168,6 +173,11 @@ public class ParkingSlot
 
         safetySwitchArmed = false;
         PendingStatus = null;
+        if (IsInUse && applySafetySwitch && targetStatus == SlotStatus.Available)
+        {
+            previousStatusIfChanged = null;
+            return;
+        }
         previousStatusIfChanged = Status != targetStatus ? Status : null;
         Status = targetStatus;
 

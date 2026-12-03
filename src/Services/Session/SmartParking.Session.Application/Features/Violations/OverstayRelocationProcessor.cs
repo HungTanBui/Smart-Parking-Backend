@@ -9,34 +9,31 @@ using SmartParking.Shared.Contracts.Auditing;
 namespace SmartParking.Session.Application.Features.Violations;
 
 /// <summary>
-/// Sweeps active sessions whose booked end time has passed and creates overstay relocation orders,
-/// holding a penalty slot and alerting staff/drivers.
+/// Sweeps active sessions past their booked end time and syncs missed booking extensions
+/// while keeping vehicles on their actual parking slots without penalty relocation.
 /// </summary>
 public sealed class OverstayRelocationProcessor
 {
     private readonly IParkingSessionRepository _sessionRepository;
-    private readonly ISlotViolationRepository _violationRepository;
-    private readonly IParkingLotGrpcGateway _parkingLotGateway;
-    private readonly INotificationSender _notificationSender;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<OverstayRelocationProcessor> _logger;
     private readonly TimeProvider _time;
     private readonly OverstayMonitorOptions _options;
-    private readonly IAuditTrail? _auditTrail;
     private readonly IPrepaidBookingLookup? _bookingLookup;
 
     /// <summary>
     /// Initializes a new instance of <see cref="OverstayRelocationProcessor"/>.
     /// </summary>
     /// <param name="sessionRepository">Parking session repository.</param>
-    /// <param name="violationRepository">Slot violation repository.</param>
-    /// <param name="parkingLotGateway">Parking lot gRPC gateway for penalty slot assignment and staff queries.</param>
-    /// <param name="notificationSender">Best-effort notification sender.</param>
+    /// <param name="violationRepository">Legacy slot violation repository parameter retained for DI compatibility.</param>
+    /// <param name="parkingLotGateway">Legacy Parking lot gRPC gateway parameter retained for DI compatibility.</param>
+    /// <param name="notificationSender">Legacy notification sender parameter retained for DI compatibility.</param>
     /// <param name="unitOfWork">Unit of work.</param>
     /// <param name="logger">Diagnostic logger.</param>
     /// <param name="timeProvider">Optional clock override; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="options">Optional monitor configuration options.</param>
     /// <param name="auditTrail">Optional audit trail.</param>
+    /// <param name="bookingLookup">Optional booking lookup for extension sync.</param>
     public OverstayRelocationProcessor(
         IParkingSessionRepository sessionRepository,
         ISlotViolationRepository violationRepository,
@@ -49,24 +46,24 @@ public sealed class OverstayRelocationProcessor
         IAuditTrail? auditTrail = null,
         IPrepaidBookingLookup? bookingLookup = null)
     {
+        _ = violationRepository;
+        _ = parkingLotGateway;
+        _ = notificationSender;
+        _ = auditTrail;
         _sessionRepository = sessionRepository;
-        _violationRepository = violationRepository;
-        _parkingLotGateway = parkingLotGateway;
-        _notificationSender = notificationSender;
         _unitOfWork = unitOfWork;
         _logger = logger;
         _time = timeProvider ?? TimeProvider.System;
         _options = options ?? new OverstayMonitorOptions();
-        _auditTrail = auditTrail;
         _bookingLookup = bookingLookup;
     }
 
     /// <summary>
-    /// Scans active sessions past their <see cref="ParkingSession.BookedEndTimeUtc"/> without an active/relocated
-    /// violation, holds a penalty slot, persists an overstay relocation order, and dispatches alerts.
+    /// Syncs missed booking extensions for overstaying active sessions while leaving each vehicle
+    /// on its actual slot without assigning penalty slots or creating relocation orders.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The number of overstay relocation orders created during this sweep.</returns>
+    /// <returns>Always <c>0</c>, as overstay relocation to penalty zones is disabled.</returns>
     public async Task<int> ProcessAsync(CancellationToken cancellationToken = default)
     {
         if (!_options.Enabled)
@@ -81,10 +78,6 @@ public sealed class OverstayRelocationProcessor
             return 0;
         }
 
-        var lotNameCache = new Dictionary<Guid, string?>();
-        var staffIdsCache = new Dictionary<Guid, IReadOnlyList<Guid>>();
-        var createdCount = 0;
-
         foreach (var session in candidates)
         {
             try
@@ -96,92 +89,7 @@ public sealed class OverstayRelocationProcessor
                     continue;
                 }
 
-                // Re-check inside the loop so concurrent sweeps or manual reports never create duplicate orders.
-                if (await _violationRepository.HasActiveOrRelocatedViolationAsync(session.Id, cancellationToken))
-                {
-                    continue;
-                }
-
-                if (!await IsStillOverstayingAsync(session, bookedEnd, nowUtc, cancellationToken))
-                {
-                    continue;
-                }
-
-                var assignResult = await _parkingLotGateway.AssignPenaltySlotAsync(
-                    session.ParkingLotId,
-                    session.SlotCode,
-                    session.EntryLicensePlate,
-                    cancellationToken);
-
-                var lotName = await GetLotNameAsync(session.ParkingLotId, lotNameCache, cancellationToken);
-                var staffUserIds = await GetStaffUserIdsAsync(session.ParkingLotId, staffIdsCache, cancellationToken);
-
-                if (!assignResult.Success ||
-                    assignResult.TargetPenaltySlotId is not { } targetPenaltySlotId ||
-                    string.IsNullOrWhiteSpace(assignResult.TargetPenaltySlotCode))
-                {
-                    _logger.LogWarning(
-                        "Penalty zone full or unavailable for overstay Session={SessionId} Lot={LotId} Slot={SlotCode}: {Message}",
-                        session.Id, session.ParkingLotId, session.SlotCode, assignResult.Message);
-
-                    foreach (var userId in staffUserIds)
-                    {
-                        await _notificationSender.SendAsync(
-                            SessionNotifications.StaffPenaltyZoneFull(userId, session, lotName, nowUtc),
-                            cancellationToken);
-                    }
-
-                    continue;
-                }
-
-                var record = SlotViolationRecord.CreateOverstayPending(
-                    session,
-                    targetPenaltySlotId,
-                    assignResult.TargetPenaltySlotCode,
-                    nowUtc);
-
-                try
-                {
-                    await _violationRepository.AddAsync(record, cancellationToken);
-                    _auditTrail?.Record(new AuditEntry(AuditModules.Session, AuditActions.SessionWrongSlotReport, nameof(SlotViolationRecord), record.Id.ToString())
-                    {
-                        LotId = session.ParkingLotId,
-                        Reason = "OverstayRelocationCreated",
-                        After = new
-                        {
-                            violationId = record.Id,
-                            sessionId = session.Id,
-                            type = record.Type.ToString(),
-                            plate = PiiMask.Plate(session.EntryLicensePlate),
-                            originalSlotCode = record.OriginalSlotCode,
-                            targetPenaltySlotCode = record.TargetPenaltySlotCode
-                        }
-                    });
-                    await _unitOfWork.SaveChangesAsync(cancellationToken);
-                }
-                catch
-                {
-                    // Compensation: release the held penalty slot in Parking if persistence fails.
-                    await _parkingLotGateway.ReleasePenaltyHoldAsync(
-                        session.ParkingLotId,
-                        targetPenaltySlotId,
-                        CancellationToken.None);
-                    throw;
-                }
-
-                createdCount++;
-
-                foreach (var userId in staffUserIds)
-                {
-                    await _notificationSender.SendAsync(
-                        SessionNotifications.StaffOverstayRelocationCreated(userId, record, session, lotName),
-                        cancellationToken);
-                }
-
-                if (SessionNotifications.OverstayRelocationCreated(session, bookedEnd, record.Id) is { } driverNotice)
-                {
-                    await _notificationSender.SendAsync(driverNotice, cancellationToken);
-                }
+                await IsStillOverstayingAsync(session, bookedEnd, nowUtc, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -196,12 +104,7 @@ public sealed class OverstayRelocationProcessor
             }
         }
 
-        if (createdCount > 0)
-        {
-            _logger.LogInformation("OverstayRelocationProcessor created {Count} overstay relocation order(s).", createdCount);
-        }
-
-        return createdCount;
+        return 0;
     }
 
     /// <summary>
@@ -246,35 +149,5 @@ public sealed class OverstayRelocationProcessor
         }
 
         return latestEnd <= nowUtc;
-    }
-
-    private async Task<string?> GetLotNameAsync(
-        Guid lotId,
-        IDictionary<Guid, string?> cache,
-        CancellationToken cancellationToken)
-    {
-        if (cache.TryGetValue(lotId, out var cached))
-        {
-            return cached;
-        }
-
-        var name = await _parkingLotGateway.GetParkingLotNameAsync(lotId, cancellationToken);
-        cache[lotId] = name;
-        return name;
-    }
-
-    private async Task<IReadOnlyList<Guid>> GetStaffUserIdsAsync(
-        Guid lotId,
-        IDictionary<Guid, IReadOnlyList<Guid>> cache,
-        CancellationToken cancellationToken)
-    {
-        if (cache.TryGetValue(lotId, out var cached))
-        {
-            return cached;
-        }
-
-        var ids = await _parkingLotGateway.ListLotStaffUserIdsAsync(lotId, cancellationToken);
-        cache[lotId] = ids;
-        return ids;
     }
 }

@@ -1,5 +1,4 @@
 using SmartParking.Session.Application.Features.Sessions.Services;
-using SmartParking.Session.Application.Features.Violations;
 
 namespace SmartParking.Session.API.BackgroundServices;
 
@@ -63,19 +62,6 @@ public sealed class SessionOverstayMonitorWorker : BackgroundService
                 _logger.LogWarning(ex, "SessionOverstayMonitorWorker sweep failed; will retry on next tick.");
             }
 
-            try
-            {
-                var relocationProcessor = scope.ServiceProvider.GetRequiredService<OverstayRelocationProcessor>();
-                await relocationProcessor.ProcessAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "OverstayRelocationProcessor sweep failed; will retry on next tick.");
-            }
         }
     }
 }

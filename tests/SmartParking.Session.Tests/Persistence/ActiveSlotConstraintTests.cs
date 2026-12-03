@@ -23,7 +23,7 @@ public class ActiveSlotConstraintTests
 
         index.IsUnique.Should().BeTrue();
         index.Properties.Select(x => x.Name).Should().Equal("ParkingLotId", "SlotCode");
-        index.GetFilter().Should().Be("[Status] = 'Active'");
+        index.GetFilter().Should().Be("[Status] = 'Active' AND [SlotCode] <> ''");
     }
 
     /// <summary>SQL Server duplicate-key errors for this index map to the same occupancy conflict.</summary>
