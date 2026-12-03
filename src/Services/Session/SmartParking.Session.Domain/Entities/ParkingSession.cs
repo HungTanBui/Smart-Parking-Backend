@@ -532,6 +532,18 @@ public class ParkingSession
         return now < end && (end - now) <= TimeSpan.FromMinutes(warningMinutes);
     }
 
+    /// <summary>Detaches the current assignment and starts the existing wrong-slot fee calculation.</summary>
+    /// <param name="reportedAtUtc">Timestamp captured by the violation record.</param>
+    public void ReleaseWrongSlotAssignment(DateTime reportedAtUtc)
+    {
+        if (Status != ParkingSessionStatus.Active)
+            throw new InvalidOperationException("Lượt gửi xe đã kết thúc.");
+        MarkWrongSlotReported(reportedAtUtc);
+        SlotId = Guid.Empty;
+        SlotCode = string.Empty;
+        MarkSlotReleased();
+    }
+
     /// <summary>
     /// Relocates an active parking session to an assigned penalty-zone slot after staff confirms physical relocation.
     /// </summary>

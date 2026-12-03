@@ -474,11 +474,11 @@ public class SessionsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Reports a vehicle parked in the wrong slot and assigns an available penalty-zone slot (Step 1).
+    /// Releases the assigned slot after staff confirms that the vehicle parked in a different slot.
     /// </summary>
-    /// <param name="request">Lot ID, misplaced slot code, license plate, and optional notes.</param>
+    /// <param name="request">Lot, observed slot, confirmed session and assignment, plate and optional notes.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The created <see cref="SlotViolationDto"/> in pending relocation status.</returns>
+    /// <returns>The completed wrong-slot violation with the original assignment released.</returns>
     [HttpPost("violations/wrong-slot")]
     [Authorize(Roles = SessionRoles.LotOperators)]
     [ProducesResponseType(typeof(ApiResponse<SlotViolationDto>), StatusCodes.Status201Created)]
@@ -500,10 +500,12 @@ public class SessionsController : ApiControllerBase
                 request.LicensePlate,
                 GetUserId() ?? Guid.Empty,
                 GetUserName(),
-                request.Notes),
+                request.Notes,
+                request.ExpectedSessionId,
+                request.ExpectedSlotCode),
             cancellationToken);
 
-        return StatusCode(StatusCodes.Status201Created, ApiResponse<SlotViolationDto>.Ok(result, "Đã ghi nhận xe đậu sai vị trí và chỉ định ô phạt."));
+        return StatusCode(StatusCodes.Status201Created, ApiResponse<SlotViolationDto>.Ok(result, "Đã gỡ ô đã cấp và ghi nhận phạt."));
     }
 
     /// <summary>

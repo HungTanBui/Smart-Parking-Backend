@@ -113,6 +113,12 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
             throw new ConflictException("Phiên đỗ xe này đã được Check-out trước đó.");
         }
 
+        if (_violationRepository != null &&
+            await _violationRepository.HasPendingSlotReleaseAsync(session.Id, cancellationToken))
+        {
+            throw new ConflictException("Đang xử lý gỡ ô đậu sai. Vui lòng hoàn tất yêu cầu trước khi check-out.");
+        }
+
         var plateMatches = string.Equals(
             session.NormalizedEntryPlate,
             LicensePlateNormalizer.Normalize(request.ExitLicensePlate),
@@ -313,7 +319,7 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
                 entryLicensePlate: session.EntryLicensePlate,
                 reservationId: targetReservationId,
                 needsFeeReconciliation: feePendingReconciliation,
-                needsSlotRelease: true,
+                needsSlotRelease: !session.SlotReleased && session.SlotId != Guid.Empty,
                 needsBookingCompletion: needsBookingCompletion,
                 createdAtUtc: exitTimeUtc,
                 needsPaymentRecording: _paymentGateway != null && (feePendingReconciliation || session.TotalFeeVnd > 0),
@@ -420,7 +426,9 @@ public class ConfirmCheckOutCommandHandler : IRequestHandler<ConfirmCheckOutComm
         }
 
         // 3. Release slot in Parking Service via gRPC (triggers SignalR broadcast to 3D/2D map)
-        var releaseResult = await _parkingLotGateway.ReleaseSlotForPlateSafeAsync(
+        var releaseResult = session.SlotReleased || session.SlotId == Guid.Empty
+            ? new ReleaseSlotResult(true, string.Empty)
+            : await _parkingLotGateway.ReleaseSlotForPlateSafeAsync(
             session.SlotId,
             session.SlotCode,
             session.ParkingLotId,

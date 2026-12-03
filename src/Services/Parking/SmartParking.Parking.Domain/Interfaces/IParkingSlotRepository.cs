@@ -100,6 +100,13 @@ public interface IParkingSlotRepository
     Task<IReadOnlyList<string>> GetCodesIncludingDeletedAsync(Guid lotId, string codePrefix, CancellationToken cancellationToken = default);
 
     /// <summary>Ghi lại lịch sử thay đổi trạng thái của ô đỗ xe vào DbContext.</summary>
+    /// <summary>Checks the status history for a previously committed operation on a slot.</summary>
+    /// <param name="slotId">Slot identifier.</param>
+    /// <param name="reason">Operation marker stored in the status history.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Whether the marker exists.</returns>
+    Task<bool> HasStatusHistoryAsync(Guid slotId, string reason, CancellationToken cancellationToken = default);
+
     Task AddStatusHistoryAsync(SlotStatusHistory history, CancellationToken cancellationToken = default);
 
     /// <summary>Cập nhật thông tin thực thể ô đỗ xe vào DbContext.</summary>

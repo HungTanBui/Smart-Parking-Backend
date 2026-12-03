@@ -75,7 +75,9 @@ public static class SessionNotifications
     /// <returns>The notification or null.</returns>
     public static NotificationMessage? CheckedOut(ParkingSession s) => s.OwnerUserId is not { } owner ? null : new(
         owner, "Session", "Xe của bạn đã ra khỏi bãi",
-        $"Xe đã ra lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} từ ô {Bold(s.SlotCode)}. Phí gửi xe: {Bold(string.Create(Vi, $"{s.TotalFeeVnd:N0} đ"))}.",
+        string.IsNullOrWhiteSpace(s.SlotCode)
+            ? $"Xe đã ra lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} (chưa gán ô). Phí gửi xe: {Bold(string.Create(Vi, $"{s.TotalFeeVnd:N0} đ"))}."
+            : $"Xe đã ra lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} từ ô {Bold(s.SlotCode)}. Phí gửi xe: {Bold(string.Create(Vi, $"{s.TotalFeeVnd:N0} đ"))}.",
         null, s.Id.ToString(), $"session:{s.Id}:checkout", true, SendPush: true);
 
     /// <summary>
@@ -100,11 +102,13 @@ public static class SessionNotifications
             _ => "xác nhận mất vé khi ra bãi"
         };
 
+        var slotSegment = string.IsNullOrWhiteSpace(s.SlotCode) ? "chưa gán ô" : $"tại ô {Bold(s.SlotCode)}";
+
         return new NotificationMessage(
             UserId: owner,
             Category: "Session",
             Title: "Cảnh báo an ninh khi xe ra bãi",
-            Body: $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} đã ra bãi lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} với cảnh báo {Bold(detail)}. Nếu không phải bạn thực hiện, vui lòng liên hệ quản lý bãi xe ngay.",
+            Body: $"Phiên {Bold(s.SessionCode)} ({slotSegment}) đã ra bãi lúc {Bold(Local(s.ExitTimeUtc ?? DateTime.UtcNow))} với cảnh báo {Bold(detail)}. Nếu không phải bạn thực hiện, vui lòng liên hệ quản lý bãi xe ngay.",
             LinkUrl: null,
             ReferenceId: s.Id.ToString(),
             DedupKey: $"session:{s.Id}:security-alert",
@@ -138,12 +142,13 @@ public static class SessionNotifications
         var resolvedLot = string.IsNullOrWhiteSpace(lotName) ? "bãi đỗ xe SPACEIN" : lotName.Trim();
         var expiryLocal = normalizedEndUtc.AddHours(7).ToString("HH:mm dd/MM/yyyy", Vi);
         var effectiveMinutes = warningMinutes > 0 ? warningMinutes : 15;
+        var slotSegment = string.IsNullOrWhiteSpace(s.SlotCode) ? "chưa gán ô" : $"ô {Bold(s.SlotCode)}";
 
         return new NotificationMessage(
             UserId: owner,
             Category: "Session",
             Title: "Phiên đỗ xe sắp hết hạn",
-            Body: $"Xe {Bold(s.EntryLicensePlate)} (phiên {Bold(s.SessionCode)}) tại {Bold(resolvedLot)} - ô {Bold(s.SlotCode)} sắp hết giờ dự kiến lúc {Bold(expiryLocal)}. Vui lòng đưa xe ra bãi đúng giờ hoặc đảm bảo ví SpaceIn Pay đủ số dư để thanh toán phí phát sinh (nếu có) khi checkout.",
+            Body: $"Xe {Bold(s.EntryLicensePlate)} (phiên {Bold(s.SessionCode)}) tại {Bold(resolvedLot)} - {slotSegment} sắp hết giờ dự kiến lúc {Bold(expiryLocal)}. Vui lòng đưa xe ra bãi đúng giờ hoặc đảm bảo ví SpaceIn Pay đủ số dư để thanh toán phí phát sinh (nếu có) khi checkout.",
             LinkUrl: "/vehicles",
             ReferenceId: s.Id.ToString(),
             DedupKey: $"session:{s.Id}:expiring:{effectiveMinutes}m:{normalizedEndUtc:yyyyMMddHHmmss}",
@@ -166,7 +171,9 @@ public static class SessionNotifications
             UserId: owner,
             Category: "Session",
             Title: "Cảnh báo quá hạn đỗ xe",
-            Body: $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} đã quá giờ đặt chỗ ({Bold(Local(endTimeUtc))}) khoảng {Bold($"{Math.Max(1, overstayMinutes)} phút")}. Phí phát sinh được tính theo thời gian đỗ thực tế.",
+            Body: string.IsNullOrWhiteSpace(s.SlotCode)
+                ? $"Phiên {Bold(s.SessionCode)} (chưa gán ô) đã quá giờ đặt chỗ ({Bold(Local(endTimeUtc))}) khoảng {Bold($"{Math.Max(1, overstayMinutes)} phút")}. Phí phát sinh được tính theo thời gian đỗ thực tế."
+                : $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} đã quá giờ đặt chỗ ({Bold(Local(endTimeUtc))}) khoảng {Bold($"{Math.Max(1, overstayMinutes)} phút")}. Phí phát sinh được tính theo thời gian đỗ thực tế.",
             LinkUrl: null,
             ReferenceId: s.Id.ToString(),
             DedupKey: $"session:{s.Id}:overstay-{stage}",
@@ -186,7 +193,9 @@ public static class SessionNotifications
             UserId: owner,
             Category: "Session",
             Title: "Cảnh báo xe đỗ quá lâu",
-            Body: $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} đã đỗ liên tục {Bold($"{Math.Max(1, parkedHours)} giờ")} kể từ {Bold(Local(s.EntryTimeUtc))}. Vui lòng kiểm tra tình trạng gửi xe.",
+            Body: string.IsNullOrWhiteSpace(s.SlotCode)
+                ? $"Phiên {Bold(s.SessionCode)} (chưa gán ô) đã đỗ liên tục {Bold($"{Math.Max(1, parkedHours)} giờ")} kể từ {Bold(Local(s.EntryTimeUtc))}. Vui lòng kiểm tra tình trạng gửi xe."
+                : $"Phiên {Bold(s.SessionCode)} tại ô {Bold(s.SlotCode)} đã đỗ liên tục {Bold($"{Math.Max(1, parkedHours)} giờ")} kể từ {Bold(Local(s.EntryTimeUtc))}. Vui lòng kiểm tra tình trạng gửi xe.",
             LinkUrl: null,
             ReferenceId: s.Id.ToString(),
             DedupKey: $"session:{s.Id}:longstay-24h",
@@ -263,7 +272,7 @@ public static class SessionNotifications
             UserId: owner,
             Category: "Session",
             Title: "Xe của bạn đỗ sai vị trí",
-            Body: $"Phiên {Bold(s.SessionCode)} (ô chỉ định {Bold(originalSlotCode)}) đang đỗ sai tại ô {Bold(misplacedSlotCode)}; xe sẽ được nhân viên dời sang khu vực phạt; từ {Bold(LocalTime(reportedAtUtc))} phí đỗ được tính gấp đôi tới khi xe ra.",
+            Body: $"Phiên {Bold(s.SessionCode)} (ô chỉ định {Bold(originalSlotCode)}) đang đỗ sai tại ô {Bold(misplacedSlotCode)}. Nhân viên đã gỡ ô được cấp. Từ {Bold(LocalTime(reportedAtUtc))} phí đỗ được tính gấp đôi tới khi xe ra.",
             LinkUrl: "/bookings",
             ReferenceId: s.Id.ToString(),
             DedupKey: $"session:{s.Id}:wrong-slot:{violationId}",

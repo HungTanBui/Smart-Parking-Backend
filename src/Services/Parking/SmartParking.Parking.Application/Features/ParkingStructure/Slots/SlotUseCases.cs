@@ -210,8 +210,7 @@ public class UpdateSlotHandler : IRequestHandler<UpdateSlotCommand, ManagedSlotD
     }
 
     /// <summary>
-    /// Updates a slot's type, elevator proximity, 2D/3D layout, and optional penalty flag,
-    /// blocking un-flagging the last effective penalty slot of an Open lot.
+    /// Updates a slot's type, elevator proximity, 2D/3D layout, and optional legacy penalty flag.
     /// </summary>
     /// <param name="request">The slot update command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -222,17 +221,6 @@ public class UpdateSlotHandler : IRequestHandler<UpdateSlotCommand, ManagedSlotD
         var slot = await _slots.GetInLotAsync(lot.Id, request.SlotId, cancellationToken) ?? throw StructureRules.SlotNotFound();
         StructureRules.TryParseSlotType(request.SlotType, out var slotType);
 
-        // Un-flagging an individual penalty slot only removes its penalty status when its parent zone is not a penalty zone.
-        if (lot.Status == ParkingLotStatus.Open &&
-            request.IsPenaltySlot == false &&
-            slot.IsPenaltySlot &&
-            !(slot.Zone?.IsPenaltyZone ?? false) &&
-            await _slots.CountEffectivePenaltySlotsAsync(lot.Id, excludeSlotId: slot.Id, cancellationToken: cancellationToken) == 0)
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.MSG_CANNOT_REMOVE_LAST_PENALTY_SLOT,
-                ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
-        }
 
         slot.UpdateLayout(
             slotType,
@@ -562,14 +550,6 @@ public class DeleteSlotHandler : IRequestHandler<DeleteSlotCommand, Unit>
             throw new ConflictException(ParkingStructureMessages.SlotInUse);
         }
 
-        if (lot.Status == ParkingLotStatus.Open &&
-            slot.IsEffectivePenaltySlot &&
-            await _slots.CountEffectivePenaltySlotsAsync(lot.Id, excludeSlotId: slot.Id, cancellationToken: cancellationToken) == 0)
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.MSG_CANNOT_REMOVE_LAST_PENALTY_SLOT,
-                ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
-        }
 
         var capacity = await _slots.CountByLotAsync(lot.Id, cancellationToken) - 1;
         slot.Delete(request.AdminId);

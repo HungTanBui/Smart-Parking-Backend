@@ -17,31 +17,31 @@ namespace SmartParking.Parking.Tests.Application;
 public class PenaltyAreaGuardTests
 {
     /// <summary>
-    /// Verifies creating a lot with status Open is rejected because a new lot has zero effective penalty slots.
+    /// Verifies creating a lot with status Open succeeds even when the lot has zero penalty slots.
     /// </summary>
     [Fact]
-    public async Task CreateParkingLot_WithOpenStatus_ThrowsBusinessRuleException()
+    public async Task CreateParkingLot_WithOpenStatus_SucceedsWithoutPenaltySlots()
     {
         var lotRepo = new Mock<IParkingLotRepository>();
+        lotRepo.Setup(r => r.ActiveNameAddressExistsAsync(It.IsAny<string>(), It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        lotRepo.Setup(r => r.GetCodesWithPrefixAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<string>());
         var pricingRepo = new Mock<ILotPricingRepository>();
         var uow = new Mock<IUnitOfWork>();
         var handler = new CreateParkingLotHandler(lotRepo.Object, pricingRepo.Object, uow.Object);
 
-        var command = CreateLotCommand(status: "Open");
+        var result = await handler.Handle(CreateLotCommand(status: "Open"), CancellationToken.None);
 
-        var act = () => handler.Handle(command, CancellationToken.None);
-
-        var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
-        ex.ErrorCode.Should().Be(ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
-        ex.Message.Should().Be(ErrorCodes.MSG_LOT_PENALTY_SLOT_REQUIRED_TO_OPEN);
-        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        result.Status.Should().Be(ParkingLotStatus.Open.ToString());
+        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
-    /// Verifies creating a lot without an explicit status defaults it to Closed.
+    /// Verifies creating a lot without an explicit status defaults it to Open.
     /// </summary>
     [Fact]
-    public async Task CreateParkingLot_WithoutStatus_DefaultsToClosed()
+    public async Task CreateParkingLot_WithoutStatus_DefaultsToOpen()
     {
         var lotRepo = new Mock<IParkingLotRepository>();
         lotRepo.Setup(r => r.ActiveNameAddressExistsAsync(It.IsAny<string>(), It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
@@ -55,7 +55,7 @@ public class PenaltyAreaGuardTests
 
         var result = await handler.Handle(CreateLotCommand(status: null), CancellationToken.None);
 
-        result.Status.Should().Be(ParkingLotStatus.Closed.ToString());
+        result.Status.Should().Be(ParkingLotStatus.Open.ToString());
         uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -63,7 +63,7 @@ public class PenaltyAreaGuardTests
     /// Verifies opening a Closed lot without any effective penalty slot is rejected with the required error code and message.
     /// </summary>
     [Fact]
-    public async Task ChangeParkingLotStatus_OpenWithoutPenaltySlot_Rejected()
+    public async Task ChangeParkingLotStatus_OpenWithoutPenaltySlot_Allowed()
     {
         var lot = ParkingLot.Create("LOT-GUARD-1", "Guard Lot 1", "Address 1", initialStatus: ParkingLotStatus.Closed);
         var lotRepo = new Mock<IParkingLotRepository>();
@@ -72,6 +72,8 @@ public class PenaltyAreaGuardTests
         var slotRepo = new Mock<IParkingSlotRepository>();
         slotRepo.Setup(r => r.CountEffectivePenaltySlotsAsync(lot.Id, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
+        slotRepo.Setup(r => r.GetStatusCountsByLotsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, LotSlotCounts>());
 
         var uow = new Mock<IUnitOfWork>();
         var notifier = new Mock<ILotStatusChangedNotifier>();
@@ -79,10 +81,9 @@ public class PenaltyAreaGuardTests
 
         var act = () => handler.Handle(new ChangeParkingLotStatusCommand(lot.Id, Guid.NewGuid(), "Open", null), CancellationToken.None);
 
-        var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
-        ex.ErrorCode.Should().Be(ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
-        ex.Message.Should().Be(ErrorCodes.MSG_LOT_PENALTY_SLOT_REQUIRED_TO_OPEN);
-        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        await act();
+        lot.Status.Should().Be(ParkingLotStatus.Open);
+        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
@@ -115,7 +116,7 @@ public class PenaltyAreaGuardTests
     /// Verifies un-flagging the last individual penalty slot of an Open lot is rejected.
     /// </summary>
     [Fact]
-    public async Task UpdateSlot_RemovingLastPenaltySlotOfOpenLot_Rejected()
+    public async Task UpdateSlot_RemovingLastPenaltySlotOfOpenLot_Allowed()
     {
         var lot = ParkingLot.Create("LOT-GUARD-3", "Guard Lot 3", "Address 3", initialStatus: ParkingLotStatus.Open);
         var floor = ParkingFloor.Create(lot.Id, 0, "Floor 0", "G", "G", 0f);
@@ -140,11 +141,9 @@ public class PenaltyAreaGuardTests
             new UpdateSlotCommand(lot.Id, slot.Id, Guid.NewGuid(), "Standard", false, null, null, null, null, IsPenaltySlot: false),
             CancellationToken.None);
 
-        var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
-        ex.ErrorCode.Should().Be(ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
-        ex.Message.Should().Be(ErrorCodes.MSG_CANNOT_REMOVE_LAST_PENALTY_SLOT);
-        slot.IsPenaltySlot.Should().BeTrue();
-        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        await act();
+        slot.IsPenaltySlot.Should().BeFalse();
+        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
@@ -215,7 +214,7 @@ public class PenaltyAreaGuardTests
     /// Verifies un-flagging the last penalty zone of an Open lot is rejected when no other penalty slots remain.
     /// </summary>
     [Fact]
-    public async Task UpdateZone_UnflaggingLastPenaltyZoneOfOpenLot_Rejected()
+    public async Task UpdateZone_UnflaggingLastPenaltyZoneOfOpenLot_Allowed()
     {
         var lot = ParkingLot.Create("LOT-GUARD-6", "Guard Lot 6", "Address 6", initialStatus: ParkingLotStatus.Open);
         var floor = ParkingFloor.Create(lot.Id, 0, "Floor 0", "G", "G", 0f);
@@ -239,11 +238,9 @@ public class PenaltyAreaGuardTests
             new UpdateZoneCommand(lot.Id, zone.Id, Guid.NewGuid(), "Zone P", null, IsPenaltyZone: false),
             CancellationToken.None);
 
-        var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
-        ex.ErrorCode.Should().Be(ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
-        ex.Message.Should().Be(ErrorCodes.MSG_CANNOT_REMOVE_LAST_PENALTY_SLOT);
-        zone.IsPenaltyZone.Should().BeTrue();
-        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        await act();
+        zone.IsPenaltyZone.Should().BeFalse();
+        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
@@ -282,7 +279,7 @@ public class PenaltyAreaGuardTests
     /// Verifies deleting the last effective penalty slot of an Open lot is rejected.
     /// </summary>
     [Fact]
-    public async Task DeleteSlot_DeletingLastPenaltySlotOfOpenLot_Rejected()
+    public async Task DeleteSlot_DeletingLastPenaltySlotOfOpenLot_Allowed()
     {
         var lot = ParkingLot.Create("LOT-GUARD-8", "Guard Lot 8", "Address 8", initialStatus: ParkingLotStatus.Open);
         var floor = ParkingFloor.Create(lot.Id, 0, "Floor 0", "G", "G", 0f);
@@ -305,11 +302,9 @@ public class PenaltyAreaGuardTests
 
         var act = () => handler.Handle(new DeleteSlotCommand(lot.Id, slot.Id, Guid.NewGuid()), CancellationToken.None);
 
-        var ex = (await act.Should().ThrowAsync<BusinessRuleException>()).Which;
-        ex.ErrorCode.Should().Be(ErrorCodes.CODE_LOT_PENALTY_SLOT_REQUIRED);
-        ex.Message.Should().Be(ErrorCodes.MSG_CANNOT_REMOVE_LAST_PENALTY_SLOT);
-        slot.IsActive.Should().BeTrue();
-        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        await act();
+        slot.IsActive.Should().BeFalse();
+        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static CreateParkingLotCommand CreateLotCommand(string? status) => new(

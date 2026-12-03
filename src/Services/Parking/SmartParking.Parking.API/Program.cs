@@ -157,15 +157,7 @@ using (var scope = app.Services.CreateScope())
         }
     }
 
-    try
-    {
-        var marked = await PenaltySlotSeeder.SeedAsync(context, logger);
-        logger.LogInformation("Penalty slots seeded: {Count} slots marked.", marked);
-    }
-    catch (Exception ex)
-    {
-        logger.LogError(ex, "An error occurred while seeding penalty slots.");
-    }
+
 }
 
 app.UseForwardedHeaders();

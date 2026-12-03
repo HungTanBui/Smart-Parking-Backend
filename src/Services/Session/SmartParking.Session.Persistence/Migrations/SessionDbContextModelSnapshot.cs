@@ -379,7 +379,7 @@ namespace SmartParking.Session.Persistence.Migrations
                     b.HasIndex("ParkingLotId", "SlotCode")
                         .IsUnique()
                         .HasDatabaseName("IX_ParkingSessions_Active_Lot_Slot")
-                        .HasFilter("[Status] = 'Active'");
+                        .HasFilter("[Status] = 'Active' AND [SlotCode] <> ''");
 
                     b.HasIndex("ParkingLotId", "Status")
                         .HasDatabaseName("IX_ParkingSessions_ParkingLotId_Status");

@@ -208,6 +208,29 @@ public class ParkingLotGrpcService : ParkingLotGrpc.ParkingLotGrpcBase
         }
     }
 
+    /// <summary>Validates or releases the assigned slot for a recorded wrong-slot vehicle.</summary>
+    /// <param name="request">Lot, slots, vehicle plate and operation identifier.</param>
+    /// <param name="context">Server call context.</param>
+    /// <returns>The Parking operation result.</returns>
+    public override async Task<ReleaseWrongSlotResponse> ReleaseWrongSlot(ReleaseWrongSlotRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.ParkingLotId, out var lotId) || lotId == Guid.Empty ||
+            !Guid.TryParse(request.OriginalSlotId, out var slotId) || slotId == Guid.Empty ||
+            (!request.ValidateOnly && (!Guid.TryParse(request.ViolationId, out var id) || id == Guid.Empty)) ||
+            string.IsNullOrWhiteSpace(request.LicensePlate) || string.IsNullOrWhiteSpace(request.MisplacedSlotCode))
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Thiếu thông tin xử lý đậu sai ô."));
+
+        var result = await _sender.Send(new ReleaseWrongSlotCommand(lotId, slotId, request.MisplacedSlotCode,
+            request.LicensePlate, Guid.TryParse(request.ViolationId, out var violationId) ? violationId : Guid.Empty,
+            request.ValidateOnly), context.CancellationToken);
+        return new ReleaseWrongSlotResponse
+        {
+            Success = result.Success,
+            Message = result.Message,
+            MisplacedSlotId = result.MisplacedSlotId?.ToString() ?? string.Empty
+        };
+    }
+
     public override async Task<ReleaseSlotResponse> ReleaseSlot(
         ReleaseSlotRequest request,
         ServerCallContext context)

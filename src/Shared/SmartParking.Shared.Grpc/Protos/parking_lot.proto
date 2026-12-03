@@ -18,6 +18,7 @@ service ParkingLotGrpc {
   rpc GetReservationById (GetReservationRequest) returns (GetReservationResponse);
   rpc ConfirmReservation (ConfirmReservationRequest) returns (ConfirmReservationResponse);
   rpc GetBookableSlot (GetBookableSlotRequest) returns (GetBookableSlotResponse);
+  rpc ReleaseWrongSlot (ReleaseWrongSlotRequest) returns (ReleaseWrongSlotResponse);
   rpc GetSlotsOfLot (GetSlotsOfLotRequest) returns (GetSlotsOfLotResponse);
   rpc HoldSlot (HoldSlotRequest) returns (HoldSlotResponse);
   rpc ReleaseSlotHold (ReleaseSlotHoldRequest) returns (ReleaseSlotHoldResponse);
@@ -364,4 +365,19 @@ message ReleasePenaltyHoldRequest {
 message ReleasePenaltyHoldResponse {
   bool success = 1;
   string message = 2;
+}
+
+// The violation ID also identifies the committed slot changes on retries.
+message ReleaseWrongSlotRequest {
+  string parking_lot_id = 1;
+  string original_slot_id = 2;
+  string misplaced_slot_code = 3;
+  string license_plate = 4;
+  string violation_id = 5;
+  bool validate_only = 6;
+}
+message ReleaseWrongSlotResponse {
+  bool success = 1;
+  string message = 2;
+  string misplaced_slot_id = 3;
 }
