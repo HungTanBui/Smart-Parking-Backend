@@ -1,0 +1,43 @@
+[
+  {
+    "Name": "SpaceIn",
+    "Projects": [
+      {
+        "Path": "src\\ApiGateway\\SmartParking.ApiGateway\\SmartParking.ApiGateway.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Identity\\SmartParking.Identity.API\\SmartParking.Identity.API.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Parking\\SmartParking.Parking.API\\SmartParking.Parking.API.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Vehicle\\SmartParking.Vehicle.API\\SmartParking.Vehicle.API.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Session\\SmartParking.Session.API\\SmartParking.Session.API.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Payment\\SmartParking.Payment.API\\SmartParking.Payment.API.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Notification\\SmartParking.Notification.API\\SmartParking.Notification.API.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Booking\\SmartParking.Booking.API\\SmartParking.Booking.API.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Services\\Workforce\\SmartParking.Workforce.API\\SmartParking.Workforce.API.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

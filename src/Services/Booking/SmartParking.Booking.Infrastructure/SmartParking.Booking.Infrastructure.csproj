@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\SmartParking.Booking.Application\SmartParking.Booking.Application.csproj" />
+    <ProjectReference Include="..\SmartParking.Booking.Domain\SmartParking.Booking.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Infrastructure\SmartParking.Shared.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Shared\SmartParking.Shared.Grpc\SmartParking.Shared.Grpc.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="MassTransit" />
+    <PackageReference Include="MassTransit.RabbitMQ" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="StackExchange.Redis" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

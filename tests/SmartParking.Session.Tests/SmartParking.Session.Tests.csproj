@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="NetArchTest.Rules" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Services\Session\SmartParking.Session.Domain\SmartParking.Session.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Services\Session\SmartParking.Session.Application\SmartParking.Session.Application.csproj" />
+    <ProjectReference Include="..\..\src\Services\Session\SmartParking.Session.Persistence\SmartParking.Session.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\Services\Session\SmartParking.Session.Infrastructure\SmartParking.Session.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Services\Session\SmartParking.Session.API\SmartParking.Session.API.csproj" />
+    <ProjectReference Include="..\..\src\Shared\SmartParking.Shared.Pricing\SmartParking.Shared.Pricing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\SmartParking.Booking.Tests\Pricing\SegmentedPricingCases.cs" Link="Pricing\SegmentedPricingCases.cs" />
+    <Compile Include="..\SmartParking.Booking.Tests\Pricing\SegmentedFeeCalculatorTests.cs" Link="Pricing\SegmentedFeeCalculatorTests.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

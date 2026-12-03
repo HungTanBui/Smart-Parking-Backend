@@ -1,0 +1,44 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using SmartParking.Parking.Domain.Interfaces;
+using SmartParking.Parking.Infrastructure.Persistence.Context;
+using SmartParking.Parking.Infrastructure.Persistence.Repositories;
+using SmartParking.Parking.Application.Common.Interfaces.Persistence;
+using SmartParking.Parking.Persistence.Repositories.BaseRepository;
+
+namespace SmartParking.Parking.Persistence;
+
+public static class PersistenceDependencyInjection
+{
+    /// <summary>
+    /// Registers the parking database context and persistence repositories.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <returns>The same service collection.</returns>
+    public static IServiceCollection AddParkingPersistence(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddDbContext<ParkingDbContext>(options =>
+            options.UseSqlServer(
+                configuration.GetConnectionString("ParkingDb"),
+                sqlOptions =>
+                {
+                    sqlOptions.MigrationsAssembly(typeof(ParkingDbContext).Assembly.FullName);
+                    sqlOptions.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(5), errorNumbersToAdd: null);
+                }));
+
+        services.AddScoped(typeof(IRepository<>), typeof(GenericRepository<>));
+        services.AddScoped<IParkingLotRepository, ParkingLotRepository>();
+        services.AddScoped<IParkingSlotRepository, ParkingSlotRepository>();
+        services.AddScoped<IParkingFloorRepository, ParkingFloorRepository>();
+        services.AddScoped<IParkingZoneRepository, ParkingZoneRepository>();
+        services.AddScoped<ILotPricingRepository, LotPricingRepository>();
+        services.AddScoped<IParkingPolicyRepository, ParkingPolicyRepository>();
+        services.AddScoped<IStaffAssignmentRepository, Repositories.StaffAssignmentRepository>();
+        services.AddScoped<IStaffAssignmentWriter, Repositories.StaffAssignmentWriter>();
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+        return services;
+    }
+}

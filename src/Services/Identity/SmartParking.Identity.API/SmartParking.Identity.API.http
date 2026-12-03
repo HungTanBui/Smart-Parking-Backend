@@ -1,0 +1,109 @@
+@HostAddress = http://localhost:5001
+
+### 1. Health Check
+GET {{HostAddress}}/health
+Accept: application/json
+
+### 2. Register User (Valid Google Email)
+POST {{HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "testuser@gmail.com",
+  "fullName": "Nguyen Van A",
+  "password": "Password123!",
+  "confirmPassword": "Password123!"
+}
+
+### 3. Register User (Valid Outlook Email)
+POST {{HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "testuser@outlook.com",
+  "fullName": "Tran Van B",
+  "password": "Password123!",
+  "confirmPassword": "Password123!"
+}
+
+### 4. Register User - Validation Failure (Unsupported domain like yahoo.com)
+POST {{HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "testuser@yahoo.com",
+  "fullName": "Nguyen Van A",
+  "password": "Password123!",
+  "confirmPassword": "Password123!"
+}
+
+### 5. Register User - Validation Failure (Full name <= 5 chars & weak password)
+POST {{HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "testuser@gmail.com",
+  "fullName": "John",
+  "password": "123",
+  "confirmPassword": "321"
+}
+
+### 6. Verify Email (Enter 6-digit code received via Gmail / Console)
+POST {{HostAddress}}/api/auth/verify-email
+Content-Type: application/json
+
+{
+  "email": "testuser@gmail.com",
+  "code": "123456"
+}
+
+### 7. Resend Verification Code
+POST {{HostAddress}}/api/auth/resend-code
+Content-Type: application/json
+
+{
+  "email": "testuser@gmail.com"
+}
+
+### 8. Login - Success (Returns Access Token & Refresh Token)
+POST {{HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "testuser@gmail.com",
+  "password": "Password123!"
+}
+
+### 9. Login - Failed (Wrong Password)
+POST {{HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "testuser@gmail.com",
+  "password": "WrongPassword123!"
+}
+
+### 10. Login - Failed (Unsupported Email Domain)
+POST {{HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "testuser@yahoo.com",
+  "password": "Password123!"
+}
+
+### 11. Login with Google (idToken = "credential" returned by Google Identity Services on the frontend)
+POST {{HostAddress}}/api/auth/google
+Content-Type: application/json
+
+{
+  "idToken": "<paste-google-id-token-here>"
+}
+
+### 12. Login with Google - Failed (Invalid / garbage token -> 400)
+POST {{HostAddress}}/api/auth/google
+Content-Type: application/json
+
+{
+  "idToken": "not-a-real-token"
+}

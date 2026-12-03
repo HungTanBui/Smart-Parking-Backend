@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <Format>cobertura,opencover</Format>
+          <Exclude>[*.Contracts]*,[*.Grpc]*,[*]*.Migrations.*,[*]*.DTOs.*,[*]*.Dtos.*,[*]*Dto*,[*]*Input*,[*]*.Configurations.*,[*]*DbContextModelSnapshot,[SmartParking.Shared.Infrastructure]*,[*]Program*,[*]*DependencyInjection*,[*]*.Models.*,[*]*.Context.*,[*]*.Seed*,[*]*.Seeder*,[*]*.BackgroundServices.*</Exclude>
+          <ExcludeByAttribute>CompilerGeneratedAttribute,GeneratedCodeAttribute</ExcludeByAttribute>
+          <SingleHit>false</SingleHit>
+          <IncludeTestAssembly>false</IncludeTestAssembly>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

@@ -1,0 +1,442 @@
+services:
+  # ============ API GATEWAY ============
+  api-gateway:
+    build:
+      context: .
+      dockerfile: src/ApiGateway/SmartParking.ApiGateway/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      - JwtSettings__Secret=${JWT_SECRET}
+      - ReverseProxy__Clusters__identity-cluster__Destinations__identity__Address=http://identity-service:5001
+      - ReverseProxy__Clusters__booking-cluster__Destinations__booking__Address=http://booking-service:5008
+      - ReverseProxy__Clusters__workforce-cluster__Destinations__workforce__Address=http://workforce-service:5010
+      - ReverseProxy__Clusters__parking-cluster__Destinations__parking__Address=http://parking-service:5002
+      - ReverseProxy__Clusters__vehicle-cluster__Destinations__vehicle__Address=http://vehicle-service:5003
+      - ReverseProxy__Clusters__session-cluster__Destinations__session__Address=http://session-service:5004
+      - ReverseProxy__Clusters__payment-cluster__Destinations__payment__Address=http://payment-service:5007
+      - ReverseProxy__Clusters__notification-cluster__Destinations__notification__Address=http://notification-service:5009
+      - ReverseProxy__Clusters__assistant-cluster__Destinations__assistant__Address=${ASSISTANT_URL:-http://host.docker.internal:5006}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - identity-service
+      - booking-service
+      - workforce-service
+      - parking-service
+      - vehicle-service
+      - session-service
+      - payment-service
+      - notification-service
+    networks:
+      - smartparking-net
+
+  # ============ MICROSERVICES ============
+  identity-service:
+    build:
+      context: .
+      dockerfile: src/Services/Identity/SmartParking.Identity.API/Dockerfile
+    ports:
+      - "127.0.0.1:5001:5001"   # REST; loopback only: other machines go through the gateway (8080)
+      - "127.0.0.1:5101:5101"   # gRPC, loopback only: internal service-to-service, not for the LAN
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
+      - DemoData__Enabled=${DEMO_DATA_ENABLED:-}
+      - DemoData__Password=${DEMO_DATA_PASSWORD:-}
+      # appsettings binds to localhost, which is unreachable through the port mapping
+      - Kestrel__Endpoints__Http__Url=http://+:5001
+      - Kestrel__Endpoints__gRpc__Url=http://+:5101
+      - ConnectionStrings__IdentityDb=Server=sqlserver;Database=SmartParking_Identity;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      # Staff edit and staff listing ask Parking who works where; without this the container dials its own localhost.
+      - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__VehicleUrl=http://vehicle-service:5103
+      - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
+      - GoogleSettings__ClientId=${GOOGLE_CLIENT_ID}
+      - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL}
+      - MailSettings__Password=${MAIL_PASSWORD}
+      - DefaultAdmin__Email=${ADMIN_EMAIL}
+      - DefaultAdmin__Password=${ADMIN_PASSWORD}
+      - DefaultAdmin__FullName=${ADMIN_FULL_NAME}
+      - DefaultAdmin__PhoneNumber=${ADMIN_PHONE}
+      - SupabaseSettings__Url=${SUPABASE_URL}
+      - SupabaseSettings__ServiceRoleKey=${SUPABASE_SERVICE_ROLE_KEY}
+      - SupabaseSettings__StorageBucket=${SUPABASE_STORAGE_BUCKET}
+    depends_on:
+      - sqlserver
+      - redis
+    networks:
+      - smartparking-net
+
+  parking-service:
+    build:
+      context: .
+      dockerfile: src/Services/Parking/SmartParking.Parking.API/Dockerfile
+    ports:
+      - "127.0.0.1:5002:5002"   # REST; loopback only: other machines go through the gateway (8080)
+      - "127.0.0.1:5102:5102"   # gRPC, loopback only: internal service-to-service, not for the LAN
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
+      - Kestrel__Endpoints__Http__Url=http://+:5002
+      - Kestrel__Endpoints__gRpc__Url=http://+:5102
+      - ConnectionStrings__ParkingDb=Server=sqlserver;Database=SmartParking_Parking;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - GoogleMaps__ApiKey=${GOOGLE_MAPS_API_KEY:-}
+      - GoogleMaps__CacheMinutes=${GOOGLE_MAPS_CACHE_MINUTES:-10}
+      - GoogleMaps__EnableFallback=${GOOGLE_MAPS_ENABLE_FALLBACK:-true}
+      - GoongMaps__ApiKey=${GOONG_API_KEY}
+      - DemoData__Enabled=${DEMO_DATA_ENABLED:-}
+      - GoongMaps__CacheMinutes=${GOONG_CACHE_MINUTES:-10}
+      - GoongMaps__EnableFallback=${GOONG_ENABLE_FALLBACK:-true}
+      - GrpcServices__IdentityUrl=http://identity-service:5101
+      - GrpcServices__PaymentUrl=http://payment-service:5107
+      - GrpcServices__NotificationUrl=http://notification-service:5109
+      - GrpcServices__WorkforceUrl=http://workforce-service:5110
+      - GrpcServices__BookingUrl=http://booking-service:5108
+      - MqttSettings__Enabled=${MQTT_ENABLED:-true}
+      - MqttSettings__Host=${MQTT_HOST:-emqx}
+      - MqttSettings__Port=${MQTT_PORT:-1883}
+      - MqttSettings__Username=${MQTT_USERNAME:-}
+      - MqttSettings__Password=${MQTT_PASSWORD:-}
+      - MqttSettings__TopicFilter=${MQTT_TOPIC_FILTER:-smartparking/lots/+/slots/+/sensor}
+      - MqttSettings__EnableAutoSimulation=${MQTT_ENABLE_AUTO_SIMULATION:-false}
+      - MqttSettings__AutoSimulationIntervalSeconds=${MQTT_AUTO_SIMULATION_INTERVAL_SECONDS:-10}
+    depends_on:
+      - sqlserver
+      - redis
+      - emqx
+    networks:
+      - smartparking-net
+
+  vehicle-service:
+    build:
+      context: .
+      dockerfile: src/Services/Vehicle/SmartParking.Vehicle.API/Dockerfile
+    ports:
+      - "127.0.0.1:5003:5003"   # REST; loopback only: other machines go through the gateway (8080)
+      - "127.0.0.1:5103:5103"   # gRPC, loopback only: internal service-to-service, not for the LAN
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
+      # appsettings binds to localhost, which is unreachable through the port mapping
+      - Kestrel__Endpoints__Http__Url=http://+:5003
+      - Kestrel__Endpoints__gRpc__Url=http://+:5103
+      - ConnectionStrings__VehicleDb=Server=sqlserver;Database=SmartParking_Vehicle;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
+      - VisionService__ApiKey=${VISION_API_KEY:-}
+      - VehicleSettings__MaxVehiclesPerUser=${VEHICLE_MAX_PER_USER:-10}
+      - VehicleSettings__SeedOwnerUserId=${VEHICLE_SEED_OWNER_USER_ID:-}
+      - SupabaseSettings__Url=${SUPABASE_URL}
+      - SupabaseSettings__ServiceRoleKey=${SUPABASE_SERVICE_ROLE_KEY}
+      - SupabaseSettings__VehicleBucket=${SUPABASE_VEHICLE_BUCKET}
+      - GrpcServices__IdentityUrl=http://identity-service:5101
+      - GrpcServices__NotificationUrl=http://notification-service:5109
+      - GrpcServices__PaymentUrl=http://payment-service:5107
+      - GrpcServices__SessionUrl=http://session-service:5104
+      - GrpcServices__BookingUrl=http://booking-service:5108
+    depends_on:
+      - sqlserver
+      - redis
+      - identity-service
+      - notification-service
+    networks:
+      - smartparking-net
+
+  session-service:
+    build:
+      context: .
+      dockerfile: src/Services/Session/SmartParking.Session.API/Dockerfile
+    ports:
+      - "127.0.0.1:5004:5004"   # REST; loopback only: other machines go through the gateway (8080)
+      - "127.0.0.1:5104:5104"   # gRPC, loopback only: internal service-to-service, not for the LAN
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
+      - Kestrel__Endpoints__Http__Url=http://+:5004
+      - Kestrel__Endpoints__gRpc__Url=http://+:5104
+      - ConnectionStrings__SessionDb=Server=sqlserver;Database=SmartParking_Session;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__VehicleUrl=http://vehicle-service:5103
+      - GrpcServices__NotificationUrl=http://notification-service:5109
+      - GrpcServices__BookingUrl=http://booking-service:5108
+      - GrpcServices__PaymentUrl=http://payment-service:5107
+      - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
+      - VisionService__ApiKey=${VISION_API_KEY:-}
+      - SupabaseSettings__Url=${SUPABASE_URL:-}
+      - SupabaseSettings__ServiceRoleKey=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - SupabaseSettings__SessionBucket=${SUPABASE_SESSION_BUCKET:-vehicle-images}
+      - SupabaseSettings__LostTicketDocumentsBucket=${LOST_TICKET_DOCUMENTS_BUCKET:-lost-ticket-documents}
+      - LostTicketDocuments__ActiveKeyId=${LOST_TICKET_DOCUMENTS_ACTIVE_KEY_ID:-active}
+      - LostTicketDocuments__Keys__${LOST_TICKET_DOCUMENTS_ACTIVE_KEY_ID:-active}=${LOST_TICKET_DOCUMENTS_KEY_BASE64:-}
+      - LostTicketDocuments__Bucket=${LOST_TICKET_DOCUMENTS_BUCKET:-lost-ticket-documents}
+      - LostTicketDocuments__RetentionDays=${LOST_TICKET_DOCUMENTS_RETENTION_DAYS:-30}
+    volumes:
+      - session_storage:/app/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - sqlserver
+      - redis
+      - parking-service
+    networks:
+      - smartparking-net
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: src/Services/Payment/SmartParking.Payment.API/Dockerfile
+    ports:
+      - "127.0.0.1:5007:5007"   # REST; loopback only: other machines go through the gateway (8080)
+      - "127.0.0.1:5107:5107"   # gRPC, loopback only: internal service-to-service, not for the LAN
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
+      - Kestrel__Endpoints__Http__Url=http://+:5007
+      - Kestrel__Endpoints__gRpc__Url=http://+:5107
+      - ConnectionStrings__PaymentDb=Server=sqlserver;Database=SmartParking_Payment;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - PAYMENT_ALLOWED_RETURN_ORIGINS=${PAYMENT_ALLOWED_RETURN_ORIGINS:-http://localhost:5173}
+      - Payos__ClientId=${PAYOS_CLIENT_ID:-}
+      - Payos__ApiKey=${PAYOS_API_KEY:-}
+      - Payos__ChecksumKey=${PAYOS_CHECKSUM_KEY:-}
+      - Payos__ReturnUrl=${PAYOS_RETURN_URL:-http://localhost:5173/payment/payos-return}
+      - Payos__CancelUrl=${PAYOS_CANCEL_URL:-http://localhost:5173/payment/payos-return?cancel=true}
+      - Vnpay__TmnCode=${VNPAY_TMN_CODE:-}
+      - Vnpay__HashSecret=${VNPAY_HASH_SECRET:-}
+      - Vnpay__BaseUrl=${VNPAY_BASE_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      - Vnpay__ReturnUrl=${VNPAY_RETURN_URL:-http://localhost:5173/payment/vnpay-return}
+      - Vnpay__Version=${VNPAY_VERSION:-2.1.0}
+      - Vnpay__Command=${VNPAY_COMMAND:-pay}
+      - Vnpay__CurrCode=${VNPAY_CURR_CODE:-VND}
+      - Vnpay__Locale=${VNPAY_LOCALE:-vn}
+      # Without these the container dials its own localhost and wallet booking payments never reach Booking.
+      - GrpcServices__BookingUrl=http://booking-service:5108
+      - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__IdentityUrl=http://identity-service:5101
+      - GrpcServices__SessionUrl=http://session-service:5104
+      - GrpcServices__NotificationUrl=http://notification-service:5109
+      # Payment publishes payment events that Booking consumes; both must share one broker or the events are lost.
+      - MessageBroker__Provider=${MESSAGE_BROKER_PROVIDER:-RabbitMQ}
+      - MessageBroker__Host=rabbitmq
+      - MessageBroker__Username=${RABBITMQ_USER:-smartparking}
+      - MessageBroker__Password=${RABBITMQ_PASSWORD:-smartparking_dev}
+    depends_on:
+      - sqlserver
+      - redis
+      - rabbitmq
+    networks:
+      - smartparking-net
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: src/Services/Notification/SmartParking.Notification.API/Dockerfile
+    ports:
+      - "127.0.0.1:5009:5009"   # REST + SignalR hub; loopback only: other machines go through the gateway (8080)
+    expose:
+      - "5109"        # gRPC: internal network only, never published to the host
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
+      - Kestrel__Endpoints__Http__Url=http://+:5009
+      - Kestrel__Endpoints__gRpc__Url=http://+:5109
+      - ConnectionStrings__NotificationDb=Server=sqlserver;Database=SmartParking_Notification;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - GrpcServices__IdentityUrl=http://identity-service:5101
+      - Notification__AppBaseUrl=${NOTIFICATION_APP_BASE_URL:-http://localhost:5173}
+      - Notification__RetentionDays=${NOTIFICATION_RETENTION_DAYS:-90}
+      - MailSettings__SenderEmail=${MAIL_SENDER_EMAIL}
+      - MailSettings__Password=${MAIL_PASSWORD}
+    depends_on:
+      - sqlserver
+      - redis
+      - identity-service
+    networks:
+      - smartparking-net
+
+  booking-service:
+    build:
+      context: .
+      dockerfile: src/Services/Booking/SmartParking.Booking.API/Dockerfile
+    ports:
+      - "127.0.0.1:5008:5008"   # REST; loopback only: other machines go through the gateway (8080)
+    expose:
+      - "5108"        # gRPC: internal network only
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
+      - Kestrel__Endpoints__Http__Url=http://+:5008
+      - Kestrel__Endpoints__gRpc__Url=http://+:5108
+      - ConnectionStrings__BookingDb=Server=sqlserver;Database=SmartParking_Booking;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__PaymentUrl=http://payment-service:5107
+      - GrpcServices__NotificationUrl=http://notification-service:5109
+      - GrpcServices__VehicleUrl=http://vehicle-service:5103
+      - GrpcServices__SessionUrl=http://session-service:5104
+      - GrpcServices__IdentityUrl=http://identity-service:5101
+      # Payment publishes payment events that Booking consumes; both must share one broker or the events are lost.
+      - MessageBroker__Provider=${MESSAGE_BROKER_PROVIDER:-RabbitMQ}
+      - MessageBroker__Host=rabbitmq
+      - MessageBroker__Username=${RABBITMQ_USER:-smartparking}
+      - MessageBroker__Password=${RABBITMQ_PASSWORD:-smartparking_dev}
+      - Booking__RequirePolicyConsent=${BOOKING_REQUIRE_POLICY_CONSENT:-true}
+    depends_on:
+      - sqlserver
+      - redis
+      - parking-service
+      - rabbitmq
+    networks:
+      - smartparking-net
+
+  # Shifts, duty positions, schedule, attendance, face enrollment and payroll of lot staff
+  workforce-service:
+    build:
+      context: .
+      dockerfile: src/Services/Workforce/SmartParking.Workforce.API/Dockerfile
+    ports:
+      - "127.0.0.1:5010:5010"   # REST; loopback only: other machines go through the gateway (8080)
+    expose:
+      - "5110"        # gRPC: internal network only
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      # Trust X-Forwarded-For from the compose bridge (the gateway); REST ports are loopback-bound so only this machine can bypass it
+      - ForwardedHeaders__KnownNetworks__0=172.16.0.0/12
+      - Kestrel__Endpoints__Http__Url=http://+:5010
+      - Kestrel__Endpoints__gRpc__Url=http://+:5110
+      - ConnectionStrings__WorkforceDb=Server=sqlserver;Database=SmartParking_Workforce;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=true;
+      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - JwtSettings__Secret=${JWT_SECRET}
+      - InternalGrpc__SharedSecret=${INTERNAL_GRPC_SHARED_SECRET:-${JWT_SECRET}}
+      - InternalGrpc__RequireAuth=true
+      - SessionValidation__AllowWhenRedisUnavailable=${SESSION_ALLOW_WHEN_REDIS_UNAVAILABLE:-false}
+      - GrpcServices__ParkingUrl=http://parking-service:5102
+      - GrpcServices__IdentityUrl=http://identity-service:5101
+      - GrpcServices__NotificationUrl=http://notification-service:5109
+      - VisionService__BaseUrl=${VISION_BASE_URL:-http://host.docker.internal:5005}
+      - VisionService__ApiKey=${VISION_API_KEY:-}
+      - FaceTemplate__EncryptionKey=${FACE_TEMPLATE_KEY:-}
+      - Attendance__GeofenceEnabled=${ATTENDANCE_GEOFENCE_ENABLED:-false}
+      - DemoData__Enabled=${DEMO_DATA_ENABLED:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - sqlserver
+      - redis
+      - parking-service
+    networks:
+      - smartparking-net
+
+  # ============ SQL SERVER ============
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    ports:
+      # Bound to loopback so the database is not reachable from the LAN.
+      - "127.0.0.1:14333:1433"
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=${SA_PASSWORD:?Set SA_PASSWORD in .env}
+      - MSSQL_PID=Express
+      - MSSQL_MEMORY_LIMIT_MB=${MSSQL_MEMORY_LIMIT_MB:-2048}
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    networks:
+      - smartparking-net
+
+  # ============ REDIS ============
+  redis:
+    image: redis:7-alpine
+    container_name: smartparking-redis
+    restart: always
+    # Sessions, refresh tokens and OTPs live here, so require a password and keep it off the LAN.
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}", "--maxmemory", "${REDIS_MAXMEMORY:-256mb}", "--maxmemory-policy", "volatile-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    networks:
+      - smartparking-net
+
+  # ============ RABBITMQ ============
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      # The built-in guest user only accepts loopback connections, so other containers need their own user.
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-smartparking}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-smartparking_dev}
+    ports:
+      - "127.0.0.1:5672:5672"     # AMQP, loopback only
+      - "127.0.0.1:15672:15672"   # management UI, loopback only
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/5672'"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - smartparking-net
+
+  # ============ MQTT BROKER (EMQX - IOT SENSORS) ============
+  emqx:
+    image: emqx/emqx:5.8
+    container_name: smartparking-emqx
+    restart: always
+    ports:
+      - "127.0.0.1:1883:1883"    # MQTT TCP
+      - "127.0.0.1:8083:8083"    # MQTT WebSocket
+      - "127.0.0.1:18083:18083"  # EMQX Dashboard UI
+    environment:
+      - EMQX_DASHBOARD__DEFAULT_USERNAME=${EMQX_DASHBOARD_USER:-}
+      - EMQX_DASHBOARD__DEFAULT_PASSWORD=${EMQX_DASHBOARD_PASSWORD:-}
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:18083/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - smartparking-net
+
+networks:
+  smartparking-net:
+    driver: bridge
+
+volumes:
+  sqlserver_data:
+  session_storage:

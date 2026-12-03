@@ -1,0 +1,9 @@
+<Project>
+  <!-- Keep the repo-wide settings (unused-code rules in the build). -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup>
+    <!-- Exclude all test projects from SonarQube analysis -->
+    <SonarQubeExclude>true</SonarQubeExclude>
+    <EnableWorkloads>false</EnableWorkloads>
+  </PropertyGroup>
+</Project>
